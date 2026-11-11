@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Removes AI attribution lines that coding agents may add to commit messages:
+# "Co-Authored-By:" trailers naming Claude or an anthropic.com address, and
+# "Generated with Claude Code" lines. Human co-author trailers are kept.
+
+set -euo pipefail
+
+msg_file="$1"
+tmp_file="$(mktemp)"
+trap 'rm -f "$tmp_file"' EXIT
+
+awk '
+  {
+    line = tolower($0)
+    if (line ~ /^[[:space:]]*co-authored-by:.*(claude|@anthropic\.com)/) next
+    if (line ~ /generated with \[?claude code/) next
+    lines[++n] = $0
+  }
+  END {
+    # Drop blank lines left at the end by the removed trailers.
+    while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+    for (i = 1; i <= n; i++) print lines[i]
+  }
+' "$msg_file" > "$tmp_file"
+
+cat "$tmp_file" > "$msg_file"

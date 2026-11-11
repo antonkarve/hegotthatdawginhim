@@ -1,0 +1,10 @@
+# Mission configuration (docs/SPEC.md section 7.4).
+# All values below are placeholders until the tasks are released.
+room_types: [kitchen, bedroom, living_room, bathroom, office, clinic]  # fixed list for prompts and parsing
+hazard_symbols: [electrical, fire, toxic, radiation]                  # list given with the task
+tasks:
+  - id: first_aid
+    text: "Find a location where first-aid equipment may be available"  # raw task text
+    kind: room                  # room | survivor | hazard | object
+    target_room_type: null      # if the task names one
+    target_objects: [first_aid_kit, medical_station]

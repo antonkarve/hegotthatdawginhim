@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Ownership guard for the Lite 3 workspace.
+#
+# Each clone sets its section once:   git config lite3.owner <perception|mission_nav>
+# and enables the hooks once:         git config core.hooksPath .githooks
+#
+# Rules, checked against the staged files:
+#   - Files in the other section are always rejected.
+#   - Shared files (anything outside both sections) are rejected unless
+#     ALLOW_SHARED=1 is set, and must then be committed without section files.
+
+set -euo pipefail
+
+fail() {
+  printf 'pre-commit: %s\n' "$@" >&2
+  exit 1
+}
+
+print_files() {
+  printf '    %s\n' "$@" >&2
+}
+
+# Returns success if the path lies in the given section.
+in_section() {
+  local path="$1" section="$2"
+  [[ "$path" == "src/${section}/"* || "$path" == "docs/${section}/"* ]]
+}
+
+# Concluding a merge only brings in commits already checked on their own branch.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  exit 0
+fi
+
+owner="$(git config --get lite3.owner || true)"
+case "$owner" in
+  perception) other="mission_nav" ;;
+  mission_nav) other="perception" ;;
+  "") fail "lite3.owner is not set." \
+           "Run: git config lite3.owner <perception|mission_nav>" ;;
+  *) fail "lite3.owner is '${owner}'; expected 'perception' or 'mission_nav'." ;;
+esac
+
+own_files=()
+other_files=()
+shared_files=()
+
+# --no-renames reports a rename as delete + add, so both paths are checked.
+while IFS= read -r -d '' path; do
+  if in_section "$path" "$other"; then
+    other_files+=("$path")
+  elif in_section "$path" "$owner"; then
+    own_files+=("$path")
+  else
+    shared_files+=("$path")
+  fi
+done < <(git diff --cached --name-only --no-renames -z)
+
+status=0
+
+if (( ${#other_files[@]} > 0 )); then
+  printf 'pre-commit: rejected. These files belong to the %s section:\n' "$other" >&2
+  print_files "${other_files[@]}"
+  printf 'Unstage them with: git restore --staged <file>\n\n' >&2
+  status=1
+fi
+
+if (( ${#shared_files[@]} > 0 )); then
+  if [[ "${ALLOW_SHARED:-0}" != "1" ]]; then
+    printf 'pre-commit: rejected. These files are shared:\n' >&2
+    print_files "${shared_files[@]}"
+    printf 'Shared changes need agreement from both owners. Once agreed, commit them\n' >&2
+    printf 'on their own with: ALLOW_SHARED=1 git commit ...\n\n' >&2
+    status=1
+  elif (( ${#own_files[@]} > 0 )); then
+    printf 'pre-commit: rejected. Shared and %s files are staged together.\n' "$owner" >&2
+    printf 'Commit the shared files on their own. Section files staged:\n' >&2
+    print_files "${own_files[@]}"
+    printf '\n' >&2
+    status=1
+  fi
+fi
+
+exit "$status"
