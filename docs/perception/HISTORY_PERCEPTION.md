@@ -8,3 +8,44 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: one-time bootstrap of the shared structure and both section skeletons, done outside the normal phase workflow. Perception packages are left to phase P0.
 - Tests: `colcon build --symlink-install` succeeded; `ros2 interface show` for each `lite3_interfaces` message matches `docs/SPEC.md` section 7.2
 - Open: package licence is `TODO` in `lite3_interfaces` and `lite3_bringup`; `models/.gitkeep` is allowed by `.gitignore` but not yet created (created with `lite3_perception` in P0)
+
+## 2026-11-12 | P0 | Plan written; owner directed implementation
+- By: Claude Code (agent)
+- Changed: `docs/perception/plans/PLAN_P0_PERCEPTION.md`
+- Why: Anton asked in the session to build and test what P0 still needs. That request was taken as approval to implement in the same session; the plan was written first and implementation followed without a separate approval step.
+- Tests: none
+- Open: none
+
+## 2026-11-12 | P0 | Skeleton packages, stub nodes, config, launch, tests
+- By: Claude Code (agent)
+- Changed: `src/perception/lite3_perception_interfaces/` (spec section 4 types); `src/perception/lite3_perception/` (five stub nodes, `contract_qos.py`, `ros_params.py`, `camera_io.py`, `config/{perception,cameras,classes,prompts}.yaml`, `launch/perception{,_bag}.launch.py`, tests)
+- Why:
+  - Parameters are declared typed with no default in code, so values come only from `config/`; a missing value fails at startup (`ParameterUninitializedException`) instead of running on a hidden default.
+  - Contract QoS lives in `contract_qos.py` as fixed values, since `docs/SPEC.md` 7.1 fixes them; they are not tunables.
+  - `rclpy` has no `image_transport`, so `cameras.yaml` has a `transport` per camera and nodes subscribe to `<image_topic>/compressed` directly. The front camera is recorded only as `/camera/color/image_raw/compressed`.
+  - `classes.yaml` and `prompts.yaml` are plain YAML read by path (class names such as `dining table` are not valid ROS parameter names); the launch file passes their paths and the shared `mission.yaml` path.
+  - Reporter `publish_fake_report` (default false) exists only for the P0 HUMAN gate.
+  - `scene_query` stub aborts every goal with `success=false`, `error="not_implemented"`.
+  - No `ament_copyright` test: the licence is still `TODO`, as in the shared packages.
+  - `base_link_height_m` is left out of `perception.yaml` until measured in P2.
+- Tests: see the gate entry below.
+- Open: `vision_msgs` not installed on the dev machine or robot (see gate entry); side camera topics UNVERIFIED; front camera HFOV discrepancy (below).
+
+## 2026-11-12 | P0 | Verified front camera and lidar frames from bag
+- By: Claude Code (agent)
+- Changed: `SPEC_PERCEPTION.md` sections 5 and 13; `config/cameras.yaml`
+- Why: read `/tf_static` and message headers from bag `lite3_20261111_113754`: colour images and `camera_info` use `camera_color_optical_frame`; `/livox/points` (`sensor_msgs/PointCloud2`) uses `livox_frame`; static tree `base_link -> camera_link -> camera_depth_frame -> camera_color_frame -> camera_color_optical_frame` and `base_link -> livox_frame`. Colour stream is 640 x 480 with fx = 460.1, which gives a horizontal FOV of about 70 deg, not the 90 deg team figure. 90 deg is kept in config pending the owner's decision.
+- Tests: bag read with `rosbag2_py`
+- Open: front HFOV (70 vs 90 deg); `docs/SPEC.md` section 6 still lists the lidar frame as TODO(mission_nav)/UNVERIFIED. This is a shared file, so the change is proposed to the owner, not made.
+
+## 2026-11-12 | P0 | AUTO gate tests passed; HUMAN gate pending
+- By: Claude Code (agent)
+- Changed: none (test run)
+- Why: P0 AUTO gate on `perception/p0-skeleton` at `3fd63a6` (code identical to `c13b2a8`). `git fetch origin` failed (no GitHub credentials in the agent shell), so the branch is based on local `main` at `aebd3a4`, the last known `origin/main`. `vision_msgs` is not installed; the tests ran against `ros-humble-vision-msgs` 4.1.1 downloaded with `apt-get download` and extracted into a temporary overlay (no system change). The gate is not passed until it is re-run with the apt package installed.
+- Tests:
+  - G1 AUTO `colcon build --packages-up-to lite3_perception`: exit 0, no warnings in our packages' build logs.
+  - G2 AUTO `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 13 tests, 0 failures, 0 skipped (flake8, pep257, 6 interface field tests, launch test; lint_cmake and xmllint for the interfaces package).
+  - G3 AUTO `test/test_launch.py` (`launch_testing`, ROS domain isolated): five processes running and five nodes in the graph after 10 s; clean exit codes on shutdown. Passed.
+  - G4 AUTO `ros2 interface show` for the three msgs and the action: matches section 4 exactly; also checked field by field in `test/test_interfaces.py`.
+  - G5 HUMAN (fake report in RViz over RI_network): not run. Local check only: with `publish_fake_report:=true`, a late subscriber received the report and both markers on `/reports` and `/reports/markers` (RELIABLE, TRANSIENT_LOCAL).
+- Open: owner to install `ros-humble-vision-msgs` (dev machine and robot) and re-run G1-G4; owner to run G5 (procedure in `PLAN_P0_PERCEPTION.md`); `git fetch` and rebase before merge.
