@@ -49,3 +49,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G4 AUTO `ros2 interface show` for the three msgs and the action: matches section 4 exactly; also checked field by field in `test/test_interfaces.py`.
   - G5 HUMAN (fake report in RViz over RI_network): not run. Local check only: with `publish_fake_report:=true`, a late subscriber received the report and both markers on `/reports` and `/reports/markers` (RELIABLE, TRANSIENT_LOCAL).
 - Open: owner to install `ros-humble-vision-msgs` (dev machine and robot) and re-run G1-G4; owner to run G5 (procedure in `PLAN_P0_PERCEPTION.md`); `git fetch` and rebase before merge.
+
+## 2026-11-12 | P0 | AUTO gate re-run with apt vision_msgs
+- By: Claude Code (agent)
+- Changed: none (test run)
+- Why: Anton ran `rosdep install --from-paths src --ignore-src -y`, which installed `ros-humble-vision-msgs` to `/opt/ros/humble`. G1-G4 were re-run without the temporary overlay, in a clean environment (`env -i`, only `/opt/ros/humble` and the workspace sourced), after deleting `build/` and `install/` for both perception packages. Branch `perception/p0-skeleton` at `9663150`. `git fetch origin` still fails in the agent shell (no GitHub credentials); base is local `main` at `aebd3a4`.
+- Tests:
+  - G1 AUTO `colcon build --packages-up-to lite3_perception`: exit 0, no warnings.
+  - G2 AUTO `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 13 tests, 0 failures, 0 skipped.
+  - G3 AUTO `test/test_launch.py`: all five nodes alive after 10 s, clean exit codes. Passed.
+  - G4 AUTO `ros2 interface show` for the three msgs and the action: fields match the definitions in section 4 (12, 2, 4 and 21 fields); `test/test_interfaces.py` passed.
+- Open: G5 HUMAN not yet run; fetch and rebase onto `origin/main` before merge.
