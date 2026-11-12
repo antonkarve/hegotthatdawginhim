@@ -193,7 +193,7 @@ Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
 
 | Name | Driver | Image topic | Info topic | Optical frame | HFOV | Detector rate |
 |---|---|---|---|---|---|---|
-| front | `orbbec_camera` | `/camera/color/image_raw` | `/camera/color/camera_info` | Orbbec colour optical frame (name UNVERIFIED) | 90 deg | 10 Hz |
+| front | `orbbec_camera` | `/camera/color/image_raw` (recorded as `/compressed` only) | `/camera/color/camera_info` | `camera_color_optical_frame` (verified, bag 2026-11-11) | 90 deg (team figure; `camera_info` at 640 x 480 implies about 70 deg, UNVERIFIED) | 10 Hz |
 | left | TODO(perception): `usb_cam` or `v4l2_camera` | `/left_camera/image_raw` | `/left_camera/camera_info` | `left_camera_optical_frame` | 110 deg | 2-5 Hz |
 | right | as left | `/right_camera/image_raw` | `/right_camera/camera_info` | `right_camera_optical_frame` | 110 deg | 2-5 Hz |
 
@@ -602,7 +602,7 @@ Timing: P0-P2 by the 18 Nov shared milestone; P3-P5 before first integration (21
 
 - Camera mount heights and the floor reference for the height check.
 - Livox field of view and the low close-range blind zone.
-- Orbbec colour optical frame name and aligned-depth option.
+- Orbbec aligned-depth option, and the colour stream's true horizontal FOV (frame name verified 2026-11-12).
 - Side camera models, drivers, resolution, exposure control.
 - `/imu/data` message type and rate; `fast_lio` registered-cloud topic.
 - Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.
