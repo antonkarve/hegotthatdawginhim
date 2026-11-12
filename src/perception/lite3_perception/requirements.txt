@@ -1,0 +1,2 @@
+# Pinned pip dependencies for lite3_perception.
+# P0 stubs need none; the detector model runtime is added in P1.

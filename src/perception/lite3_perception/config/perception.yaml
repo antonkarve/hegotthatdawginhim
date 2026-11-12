@@ -1,0 +1,73 @@
+# Node parameters for lite3_perception (SPEC_PERCEPTION.md sections 6-9).
+# Values are starting points to tune. Paths to classes.yaml, prompts.yaml and
+# the shared mission.yaml are set by the launch file.
+
+detector:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections   # + /<camera>
+    debug_image_topic_prefix: /perception/debug       # + /<camera>/image
+    mission_state_topic: /mission/state
+    model_path: ""                                    # set in P1; weights are not in git
+    device: CPU
+    imgsz: 416
+    score_threshold: 0.35
+    side_rate_reduced_hz: 1.0
+    publish_debug_image: false
+    class_map: yolo11n_coco                           # key in classes.yaml
+
+lidar_fusion:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections
+    located_topic: /perception/located
+    rejected_topic: /perception/debug/rejected
+    cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
+    cloud_accumulation_s: 0.3
+    box_shrink: 0.1
+    cluster_tolerance_m: 0.1
+    min_cluster_points: 5
+    survivor_max_top_height_m: 0.6
+    floor_reference_frame: base_link
+    # base_link_height_m: measured in P2 (UNVERIFIED)
+
+qr_reader:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections
+    qr_topic: /perception/qr
+    crop_margin: 0.2
+    min_box_px: 40
+
+scene_query:
+  ros__parameters:
+    action_name: /perception/scene_query
+    server_url: http://192.168.10.141:8000
+    group_id: ""                                      # TODO(perception): from the lab handout
+    timeout_s: 8.0
+    retries: 1
+    health_period_s: 10.0
+
+reporter:
+  ros__parameters:
+    located_topic: /perception/located
+    qr_topic: /perception/qr
+    mission_state_topic: /mission/state
+    reports_topic: /reports
+    markers_topic: /reports/markers
+    hints_topic: /perception/hints
+    attention_topic: /perception/attention
+    scene_query_action: /perception/scene_query
+    map_frame: map
+    # Fake report for the P0 HUMAN gate only; never enable in a run.
+    publish_fake_report: false
+    fake_report_position: [1.0, 0.0, 0.3]
+    fake_report_label: fake_survivor
+    fake_report_confidence: 1.0
+    marker_scale_m: 0.3
+    marker_text_height_m: 0.15
+    marker_text_offset_m: 0.3
+    # RGBA per Report kind
+    marker_colour_unknown: [0.5, 0.5, 0.5, 1.0]
+    marker_colour_room: [0.0, 0.4, 1.0, 1.0]
+    marker_colour_survivor: [1.0, 0.0, 0.0, 1.0]
+    marker_colour_qr: [1.0, 1.0, 1.0, 1.0]
+    marker_colour_hazard: [1.0, 0.6, 0.0, 1.0]
+    marker_colour_object: [0.0, 0.8, 0.2, 1.0]

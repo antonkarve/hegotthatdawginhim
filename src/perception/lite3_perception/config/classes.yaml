@@ -1,0 +1,18 @@
+# Model class name -> our class (SPEC_PERCEPTION.md section 7).
+# Model classes not listed are dropped by the detector.
+
+our_classes: [survivor, qr_code, toy_furniture, curtain, stairs, uneven_terrain]
+
+class_maps:
+  yolo11n_coco:
+    person: survivor
+    bed: toy_furniture
+    couch: toy_furniture
+    chair: toy_furniture
+    dining table: toy_furniture
+    tv: toy_furniture
+    toilet: toy_furniture
+    sink: toy_furniture
+    refrigerator: toy_furniture
+    oven: toy_furniture
+    microwave: toy_furniture
