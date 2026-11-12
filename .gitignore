@@ -19,3 +19,6 @@ src/perception/lite3_perception/models/*
 
 # Local agent settings
 .claude/settings.local.json
+
+# VSCode setting files
+.vscode/
