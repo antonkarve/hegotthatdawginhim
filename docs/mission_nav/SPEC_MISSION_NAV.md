@@ -4,76 +4,514 @@ Owner: Luke. Scope: everything under `src/mission_nav/` and `docs/mission_nav/`.
 
 Read `docs/SPEC.md` first. It holds the challenge summary, constraints, frames and the interface contract with perception (its section 7). This file never redefines that contract; where they disagree, `docs/SPEC.md` wins.
 
-Markers: `TODO(mission_nav)` is an open item in this section. `UNVERIFIED` is a fact not yet checked on hardware or in official documentation.
+Markers: `TODO(mission_nav)` is an open item in this section. `TODO(both)` is a joint decision with perception. `UNVERIFIED` is a fact not yet checked on hardware or in official documentation; check it before building on it, and update this file when it is checked.
+
+Status: draft of 2026-11-14, written from the owner's design notes (decisions D1-D7) and the owner's answers to open items O1-O6. The design notes and the SPEC change proposals were folded into this file and then removed from the tree; they remain in git history (proposals: commit `1feca04`; design notes: commit `c11de45`).
+
+This file assumes SPEC change proposals 1-9 (agreed by Anton, unchanged, on 2026-11-14) are in `docs/SPEC.md` and `lite3_interfaces`. Until the shared-only commit that applies them is merged, take their exact text from `docs/mission_nav/proposals/` at commit `1feca04`. Summary: (1) `MissionState` PAUSED=7 and MANUAL=8; (2) lidar model and field of view; (3) ToF sensor row; (4) motion command path and stair gait assumption; (5) `tof_link` frame row; (6) mission_nav finds rooms from its own map; (7) stairs-hints rule; (8) confirmation of `AttentionRequest`, `MissionState` and the SPEC 7.3 rows; (9) open question on finding the Drone Launch Area.
+
+Owner context for agents: the owner is new to robotics programming and implements through coding agents. Prefer existing ROS 2 Humble packages and plain Python over custom or C++ work, and explain choices in plain terms.
 
 ---
 
 ## 1. Responsibilities
 
-TODO(mission_nav)
+In scope:
 
-In scope and out of scope for this section.
+- Localisation and mapping (SLAM) on a 2D map built from a lidar height slice; publishing `map` -> `odom` TF.
+- Odometry source for `odom` (choice in section 9, decided at the P1 gate).
+- Exploration: choosing where to go next, entering and covering every room.
+- Path planning and motion with Nav2.
+- The single path from velocity sources to the robot: `twist_mux` and the locomotion manager, which is the only node that commands the Lite 3.
+- Behaviours for stairs, curtains and uneven terrain.
+- The ToF sensor: ESP32 firmware, driver node and its frame in the shared URDF (mount data).
+- Acting on perception's hints and attention requests, or declining them.
+- Publishing `/mission/state` (`docs/SPEC.md` section 7).
+- Safety: software stop (pause lock), command watchdog, speed limits.
+- Non-camera mounts in the shared URDF (`docs/SPEC.md` section 6), and recording the robot's existing TF tree.
+- Ending the mission: reaching the Drone Launch Area. How it is found and who launches the drone: TODO(both) (`docs/SPEC.md` section 10).
+
+Out of scope (perception): object detection, locating detections, VLM queries, QR codes, room types, all reports on `/reports`, camera calibration and camera mounts.
 
 ---
 
 ## 2. Design overview
 
-TODO(mission_nav)
+### 2.1 Data flow
 
-Node-level data flow from sensors and perception topics to motion commands.
+```
+ /livox/points ──> height slice ──> /mission_nav/scan ──> SLAM ──> /map, map->odom TF
+ (pointcloud_to_laserscan)                                  ^
+ odometry (leg odom and/or fast_lio, section 9) ──> odom ───┘
+
+ /map ──> mission control ──(goals)──> Nav2 ──> /cmd_vel/nav ─────────┐
+           │  ^      ^                                                 │
+           │  │      └── /perception/hints, /perception/attention      v
+           │  │                                                    twist_mux ──> /cmd_vel/mux ──> locomotion manager ──> Lite 3
+           │  └── stairs registry, rooms                               ^   ^                         (only commander, C1)
+           │                                                           │   │
+           └──(start/abort)──> behaviours (stairs, curtain) ── /cmd_vel/behaviour
+                                    ^                                  │
+           /mission_nav/tof ────────┘          teleop (O1, TODO) ── /cmd_vel/teleop
+                                               pause lock ──────── /mission_nav/pause (Bool)
+
+ mission control ──> /mission/state (contract)
+```
+
+Topic names under `/mission_nav/` and `/cmd_vel/` are this section's choices, set in config. Robot-side topic names and types are from `docs/SPEC.md` section 3 and are UNVERIFIED.
+
+### 2.2 Decisions
+
+| # | Decision | Reason | Rejected |
+|---|---|---|---|
+| D1 | **2D map from a lidar height slice.** The 3D cloud is cut to a band between `min_height` and `max_height` and converted to a laser scan (`pointcloud_to_laserscan`) for SLAM and Nav2 | Arena is a grid of rooms with walls about 0.5 m tall; 2D costs far less CPU and RAM on the shared 6 GB VM | Global 2.5D / elevation map (too heavy; stairs handled locally, D3) |
+| D2 | **One velocity switch, one commander.** Nav2, behaviours and teleop each publish on their own topic; `twist_mux` passes one by priority; a Bool lock pauses all. The locomotion manager after the mux is the only node commanding the robot | Behaviours stay plain Python; `twist_mux` is YAML only; teleop fits without breaking C1 | Stairs and curtain behaviours as Nav2 behaviour-tree plugins (C++, against the Python rule) |
+| D3 | **Stairs crossed by a scripted behaviour**, not Nav2. Confirmed stairs become a Nav2 keepout zone | Nav2 cannot plan on a 2D map across steps; a script with the built-in stair gait is simpler | |
+| D4 | **ToF sensor (VL53L7CX) via ESP32 over USB serial** for the near floor | The lidar (Livox Mid-360 per the team architecture deck, UNVERIFIED on the robot; published field of view 360 degrees horizontal, -7 to +52 degrees vertical) sees only 7 degrees below horizontal, so low objects close to the robot get few or no points. The ToF and front depth camera cover that gap | micro-ROS on the ESP32 (deferred, section 9) |
+| D5 | **Rooms found from mission_nav's own map** (agreed SPEC 7.3 room-coverage row) | Grid layout makes splitting practical; no new message between sections | Perception sending room boundaries |
+| D6 | **Mission state**: internal sub-states are reported as the contract state the robot was already in | Perception only adapts to the contract states | |
+
+D1 assumptions (UNVERIFIED): the tops of the walls are always in view of the lidar; the floor after the stairs is at the same level as the start, so a start-referenced height band stays valid except during the stair crossing, when mapping is paused. Nav2 costmap point-cloud sources have equivalent height limits if the costmaps use the cloud directly.
+
+### 2.3 Control rules
+
+- **C1:** only the locomotion manager commands the Lite 3.
+- **C2:** exactly one velocity source is active at a time, chosen by `twist_mux`.
+- **C3:** mission control influences locomotion only through gait requests and by choosing which behaviour runs.
+- **C4:** gait switches happen only from a stop.
+- **C5:** speed limits and the terrain check apply to every command.
+
+### 2.4 Stopping and teleoperation (O1)
+
+- **Software stop:** the `twist_mux` pause lock (`/mission_nav/pause`, `std_msgs/Bool`). While locked, no source reaches the robot; mission control reports PAUSED. Used before the start signal, for the marshal stop (rules 11-12) and on safety stops.
+- **Hardware backup and teleoperation:** the Lite 3 vendor remote. How it takes over from ROS commands, and whether the onboard software can detect the takeover: UNVERIFIED (section 8).
+- Whether teleoperation also passes through ROS (as `/cmd_vel/teleop` at the highest mux priority): TODO(mission_nav), after the vendor-remote check.
+- How mission control detects manual control to publish MANUAL: TODO(mission_nav), depends on the two items above.
+
+### 2.5 Mission control state machine
+
+Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPROACHING, ON_STAIRS, ON_TERRAIN, PUSHING_CURTAIN, FINISHING, PAUSED, MANUAL.
+
+| State | Entered when | Active velocity source |
+|---|---|---|
+| PAUSED | Start-up (waiting for the start signal), pause lock set, safety stop | none (lock) |
+| EXPLORING | Start signal; any behaviour finished | Nav2 |
+| APPROACHING | An attention request is accepted and its detour starts | Nav2 |
+| ON_STAIRS | Stairs behaviour starts at the line-up pose | behaviour |
+| ON_TERRAIN | Robot enters a confirmed uneven-terrain cell | Nav2 at reduced speed |
+| PUSHING_CURTAIN | Curtain behaviour starts | behaviour |
+| FINISHING | Exploration complete and the Drone Launch Area is the goal (TODO(both)) | Nav2 |
+| MANUAL | Manual control detected (section 2.4, TODO) | teleop |
+
+- Published on every state change (SPEC 7.3), with transient-local QoS per SPEC 7.1.
+- Start signal source: TODO(mission_nav) (e.g. a service call or a topic from the laptop).
+
+### 2.6 Exploration and rooms (O4: open)
+
+- Method: TODO(mission_nav). Two candidates:
+  1. A custom Python frontier node that finds frontiers on the 2D map, combines them with the room list and sends Nav2 goals; also handles "stairs as a door" and attention detours.
+  2. An existing frontier package (e.g. `explore_lite` from m-explore-ros2; Humble support UNVERIFIED) plus a separate Python node for room coverage and detours.
+- Either way: rooms are found by splitting the 2D map along the grid of walls (D5); each room is entered and the robot turns on the spot so the cameras cover it (SPEC 7.3). Splitting method: TODO(mission_nav).
+- Stairs as a door (D3): when the remaining frontiers lie beyond confirmed stairs, mission control starts the crossing.
+- End of exploration and the Drone Launch Area: TODO(both) (SPEC section 10, proposal 9). Options: (a) perception recognises the area and sends a new hint kind (a later contract change); (b) the organisers give its location and it goes in `mission.yaml`; (c) mission_nav detects it itself. Waiting on organiser detail. Exploration has no defined end until this is chosen; the completion bonus (up to +20) and the drone points (20, TBC) depend on it.
+- Who launches the drone and how it is triggered: TODO(both). It decides what FINISHING does, so it should be settled before first integration on 21 Nov.
+
+### 2.7 Stairs (D3)
+
+- Geometry (team observation): three steps up, a narrow platform, three steps down. Dimensions UNVERIFIED.
+- Detection: perception's `KIND_STAIRS` hint (position near the bottom step where possible) is stored as a candidate whatever its age, since stairs do not move; mission_nav approaches and confirms with the ToF and front depth camera before acting (SPEC 7.3 stairs-hints row). The 2D map alone cannot identify stairs: depending on the height band they appear as a wall or as free floor.
+- Stairs registry: stores confirmed stairs (position, crossing direction, line-up pose); publishes RViz markers and the keepout mask (`nav_msgs/OccupancyGrid` plus `nav2_msgs/CostmapFilterInfo`), so Nav2 never plans across them. Nav2 is inactive during the crossing, so the zone never needs disabling.
+- Crossing behaviour:
+  1. Nav2 drives to the line-up pose.
+  2. Square up using left versus right ToF columns; confirm the stepped profile.
+  3. Stop; request the stair gait (C4); pause SLAM mapping (slam_toolbox `pause_new_measurements` service if slam_toolbox is chosen; service name UNVERIFIED).
+  4. Walk forward slowly, holding heading from the IMU.
+  5. Exit when the ToF shows level floor for `exit_level_frames` frames and pitch is under `exit_max_pitch_rad`: stop, request the normal gait, resume SLAM, hand back to Nav2.
+  6. Abort on heading error over `max_heading_error_rad`, timeout `crossing_timeout_s` or pitch over `abort_max_pitch_rad`: stop, set PAUSED, log the reason.
+- Assumption (UNVERIFIED): the Lite 3 has a built-in stair gait selectable by command and climbs unaided.
+- Main risk: the platform may be shorter than the robot body; sideways drift could take the robot off the edge.
+
+### 2.8 Curtains (O3)
+
+- Trigger: a curtain hint under about 1 s old (SPEC 7.3) plus mission_nav's own check with lidar and ToF.
+- Behaviour: line up facing the curtain, push straight through at `push_speed_mps`, stop once past (`clear_distance_m` beyond the hint position), hand back to Nav2. State PUSHING_CURTAIN.
+- The curtain stays in the SLAM map (perception rejected removing curtain points). How Nav2 plans a route through the curtain gap: TODO(mission_nav) (e.g. mission control sends the goal beyond the curtain only to the behaviour, not to Nav2).
+- Curtain material, stiffness and lidar visibility: UNVERIFIED.
+
+### 2.9 Uneven terrain (O2)
+
+- Nav2 crosses at a reduced speed limit (`terrain_max_speed_mps`, applied by the locomotion manager) while the state is ON_TERRAIN. Terrain hints from perception, confirmed by the ToF, switch the limit.
+- Gait for terrain: TODO(mission_nav). Cell type and geometry: UNVERIFIED.
+- No detours on terrain (SPEC 7.3).
+
+### 2.10 Attention requests
+
+- Accept or decline by priority (APPROACH above SECOND_VIEW), expiry, the detour budget (about 20 s each, about a quarter of the run in total) and state (never on stairs or terrain) (SPEC 7.3).
+- Accepted: state APPROACHING, Nav2 goal near `target` facing it; return to exploration when reached, expired or cancelled.
+- How perception learns the outcome: not in the contract today; TODO(both) if needed.
 
 ---
 
 ## 3. Packages and code layout
 
-TODO(mission_nav)
+```
+src/mission_nav/
+  CLAUDE.md
+  lite3_mission/                    ament_python
+    package.xml  setup.py  setup.cfg  resource/
+    lite3_mission/
+      nodes/                        thin ROS 2 wrappers, one file per node
+        mission_control_node.py     state machine, /mission/state, attention handling
+        exploration_node.py         frontiers and room coverage (O4)
+        stairs_registry_node.py     confirmed stairs, markers, keepout mask
+      core/                         ROS-free logic, unit-tested with pytest
+        state_machine.py
+        frontiers.py
+        rooms.py                    map splitting along the wall grid
+        attention.py                accept/decline rules, detour budget
+        keepout.py                  keepout mask generation
+    config/
+      mission_nav.yaml              node parameters
+      slam.yaml                     SLAM parameters (section 9 choice)
+      nav2.yaml                     Nav2 parameters incl. keepout filter
+      slice.yaml                    pointcloud_to_laserscan parameters
+    launch/
+      mission_nav.launch.py         all mission_nav nodes
+      mission_nav_bag.launch.py     same, with use_sim_time for bag replay
+    test/
+  lite3_locomotion/                 ament_python
+    lite3_locomotion/
+      nodes/
+        locomotion_manager_node.py  limits, watchdog, terrain check, gait, robot interface
+        stairs_behaviour_node.py
+        curtain_behaviour_node.py
+      core/
+        limits.py                   clamping and watchdog logic
+        stairs.py                   line-up, exit and abort checks from ToF/IMU
+        curtain.py
+    config/
+      locomotion.yaml
+      twist_mux.yaml                sources, priorities, timeouts, lock
+    launch/
+    test/
+  lite3_tof/                        ament_python
+    lite3_tof/
+      nodes/tof_node.py             serial reader, publishes 8x8 distances
+      core/serial_protocol.py       frame parsing
+    config/tof.yaml
+    test/
+  lite3_mission_nav_interfaces/     ament_cmake; section-internal types (section 4)
+  firmware/
+    esp32_tof/                      Arduino sketch for the ESP32 (not a ROS package; COLCON_IGNORE)
+```
 
-Packages under `src/mission_nav/`, their directory layout, and local code rules.
+Rules:
+
+- **Logic goes in `core/`, not in nodes.** `core/` imports nothing from `rclpy` or ROS message packages and is tested with plain `pytest`. Nodes convert messages to plain Python types, call `core/`, and convert back.
+- **Prefer existing ROS 2 Humble packages** (`twist_mux`, `pointcloud_to_laserscan`, `slam_toolbox`, Nav2) configured by YAML over custom code.
+- **Every number is a parameter** in `config/`. Defaults are starting values to tune.
+- **Safety first in locomotion code:** every path that can fail ends in a zero-velocity command.
+
+Shared-file follow-ups (to propose, not to edit): the `TODO(mission_nav): packages` line in `docs/SPEC.md` section 4 and the mission_nav conventions in `AGENTS.md` section 9.
 
 ---
 
 ## 4. Internal interfaces
 
-TODO(mission_nav)
+These live in `lite3_mission_nav_interfaces` or use standard types, and may change without involving perception. Log changes in `docs/mission_nav/HISTORY_MISSION_NAV.md`. Field lists are drafts: TODO(mission_nav), finalised in the phase that first uses them.
 
-Topics, messages and actions used only inside this section.
+| Topic / action / service | Type | From | To |
+|---|---|---|---|
+| `/mission_nav/scan` | `sensor_msgs/LaserScan` | height slice | SLAM, Nav2 costmaps |
+| `/cmd_vel/nav` | `geometry_msgs/Twist` | Nav2 | twist_mux |
+| `/cmd_vel/behaviour` | `geometry_msgs/Twist` | stairs and curtain behaviours | twist_mux |
+| `/cmd_vel/teleop` | `geometry_msgs/Twist` | teleop, if through ROS (section 2.4) | twist_mux |
+| `/cmd_vel/mux` | `geometry_msgs/Twist` | twist_mux | locomotion manager |
+| `/mission_nav/pause` | `std_msgs/Bool` | mission control, operator | twist_mux lock |
+| `/mission_nav/tof` | `sensor_msgs/Image`, 8 x 8, `32FC1`, metres, frame `tof_link` | tof_node | behaviours, locomotion manager |
+| `/mission_nav/stairs/markers` | `visualization_msgs/MarkerArray` | stairs registry | RViz |
+| `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info` | `nav_msgs/OccupancyGrid`, `nav2_msgs/CostmapFilterInfo` | stairs registry | Nav2 keepout filter |
+| `/mission_nav/cross_stairs` | `CrossStairs.action` | mission control (client) | stairs behaviour |
+| `/mission_nav/push_curtain` | `PushCurtain.action` | mission control (client) | curtain behaviour |
+| `/mission_nav/set_gait` | `SetGait.srv` | mission control, behaviours | locomotion manager |
+
+Draft types:
+
+```
+# CrossStairs.action
+geometry_msgs/PoseStamped lineup_pose   # map
+float32 crossing_heading                # rad, map
+---
+bool success
+string error                            # empty on success; abort reason otherwise
+---
+string stage                            # lineup | climbing | platform | descending | exiting
+```
+
+```
+# PushCurtain.action
+geometry_msgs/PoseStamped start_pose    # map, facing the curtain
+float32 push_distance_m
+---
+bool success
+string error
+---
+float32 distance_pushed_m
+```
+
+```
+# SetGait.srv
+uint8 GAIT_NORMAL=0
+uint8 GAIT_STAIRS=1
+uint8 GAIT_TERRAIN=2                    # TODO(mission_nav): exists only if the robot offers one
+uint8 gait
+---
+bool success
+string error                            # e.g. "not_stopped" (C4)
+```
+
+Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz and `rqt_image_view`.
 
 ---
 
 ## 5. Node specifications
 
-TODO(mission_nav)
+### 5.1 mission_control
 
-Per node: inputs, outputs, parameters and behaviour.
+- **Purpose:** the decision-maker of the section; runs the state machine (2.5).
+- **Subscribes:** `/perception/hints`, `/perception/attention`, `/reports` (optional, for logging), `/map`, TF.
+- **Publishes:** `/mission/state` (contract QoS), `/mission_nav/pause`.
+- **Clients:** Nav2 `NavigateToPose` action, `/mission_nav/cross_stairs`, `/mission_nav/push_curtain`, `/mission_nav/set_gait`.
+- **Behaviour:** starts PAUSED with the lock set; on the start signal (TODO) releases the lock and explores. Handles attention requests per 2.10, stairs per 2.7, curtains per 2.8, terrain per 2.9. Internal sub-states (recovering, waiting for Nav2) are reported as the current contract state (D6).
+- **Parameters:** `detour_max_s` (20), `detour_budget_fraction` (0.25), `expected_run_s` (TODO), `curtain_hint_max_age_s` (1.0), `hint_confirm_*` thresholds, topic names.
+
+### 5.2 exploration (O4: method open)
+
+- **Purpose:** choose the next goal: frontiers, room entry and turn on the spot, stairs as a door.
+- **Subscribes:** `/map`, stairs registry output.
+- **Interface to mission control:** TODO(mission_nav), depends on O4.
+- **Parameters:** `min_frontier_size_m`, `room_turn_rad` (2 pi), `goal_timeout_s`, wall-grid splitting parameters (TODO).
+
+### 5.3 stairs_registry
+
+- **Purpose:** store confirmed stairs; publish markers and the keepout mask.
+- **Inputs:** confirmed stairs from mission control (service or topic, TODO(mission_nav)).
+- **Publishes:** `/mission_nav/stairs/markers`, `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info`.
+- **Parameters:** `keepout_margin_m` (0.2), `lineup_distance_m` (0.5).
+
+### 5.4 height slice (`pointcloud_to_laserscan`, existing package)
+
+- **Subscribes:** the Livox cloud (`/livox/points`, type and frame UNVERIFIED).
+- **Publishes:** `/mission_nav/scan`.
+- **Parameters:** `min_height`, `max_height`, `target_frame`, `range_min`, `range_max`. Heights are meant to be relative to the robot's start height (D1); which frame gives that (a gravity-aligned frame at the start pose, or `base_link` plus an offset): TODO(mission_nav), verified in P1.
+
+### 5.5 SLAM and odometry
+
+- Choice between the section 9 candidates at the P1 gate. Must pause mapping during stairs crossings.
+
+### 5.6 Nav2
+
+- Standard Nav2 stack, configured in `nav2.yaml`: costmaps from `/mission_nav/scan` (and optionally the depth camera), keepout filter on the global costmap, velocity output remapped to `/cmd_vel/nav`.
+- Controller and planner plugin choice: TODO(mission_nav), in P3.
+
+### 5.7 twist_mux (existing package)
+
+- Inputs: `/cmd_vel/teleop` (priority 100, if used), `/cmd_vel/behaviour` (50), `/cmd_vel/nav` (10); timeout 0.5 s each (starting values).
+- Lock: `/mission_nav/pause`, priority above all inputs.
+- Output: `/cmd_vel/mux`.
+
+### 5.8 locomotion_manager
+
+- **Purpose:** the only node commanding the Lite 3 (C1).
+- **Subscribes:** `/cmd_vel/mux`, `/mission_nav/tof`, `/imu/data`, `/mission/state`.
+- **Serves:** `/mission_nav/set_gait`.
+- **Behaviour:** clamps velocity to `max_linear_mps`, `max_angular_rps` (and `terrain_max_speed_mps` in ON_TERRAIN); sends zero if no command for `watchdog_timeout_s` (0.3); stops on a ToF drop-off or obstacle under `tof_stop_distance_m` unless a behaviour has disabled that check (stairs); accepts gait switches only when stopped (C4).
+- **Robot interface:** the DEEP Robotics Lite 3 ROS bridge over UDP (UNVERIFIED); message types, topics and the gait command: TODO(mission_nav) after the hardware check (section 8).
+- **Safety:** agents never run this node against the real robot; motion tests are HUMAN tests run by the owner (`AGENTS.md` section 5).
+
+### 5.9 stairs_behaviour
+
+- **Serves:** `/mission_nav/cross_stairs`. **Publishes:** `/cmd_vel/behaviour`. **Uses:** ToF, IMU, `set_gait`, SLAM pause service.
+- **Behaviour:** section 2.7, steps 2-6.
+- **Parameters:** `climb_speed_mps` (0.1), `max_heading_error_rad`, `crossing_timeout_s` (30), `exit_level_frames` (5), `exit_max_pitch_rad`, `abort_max_pitch_rad`, ToF column indices for line-up.
+
+### 5.10 curtain_behaviour
+
+- **Serves:** `/mission_nav/push_curtain`. **Publishes:** `/cmd_vel/behaviour`.
+- **Behaviour:** section 2.8.
+- **Parameters:** `push_speed_mps` (0.15), `clear_distance_m` (0.5), `push_timeout_s` (15).
+
+### 5.11 tof_node
+
+- **Purpose:** read the ESP32 serial stream and publish 8 x 8 distances.
+- **Publishes:** `/mission_nav/tof` at the sensor rate.
+- **Behaviour:** parse frames (`core/serial_protocol.py`), drop corrupt frames, reconnect on serial loss, mark invalid zones as NaN.
+- **Parameters:** `port`, `baud`, `frame_id` (`tof_link`), `reconnect_period_s` (1).
+- **Firmware:** `firmware/esp32_tof/` reads the VL53L7CX over I2C (stm32duino or Adafruit library) and writes framed distances to USB serial. Frame format: TODO(mission_nav), defined in P4.
+- **Sensor (ST and Pololu product pages):** ST VL53L7CX, 4 x 4 or 8 x 8 zones, 60 x 60 degree field of view (90 degrees diagonal), range up to 3.5 m, up to 60 Hz, I2C (address 0x52). Processing cost is negligible (64 values per frame).
+- **Mount:** front of the robot, angled about 30-45 degrees forward of straight down (tunable) for look-ahead. Exact mount TODO(mission_nav), measured in P4 for the URDF.
+- **Uses:** stair line-up and confirmation, stair exit detection, drop-off and low-obstacle detection, curtain check.
+- **Existing package to evaluate first:** `tof_imager_ros` supports VL53L5CX/VL53L7CX; its hardware assumptions are UNVERIFIED. Use it if it fits the ESP32 serial setup; otherwise the custom node above.
+- **Frame:** `tof_link` (name to be confirmed), added to the shared URDF in `lite3_bringup` with the mount supplied by mission_nav (SPEC 6, proposal 5). No URDF/xacro exists in `lite3_bringup` yet; adding it is a shared-file change.
 
 ---
 
 ## 6. Configuration
 
-TODO(mission_nav)
-
-Config files and what each contains.
+| File | Contents |
+|---|---|
+| `lite3_mission/config/mission_nav.yaml` | mission control, exploration, stairs registry parameters |
+| `lite3_mission/config/slice.yaml` | `pointcloud_to_laserscan` parameters |
+| `lite3_mission/config/slam.yaml` | SLAM parameters (section 9 choice) |
+| `lite3_mission/config/nav2.yaml` | Nav2 parameters, including the keepout filter |
+| `lite3_locomotion/config/locomotion.yaml` | locomotion manager, stairs and curtain behaviour parameters |
+| `lite3_locomotion/config/twist_mux.yaml` | velocity sources, priorities, timeouts, lock |
+| `lite3_tof/config/tof.yaml` | serial port, baud, frame id |
+| `lite3_bringup/config/mission.yaml` | Shared; tasks, room types, hazard symbols (`docs/SPEC.md` 7.4); read by file path, not as ROS parameters |
 
 ---
 
 ## 7. Phases and gates
 
-TODO(mission_nav)
+Test types follow `AGENTS.md` section 4: **AUTO** runs in a terminal with a pass/fail result; **HUMAN** needs the owner, the robot or a visual judgement. Numeric criteria marked "(target)" are starting values the owner may revise after measurement. Bag-replay AUTO tests skip with a clear message if the bag is missing; a skipped test does not pass a gate. Every test that moves the real robot is HUMAN.
 
-Each phase lists its gate tests, each tagged AUTO or HUMAN as in `AGENTS.md` section 4.
+**Owner override (2026-11-14):** the ToF hardware and firmware part of P4 may start in parallel with P1-P3. All other phases start only after the previous gate passes and the phase is merged.
+
+### Bags (store outside git)
+
+| Bag | Contents |
+|---|---|
+| `lab_walk` | Lidar, IMU, leg odometry, TF while walking the robot through a lab mock arena |
+| `stairs_walk` | Same, plus ToF, while approaching and crossing the stairs |
+
+### P0. Skeleton (14-15 Nov; overdue)
+
+All four packages build; stub mission control publishes `/mission/state` and subscribes to hints and attention requests; launch files and config files exist.
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `colcon build --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces` | Exit code 0, no warnings from our packages |
+| AUTO | `colcon test` for the four packages | All tests pass (lint included) |
+| AUTO | `launch_testing`: start `mission_nav.launch.py` | All stub nodes alive after 10 s |
+| AUTO | `ros2 topic info -v` on `/mission/state`, `/perception/hints`, `/perception/attention` | Publisher / subscribers present with QoS per `docs/SPEC.md` 7.1 |
+| AUTO | `ros2 interface show` for each internal type | Fields match section 4 |
+
+### P1. SLAM and height slice (16-17 Nov)
+
+Height slice, SLAM and odometry choice (section 9), compute budget.
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | Bag replay of `lab_walk` | `/map` published; `map` -> `odom` -> `base_link` TF available for > 95% of the replay (target) |
+| HUMAN | Map from `lab_walk` viewed in RViz | Walls continuous, no doubled walls; owner judges usable |
+| HUMAN | On the NUC with perception running | Mission_nav CPU and RAM recorded; total RAM under 6 GB with margin (target: mission_nav < 1.5 GB) |
+| HUMAN | Odometry choice | Candidate chosen and logged in history with measurements |
+
+### P2. Locomotion manager, twist_mux and safety (17-18 Nov)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `pytest` for clamping, watchdog and C4 gait rule in `core/` | All pass |
+| AUTO | `launch_testing` with fake velocity sources | Priority order respected; lock blocks all sources; zero command within `watchdog_timeout_s` of input loss |
+| HUMAN | Robot lifted (legs off the ground) | Commands reach the robot; pause lock stops it; watchdog stops it when the source is killed; vendor remote takes over (records how, for O1) |
+| HUMAN | Robot on the floor, owner present | Slow forward, turn, stop on lock; record latency |
+
+### P3. Nav2, exploration and room coverage (18-20 Nov)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `pytest` for frontiers, room splitting and attention rules on synthetic maps | All pass |
+| AUTO | `launch_testing` with scripted hints and attention requests | Accept/decline per SPEC 7.3; state changes published |
+| HUMAN | Lab mock arena, at least two runs | Explores to completion without manual help; enters and turns in every room; zero major collisions |
+
+### P4. ToF and stairs (ToF part from 15 Nov; stairs 19-22 Nov)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `pytest` for serial frame parsing, line-up, exit and abort checks | All pass |
+| AUTO | tof_node against a fake serial port (pty) | Publishes 8 x 8 `32FC1` at the configured rate; recovers after disconnect |
+| HUMAN | ToF on the robot, objects at known distances | Distance error < 5 cm at 0.2-1.5 m (target); mount angle recorded for the URDF |
+| HUMAN | ToF versus Orbbec depth, on and off | No visible depth degradation, or recorded |
+| HUMAN | Stair gait selection, robot lifted then on a single step | Gait switch works from a stop; records the command |
+| HUMAN | Full stairs crossing, at least three attempts, spotter present | Three consecutive successful crossings; aborts stop safely |
+
+### P5. Curtains and terrain (22-23 Nov)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `pytest` for curtain trigger rules and terrain speed limit | All pass |
+| HUMAN | Curtain mock-up | Pushes through in at least 3 of 3 attempts without leaving the line |
+| HUMAN | Terrain mock-up | Crosses at reduced speed without falling, 3 of 3 attempts |
+
+### P6. Attention requests and finishing (21-23 Nov; with perception P6 integration)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | Mission_nav plus perception launched together on bags | Contract topics connected (`ros2 topic info -v`); state changes received by perception |
+| HUMAN | Lab run on the real robot with perception | Requests accepted or declined per SPEC 7.3; detours within budget; robot reaches the finish area (method TODO(both)) |
+
+### P7. Arena tuning (23-26 Nov)
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| HUMAN | Mock missions in the practice arena, at least three runs | Completes autonomously in the last two runs; zero major collisions; bags recorded |
+| HUMAN | Parameters updated | Final values committed and logged in `HISTORY_MISSION_NAV.md` |
 
 ---
 
 ## 8. Hardware checks outstanding
 
-TODO(mission_nav)
+- Motion command interface: DEEP Robotics Lite 3 ROS bridge over UDP (architecture deck): topics, message types, rate.
+- Built-in stair gait: existence, how to select it, gait-switch commands; any terrain gait.
+- Vendor remote: how it takes over from ROS commands and whether the takeover is visible to software (O1).
+- Existing robot TF tree (`ros2 run tf2_tools view_frames`), required by `docs/SPEC.md` section 6.
+- Message types and frames of `/leg_odom`, `/leg_odom2`, `/imu/data`, `/livox/points`.
+- Lidar model (Mid-360 per the deck) and mounting height.
+- Stairs: step height, step depth, platform depth, width, side rails; robot body length versus platform depth.
+- Curtains: material, stiffness, whether the lidar sees them.
+- Uneven-terrain cells: type and geometry.
+- NUC: usable I2C (assumed none), free USB port for the ESP32.
+- ToF versus Orbbec depth interference (compare the depth image with the ToF on and off).
+- ToF and bracket do not block the front camera's view.
+- slam_toolbox pause service name on Humble, if slam_toolbox is chosen.
 
-Facts to check on the robot before relying on them.
+### Waiting on others
+
+| Item | Waiting on |
+|---|---|
+| How mission_nav learns the Drone Launch Area location (SPEC 10) | Organisers, then both owners |
+| Drone launch owner and trigger | Both owners |
+| `ROS_DOMAIN_ID` | Both owners |
+| Attempt length, restarts, allowed intervention (booklet p. 9, TBC) | Organisers |
 
 ---
 
-## 9. Rejected or deferred designs
+## 9. Rejected, deferred or undecided designs
 
-TODO(mission_nav)
+Do not reintroduce rejected designs without a reason recorded in `docs/mission_nav/HISTORY_MISSION_NAV.md`.
 
-Designs considered and not used, with the reason.
+| Design | Status | Reason |
+|---|---|---|
+| Global 2.5D / elevation map | Rejected | Too heavy for the shared 6 GB VM; stairs handled locally (D3) |
+| Stairs and curtain behaviours as Nav2 behaviour-tree plugins | Rejected | C++ BehaviorTree.CPP plugins; conflicts with the Python rule; harder to build |
+| Perception sending room boundaries | Rejected | Mission_nav splits its own map (proposal 6); no new message needed |
+| Removing the curtain from the costmap | Rejected (perception spec) | A false detection would erase a real wall |
+| micro-ROS on the ESP32 | Deferred | More setup than plain serial |
+| SLAM and odometry | Undecided, chosen at the P1 gate | Candidates: (a) slam_toolbox on the 2D slice with leg odometry; (b) `fast_lio` for `odom` plus slam_toolbox for `map`; (c) `fast_lio` alone with a 2D projection. Criteria: CPU and RAM with perception running; odometry quality while SLAM is paused on the stairs; robustness when the robot pitches |
+| Exploration method | Undecided (O4) | Section 2.6 |
+
+---
+
+## 10. References
+
+- Livox Mid-360 specs: https://www.livoxtech.com/mid-360s/specs
+- twist_mux (Humble): https://index.ros.org/p/twist_mux/
+- pointcloud_to_laserscan (Humble): https://index.ros.org/p/pointcloud_to_laserscan/
+- Nav2 keepout filter parameters: https://docs.nav2.org/configuration/packages/costmap-plugins/keepout_filter.html
+- Nav2 BT plugin tutorial (why BT plugins were rejected): https://docs.nav2.org/plugin_tutorials/docs/writing_new_bt_plugin.html
+- slam_toolbox: https://github.com/SteveMacenski/slam_toolbox
+- VL53L7CX product page: https://www.st.com/en/product/vl53l7cx.html
+- VL53L7CX carrier and datasheet (Pololu): https://www.pololu.com/product/3418
+- stm32duino VL53L7CX library: https://github.com/stm32duino/VL53L7CX
+- Adafruit VL53L7CX library: https://github.com/adafruit/Adafruit_VL53L7
+- tof_imager_ros: https://github.com/adityakamath/tof_imager_ros
