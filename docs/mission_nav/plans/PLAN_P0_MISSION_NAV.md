@@ -2,7 +2,7 @@
 
 Branch: `mission_nav/p0-skeleton`, from `origin/main` at `560550b`.
 
-Status: awaiting owner approval. The owner will be away from the dev machine on 2026-11-15 and approves by mobile, so this plan settles every design choice up front (section "Decisions for approval"). After approval an agent can implement and gate P0 without further input; the only stop points are listed in "Execution notes".
+Status: approved as written by Luke on 2026-11-15, including decisions P0-D1 to P0-D8. The owner approves by mobile while away from the dev machine, so this plan settles every design choice up front. An agent can implement and gate P0 without further input; the only stop points are listed in "Execution notes".
 
 ## Goal and scope
 
@@ -125,3 +125,5 @@ Record the commit hash tested and each result in the history gate entry.
 - The agent stops and asks only when: (a) a commit is rejected by the hook; (b) the spec turns out ambiguous in a way these decisions do not cover; (c) a gate test fails and the fix would change a gate criterion; (d) the gate passes and the branch is ready to merge (merge needs the owner's word, `AGENTS.md` 8.3).
 - No `sudo`, no system `pip install`, no robot. Everything above builds with what is installed.
 - Push the branch after each commit (`git push -u origin mission_nav/p0-skeleton`) so progress is visible remotely.
+- After the P0 gate passes and the owner approves the merge: write `PLAN_P1_MISSION_NAV.md` using the owner's recorded bag (being copied from the owner's laptop to this machine; expected under `~/lite3_ws/bags/`, which git ignores), then stop for approval. Start by reading the bag's metadata (`ros2 bag info`) to verify topics, types and the static TF.
+- Owner said on 2026-11-15 they will install `ros-humble-{nav2-msgs,navigation2,slam-toolbox,twist-mux,pointcloud-to-laserscan,vision-msgs}`. Check with `dpkg -l` before relying on them.

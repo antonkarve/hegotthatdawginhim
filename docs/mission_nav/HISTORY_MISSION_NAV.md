@@ -38,3 +38,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Review findings left pending by the owner (2026-11-15): (1) D1 assumption that wall tops are always in lidar view: with the Mid-360's -7 degree lower limit, walls closer than about (lidar height - wall height) / tan 7 deg get no points if the lidar sits above the walls; lidar mount height can be read from `/tf_static` in perception's bag `lite3_20261111_113754`; (2) `Hint.msg` does not define what `header.stamp` means, so the curtain freshness rule may not work with perception's 2 Hz re-publishing (contract, TODO(both)); (3) perception spec 8.9 has no behaviour for PAUSED and MANUAL (perception's file); (4) stairs hints have no id and repeat at 2 Hz, so the stairs registry needs a merge rule (P4); (5) perception verified `livox_frame` and the camera TF chain from the bag, while this spec still marks them UNVERIFIED; (6) spec line 11 still points to the proposals at `1feca04` although they are applied.
 - Tests: none (documentation and merge only)
 - Open: owner approval of `PLAN_P0_MISSION_NAV.md`; review items 1-6 above
+
+## 2026-11-15 | P0 | P0 plan approved
+- By: Luke (approval recorded by Claude Code)
+- Changed: `docs/mission_nav/plans/PLAN_P0_MISSION_NAV.md` (status, execution notes)
+- Why: owner approved the plan as written, including P0-D1 (`lite3_mission_nav_common` helper package, a deviation from spec section 3's four packages). After P0, the next step is the P1 plan, using a bag the owner is copying from their laptop (expected under `~/lite3_ws/bags/`). Owner will install the P1-P3 ROS packages (`nav2_msgs`, `navigation2`, `slam_toolbox`, `twist_mux`, `pointcloud_to_laserscan`) and `vision_msgs`.
+- Tests: none
+- Open: none beyond the earlier entry
