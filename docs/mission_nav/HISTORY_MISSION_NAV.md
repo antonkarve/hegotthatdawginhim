@@ -74,3 +74,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner's bag `lite3_20261111_113315` (zip in `~/bags/`, extracted to `~/bags/lite3_20261111_113315/`) read with `ros2 bag info` and `rosbag2_py`. Verified: topic types and frames of `/livox/points`, `/imu/data`, `/leg_odom`, `/leg_odom2`; static TF incl. `base_link -> livox_frame` (0.187, 0, 0.125) m pitched down about 15 deg. Found: `/tf` empty (nothing publishes `odom -> base_link`); robot topics stamped with a robot clock about 1.79e9 s behind the lidar's wall-clock stamps (stable offset); leg odometry has no roll or pitch; `/leg_odom2` has empty frame ids. These shape P1: leg odometry must be restamped and combined with IMU roll/pitch before SLAM.
 - Tests: none (data inspection; scripts were throwaway, in the session scratchpad)
 - Open: P1 plan not yet written (next step); owner to install `ros-humble-{slam-toolbox,pointcloud-to-laserscan,nav2-msgs,navigation2,twist-mux,vision-msgs}` (not installed as of 2026-11-15); live-robot checks of the clock offset and IMU rates
+
+## 2026-11-15 | P1 | P1 plan drafted; installed packages verified
+- By: Claude Code (agent)
+- Changed: added `docs/mission_nav/plans/PLAN_P1_MISSION_NAV.md`
+- Why: owner installed `ros-humble-{slam-toolbox 2.6.10, pointcloud-to-laserscan 2.0.1, nav2-msgs, navigation2, nav2-bringup, twist-mux, vision-msgs}` (checked with `dpkg -l`). Verified on the installed packages: slam_toolbox pause service `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`, a toggle with an empty request, response `status`); `pointcloud_to_laserscan` topics `cloud_in` -> `scan` and its parameter names. The plan settles decisions P1-D1 to P1-D9 (odom bridge with clock correction and IMU tilt, slice in `base_footprint`, slam_toolbox online_async, candidate (a) first) for one approval.
+- Tests: none (planning)
+- Open: owner approval of the P1 plan; slam_toolbox did not exit promptly on SIGINT in a manual check (risk listed in the plan)
