@@ -201,6 +201,8 @@ src/mission_nav/
     config/tof.yaml
     test/
   lite3_mission_nav_interfaces/     ament_cmake; section-internal types (section 4)
+  lite3_mission_nav_common/         ament_python; contract QoS, typed parameters, node entry point
+                                    (shared by the three Python packages; added in P0, decision P0-D1)
   firmware/
     esp32_tof/                      Arduino sketch for the ESP32 (not a ROS package; COLCON_IGNORE)
 ```
@@ -386,15 +388,17 @@ Test types follow `AGENTS.md` section 4: **AUTO** runs in a terminal with a pass
 
 ### P0. Skeleton (14-15 Nov; overdue)
 
-All four packages build; stub mission control publishes `/mission/state` and subscribes to hints and attention requests; launch files and config files exist.
+All packages build; stub mission control publishes `/mission/state` and subscribes to hints and attention requests; launch files and config files exist. Plan: `plans/PLAN_P0_MISSION_NAV.md` (adds `lite3_mission_nav_common` as a fifth package, and the last two tests below).
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `colcon build --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces` | Exit code 0, no warnings from our packages |
-| AUTO | `colcon test` for the four packages | All tests pass (lint included) |
+| AUTO | `colcon build --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces lite3_mission_nav_common` | Exit code 0, no warnings from our packages |
+| AUTO | `colcon test` for the five packages | All tests pass (lint included) |
 | AUTO | `launch_testing`: start `mission_nav.launch.py` | All stub nodes alive after 10 s |
 | AUTO | `ros2 topic info -v` on `/mission/state`, `/perception/hints`, `/perception/attention` | Publisher / subscribers present with QoS per `docs/SPEC.md` 7.1 |
 | AUTO | `ros2 interface show` for each internal type | Fields match section 4 |
+| AUTO | Late subscriber on `/mission/state` | Receives `STATE_PAUSED` |
+| AUTO | No velocity output from stubs | No message on `/cmd_vel/behaviour`, `/cmd_vel/nav`, `/cmd_vel/mux` in 10 s |
 
 ### P1. SLAM and height slice (16-17 Nov)
 
