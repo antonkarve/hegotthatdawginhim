@@ -91,12 +91,13 @@ Source: `Lite3_Robot_specs.md` unless stated.
 | OS and middleware | Ubuntu 22.04, ROS 2 Humble | |
 | Language | Python (`rclpy`) for nodes; `ament_cmake` for interface packages | |
 | Installed packages of note | `nav2_*`, `slam_toolbox`, `fast_lio`, `livox_ros_driver2`, `orbbec_camera` | `vision_msgs` and any YOLO package not yet installed |
-| Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar`, `/livox/points`, `/livox/imu` | Model and field of view UNVERIFIED |
+| Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar`, `/livox/points`, `/livox/imu` | Livox Mid-360, per the team architecture deck; confirm on the robot (UNVERIFIED). Published field of view: 360 degrees horizontal, -7 to +52 degrees vertical ([Livox spec](https://www.livoxtech.com/mid-360s/specs)). |
 | Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points` | 90 deg horizontal FOV (team figure). Aligned-depth option UNVERIFIED |
 | Side cameras | At least two global-shutter cameras, left and right, 110 deg horizontal FOV | Purchased; models, drivers and topics TODO(perception) |
 | USB webcam | UGREEN, `/image_raw` | Spare |
+| ToF sensor | ST VL53L7CX: 8 x 8 distance zones, 60 x 60 degree field of view, range up to 3.5 m. Mounted on the front of the robot, angled downward. Read by an ESP32 dev kit over I2C; the ESP32 connects to the onboard computer by USB | Planned. Owner: mission_nav. Driver node, topic name and exact mount TODO(mission_nav) |
 | Robot topics | `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states`, `/us_publisher/ultrasound_distance`, `/tf`, `/tf_static` | Message types and frames UNVERIFIED |
-| Motion command interface | TODO(mission_nav) | |
+| Motion command interface | DEEP Robotics Lite 3 ROS bridge over UDP, per the team architecture deck. Assumed to provide a built-in stair-climbing gait that can be selected by command. Both UNVERIFIED; mission_nav checks them on the robot. | |
 | Extra compute | Lab workstation, about 4 GB RAM and 4 GB GPU VRAM, same ROS 2 domain over RI_network | Depends on the network; development use and emergency offload only |
 
 ### Network and services
@@ -200,6 +201,7 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 | `odom` | Continuous odometry frame | TODO(mission_nav): `fast_lio` or leg odometry |
 | `base_link` | Robot body | URDF via `robot_state_publisher` |
 | lidar frame | Livox frame | TODO(mission_nav): name, UNVERIFIED |
+| `tof_link` (name to be confirmed) | ToF sensor, front of the robot, angled down | URDF in `lite3_bringup`; mount supplied by mission_nav |
 | front camera frames | Orbbec driver frames, incl. colour optical frame | `orbbec_camera` driver; names UNVERIFIED |
 | `left_camera_optical_frame`, `right_camera_optical_frame` | Side cameras, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
 
@@ -288,10 +290,10 @@ uint8 STATE_ON_STAIRS=3
 uint8 STATE_ON_TERRAIN=4
 uint8 STATE_PUSHING_CURTAIN=5
 uint8 STATE_FINISHING=6
+uint8 STATE_PAUSED=7       # stopped: waiting to start, marshal stop (rule 12), or safety stop
+uint8 STATE_MANUAL=8       # under manual teleoperation (rule 3)
 uint8 state
 ```
-
-TODO(mission_nav): confirm `AttentionRequest` and `MissionState`, which encode mission_nav behaviour, and add any states or fields needed.
 
 ### 7.3 Behavioural agreements
 
@@ -302,11 +304,10 @@ Starting values; tune in the practice arena.
 | Request priority | APPROACH above SECOND_VIEW. Mission_nav may decline either |
 | Request lifetime | Requests expire 30-60 s after issue; perception cancels requests it no longer needs |
 | Detour budget | About 20 s per detour, total about a quarter of the expected run time; no detours on stairs or terrain |
-| Room coverage | A room counts as explored only once the robot has entered it and the cameras have covered it (e.g. a turn on the spot inside) |
+| Room coverage | A room counts as explored only once the robot has entered it and the cameras have covered it (e.g. a turn on the spot inside). Mission_nav finds rooms itself by splitting its 2D map along the grid of walls. Perception does not need to send room boundaries for this. |
 | Curtain hints | Mission_nav acts only on a hint under about 1 s old and only after its own geometric check |
+| Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
 | Mission state | Published on every state change |
-
-TODO(mission_nav): confirm or amend each row.
 
 ### 7.4 Mission YAML
 
@@ -369,6 +370,7 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
 | Side camera models, drivers and mounting positions | perception |
 | ROS_DOMAIN_ID | both |
+| How does mission_nav learn where the Drone Launch Area is? Options: (a) perception recognises it and sends a new hint kind; (b) the organisers give its location and it goes in `mission.yaml`; (c) mission_nav detects it itself. | TODO(both) |
 
 ---
 
@@ -378,4 +380,5 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
-| YYYY-MM-DD | Initial contract | Anton; Luke (pending) |
+| 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
+| YYYY-MM-DD | Initial contract | Anton; Luke |
