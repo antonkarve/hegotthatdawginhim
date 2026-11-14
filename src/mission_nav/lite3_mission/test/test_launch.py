@@ -1,4 +1,4 @@
-"""P0 gate G3: all seven mission_nav nodes are alive 10 s after launch."""
+"""P0 gate G3 (extended in P1): all mission_nav nodes alive 10 s after launch."""
 
 import os
 import time
@@ -16,8 +16,9 @@ import pytest
 import rclpy
 
 NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
-              'locomotion_manager', 'stairs_behaviour', 'curtain_behaviour',
-              'tof_node'}
+              'odom_bridge', 'locomotion_manager', 'stairs_behaviour',
+              'curtain_behaviour', 'tof_node', 'pointcloud_to_laserscan',
+              'slam_toolbox'}
 ALIVE_AFTER_S = 10.0
 DISCOVERY_TIMEOUT_S = 10.0
 
@@ -50,7 +51,7 @@ class TestNodesAlive(unittest.TestCase):
         rclpy.shutdown()
 
     def test_all_nodes_alive_after_10s(self, proc_info):
-        """Seven processes running and seven nodes in the graph after 10 s."""
+        """All processes running and all nodes in the graph after 10 s."""
         time.sleep(ALIVE_AFTER_S)
 
         processes = proc_info.processes()

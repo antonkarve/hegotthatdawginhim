@@ -1,0 +1,19 @@
+# pointcloud_to_laserscan parameters (PLAN_P1_MISSION_NAV.md, decision P1-D4).
+# Cuts the Livox cloud to a band above the floor and flattens it into the 2D
+# scan used by SLAM and, from P3, the Nav2 costmaps. Starting values to tune.
+
+pointcloud_to_laserscan:
+  ros__parameters:
+    target_frame: base_footprint    # level, z = 0 at floor height (odom_bridge)
+    transform_tolerance: 0.1        # s
+    min_height: 0.10                # m above floor: clear of floor noise
+    max_height: 0.30                # m above floor: below the lowest wall top (0.35 m)
+    angle_min: -3.14159
+    angle_max: 3.14159
+    angle_increment: 0.0087         # 0.5 deg
+    scan_time: 0.1                  # Livox frame period (10 Hz in the bag)
+    range_min: 0.45                 # m: drops the robot's own legs
+    range_max: 12.0                 # m
+    use_inf: true
+    inf_epsilon: 1.0
+    queue_size: 10                  # clouds held while waiting for TF

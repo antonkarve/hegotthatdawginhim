@@ -23,6 +23,8 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>lite3_locomotion</exec_depend>
   <exec_depend>lite3_tof</exec_depend>
+  <exec_depend>pointcloud_to_laserscan</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
