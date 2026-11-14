@@ -88,3 +88,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner approved the P1 plan as written, including P1-D1 (new `odom_bridge` node), P1-D3 (candidate (a) first) and P1-D7 (P0 launch tests grow to 10 nodes). To reduce mobile prompts, the owner approved a local allowlist: colcon, ros2, launch_test, pytest, python3, lint tools, ROS setup sourcing, routine git commands and pushes to `origin mission_nav/*`. Denied: sudo, force pushes, `--no-verify`. Pushes to `main` always prompt.
 - Tests: none
 - Open: none
+
+## 2026-11-15 | P1 | Task 1: IMU and odometry checked on the bag
+- By: Claude Code (agent)
+- Changed: none (analysis; throwaway script in the session scratchpad)
+- Why: P1-D5 needs to know whether `/imu/data` orientation is usable. Bag `lite3_20261111_113315`, `/leg_odom2` and `/imu/data` paired by nearest robot-clock stamp (median gap 1.9 ms, max 20 ms). Standing still (n = 724): roll median -0.1 deg, pitch median 0.1 deg; acceleration median (-0.09, -0.02, 9.77) m/s^2, so the IMU frame is level with z up and orientation is gravity-referenced. Walking above 0.2 m/s (n = 1324): roll 5-95 % range -6.7 to +4.8 deg, pitch -27.9 to +12.5 deg; odom z median 0.28 m (0.32 m still). IMU yaw equals leg-odometry yaw over the whole bag (545 deg of net turn each, 0.0 deg difference at start and end), so leg odometry takes its heading from this IMU. `/leg_odom2` twist matches finite-difference velocity in the body frame (median error 0.046 m/s) and not in the odom frame (0.39 m/s).
+- Decision: `use_imu_tilt` defaults to true (P1-D5). Twist is published as body-frame (child `base_footprint`).
+- Tests: none
+- Open: the walking pitch range is large; G2 will show whether the slice stays clean
