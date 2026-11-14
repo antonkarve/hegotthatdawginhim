@@ -23,3 +23,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Owner override (AGENTS.md 4.3.5): the ToF hardware and firmware part of P4 may start in parallel with P1-P3.
 - Tests: none (documentation only)
 - Open: SPEC proposals 1-9 not yet applied to shared files (text at commit `1feca04`); O4; height-slice reference frame (spec 5.4); attention-request outcome feedback to perception (TODO(both)); shared-file proposals for SPEC section 4 packages line and AGENTS.md section 9 mission_nav conventions
+
+## 2026-11-14 | P0 | SPEC proposals 1-9 applied to shared files
+- By: Luke (edits prepared via Claude Code; shared commit made by Luke with `ALLOW_SHARED=1`)
+- Changed: `docs/SPEC.md` sections 3, 6, 7.2, 7.3, 10 and 11; `src/lite3_interfaces/msg/MissionState.msg` (`STATE_PAUSED=7`, `STATE_MANUAL=8`), in shared-only commit `5bcacf6`
+- Why: apply the nine proposals Anton agreed unchanged on 2026-11-14. Contract changelog row added for items 1, 6, 7, 8; initial contract now agreed by both owners. Item 5 URDF edit skipped: no URDF/xacro exists in `src/lite3_bringup/` yet, so `tof_link` is only in the SPEC 6 frames table. Markdown escapes from the exported proposal text were removed.
+- Tests (on `5bcacf6`, WSL Ubuntu 22.04, ROS 2 Humble, clean build after removing `build/`, `install/`, `log/`): `colcon build --symlink-install --packages-up-to lite3_interfaces` finished; `colcon test --packages-select lite3_interfaces` ran 0 tests, 0 failures (the package defines no tests); `ros2 interface show lite3_interfaces/msg/MissionState` lists `STATE_PAUSED=7` and `STATE_MANUAL=8` with 0-6 unchanged
+- Open: add `tof_link` to the URDF once it exists (shared change); facts in items 2-4 remain UNVERIFIED; perception must clean-build after this merges
