@@ -45,3 +45,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner approved the plan as written, including P0-D1 (`lite3_mission_nav_common` helper package, a deviation from spec section 3's four packages). After P0, the next step is the P1 plan, using a bag the owner is copying from their laptop (expected under `~/lite3_ws/bags/`). Owner will install the P1-P3 ROS packages (`nav2_msgs`, `navigation2`, `slam_toolbox`, `twist_mux`, `pointcloud_to_laserscan`) and `vision_msgs`.
 - Tests: none
 - Open: none beyond the earlier entry
+
+## 2026-11-15 | P0 | Skeleton implemented
+- By: Claude Code (agent)
+- Changed: `src/mission_nav/` packages `lite3_mission_nav_interfaces` (CrossStairs, PushCurtain, SetGait drafts), `lite3_mission_nav_common` (contract QoS, typed parameters, node entry point), `lite3_mission` (mission_control, exploration, stairs_registry stubs; `ContractState` enum; launch files), `lite3_locomotion` (locomotion_manager, stairs_behaviour, curtain_behaviour stubs), `lite3_tof` (tof_node stub); `firmware/` with `COLCON_IGNORE`; spec section 3 tree and P0 gate table; `src/mission_nav/CLAUDE.md` section notes
+- Why: per `PLAN_P0_MISSION_NAV.md` (approved). Mission control starts PAUSED, publishes the pause lock at 1 Hz; behaviours abort every goal and set_gait refuses every request with `not_implemented`; no node publishes velocity or talks to the robot.
+- Shutdown fix: the first gate run had one intermittent segfault (exit -11) at SIGINT shutdown; 1 crash in a further 20 `colcon test` runs. The faulthandler traceback showed `rclpy` `Node.destroy_node()` called after rclpy's own SIGINT handler had already shut the context down. `spin.py` now disables rclpy's signal handlers, maps SIGINT and SIGTERM to `KeyboardInterrupt`, spins with a 0.1 s timeout and destroys the node before shutdown (commit `ca49fc7`). Afterwards: 0 crashes in 20 runs; SIGINT and SIGTERM both exit 0 in about 0.2 s. The gate criterion (clean exit codes) was not changed.
+- Tests: see gate entry
+- Open: none for P0
+
+## 2026-11-15 | P0 | GATE P0 PASSED
+- By: Claude Code (agent)
+- Commit tested: `ca49fc7` on `mission_nav/p0-skeleton`, rebased on `origin/main` `560550b` (no-op), clean build (`build/`, `install/`, `log/` removed), WSL Ubuntu 22.04, ROS 2 Humble, `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`
+- Tests:
+  - G1 AUTO `colcon build --symlink-install --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces lite3_mission_nav_common`: exit 0, 6 packages, 0 warnings. PASS
+  - G2 AUTO `colcon test --packages-select` the five packages: 29 tests, 0 errors, 0 failures, 0 skipped. PASS
+  - G3 AUTO `test_launch.py`: seven processes and seven nodes alive after 10 s; clean exit codes. PASS
+  - G4 AUTO `ros2 interface show` for CrossStairs, PushCurtain, SetGait and `test_interfaces.py` (9 cases): fields match spec section 4. PASS
+  - G5 AUTO `ros2 topic info -v`: `/mission/state` publisher `mission_control` RELIABLE TRANSIENT_LOCAL; `/perception/hints` subscriber `mission_control` RELIABLE VOLATILE; `/perception/attention` subscriber `mission_control` RELIABLE TRANSIENT_LOCAL; depth per `test_contract_qos.py`; also `test_contract_topics.py`. PASS
+  - G6 AUTO late subscriber on `/mission/state` receives `STATE_PAUSED`. PASS
+  - G7 AUTO no message on `/cmd_vel/behaviour`, `/cmd_vel/nav`, `/cmd_vel/mux` in 10 s. PASS
+  - No HUMAN tests in P0.
+- Open: merge awaits the owner's instruction (`AGENTS.md` 8.3)
