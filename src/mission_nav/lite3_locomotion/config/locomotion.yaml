@@ -1,0 +1,37 @@
+# Node parameters for lite3_locomotion (SPEC_MISSION_NAV.md sections 5.8-5.10).
+# Values are conservative starting points. Values the spec leaves open are
+# placeholders marked TODO(mission_nav).
+
+locomotion_manager:
+  ros__parameters:
+    cmd_vel_topic: /cmd_vel/mux
+    tof_topic: /mission_nav/tof
+    imu_topic: /imu/data
+    mission_state_topic: /mission/state
+    set_gait_service: /mission_nav/set_gait
+    max_linear_mps: 0.3             # TODO(mission_nav): tune in P2
+    max_angular_rps: 0.5            # TODO(mission_nav): tune in P2
+    terrain_max_speed_mps: 0.15     # TODO(mission_nav): tune in P5
+    watchdog_timeout_s: 0.3
+    tof_stop_distance_m: 0.15       # TODO(mission_nav): tune in P4
+
+stairs_behaviour:
+  ros__parameters:
+    cross_stairs_action: /mission_nav/cross_stairs
+    cmd_vel_topic: /cmd_vel/behaviour
+    climb_speed_mps: 0.1
+    max_heading_error_rad: 0.2      # TODO(mission_nav): tune in P4
+    crossing_timeout_s: 30.0
+    exit_level_frames: 5
+    exit_max_pitch_rad: 0.05        # TODO(mission_nav): tune in P4
+    abort_max_pitch_rad: 0.6        # TODO(mission_nav): tune in P4
+    tof_lineup_left_columns: [0, 1]   # TODO(mission_nav): set from the mount in P4
+    tof_lineup_right_columns: [6, 7]  # TODO(mission_nav): set from the mount in P4
+
+curtain_behaviour:
+  ros__parameters:
+    push_curtain_action: /mission_nav/push_curtain
+    cmd_vel_topic: /cmd_vel/behaviour
+    push_speed_mps: 0.15
+    clear_distance_m: 0.5
+    push_timeout_s: 15.0
