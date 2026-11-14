@@ -67,3 +67,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G7 AUTO no message on `/cmd_vel/behaviour`, `/cmd_vel/nav`, `/cmd_vel/mux` in 10 s. PASS
   - No HUMAN tests in P0.
 - Open: merge awaits the owner's instruction (`AGENTS.md` 8.3)
+
+## 2026-11-15 | P0 | P0 merged; robot facts verified from bag
+- By: Claude Code (agent), merge on the owner's instruction
+- Changed: merged `mission_nav/p0-skeleton` into `main` (fast-forward to `99b3cb2`; `main` had not moved, so AUTO tests were not re-run; branch deleted locally and on origin). On `mission_nav/p1-slam`: `SPEC_MISSION_NAV.md` new section 2.11 and updates to 2.1, 5.4 and 8.
+- Why: owner's bag `lite3_20261111_113315` (zip in `~/bags/`, extracted to `~/bags/lite3_20261111_113315/`) read with `ros2 bag info` and `rosbag2_py`. Verified: topic types and frames of `/livox/points`, `/imu/data`, `/leg_odom`, `/leg_odom2`; static TF incl. `base_link -> livox_frame` (0.187, 0, 0.125) m pitched down about 15 deg. Found: `/tf` empty (nothing publishes `odom -> base_link`); robot topics stamped with a robot clock about 1.79e9 s behind the lidar's wall-clock stamps (stable offset); leg odometry has no roll or pitch; `/leg_odom2` has empty frame ids. These shape P1: leg odometry must be restamped and combined with IMU roll/pitch before SLAM.
+- Tests: none (data inspection; scripts were throwaway, in the session scratchpad)
+- Open: P1 plan not yet written (next step); owner to install `ros-humble-{slam-toolbox,pointcloud-to-laserscan,nav2-msgs,navigation2,twist-mux,vision-msgs}` (not installed as of 2026-11-15); live-robot checks of the clock offset and IMU rates

@@ -58,7 +58,7 @@ Out of scope (perception): object detection, locating detections, VLM queries, Q
  mission control ──> /mission/state (contract)
 ```
 
-Topic names under `/mission_nav/` and `/cmd_vel/` are this section's choices, set in config. Robot-side topic names and types are from `docs/SPEC.md` section 3 and are UNVERIFIED.
+Topic names under `/mission_nav/` and `/cmd_vel/` are this section's choices, set in config. Robot-side topic names, types and frames verified from a bag are in section 2.11; anything not listed there is UNVERIFIED.
 
 ### 2.2 Decisions
 
@@ -151,6 +151,27 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - How perception learns the outcome: not in the contract today; TODO(both) if needed.
 
 ---
+
+### 2.11 Robot data verified from bag `lite3_20261111_113315` (2026-11-15)
+
+Recorded 2026-11-11 on the robot, 250 s, 18.8 m walked, about 1836 degrees of total turning. Stored at `~/bags/lite3_20261111_113315/` on the dev machine (not in git). Facts read with `ros2 bag info` and `rosbag2_py`:
+
+| Topic | Type | Frame | Rate in bag |
+|---|---|---|---|
+| `/livox/points` | `sensor_msgs/PointCloud2`, fields x y z t intensity tag line, about 19 900 points per message | `livox_frame` | 10 Hz |
+| `/livox/lidar` | `livox_ros_driver2/CustomMsg` | | 10 Hz |
+| `/livox/imu` | `sensor_msgs/Imu` | `livox_frame` | 26 Hz |
+| `/imu/data` | `sensor_msgs/Imu` (orientation filled; covariance 0) | `base_link` | 26 Hz |
+| `/leg_odom` | `geometry_msgs/PoseWithCovarianceStamped` | `odom` | 26 Hz |
+| `/leg_odom2` | `nav_msgs/Odometry` (same pose as `/leg_odom`, plus twist) | empty `frame_id` and `child_frame_id` | 26 Hz |
+| `/us_publisher/ultrasound_distance` | `std_msgs/Float64` | | 26 Hz |
+| `/tf` | `tf2_msgs/TFMessage` | | 0 messages: nothing publishes `odom -> base_link` |
+
+- **Static TF** (`/tf_static`): `base_link -> livox_frame` at (0.187, 0.000, 0.125) m, pitched down about 15 degrees (quaternion y = 0.131); `base_link -> camera_link -> camera_depth_frame -> camera_color_frame -> camera_color_optical_frame` (camera pitched down about 20 degrees).
+- **Two clocks.** `/imu/data`, `/leg_odom` and `/leg_odom2` are stamped with a robot clock about 1 794 393 761.7 s behind wall time (stamps around 3000 s); the offset drifted 0.05 s over 250 s. `/livox/*` are stamped in wall time. TF lookups that mix the two fail, so leg odometry must be restamped before use (P1).
+- **Leg odometry is planar:** roll and pitch are always 0; z ranged 0.18-0.34 m (about 0.32 m standing, so `odom` z = 0 is near floor level). Body roll and pitch come only from `/imu/data` (ranges in this bag: roll -44 to +29 degrees, pitch -41 to +40 degrees; cause not checked).
+- **Lidar view:** with the 15 degree downward pitch, the Mid-360's lower limit of -7 degrees becomes about -22 degrees ahead of the robot and about +8 degrees behind it (UNVERIFIED that the Mid-360 limits apply unchanged). Lidar height about 0.45 m above the floor (0.32 + 0.125).
+- IMU rates of 26 Hz may be a recording limit rather than the sensor rate (UNVERIFIED).
 
 ## 3. Packages and code layout
 
@@ -303,7 +324,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 ### 5.4 height slice (`pointcloud_to_laserscan`, existing package)
 
-- **Subscribes:** the Livox cloud (`/livox/points`, type and frame UNVERIFIED).
+- **Subscribes:** the Livox cloud (`/livox/points`, `sensor_msgs/PointCloud2`, frame `livox_frame`; verified, section 2.11).
 - **Publishes:** `/mission_nav/scan`.
 - **Parameters:** `min_height`, `max_height`, `target_frame`, `range_min`, `range_max`. Heights are meant to be relative to the robot's start height (D1); which frame gives that (a gravity-aligned frame at the start pose, or `base_link` plus an offset): TODO(mission_nav), verified in P1.
 
@@ -468,9 +489,9 @@ Height slice, SLAM and odometry choice (section 9), compute budget.
 - Motion command interface: DEEP Robotics Lite 3 ROS bridge over UDP (architecture deck): topics, message types, rate.
 - Built-in stair gait: existence, how to select it, gait-switch commands; any terrain gait.
 - Vendor remote: how it takes over from ROS commands and whether the takeover is visible to software (O1).
-- Existing robot TF tree (`ros2 run tf2_tools view_frames`), required by `docs/SPEC.md` section 6.
-- Message types and frames of `/leg_odom`, `/leg_odom2`, `/imu/data`, `/livox/points`.
-- Lidar model (Mid-360 per the deck) and mounting height.
+- Existing robot TF tree (`ros2 run tf2_tools view_frames`), required by `docs/SPEC.md` section 6. Static part known from the bag (section 2.11); check on the live robot that nothing publishes `odom -> base_link`.
+- ~~Message types and frames of `/leg_odom`, `/leg_odom2`, `/imu/data`, `/livox/points`~~: verified from the bag (section 2.11). Still to check live: the robot clock offset, and the real IMU rates.
+- Lidar model (Mid-360 per the deck). Mounting from the bag: 0.125 m above `base_link`, pitched down about 15 degrees (section 2.11).
 - Stairs: step height, step depth, platform depth, width, side rails; robot body length versus platform depth.
 - Curtains: material, stiffness, whether the lidar sees them.
 - Uneven-terrain cells: type and geometry.
