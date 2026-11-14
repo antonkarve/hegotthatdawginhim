@@ -27,6 +27,19 @@ exploration:
     room_turn_rad: 6.283185307      # one full turn (SPEC 7.3 room coverage)
     goal_timeout_s: 60.0            # TODO(mission_nav): tune in P3
 
+odom_bridge:
+  ros__parameters:
+    leg_odom_topic: /leg_odom2      # nav_msgs/Odometry, robot clock, empty frame ids (spec 2.11)
+    imu_topic: /imu/data            # sensor_msgs/Imu in base_link, robot clock
+    odom_topic: /mission_nav/odom
+    odom_frame: odom
+    footprint_frame: base_footprint
+    base_frame: base_link
+    offset_window_s: 5.0            # clock offset = min(receive - stamp) over this window
+    offset_reset_s: 1.0             # offset change treated as a clock jump
+    use_imu_tilt: true              # roll/pitch from /imu/data (checked on the bag, P1 task 1)
+    imu_max_age_s: 0.2              # max stamp gap between leg odometry and IMU sample
+
 stairs_registry:
   ros__parameters:
     markers_topic: /mission_nav/stairs/markers

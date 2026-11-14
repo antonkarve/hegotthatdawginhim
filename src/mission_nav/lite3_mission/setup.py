@@ -27,6 +27,7 @@ setup(
             'mission_control_node = '
             'lite3_mission.nodes.mission_control_node:main',
             'exploration_node = lite3_mission.nodes.exploration_node:main',
+            'odom_bridge_node = lite3_mission.nodes.odom_bridge_node:main',
             'stairs_registry_node = '
             'lite3_mission.nodes.stairs_registry_node:main',
         ],
