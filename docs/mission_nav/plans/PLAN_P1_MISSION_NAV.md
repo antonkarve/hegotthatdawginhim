@@ -2,7 +2,7 @@
 
 Branch: `mission_nav/p1-slam`, from `main` at `99b3cb2`.
 
-Status: awaiting owner approval. Like P0, every design choice is settled here (section "Decisions for approval") so one approval unblocks the phase. AUTO work needs no further input; HUMAN tests need the robot and are listed with procedures.
+Status: approved as written by Luke on 2026-11-15 (decisions P1-D1 to P1-D9). AUTO work needs no further input; HUMAN tests need the robot and are listed with procedures.
 
 ## Goal and scope
 

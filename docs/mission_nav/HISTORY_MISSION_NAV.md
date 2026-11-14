@@ -81,3 +81,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner installed `ros-humble-{slam-toolbox 2.6.10, pointcloud-to-laserscan 2.0.1, nav2-msgs, navigation2, nav2-bringup, twist-mux, vision-msgs}` (checked with `dpkg -l`). Verified on the installed packages: slam_toolbox pause service `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`, a toggle with an empty request, response `status`); `pointcloud_to_laserscan` topics `cloud_in` -> `scan` and its parameter names. The plan settles decisions P1-D1 to P1-D9 (odom bridge with clock correction and IMU tilt, slice in `base_footprint`, slam_toolbox online_async, candidate (a) first) for one approval.
 - Tests: none (planning)
 - Open: owner approval of the P1 plan; slam_toolbox did not exit promptly on SIGINT in a manual check (risk listed in the plan)
+
+## 2026-11-15 | P1 | P1 plan approved; local agent permissions set
+- By: Luke (approval recorded by Claude Code)
+- Changed: `PLAN_P1_MISSION_NAV.md` status; local, gitignored `.claude/settings.local.json` (not in the repository)
+- Why: owner approved the P1 plan as written, including P1-D1 (new `odom_bridge` node), P1-D3 (candidate (a) first) and P1-D7 (P0 launch tests grow to 10 nodes). To reduce mobile prompts, the owner approved a local allowlist: colcon, ros2, launch_test, pytest, python3, lint tools, ROS setup sourcing, routine git commands and pushes to `origin mission_nav/*`. Denied: sudo, force pushes, `--no-verify`. Pushes to `main` always prompt.
+- Tests: none
+- Open: none
