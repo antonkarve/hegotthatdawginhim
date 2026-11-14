@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>lite3_mission_nav_common</name>
+  <version>0.0.0</version>
+  <description>Helpers shared by the mission_nav Python packages: contract QoS, typed parameters, node entry point.</description>
+  <maintainer email="lukekhor314@gmail.com">Luke</maintainer>
+  <license>TODO</license>
+
+  <depend>rclpy</depend>
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
