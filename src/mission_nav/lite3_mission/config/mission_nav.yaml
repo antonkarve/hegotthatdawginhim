@@ -1,0 +1,36 @@
+# Node parameters for lite3_mission (SPEC_MISSION_NAV.md sections 5.1-5.3).
+# Values are starting points to tune. Topic names under /mission_nav/ are this
+# section's choice; contract topics are fixed by docs/SPEC.md section 7.1.
+
+mission_control:
+  ros__parameters:
+    mission_state_topic: /mission/state
+    pause_topic: /mission_nav/pause
+    hints_topic: /perception/hints
+    attention_topic: /perception/attention
+    reports_topic: /reports
+    map_topic: /map
+    cross_stairs_action: /mission_nav/cross_stairs
+    push_curtain_action: /mission_nav/push_curtain
+    set_gait_service: /mission_nav/set_gait
+    pause_publish_rate_hz: 1.0      # lock heartbeat for twist_mux (P2)
+    detour_max_s: 20.0              # SPEC 7.3
+    detour_budget_fraction: 0.25    # SPEC 7.3
+    expected_run_s: 600.0           # TODO(mission_nav): attempt length TBC by organisers
+    curtain_hint_max_age_s: 1.0     # SPEC 7.3
+    # hint_confirm_* thresholds: added with the hint handling in P4/P5
+
+exploration:
+  ros__parameters:
+    map_topic: /map
+    min_frontier_size_m: 0.3        # TODO(mission_nav): tune in P3
+    room_turn_rad: 6.283185307      # one full turn (SPEC 7.3 room coverage)
+    goal_timeout_s: 60.0            # TODO(mission_nav): tune in P3
+
+stairs_registry:
+  ros__parameters:
+    markers_topic: /mission_nav/stairs/markers
+    keepout_mask_topic: /mission_nav/keepout_mask
+    map_frame: map
+    keepout_margin_m: 0.2
+    lineup_distance_m: 0.5
