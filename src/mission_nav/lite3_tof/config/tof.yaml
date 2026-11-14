@@ -1,0 +1,9 @@
+# Node parameters for lite3_tof (SPEC_MISSION_NAV.md section 5.11).
+
+tof_node:
+  ros__parameters:
+    tof_topic: /mission_nav/tof
+    port: /dev/ttyUSB0              # UNVERIFIED: set in P4 from the robot
+    baud: 115200                    # TODO(mission_nav): fixed with the frame format in P4
+    frame_id: tof_link              # SPEC section 6 (name to be confirmed)
+    reconnect_period_s: 1.0
