@@ -1,0 +1,7 @@
+geometry_msgs/PoseStamped lineup_pose   # map
+float32 crossing_heading                # rad, map
+---
+bool success
+string error                            # empty on success; abort reason otherwise
+---
+string stage                            # lineup | climbing | platform | descending | exiting

@@ -1,0 +1,7 @@
+geometry_msgs/PoseStamped start_pose    # map, facing the curtain
+float32 push_distance_m
+---
+bool success
+string error
+---
+float32 distance_pushed_m

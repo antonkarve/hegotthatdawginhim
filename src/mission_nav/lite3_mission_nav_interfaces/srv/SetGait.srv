@@ -1,0 +1,7 @@
+uint8 GAIT_NORMAL=0
+uint8 GAIT_STAIRS=1
+uint8 GAIT_TERRAIN=2                    # TODO(mission_nav): exists only if the robot offers one
+uint8 gait
+---
+bool success
+string error                            # e.g. "not_stopped" (C4)
