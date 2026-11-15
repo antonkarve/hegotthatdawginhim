@@ -212,6 +212,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: 330 simulated missions; `ament_flake8` on navsim clean
 - Open: ToF mount height and angle; front RGB shutter type; real terrain heights and safe speeds; side camera models and drivers (perception, SPEC 10)
 
+## 2026-11-15 | Handover | Work prepared for continuation on another machine
+- By: Claude Code (agent), on the owner's request
+- Changed: added `docs/mission_nav/HANDOVER.md` (branch map, waiting items, setup, hand-copied items, local permission file content); copied final simulation results to `docs/mission_nav/research/results/`, P1 maps to `results/p1_maps/`, and the P1 analysis scripts to `src/mission_nav/tools/analysis/` (paths made configurable)
+- Why: owner will work from a different device for the next few days. All branches were already pushed; the only items outside git are the 6.1 GB bag (copy by hand) and the gitignored `.claude/settings.local.json` (content in the handover file).
+- Tests: none (documentation and file moves)
+- Open: as listed in `HANDOVER.md`
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:
