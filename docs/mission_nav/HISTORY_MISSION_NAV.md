@@ -204,6 +204,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: 270 simulated missions; `ament_flake8` on navsim clean
 - Open: measure image reading distance and detection rate with perception; cell size in the practice arena; SPEC 7.3 room-coverage wording
 
+## 2026-11-15 | P3/P4 prep | Side cameras and front ToF added to the simulation
+- By: Claude Code (agent), on the owner's sensor plan (two global-shutter side cameras facing left and right; VL53L7CX ToF at the front pitched down for terrain severity and stairs)
+- Changed: navsim camera list with a shutter flag and rolling-shutter blur on the front RGB camera; ToF floor footprint; terrain severity and safe speeds; low debris below the lidar slice; stairs line-up heading error and abort (spec 2.7 threshold); summary doc sensors subsection and step 8 with three animations (commit `c2a94c7`)
+- Why: quantify what the planned sensors buy before mounting them.
+- Results (30 grid courses): without side cameras rooms seen drop from 88 % to 68 %, -23 points, +80 s, 2 runs fail; global vs rolling shutter on the side cameras about 16 s; without the ToF points barely change but 1.6 debris trips, 2.7 too-fast severe-terrain steps and 0.07 stairs aborts per run appear.
+- Tests: 330 simulated missions; `ament_flake8` on navsim clean
+- Open: ToF mount height and angle; front RGB shutter type; real terrain heights and safe speeds; side camera models and drivers (perception, SPEC 10)
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:

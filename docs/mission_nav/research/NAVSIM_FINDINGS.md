@@ -1,5 +1,16 @@
 # Navigation simulation findings (2026-11-15)
 
+**Sensors (owner plan, same day): two global-shutter side cameras and a front ToF.** Modelled: front RGB 90 deg / 4 m (rolling shutter assumed: detection halves above 0.3 rad/s yaw rate), side cameras 110 deg / 3 m (global shutter), VL53L7CX ToF pitched down (floor footprint 0.15-1.2 m, 60 deg; mount assumed). Terrain severity mild/moderate/severe (3/7/12 cm, safe 0.25/0.15/0.08 m/s, assumed) and 2-4 low debris items (4-9 cm) per course. 30 grid courses, paired against the full set:
+
+| Configuration | Time | Points | Rooms seen | Hazards per run |
+|---|---|---|---|---|
+| full set | 603 s | 152 | 88 % | none |
+| front camera only | +80 s | -23 | 68 % (2 runs failed) | none |
+| side cameras rolling shutter | +16 s | +1 | 88 % | none |
+| no ToF | +0 s | -1 | 86 % | 1.6 trips, 2.7 too-fast terrain steps, 0.07 stairs aborts |
+
+Side cameras are the largest single contributor to perception scoring; the ToF is a safety sensor (terrain speed, low debris, stairs squaring). Clips: `viz.save_clip` draws the ToF footprint and terrain severity.
+
 **Latest model: grid course of cells under 1 m (owner feedback, same day).** The robot walks a grid of cells; rooms have at least one full side open and hold printed images on walls or toy furniture 0.1-0.5 m tall; routes stay clear except for curtains (`arena.generate(seed, 'cells')`). Confirmed by the owner: the robot can turn inside a cell, walls block the cameras' view between cells, the room count is not known in advance, printed images may be in dead ends but are never blocked by objects. Still assumed: cells 0.75-0.95 m, arena 8-13 x 5-9.5 m, images readable within 2 m and 70 deg of square-on. 30 arenas, 8.2 rooms each, no path through a wall:
 
 | Configuration | Time (s) | Points | Rooms seen | Completed |
