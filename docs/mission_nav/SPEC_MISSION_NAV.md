@@ -40,9 +40,11 @@ Out of scope (perception): object detection, locating detections, VLM queries, Q
 ### 2.1 Data flow
 
 ```
- /livox/points ──> height slice ──> /mission_nav/scan ──> SLAM ──> /map, map->odom TF
- (pointcloud_to_laserscan)                                  ^
- odometry (leg odom and/or fast_lio, section 9) ──> odom ───┘
+ /livox/points ──> height slice ──> /mission_nav/scan ──> slam_toolbox ──> /map, map->odom TF
+ (pointcloud_to_laserscan,                                  ^
+  band in base_footprint)                                   │
+ /leg_odom2 + /imu/data ──> odom_bridge ──> odom->base_footprint->base_link TF, /mission_nav/odom
+ (robot clock)              (restamp, IMU tilt; section 5.5)
 
  /map ──> mission control ──(goals)──> Nav2 ──> /cmd_vel/nav ─────────┐
            │  ^      ^                                                 │
@@ -124,7 +126,7 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - Crossing behaviour:
   1. Nav2 drives to the line-up pose.
   2. Square up using left versus right ToF columns; confirm the stepped profile.
-  3. Stop; request the stair gait (C4); pause SLAM mapping (slam_toolbox `pause_new_measurements` service if slam_toolbox is chosen; service name UNVERIFIED).
+  3. Stop; request the stair gait (C4); pause SLAM mapping with `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`; verified on slam_toolbox 2.6.10, 2026-11-15). The service is a toggle with an empty request; the response `status` gives the new state, so the behaviour must track the state rather than assume it.
   4. Walk forward slowly, holding heading from the IMU.
   5. Exit when the ToF shows level floor for `exit_level_frames` frames and pitch is under `exit_max_pitch_rad`: stop, request the normal gait, resume SLAM, hand back to Nav2.
   6. Abort on heading error over `max_heading_error_rad`, timeout `crossing_timeout_s` or pitch over `abort_max_pitch_rad`: stop, set PAUSED, log the reason.
@@ -185,7 +187,10 @@ src/mission_nav/
         mission_control_node.py     state machine, /mission/state, attention handling
         exploration_node.py         frontiers and room coverage (O4)
         stairs_registry_node.py     confirmed stairs, markers, keepout mask
+        odom_bridge_node.py         leg odometry + IMU tilt -> odom TF (section 5.5)
       core/                         ROS-free logic, unit-tested with pytest
+        clock_sync.py               robot-clock offset estimator
+        frames.py                   quaternions, footprint / base_link split
         state_machine.py
         frontiers.py
         rooms.py                    map splitting along the wall grid
@@ -326,11 +331,15 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 - **Subscribes:** the Livox cloud (`/livox/points`, `sensor_msgs/PointCloud2`, frame `livox_frame`; verified, section 2.11).
 - **Publishes:** `/mission_nav/scan`.
-- **Parameters:** `min_height`, `max_height`, `target_frame`, `range_min`, `range_max`. Heights are meant to be relative to the robot's start height (D1); which frame gives that (a gravity-aligned frame at the start pose, or `base_link` plus an offset): TODO(mission_nav), verified in P1.
+- **Parameters** (`config/slice.yaml`, starting values, P1-D4): `target_frame` `base_footprint` (gravity-aligned, z = 0 at floor level, from `odom_bridge`; slicing in `base_link` would tilt the band with the body), `min_height` 0.10 m, `max_height` 0.30 m (below the lowest wall top, 0.35 m), `range_min` 0.45 m (drops the robot's own legs), `range_max` 12 m, `angle_increment` 0.5 degrees.
+- `odom` z = 0 at floor level relies on leg odometry z being body height above the floor (about 0.32 m standing): UNVERIFIED, judged by the P1 map check (floor points in the scan would show it is wrong).
 
 ### 5.5 SLAM and odometry
 
-- Choice between the section 9 candidates at the P1 gate. Must pause mapping during stairs crossings.
+- **Odometry chain (candidate (a), P1):** `odom_bridge` (in `lite3_mission`) reads `/leg_odom2` and `/imu/data`, corrects the robot-clock stamps onto ROS time (offset = minimum of `receive_time - stamp` over `offset_window_s`, reset on a jump over `offset_reset_s`), and publishes TF `odom -> base_footprint` (x, y, yaw), TF `base_footprint -> base_link` (z from leg odometry, roll and pitch from the IMU sample nearest in robot-clock time, within `imu_max_age_s`; `use_imu_tilt` switches the tilt off), and `/mission_nav/odom` (`nav_msgs/Odometry`, `odom` -> `base_footprint`, body-frame twist) for Nav2.
+- **SLAM:** slam_toolbox `online_async` (`config/slam.yaml`), `base_frame` `base_footprint`, `scan_topic` `/mission_nav/scan`, resolution 0.05 m, laser range 0.45-12 m. Publishes `/map` and TF `map -> odom`.
+- **Pause:** `/slam_toolbox/pause_new_measurements` during stairs crossings (section 2.7).
+- Final choice between the section 9 candidates at the P1 gate (G4).
 
 ### 5.6 Nav2
 
@@ -404,7 +413,7 @@ Test types follow `AGENTS.md` section 4: **AUTO** runs in a terminal with a pass
 
 | Bag | Contents |
 |---|---|
-| `lab_walk` | Lidar, IMU, leg odometry, TF while walking the robot through a lab mock arena |
+| `lab_walk` | Lidar, IMU, leg odometry, TF while walking the robot through a lab mock arena. Currently `lite3_20261111_113315` (section 2.11); tests read its path from `LITE3_LAB_WALK_BAG` |
 | `stairs_walk` | Same, plus ToF, while approaching and crossing the stairs |
 
 ### P0. Skeleton (14-15 Nov; overdue)
@@ -423,7 +432,7 @@ All packages build; stub mission control publishes `/mission/state` and subscrib
 
 ### P1. SLAM and height slice (16-17 Nov)
 
-Height slice, SLAM and odometry choice (section 9), compute budget.
+Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans/PLAN_P1_MISSION_NAV.md` (adds the `odom_bridge` node and the last four tests below).
 
 | Type | Gate test | Pass when |
 |---|---|---|
@@ -431,6 +440,10 @@ Height slice, SLAM and odometry choice (section 9), compute budget.
 | HUMAN | Map from `lab_walk` viewed in RViz | Walls continuous, no doubled walls; owner judges usable |
 | HUMAN | On the NUC with perception running | Mission_nav CPU and RAM recorded; total RAM under 6 GB with margin (target: mission_nav < 1.5 GB) |
 | HUMAN | Odometry choice | Candidate chosen and logged in history with measurements |
+| AUTO | `colcon build` and `colcon test` for the five packages, incl. the P0 tests | Exit 0, no warnings, all tests pass, 0 skipped |
+| AUTO | pytest `test_clock_sync.py`, `test_frames.py` | All pass |
+| AUTO | `test_odom_bridge.py` | TF `odom -> base_link` at current ROS time; `base_footprint` z = 0; `/mission_nav/odom` restamped with frame ids |
+| AUTO | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
 
 ### P2. Locomotion manager, twist_mux and safety (17-18 Nov)
 
@@ -498,7 +511,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget.
 - NUC: usable I2C (assumed none), free USB port for the ESP32.
 - ToF versus Orbbec depth interference (compare the depth image with the ToF on and off).
 - ToF and bracket do not block the front camera's view.
-- slam_toolbox pause service name on Humble, if slam_toolbox is chosen.
+- ~~slam_toolbox pause service name on Humble~~: verified on the dev machine (section 2.7). Still to check: same slam_toolbox version on the NUC (P1 G3).
 
 ### Waiting on others
 
