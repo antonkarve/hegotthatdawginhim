@@ -149,10 +149,13 @@ class TestPause(unittest.TestCase):
                 pause_t = node.get_clock().now()
                 phase = 'paused'
             elif phase == 'paused' and bag_s >= RESUME_AT_S:
+                # The pause window ends when the resume request is sent:
+                # /pose from scans processed after it can arrive while we
+                # still wait for the replies.
+                resume_t = node.get_clock().now()
                 statuses.append(self._call(node, pause, Pause.Request()).status)
                 self.assertFalse(self._paused(node, params),
                                  'still paused after the second call')
-                resume_t = node.get_clock().now()
                 phase = 'resumed'
             elif phase == 'resumed' and bag_s >= CHECK_UNTIL_S:
                 phase = 'done'
