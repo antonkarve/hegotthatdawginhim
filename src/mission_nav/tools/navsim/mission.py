@@ -56,6 +56,11 @@ class Params:
     visual_coverage: bool = True        # camera-coverage goals after frontiers
     visual_min_cells: int = 30
     max_second_looks: int = 2
+    inspect_rooms: bool = True          # view small rooms from their opening
+    room_max_m2: float = 1.5            # segments up to this size are booths
+    inspect_cover_frac: float = 0.6     # share of a room the cameras must see
+    inspect_near_m: float = 3.0         # room_first: inspect if this close
+    seg_kw: dict = field(default_factory=dict)
     time_limit_s: float = 900.0
     finish_margin_s: float = 60.0
     replan_s: float = 3.0
@@ -116,6 +121,8 @@ class Mission:
         self.cam_seen = np.zeros(arena.grid.shape, bool)
         self.visual_tried: List[Tuple[float, float]] = []
         self.second_looks = 0
+        self.inspect_tried: List[Tuple[float, float]] = []
+        self.recoveries = 0
 
     # ---------------------------------------------------------------- events
     def _handle(self, ev: List[W.Event]) -> None:
@@ -205,7 +212,8 @@ class Mission:
         return out
 
     def _segment(self):
-        self.labels = R.METHODS[self.p.seg_method](self.mapper.map)
+        self.labels = R.METHODS[self.p.seg_method](self.mapper.map,
+                                                   **self.p.seg_kw)
 
     def _room_covered(self, rid: int) -> bool:
         return any(R.room_of(self.labels, x, y) == rid
@@ -288,8 +296,38 @@ class Mission:
         x0, y0, x1, y1 = self.a.terrain
         return x0 <= self.x <= x1 and y0 <= self.y <= y1
 
+    def _recover(self) -> bool:
+        """Back out to open space when the robot has boxed itself in.
+
+        Near booths the inflated walls can close round the robot's spot once
+        they are fully mapped (Nav2 would need a recovery behaviour too).
+        """
+        trav, d, _ = self._field
+        if np.isfinite(d).sum() >= 30:
+            return False
+        lab, n = ndi.label(trav)
+        if n == 0:
+            return False
+        sizes = ndi.sum(trav, lab, range(1, n + 1))
+        big = np.isin(lab, 1 + np.flatnonzero(sizes >= 200))
+        rr, cc = np.nonzero(big)
+        if len(rr) == 0:
+            return False
+        r0, c0 = self.y / self.plan.cell, self.x / self.plan.cell
+        j = np.argmin((rr - r0) ** 2 + (cc - c0) ** 2)
+        if np.hypot(rr[j] - r0, cc[j] - c0) * self.plan.cell > 1.5:
+            return False
+        tgt = ((cc[j] + 0.5) * self.plan.cell, (rr[j] + 0.5) * self.plan.cell)
+        self.log.events.append((self.t, 'recovery'))
+        self.recoveries += 1
+        self.action = dict(kind='goto', wps=[tgt], purpose='recovery',
+                           goal=(int(rr[j]), int(cc[j])))
+        return True
+
     def _decide(self):
         self._refresh_field()
+        if self._recover():
+            return
         if self.t >= self._next_seg:
             self._segment()
             self._next_seg = self.t + self.p.seg_period_s
@@ -313,11 +351,26 @@ class Mission:
                 self._clearance_ok(self.x, self.y):
             self.action = dict(kind='turn', left=2 * np.pi)
             return
+        if self.p.inspect_rooms and self.p.strategy == 'room_first':
+            near = [t for t in self._inspect_targets()
+                    if t[1] <= self.p.inspect_near_m]
+            if near:
+                t = min(near, key=lambda t: t[1])
+                self.inspect_tried.append(t[2])
+                self._goto(t[0], 'inspect', face=t[2])
+                return
         fr = self._frontiers()
         if fr:
             goal, purpose = self._choose(fr, rid)
             if goal is not None:
                 self._goto(goal, purpose)
+                return
+        if self.p.inspect_rooms:
+            tg = self._inspect_targets()
+            if tg:
+                t = min(tg, key=lambda t: t[1])
+                self.inspect_tried.append(t[2])
+                self._goto(t[0], 'inspect', face=t[2])
                 return
         # No lidar frontier: bring the cameras close to what they missed.
         if self.p.visual_coverage:
@@ -439,6 +492,46 @@ class Mission:
             return None
         self.visual_tried.append(best[2])
         return best[1], best[2]
+
+    def _inspect_targets(self):
+        """Small rooms not yet seen by the cameras: (viewpoint, dist, centre)."""
+        trav, d, _ = self._field
+        occ = self.mapper.map == 100
+        max_cells = self.p.room_max_m2 / RES ** 2
+        out = []
+        for rid in np.unique(self.labels):
+            if rid == 0:
+                continue
+            mask = self.labels == rid
+            n = mask.sum()
+            if n > max_cells or n < 40:
+                continue
+            if self.cam_seen[mask].mean() >= self.p.inspect_cover_frac:
+                continue
+            cx, cy = R.centroid(self.labels, rid)
+            if any(np.hypot(cx - a, cy - b) < 0.3 for a, b in self.inspect_tried):
+                continue
+            # Reachable cell within 1.5 m with a line of sight to the centre.
+            k = int(1.5 / self.plan.cell)
+            r0, c0 = int(cy / self.plan.cell), int(cx / self.plan.cell)
+            best = None
+            for r in range(max(r0 - k, 0), min(r0 + k + 1, trav.shape[0])):
+                for c in range(max(c0 - k, 0), min(c0 + k + 1, trav.shape[1])):
+                    if not trav[r, c] or not np.isfinite(d[r, c]):
+                        continue
+                    # Keep clearance: no blocked cell next to the viewpoint.
+                    if not trav[max(r - 1, 0):r + 2, max(c - 1, 0):c + 2].all():
+                        continue
+                    if (r - r0) ** 2 + (c - c0) ** 2 > k * k:
+                        continue
+                    if best is not None and d[r, c] >= best[1]:
+                        continue
+                    vx, vy = (c + 0.5) * self.plan.cell, (r + 0.5) * self.plan.cell
+                    if W.visible(occ, vx, vy, cx, cy):
+                        best = ((r, c), d[r, c])
+            if best:
+                out.append((best[0], best[1], (cx, cy), rid))
+        return out
 
     def _stairs_lineup(self):
         trav, d, _ = self._field
@@ -566,6 +659,9 @@ class Mission:
             elif purpose == 'curtain':
                 self.action = dict(kind='curtain_wait', left=p.curtain_wait_s,
                                    exit=a['exit'])
+            elif purpose == 'inspect':
+                self.action = dict(kind='wait', left=1.5, face=a['face'],
+                                   t0=self.t)
             elif purpose == 'visual':
                 self.action = dict(kind='wait', left=1.0, face=a['face'],
                                    t0=self.t)
@@ -622,6 +718,8 @@ class Mission:
                        if ((a.rooms == r) & truth_free).sum() > 100]
         covered = {int(a.rooms[int(y / RES), int(x / RES)])
                    for x, y in self.turn_points}
+        viewed = [r for r in truth_rooms
+                  if self.cam_seen[(a.rooms == r) & truth_free].mean() >= 0.6]
         s = self.per.score
         hazards = [o for o in a.objects if o.kind == 'hazard']
         correct_hazard = hazards[0].oid if hazards else -1
@@ -642,6 +740,7 @@ class Mission:
             'reason': self.reason,
             'explored_frac': known.sum() / truth_free.sum(),
             'rooms_covered': len(covered & set(truth_rooms)),
+            'rooms_viewed': len(viewed),
             'rooms_total': len(truth_rooms),
             'survivors': len(s.survivors), 'survivors_total': n_surv,
             'qr': len(s.qr), 'qr_total': n_qr,
@@ -657,4 +756,5 @@ class Mission:
                 np.array(self.log.pose)[:, :2], axis=0).T))) if len(
                 self.log.pose) > 1 else 0.0,
             'seg_miou': seg['miou'],
+            'recoveries': self.recoveries,
         }

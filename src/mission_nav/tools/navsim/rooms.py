@@ -214,7 +214,48 @@ def wall_lines_aligned(m: np.ndarray, **kw) -> np.ndarray:
     return out
 
 
+def enclosure(m: np.ndarray, reach_m: float = 1.0, n_dirs: int = 16) -> np.ndarray:
+    """Share of n_dirs rays from each cell that hit a wall within reach_m."""
+    occ = m == 100
+    h, w = occ.shape
+    hits = np.zeros((h, w), np.float32)
+    steps = int(reach_m / RES)
+    for k in range(n_dirs):
+        a = 2 * np.pi * k / n_dirs
+        hit = np.zeros((h, w), bool)
+        for i in range(1, steps + 1):
+            dr, dc = int(round(i * np.sin(a))), int(round(i * np.cos(a)))
+            sh = np.zeros_like(occ)
+            rs = slice(max(dr, 0), h + min(dr, 0))
+            rd = slice(max(-dr, 0), h + min(-dr, 0))
+            cs = slice(max(dc, 0), w + min(dc, 0))
+            cd = slice(max(-dc, 0), w + min(-dc, 0))
+            sh[rd, cd] = occ[rs, cs]
+            hit |= sh
+        hits += hit
+    return hits / n_dirs
+
+
+def pockets(m: np.ndarray, min_enclosed: float = 0.8, reach_m: float = 1.0,
+            min_room_m2: float = 0.1, max_room_m2: float = 1.5) -> np.ndarray:
+    """Small rooms (booths) as compact regions of highly enclosed free space."""
+    free = _free(m)
+    enc = enclosure(m, reach_m)
+    core = free & (enc >= min_enclosed)
+    lab, _ = ndi.label(core)
+    out = np.zeros_like(lab)
+    n = 0
+    for i, sl in enumerate(ndi.find_objects(lab), start=1):
+        part = lab[sl] == i
+        area = part.sum() * RES ** 2
+        if min_room_m2 <= area <= max_room_m2:
+            n += 1
+            out[sl][part] = n
+    return out
+
+
 METHODS = {
+    'pockets': pockets,
     'morphological': morphological,
     'distance': distance,
     'door_width': door_width,

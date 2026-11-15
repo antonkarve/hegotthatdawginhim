@@ -104,25 +104,102 @@ def _reachable(g: np.ndarray, a_xy, b_xy, radius_m: float = 0.4) -> bool:
     return la > 0 and la == lb
 
 
-def generate(seed: int, max_tries: int = 50) -> Arena:
-    """Generate one valid arena (stairs reachable, DLA reachable)."""
+def generate(seed: int, layout: str = 'grid', max_tries: int = 50) -> Arena:
+    """Generate one valid arena (stairs reachable, DLA reachable).
+
+    layout 'grid': rooms of several metres on a wall grid (first study).
+    layout 'small': halls with booths under 1 m x 1 m that the robot inspects
+    from the doorway (owner: rooms in the course are under 1 m x 1 m).
+    """
     for k in range(max_tries):
-        a = _generate(seed * 1000 + k)
+        a = _generate(seed * 1000 + k, layout)
         a.seed = seed
+        dla = next(o for o in a.objects if o.kind == 'dla')
         if _reachable(a.grid, a.start, a.stairs_entry[0]) and \
-                _reachable(a.grid, a.stairs_entry[1],
-                           next(o for o in a.objects if o.kind == 'dla')
-                           and (next(o for o in a.objects
-                                     if o.kind == 'dla').x,
-                                next(o for o in a.objects
-                                     if o.kind == 'dla').y)):
+                _reachable(a.grid, a.stairs_entry[1], (dla.x, dla.y)):
             if k:
                 a.notes.append(f'regenerated {k} times for connectivity')
             return a
     raise RuntimeError(f'no valid arena for seed {seed}')
 
 
-def _generate(seed: int) -> Arena:
+def _small_rooms(g, rooms, zone, room_types, door_list, rng, xd, W, H,
+                 entry) -> None:
+    """Halls split by one partition per zone, plus booths under 1 x 1 m."""
+    rid = 0
+    for z, (zx0, zx1) in enumerate(((0.0, xd), (xd, W))):
+        # One partition across the zone with one or two wide gaps.
+        horizontal = rng.random() < 0.5
+        lo, hi = (zx0, zx1) if horizontal else (0.0, H)
+        pos = float(rng.uniform(0.35, 0.65) * H) if horizontal else \
+            float(zx0 + rng.uniform(0.35, 0.65) * (zx1 - zx0))
+        gaps = []
+        for _ in range(int(rng.integers(1, 3))):
+            for _ in range(50):
+                w = float(rng.uniform(1.0, 1.4))
+                a0 = float(rng.uniform(lo + 0.5, hi - 0.5 - w))
+                if all(a0 > b1 + 0.8 or a0 + w < b0 - 0.8 for b0, b1 in gaps):
+                    gaps.append((a0, a0 + w))
+                    break
+        if horizontal:
+            _hwall(g, pos, lo, hi)
+            for a0, a1 in gaps:
+                r = _m(pos)
+                g[r - WALL_CELLS:r + WALL_CELLS, _m(a0):_m(a1)] = FREE
+                door_list.append(('h', pos, (a0, a1)))
+        else:
+            _vwall(g, pos, lo, hi)
+            for a0, a1 in gaps:
+                c = _m(pos)
+                g[_m(a0):_m(a1), c - WALL_CELLS:c + WALL_CELLS] = FREE
+                door_list.append(('v', pos, (a0, a1)))
+        # Booths: interior s x s (s < 1 m), 0.1 m walls, one narrow opening.
+        placed, tries = 0, 0
+        target = int(rng.integers(3, 6))
+        while placed < target and tries < 400:
+            tries += 1
+            s = float(rng.uniform(0.6, 0.95))
+            x = float(rng.uniform(zx0 + 0.8, zx1 - 0.8 - s))
+            y = float(rng.uniform(0.8, H - 0.8 - s))
+            side = int(rng.integers(4))       # opening: 0 S, 1 N, 2 W, 3 E
+            m_all, apron = 0.5, 0.9
+            x0, y0, x1, y1 = x - 0.1 - m_all, y - 0.1 - m_all, \
+                x + s + 0.1 + m_all, y + s + 0.1 + m_all
+            if side == 0:
+                y0 -= apron
+            elif side == 1:
+                y1 += apron
+            elif side == 2:
+                x0 -= apron
+            else:
+                x1 += apron
+            if x0 < zx0 + 0.15 or x1 > zx1 - 0.15 or y0 < 0.15 or y1 > H - 0.15:
+                continue
+            win = g[_m(y0):_m(y1), _m(x0):_m(x1)]
+            if (win != FREE).any() or \
+                    min(np.hypot(x + s / 2 - ex, y + s / 2 - ey)
+                        for ex, ey in entry) < 2.0:
+                continue
+            g[_m(y - 0.1):_m(y + s + 0.1), _m(x - 0.1):_m(x + s + 0.1)] = WALL
+            g[_m(y):_m(y + s), _m(x):_m(x + s)] = FREE
+            o = float(rng.uniform(0.35, 0.6))
+            c0 = s / 2 - o / 2
+            if side == 0:
+                g[_m(y - 0.1):_m(y), _m(x + c0):_m(x + c0 + o)] = FREE
+            elif side == 1:
+                g[_m(y + s):_m(y + s + 0.1), _m(x + c0):_m(x + c0 + o)] = FREE
+            elif side == 2:
+                g[_m(y + c0):_m(y + c0 + o), _m(x - 0.1):_m(x)] = FREE
+            else:
+                g[_m(y + c0):_m(y + c0 + o), _m(x + s):_m(x + s + 0.1)] = FREE
+            rooms[_m(y):_m(y + s), _m(x):_m(x + s)] = rid
+            room_types[rid] = str(rng.choice(ROOM_TYPES))
+            rid += 1
+            placed += 1
+        zone[:, _m(zx0):_m(zx1)][g[:, _m(zx0):_m(zx1)] != WALL] = z
+
+
+def _generate(seed: int, layout: str = 'grid') -> Arena:
     """Generate one arena without validity checks."""
     rng = np.random.default_rng(seed)
     W = float(rng.uniform(13.0, 17.0))
@@ -154,7 +231,12 @@ def _generate(seed: int) -> Arena:
     next_room = 0
     door_list = []   # (orientation, position, span) for curtain choice
 
-    for z, (zx0, zx1) in enumerate(((0.0, xd), (xd, W))):
+    if layout == 'small':
+        _small_rooms(g, rooms, zone, room_types, door_list, rng, xd, W, H,
+                     entry)
+        next_room = len(room_types)
+    zones = ((0.0, xd), (xd, W)) if layout == 'grid' else ()
+    for z, (zx0, zx1) in enumerate(zones):
         ncols = int(rng.integers(2, 4)) if (zx1 - zx0) > 6.5 else 2
         nrows = int(rng.integers(2, 4)) if H > 10 else 2
         xs = np.linspace(zx0, zx1, ncols + 1)

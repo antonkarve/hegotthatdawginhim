@@ -38,6 +38,35 @@ EXPERIMENTS: Dict[str, Dict] = {
     'rf_no_detours': dict(strategy='room_first', detour_budget_s=0.0),
     'rf_600s': dict(strategy='room_first', time_limit_s=600.0),
 }
+# Booths under 1 m x 1 m: inspected from the doorway, never entered.
+SMALL_BASE = dict(seg_method='pockets', seg_kw=dict(min_enclosed=0.75),
+                  room_turns=False)
+SMALL_EXPERIMENTS: Dict[str, Dict] = {
+    'nearest': dict(strategy='nearest'),
+    'utility': dict(strategy='utility'),
+    'room_first': dict(strategy='room_first'),
+    'rf_no_inspect': dict(strategy='room_first', inspect_rooms=False),
+    'rf_no_visual': dict(strategy='room_first', visual_coverage=False),
+    'rf_lidar_only': dict(strategy='room_first', inspect_rooms=False,
+                          visual_coverage=False),
+    'rf_seg_wall_lines': dict(strategy='room_first', seg_method='wall_lines',
+                              seg_kw=dict(max_gap_m=0.65, min_wall_m=0.15,
+                                          min_room_m2=0.2)),
+    'rf_no_curtain_pts': dict(strategy='room_first',
+                              push_curtain_for_points=False),
+    'rf_no_detours': dict(strategy='room_first', detour_budget_s=0.0),
+}
+SEG_KW = {
+    'grid': {},
+    'small': {'pockets': dict(min_enclosed=0.75),
+              'wall_lines': dict(max_gap_m=0.65, min_wall_m=0.15,
+                                 min_room_m2=0.2),
+              'wall_lines_aligned': dict(max_gap_m=0.65, min_wall_m=0.15,
+                                         min_room_m2=0.2),
+              'door_width': dict(door_max_m=0.65, min_room_m2=0.2),
+              'morphological': dict(min_room_m2=0.2),
+              'distance': dict(min_room_m2=0.2)},
+}
 STRESS = {
     'rf_vlm_8s': ('VLM_LATENCY_S', 8.0),
     'rf_detect_0.3': ('DETECT_P', 0.3),
@@ -47,22 +76,31 @@ STRESS = {
 DEFAULTS = {attr: getattr(W, attr) for attr, _ in STRESS.values()}
 
 
-def one(job: Tuple[str, int]) -> Dict:
-    name, seed = job
+def experiments(layout: str) -> Dict[str, Dict]:
+    """Configurations for a layout (small-room runs share SMALL_BASE)."""
+    if layout == 'small':
+        return {k: {**SMALL_BASE, **v} for k, v in SMALL_EXPERIMENTS.items()}
+    return EXPERIMENTS
+
+
+def one(job: Tuple[str, int, str]) -> Dict:
+    name, seed, layout = job
     # Pool workers are reused: restore module constants every job.
     for attr, val in DEFAULTS.items():
         setattr(W, attr, val)
     if name in STRESS:
         attr, val = STRESS[name]
         setattr(W, attr, val)
-        params = M.Params(strategy='room_first')
+        base = SMALL_BASE if layout == 'small' else {}
+        params = M.Params(**{**base, 'strategy': 'room_first'})
     else:
-        params = M.Params(**EXPERIMENTS[name])
-    a = A.generate(seed)
+        params = M.Params(**experiments(layout)[name])
+    a = A.generate(seed, layout)
     t0 = time.time()
     m = M.Mission(a, params, seed=seed, snapshot_every_s=60.0).run()
     row = m.metrics()
-    row.update(experiment=name, seed=seed, wall_s=time.time() - t0)
+    row.update(experiment=name, seed=seed, layout=layout,
+               wall_s=time.time() - t0)
     # Segmentation on partial maps (snapshots), every method.
     if name == 'room_first':
         seg = {k: [] for k in R.METHODS}
@@ -72,17 +110,19 @@ def one(job: Tuple[str, int]) -> Dict:
             if valid.sum() < 2000:
                 continue
             for k, f in R.METHODS.items():
-                seg[k].append(R.score(f(mp), a.rooms, valid)['miou'])
+                kw = SEG_KW[layout].get(k, {})
+                seg[k].append(R.score(f(mp, **kw), a.rooms, valid)['miou'])
         for k, v in seg.items():
             row[f'seg_{k}'] = float(np.nanmean(v)) if v else float('nan')
     return row
 
 
-def summarise(rows: List[Dict], out: str) -> str:
+def summarise(rows: List[Dict], out: str, layout: str = 'grid') -> str:
     keys = ['completed', 'time_s', 'points', 'explored_frac', 'rooms_covered',
+            'rooms_viewed', 'recoveries',
             'survivors', 'qr', 'rooms_typed', 'stairs', 'curtains', 'terrain',
             'detours_accepted', 'detour_time_s', 'path_m']
-    names = list(EXPERIMENTS) + list(STRESS)
+    names = list(experiments(layout)) + list(STRESS)
     lines = ['| experiment | n | ' + ' | '.join(keys) + ' |',
              '|' + '---|' * (len(keys) + 2)]
     for n in names:
@@ -113,10 +153,13 @@ def main() -> None:
     ap.add_argument('--seeds', type=int, default=20)
     ap.add_argument('--first-seed', type=int, default=100)
     ap.add_argument('--jobs', type=int, default=8)
+    ap.add_argument('--layout', choices=['grid', 'small'], default='grid')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     seeds = range(args.first_seed, args.first_seed + args.seeds)
-    jobs = [(n, s) for n in list(EXPERIMENTS) + list(STRESS) for s in seeds]
+    jobs = [(n, s, args.layout)
+            for n in list(experiments(args.layout)) + list(STRESS)
+            for s in seeds]
     t0 = time.time()
     with Pool(args.jobs) as pool:
         rows = pool.map(one, jobs, chunksize=1)
@@ -125,7 +168,7 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
-    print(summarise(rows, args.out))
+    print(summarise(rows, args.out, args.layout))
     print(f'{len(rows)} runs in {time.time() - t0:.0f} s')
 
 
