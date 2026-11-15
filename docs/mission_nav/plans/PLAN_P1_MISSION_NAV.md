@@ -99,13 +99,14 @@ Spec P1 tests (G1-G4) plus added tests (G5-G8).
 
 ### G3 procedure (HUMAN): compute budget on the NUC
 
-- **Setup:** the robot powered and standing still, on its stand or on the floor; our software never sends motion (locomotion manager has no robot output in P1). Branch built on the NUC. Perception's launch from `main` available.
+- **Setup:** the robot powered and standing still on open, flat floor; our software never sends motion (locomotion manager has no robot output in P1). Branch `mission_nav/p1-slam` built on the NUC (`colcon build --symlink-install`), `ROS_DOMAIN_ID` set. Perception is started automatically if `lite3_perception` is installed; it is not on `main` yet, in which case the script says so and measures mission_nav alone.
 - **Steps:**
-  1. `ros2 launch lite3_mission mission_nav.launch.py` and `ros2 launch lite3_perception perception.launch.py`.
-  2. After 2 minutes, every 30 s for 2 minutes: `ps -eo rss,pcpu,args --sort=-rss | grep -E "lite3_|slam_toolbox|pointcloud_to_laserscan|python3" | grep -v grep` and `free -m`.
-  3. Optionally walk the robot with the vendor remote for one minute (owner's call), to load SLAM.
-- **Expected and pass:** total used RAM under about 5 GB; mission_nav processes together under 1.5 GB (target).
-- **Record:** the four snapshots (RSS and CPU per process, `free -m`), whether the robot was walked.
+  1. Tape-measure the height of the lidar's centre above the floor with the robot standing. Expected 0.40-0.45 m (leg odometry z about 0.28-0.32 m plus 0.125 m mount). This checks the open floor-height fact (spec 5.4).
+  2. `source install/setup.bash && python3 src/mission_nav/tools/g3_compute.py --floor-bag` (about 7 minutes, hands-off; nobody within 2 m of the robot during the first 30 s floor recording). It measures live topic rates (`/livox/points`, `/livox/imu`, `/imu/data`, `/leg_odom2`), lists `/tf` publishers, checks that nothing already publishes `odom -> base_link`, records the slam_toolbox version, records a 30 s floor bag, then launches and takes four RSS/CPU snapshots 30 s apart after a 2 minute warm-up.
+  3. Optionally, during the snapshots, walk the robot with the vendor remote for one minute (owner's call) to load SLAM.
+- **Expected and pass:** total used RAM under about 5 GB; mission_nav processes together under 1.5 GB (target). The script prints OK/OVER for both.
+- **Record:** the tape measurement; the output folder `~/g3_<date>_<time>/` (`summary.txt`, `floor_bag/`), copied to the dev machine; whether the robot was walked.
+- **Dev-machine preview (2026-11-15, 16 cores, bag replay, no perception):** mission_nav 564 MB RSS, 21 % of one core.
 
 ### G4 procedure (HUMAN): odometry choice
 
