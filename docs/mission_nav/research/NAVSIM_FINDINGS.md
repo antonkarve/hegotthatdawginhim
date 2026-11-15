@@ -1,24 +1,23 @@
 # Navigation simulation findings (2026-11-15)
 
-**Latest model: grid course of cells under 1 m (owner feedback, same day).** The robot walks a grid of cells; rooms have at least one full side open and hold printed images on walls or toy furniture 0.1-0.5 m tall; routes stay clear except for curtains (`arena.generate(seed, 'cells')`). Assumed: cells 0.75-0.95 m, arena 8-13 x 5-9.5 m, images readable within 2 m and 70 deg of square-on, walls block views between cells. 30 arenas, 8.2 rooms each, no path through a wall:
+**Latest model: grid course of cells under 1 m (owner feedback, same day).** The robot walks a grid of cells; rooms have at least one full side open and hold printed images on walls or toy furniture 0.1-0.5 m tall; routes stay clear except for curtains (`arena.generate(seed, 'cells')`). Confirmed by the owner: the robot can turn inside a cell, walls block the cameras' view between cells, the room count is not known in advance, printed images may be in dead ends but are never blocked by objects. Still assumed: cells 0.75-0.95 m, arena 8-13 x 5-9.5 m, images readable within 2 m and 70 deg of square-on. 30 arenas, 8.2 rooms each, no path through a wall:
 
 | Configuration | Time (s) | Points | Rooms seen | Completed |
 |---|---|---|---|---|
-| lidar frontiers only | 593 | 147 | 89 % | 100 % |
-| + cell-coverage goals after frontiers | 595 | 146 | 87 % | 100 % |
-| + cell-coverage goals interleaved | 621 | 149 | 89 % | 100 % |
-| visit every cell | 1211 | 154 | 94 % | 100 % |
-| curtain pushed only when needed | 578 | 137 | 87 % | 100 % |
-| images readable only to 1.2 m | 708 | 146 | 85 % | 100 % |
-| detection probability 0.3 | 610 | 139 | 81 % | 97 % |
+| lidar frontiers only | 598 | 149 | 88 % | 100 % |
+| + cell-coverage goals after frontiers | 599 | 149 | 87 % | 100 % |
+| + cell-coverage goals interleaved | 620 | 150 | 87 % | 100 % |
+| visit every cell | 1220 | 157 | 95 % | 100 % |
+| curtain pushed only when needed | 582 | 141 | 88 % | 100 % |
+| images readable only to 1.2 m | 715 | 148 | 86 % | 100 % |
+| detection probability 0.3 | 603 | 143 | 82 % | 97 % |
 
-- Lidar exploration alone sees about 89 % of rooms; coverage goals add nothing under these assumptions; exhaustive cell visits buy 7 points for about 10 minutes.
+- Lidar exploration alone sees about 88 % of rooms; coverage goals add nothing under these assumptions; exhaustive cell visits buy 8 points for about 10 minutes, and with no room count there is no signal that the last room was found.
 - Perception reading range and detection rate dominate: measure them on the real camera.
 - `rooms.lattice` recovers the cell pitch to 6 mm in 26/30 arenas; `grid_cells` finds room cells at 0.91 IoU (`pockets` 0.47).
 - Nav2 costmap at 0.05 m: on a 0.1 m planner grid only 80 % of missions complete.
-- Curtain for points: about +10 points for 14 s.
-- Open questions: turning inside a cell, views between cells, known room count, image placement.
-
+- Curtain for points: about +8 points for 16 s.
+- Step-by-step explanation with animations: `viz.save_clip` on a run with `snapshot_every_s=1`; decisions and events are logged in `Mission.log`.
 
 **Update, same day: rooms in the course are under 1 m x 1 m (owner).** The robot (0.61 x 0.39 m) cannot enter such rooms, so the second study models booths opening onto halls, inspected by camera from the doorway (`arena.generate(seed, 'small')`). Results, 30 arenas per configuration, all missions completed:
 

@@ -599,6 +599,7 @@ def _generate_cells(seed: int) -> Arena:
     rng.shuffle(through)
     picks = [(k, True) for k in dead[:int(rng.integers(5, 9))]] + \
         [(k, False) for k in through[:int(rng.integers(1, 4))]]
+    furnished = set()
     for (i, j), may_block in picks:
         rtype = str(rng.choice(ROOM_TYPES))
         sl = (slice(_m(y0(j)) + t, _m(y0(j + 1)) - t + 1),
@@ -606,6 +607,7 @@ def _generate_cells(seed: int) -> Arena:
         rooms[sl] = rid
         room_types[rid] = rtype
         if may_block and rng.random() < 0.6:
+            furnished.add((i, j))
             # Toy furniture filling 30-70 % of the cell, at the back.
             (oa, ob), = open_sides(i, j)
             fw = float(rng.uniform(0.55, 0.85)) * c
@@ -670,7 +672,9 @@ def _generate_cells(seed: int) -> Arena:
 
     # Survivors (toy figures, no map footprint), QR codes and hazard signs on
     # walls facing into a cell.
-    rest = [k for k in free_cells if k not in entries]
+    # Wall images and survivors never share a cell with furniture: printed
+    # images may be in dead ends but are not blocked by objects (owner).
+    rest = [k for k in free_cells if k not in entries and k not in furnished]
     for _ in range(int(rng.integers(2, 4))):
         k = rest[int(rng.integers(len(rest)))]
         cx, cy = centre(*k)

@@ -191,6 +191,7 @@ class Perception:
         self.open_requests: Dict[int, int] = {}   # oid -> request_id
         self.score = Scoreboard()
         self.seen_ids: set = set()
+        self.first_seen: Dict[int, float] = {}
 
     def _in_view(self, o, x, y, yaw) -> Optional[float]:
         d = np.hypot(o.x - x, o.y - y)
@@ -224,6 +225,7 @@ class Perception:
             if d is None or unreliable or self.rng.random() > DETECT_P:
                 continue
             self.seen_ids.add(o.oid)
+            self.first_seen.setdefault(o.oid, t)
             if o.kind in ('stairs', 'curtain', 'terrain', 'dla'):
                 ev.append(Event('hint', t, o.kind,
                                 o.x + self.rng.normal(0, HINT_NOISE_M),

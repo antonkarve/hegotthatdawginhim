@@ -196,6 +196,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: 270 simulated missions, 0 wall crossings; `ament_flake8` clean
 - Open: owner questions (turning inside a cell, views between cells, known room count, image placement); measure image reading range and detection rate with perception
 
+## 2026-11-15 | P3 prep | Grid-course answers applied; navigation explained step by step
+- By: Claude Code (agent), on the owner's answers
+- Changed: navsim: wall images and survivors never in a furnished cell; decision and event logging (`Mission.log.decisions`, richer `log.events`); first-sighting times in perception; `viz.save_clip` zoomed explanatory animations; summary doc gains "How the robot navigates, step by step" (decision-order diagram and seven animations: frontiers, detour, recovery, cell coverage, curtain, stairs, finish)
+- Why: owner confirmed the robot can turn inside a cell, walls block camera views between cells, the room count is not given, and printed images may be in dead ends but are never blocked by objects; asked for a step-by-step explanation with animations.
+- Results (30 arenas, rerun): lidar exploration 598 s, 88 % of rooms; coverage goals add nothing; visiting every cell 95 % at 1220 s; 1.2 m reading range +118 s; detection 0.3 drops to 82 % with one failure; curtain +8 points for 16 s; 0 wall crossings.
+- Tests: 270 simulated missions; `ament_flake8` on navsim clean
+- Open: measure image reading distance and detection rate with perception; cell size in the practice arena; SPEC 7.3 room-coverage wording
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:

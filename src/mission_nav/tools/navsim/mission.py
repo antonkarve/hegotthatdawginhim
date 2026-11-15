@@ -88,6 +88,8 @@ class Log:
     turns: List[Tuple[float, float]] = field(default_factory=list)
     detours: List[Tuple[float, str, str, float]] = field(default_factory=list)
     events: List[Tuple[float, str]] = field(default_factory=list)
+    decisions: List[Tuple[float, str, Tuple[float, float], str]] = field(
+        default_factory=list)
     snapshots: List[Tuple[float, np.ndarray, Tuple[float, float, float],
                           Optional[np.ndarray]]] = field(default_factory=list)
 
@@ -149,6 +151,7 @@ class Mission:
                             break
                     else:
                         self.stairs_cands.append([e.x, e.y, 1])
+                        self.log.events.append((self.t, 'stairs hint: candidate stored'))
                 elif e.sub == 'curtain':
                     if self.curtain is None:
                         self.log.events.append((self.t, 'curtain hint'))
@@ -163,6 +166,7 @@ class Mission:
                     self.log.events.append((self.t, 'DLA seen'))
             elif e.kind == 'attention':
                 self.requests[e.request_id] = e
+                self.log.events.append((self.t, f'{e.sub} request received'))
             elif e.kind == 'cancel':
                 self.requests.pop(e.request_id, None)
 
@@ -354,6 +358,8 @@ class Mission:
         wps = self.plan.path(pred, self._field[0].shape, rc)
         self.action = dict(kind='goto', wps=wps, purpose=purpose, goal=rc,
                            **extra)
+        self.log.decisions.append((self.t, purpose, self._rc_xy(rc),
+                                   extra.get('note', '')))
 
     # -------------------------------------------------------------- decisions
     def _time_left(self) -> float:
@@ -381,6 +387,7 @@ class Mission:
                 self.log.detours.append((self.t, req.sub, 'declined: budget', est))
                 continue
             self.log.detours.append((self.t, req.sub, 'accepted', est))
+            self.log.events.append((self.t, f'detour accepted ({req.sub}, about {est:.0f} s)'))
             self.state = 'APPROACHING'
             self._goto(rc, 'request', target=(req.x, req.y), t0=self.t)
             return True
@@ -475,7 +482,7 @@ class Mission:
         if fr:
             goal, purpose = self._choose(fr, rid)
             if goal is not None:
-                self._goto(goal, purpose)
+                self._goto(goal, purpose, note=f'{len(fr)} frontiers')
                 return
         if self.p.inspect_rooms:
             tg = self._inspect_targets()
@@ -756,6 +763,7 @@ class Mission:
             cx, cy, last = self.curtain
             self.yaw = np.arctan2(cy - self.y, cx - self.x)
             if self.t - last < 1.0:
+                self.log.events.append((self.t, 'fresh curtain hint: pushing through'))
                 self.state = 'PUSHING_CURTAIN'
                 self.action = dict(kind='push', exit=a['exit'])
             elif a['left'] <= 0:
@@ -782,10 +790,12 @@ class Mission:
                 self.action = dict(kind='wait', left=p.request_dwell_s,
                                    face=a['target'], t0=a['t0'])
             elif purpose == 'stairs':
+                self.log.events.append((self.t, 'stairs confirmed: crossing, SLAM paused'))
                 self.state = 'ON_STAIRS'
                 self.mapper.paused = True
                 self.action = dict(kind='stairs', left=p.stairs_cross_s)
             elif purpose == 'curtain':
+                self.log.events.append((self.t, 'curtain line-up: waiting for a fresh hint'))
                 self.action = dict(kind='curtain_wait', left=p.curtain_wait_s,
                                    exit=a['exit'])
             elif purpose == 'inspect' and a.get('face') is None:
