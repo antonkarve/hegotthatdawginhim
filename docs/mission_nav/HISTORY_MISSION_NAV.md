@@ -152,6 +152,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `test_tilt_buffer.py` 7 passed; `test_odom_bridge_robustness.py` OK (clock jump, IMU dropout and recovery, stale message); `test_odom_bridge.py` (G7) OK; `test_p1_pause.py` OK (125 s); flake8 and pep257 pass
 - Open: floor height (tape measurement); live IMU rates; full gate re-run on the final commit
 
+## 2026-11-15 | P2 | P2 plan drafted (under the P1 override)
+- By: Claude Code (agent)
+- Changed: added `docs/mission_nav/plans/PLAN_P2_MISSION_NAV.md` on branch `mission_nav/p2-locomotion` (stacked on `mission_nav/p1-slam` `56ecf29`)
+- Why: owner override 2026-11-15 allows P2 AUTO groundwork before the P1 merge. Decisions P2-D1 to P2-D9 for one approval: robot output off unless switched on (no publisher at all by default); continuous 20 Hz output stream with zeros on watchdog; pause lock with a 3 s timeout so it engages if mission control dies; twist_mux per spec 5.7; lateral velocity limit; C4 gait rule implemented while the gait command answers `not_supported`; ToF stop check written but off until P4; P2 HUMAN tests also record vendor-remote takeover, App topic names, stream requirement and latency. Verified on the installed package: `twist_mux` 4.3.0 uses `geometry_msgs/Twist`, output remapped from `/cmd_vel_out`, Bool locks with timeout.
+- Tests: none (planning)
+- Open: owner approval of the P2 plan; P2 HUMAN tests wait for the P1 merge
+
 ## 2026-11-15 | P1 | G9 pause test intermittent at the resume boundary
 - By: Claude Code (agent)
 - Changed: `test_p1_pause.py` failure message now lists each counted `/pose` with arrival time and scan stamp (criteria unchanged); earlier commit `def6052` moved the window end to the moment the resume request is sent (did not fix it)
