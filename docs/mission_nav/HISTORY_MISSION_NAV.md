@@ -181,6 +181,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `ament_flake8` on the simulator: no problems; 300 simulated missions in 172 s
 - Open: proposal to define SPEC 7.3 room coverage by camera coverage instead of a turn (contract wording is "e.g."; tell perception); task-driven objectives not simulated
 
+## 2026-11-15 | P3 prep | Simulation rerun with rooms under 1 m x 1 m; review; day summary
+- By: Claude Code (agent), on the owner's request
+- Changed: navsim small-room layout, `rooms.pockets` booth detector, booth inspection goals, viewpoint clearance and recovery (commit `4af2736`); findings file updated; day summary written as a Claude doc (link given to the owner)
+- Why: owner stated that each room in the actual course is under 1 m x 1 m (recorded as stated, not yet checked against organiser material). Results in `NAVSIM_FINDINGS.md`: all 330 small-room missions complete; booth detector 0.89 IoU on partial maps; lidar exploration views 99.6 % of booths with 3-4 m perception; camera-coverage goals matter at 1.5 m perception range. Codebase review findings (hard-coded `IMU_BUFFER_S`/`WARN_THROTTLE_S`, topic remaps in the launch file, stale UNVERIFIED comment on `/imu/data`, `tools/` missing from spec 3, duplicated test setup, history-file conflicts across three branches, no run-time TF freshness check) listed in the summary; not fixed on P1 to keep the tested commit unchanged.
+- Tests: 330 simulated missions in 219 s; `ament_flake8` on navsim clean
+- Open: SPEC 7.3 room-coverage wording for rooms under 1 m (with perception); review fixes after P1 merge
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:

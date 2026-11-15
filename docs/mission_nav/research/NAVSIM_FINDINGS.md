@@ -1,5 +1,25 @@
 # Navigation simulation findings (2026-11-15)
 
+**Update, same day: rooms in the course are under 1 m x 1 m (owner).** The robot (0.61 x 0.39 m) cannot enter such rooms, so the second study models booths opening onto halls, inspected by camera from the doorway (`arena.generate(seed, 'small')`). Results, 30 arenas per configuration, all missions completed:
+
+| Configuration | Time (s) | Points | Rooms viewed (of 7.9) |
+|---|---|---|---|
+| lidar frontiers only | 531 | 153 | 7.83 |
+| nearest + camera coverage + booth inspection | 542 | 154 | 7.83 |
+| room-first + camera coverage + booth inspection | 559 | 153 | 7.83 |
+| utility | 584 | 152 | 7.63 |
+| curtain pushed only when needed | 482 | 137 | 7.37 |
+| lidar only, perception range 1.5 m | 526 | 143 | 7.47 |
+| room-first, perception range 1.5 m | 616 | 149 | 7.50 |
+
+- Room detection: the new `rooms.pockets` (share of 16 rays hitting a wall within 1 m, threshold 0.75) scores 0.89 IoU on partial maps; wall-line closing 0.74 (gap 0.65 m, wall stubs 0.15 m); published methods under 0.14. Booth openings and hall passages have similar widths, so gap closing alone is ambiguous.
+- With perception working from 3-4 m, lidar exploration alone views 99.6 % of booths; inspection goals cost 10-27 s for no gain. At 1.5 m range, camera-coverage goals recover about 6 points (survivors) for about 90 s: keep them.
+- Pushing the curtain for points: +16 points for 49 s.
+- Viewpoints near booths can trap the robot inside inflated walls once fully mapped; viewpoints now require clearance and a recovery backs out (0.1 per run).
+- SPEC 7.3 ("entered it and turned") cannot apply to rooms under 1 m; propose camera coverage of the room (e.g. 60 % of its cells seen within 3 m) and agree it with perception.
+
+The first study below (rooms of several metres) is kept for larger rooms and halls; its map-alignment finding applies to any room size.
+
 Input for the P3 plan (exploration, rooms, objectives) and the P4 plan (stairs, curtain). Produced with `src/mission_nav/tools/navsim/` (see its README for the model and its limits). Simulated map data and simulated perception events; no IMU or lidar simulation. All numbers are from the simulator and must be re-checked in the practice arena.
 
 ## Setup
