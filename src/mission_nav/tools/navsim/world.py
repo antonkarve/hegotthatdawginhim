@@ -42,6 +42,8 @@ VLM_LATENCY_S = 3.5
 VLM_UNSURE_P = 0.3
 HINT_RANGE = {'stairs': 4.0, 'curtain': 3.0, 'terrain': 3.0, 'dla': 4.0}
 COVER_RANGE_M = 3.0           # range at which camera coverage counts as useful
+PRINT_RANGE_M = 3.0           # printed images on walls readable up to here
+WALL_VIEW_MAX = np.radians(70)  # wall images need a view within this of square-on
 HINT_NOISE_M = 0.2
 REQUEST_LIFETIME_S = 45.0
 
@@ -92,8 +94,14 @@ class Mapper:
         self.map[rr[rows, first[rows]], cc[rows, first[rows]]] = 100
 
     def camera_cover(self, x: float, y: float, yaw: float,
-                     seen: np.ndarray) -> None:
-        """Mark cells the cameras see from this pose (incl. the wall hit)."""
+                     seen: np.ndarray, faces: Optional[np.ndarray] = None,
+                     max_incidence: float = np.radians(70)) -> None:
+        """Mark cells the cameras see from this pose (incl. the wall hit).
+
+        faces, if given, gets the free cell in front of each surface hit
+        within range at no more than max_incidence from square-on: where a
+        printed image on that surface could be read.
+        """
         h, w = seen.shape
         ang, rng = camera_rays(x, y, yaw)
         rr, cc = _ray_cells(x, y, ang, rng.max())
@@ -107,6 +115,23 @@ class Mapper:
         idx = np.arange(hit.shape[1])[None, :]
         ok = (idx <= first[:, None]) & inside
         seen[rr[ok], cc[ok]] = True
+        if faces is not None:
+            rows = np.arange(len(ang))[(first < hit.shape[1]) & (first > 0)]
+            if len(rows):
+                hr, hc = rr[rows, first[rows]], cc[rows, first[rows]]
+                pr, pc = rr[rows, first[rows] - 1], cc[rows, first[rows] - 1]
+                # Face direction from the step into the surface (grid maps
+                # are axis-aligned here): a column step meets an upright
+                # face, a row step a level one. Edge filters fail on walls
+                # one cell thick.
+                col_step = hc != pc
+                row_step = hr != pr
+                ca, sa = np.abs(np.cos(ang[rows])), np.abs(np.sin(ang[rows]))
+                cosi = np.where(col_step & ~row_step, ca,
+                                np.where(row_step & ~col_step, sa,
+                                         np.maximum(ca, sa)))
+                good = cosi >= np.cos(max_incidence)
+                faces[pr[good], pc[good]] = True
 
 
 def visible(occ: np.ndarray, x0, y0, x1, y1) -> bool:
@@ -170,13 +195,20 @@ class Perception:
     def _in_view(self, o, x, y, yaw) -> Optional[float]:
         d = np.hypot(o.x - x, o.y - y)
         bearing = np.arctan2(o.y - y, o.x - x)
+        if o.facing is not None:
+            # A printed image is read only from the side it faces.
+            view = np.angle(np.exp(1j * (bearing + np.pi - o.facing)))
+            if abs(view) > WALL_VIEW_MAX:
+                return None
         for off, fov, rng in CAMERAS:
             diff = np.angle(np.exp(1j * (bearing - yaw - off)))
             limit = HINT_RANGE.get(o.kind, rng)
+            if o.facing is not None and o.kind != 'qr':
+                limit = min(limit, PRINT_RANGE_M)
             if abs(diff) <= fov / 2 and d <= limit:
-                # Stop the sight line just short of the object: curtains and
-                # stairs are occluders themselves.
-                k = max(d - 0.15, 0.0) / max(d, 1e-6)
+                # Stop the sight line at the object's surface: curtains,
+                # stairs and furniture are occluders themselves.
+                k = max(d - max(o.radius, 0.15), 0.0) / max(d, 1e-6)
                 if visible(self.occ, x, y, x + (o.x - x) * k,
                            y + (o.y - y) * k):
                     return d
@@ -248,6 +280,8 @@ class Planner:
     """Shortest paths over known free space, inflated by the robot radius."""
 
     def __init__(self, robot_radius_m: float = 0.3, cell_m: float = 0.1):
+        if cell_m < RES - 1e-9:
+            raise ValueError('planner cell smaller than the map cell')
         self.k = int(round(cell_m / RES))
         self.cell = cell_m
         self.inflate = int(np.ceil(robot_radius_m / cell_m))
@@ -313,14 +347,16 @@ class Planner:
 
     def nearest_trav(self, trav: np.ndarray, x: float, y: float,
                      max_m: float = 1.0) -> Optional[Tuple[int, int]]:
-        """Closest traversable coarse cell to a point, within max_m."""
+        """Closest traversable planner cell to a point, within max_m."""
         r0, c0 = int(y / self.cell), int(x / self.cell)
         rad = int(max_m / self.cell)
-        best = None
-        for r in range(max(r0 - rad, 0), min(r0 + rad + 1, trav.shape[0])):
-            for c in range(max(c0 - rad, 0), min(c0 + rad + 1, trav.shape[1])):
-                if trav[r, c]:
-                    d = (r - r0) ** 2 + (c - c0) ** 2
-                    if best is None or d < best[0]:
-                        best = (d, (r, c))
-        return best[1] if best else None
+        rs, cs = max(r0 - rad, 0), max(c0 - rad, 0)
+        win = trav[rs:r0 + rad + 1, cs:c0 + rad + 1]
+        rr, cc = np.nonzero(win)
+        if len(rr) == 0:
+            return None
+        d2 = (rr + rs - r0) ** 2 + (cc + cs - c0) ** 2
+        j = int(np.argmin(d2))
+        if d2[j] > rad * rad:
+            return None
+        return int(rr[j] + rs), int(cc[j] + cs)

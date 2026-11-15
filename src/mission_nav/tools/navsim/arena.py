@@ -24,7 +24,7 @@ ROOM_TYPES = ['kitchen', 'bedroom', 'living_room', 'bathroom', 'office',
               'clinic']
 HAZARDS = ['electrical', 'fire', 'toxic', 'radiation']
 
-FREE, WALL, RUBBLE, STAIRS, CURTAIN = 0, 1, 2, 3, 4
+FREE, WALL, RUBBLE, STAIRS, CURTAIN, FURN = 0, 1, 2, 3, 4, 5
 
 
 @dataclass
@@ -37,7 +37,8 @@ class WorldObject:
     label: str = ''
     room: int = -1
     oid: int = 0
-    facing: Optional[float] = None   # for wall-mounted QR / signs (rad)
+    facing: Optional[float] = None   # wall-mounted: direction it faces (rad)
+    radius: float = 0.0              # footprint radius of solid objects (m)
 
 
 @dataclass
@@ -70,7 +71,7 @@ class Arena:
     def occludes(self) -> np.ndarray:
         """Cells that block the cameras and the lidar slice."""
         return (self.grid == WALL) | (self.grid == STAIRS) | \
-            (self.grid == CURTAIN)
+            (self.grid == CURTAIN) | (self.grid == FURN)
 
 
 def _m(v: float) -> int:
@@ -94,7 +95,7 @@ def _vwall(g, x, y0, y1, door: Optional[Tuple[float, float]] = None):
 def _reachable(g: np.ndarray, a_xy, b_xy, radius_m: float = 0.4) -> bool:
     """Whether b is reachable from a at robot width (curtain passable)."""
     from scipy import ndimage as ndi
-    blocked = (g == WALL) | (g == STAIRS) | (g == RUBBLE)
+    blocked = (g == WALL) | (g == STAIRS) | (g == RUBBLE) | (g == FURN)
     k = int(radius_m / RES)
     yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
     free = ~ndi.binary_dilation(blocked, structure=(xx ** 2 + yy ** 2) <= k * k)
@@ -110,13 +111,18 @@ def generate(seed: int, layout: str = 'grid', max_tries: int = 50) -> Arena:
     layout 'grid': rooms of several metres on a wall grid (first study).
     layout 'small': halls with booths under 1 m x 1 m that the robot inspects
     from the doorway (owner: rooms in the course are under 1 m x 1 m).
+    layout 'cells': the whole course is a grid of cells under 1 m that the
+    robot walks through; rooms are cells with at least one full side open,
+    holding toy furniture or printed images on their walls (owner feedback).
     """
+    radius = 0.25 if layout == 'cells' else 0.4
     for k in range(max_tries):
-        a = _generate(seed * 1000 + k, layout)
+        a = _generate_cells(seed * 1000 + k) if layout == 'cells' else \
+            _generate(seed * 1000 + k, layout)
         a.seed = seed
         dla = next(o for o in a.objects if o.kind == 'dla')
-        if _reachable(a.grid, a.start, a.stairs_entry[0]) and \
-                _reachable(a.grid, a.stairs_entry[1], (dla.x, dla.y)):
+        if _reachable(a.grid, a.start, a.stairs_entry[0], radius) and \
+                _reachable(a.grid, a.stairs_entry[1], (dla.x, dla.y), radius):
             if k:
                 a.notes.append(f'regenerated {k} times for connectivity')
             return a
@@ -449,3 +455,243 @@ def _generate(seed: int, layout: str = 'grid') -> Arena:
         o.oid = i + 1
     return Arena(g, rooms, room_types, zone, objects, start, stairs, entry,
                  curtain_mask, terrain, W, H, seed, notes)
+
+
+CELL_WALL = 1                # 5 cm boards in the grid layout
+
+
+def _generate_cells(seed: int) -> Arena:
+    """Grid course of cells under 1 m (see generate)."""
+    rng = np.random.default_rng(seed)
+    c = float(rng.uniform(0.75, 0.95))      # cell pitch, m (assumption)
+    nx, ny = int(rng.integers(10, 15)), int(rng.integers(7, 11))
+    o = 0.05
+    W, H = nx * c + 2 * o, ny * c + 2 * o
+    g = np.zeros((_m(H), _m(W)), np.uint8)
+    rooms = -np.ones_like(g, np.int32)
+    zone = -np.ones_like(g, np.int8)
+    objects: List[WorldObject] = []
+
+    def x0(i):
+        return o + i * c
+
+    def y0(j):
+        return o + j * c
+
+    def centre(i, j):
+        return x0(i) + c / 2, y0(j) + c / 2
+
+    # Zones split by a dividing line between columns kd-1 and kd; the stairs
+    # occupy cells (kd-1, js) and (kd, js) and cross it.
+    kd = int(rng.integers(nx // 2 - 1, nx // 2 + 2))
+    js = int(rng.integers(1, ny - 1))
+    stairs_cells = {(kd - 1, js), (kd, js)}
+    zone_of = {(i, j): (0 if i < kd else 1) for i in range(nx) for j in range(ny)}
+    # Walls between neighbours: True = wall present. Keys (i, j, 'E'|'N').
+    wall = {}
+    for i in range(nx):
+        for j in range(ny):
+            if i + 1 < nx:
+                wall[(i, j, 'E')] = True
+            if j + 1 < ny:
+                wall[(i, j, 'N')] = True
+
+    def nbrs(i, j):
+        for di, dj, key in ((1, 0, (i, j, 'E')), (-1, 0, (i - 1, j, 'E')),
+                            (0, 1, (i, j, 'N')), (0, -1, (i, j - 1, 'N'))):
+            a, b = i + di, j + dj
+            if 0 <= a < nx and 0 <= b < ny:
+                yield a, b, key
+
+    # Spanning tree per zone (random DFS), then extra openings for loops.
+    for z in (0, 1):
+        cells = [k for k, v in zone_of.items() if v == z and k not in stairs_cells]
+        start = cells[int(rng.integers(len(cells)))]
+        seen, stack = {start}, [start]
+        while stack:
+            i, j = stack[-1]
+            opts = [(a, b, key) for a, b, key in nbrs(i, j)
+                    if (a, b) not in seen and zone_of[(a, b)] == z and
+                    (a, b) not in stairs_cells]
+            if not opts:
+                stack.pop()
+                continue
+            a, b, key = opts[int(rng.integers(len(opts)))]
+            wall[key] = False
+            seen.add((a, b))
+            stack.append((a, b))
+        for (i, j, d), present in list(wall.items()):
+            a, b = (i + 1, j) if d == 'E' else (i, j + 1)
+            if present and zone_of[(i, j)] == zone_of[(a, b)] == z and \
+                    (i, j) not in stairs_cells and (a, b) not in stairs_cells \
+                    and rng.random() < 0.3:
+                wall[(i, j, d)] = False
+    # Stairs: open along their axis to the entry cells, walled at the sides.
+    wall[(kd - 2, js, 'E')] = False
+    wall[(kd - 1, js, 'E')] = False
+    wall[(kd, js, 'E')] = False
+
+    # Draw: boundary, then every present wall.
+    g[:, :_m(o)] = WALL
+    g[:, _m(W - o):] = WALL
+    g[:_m(o), :] = WALL
+    g[_m(H - o):, :] = WALL
+    t = CELL_WALL
+    for (i, j, d), present in wall.items():
+        if not present:
+            continue
+        if d == 'E':
+            col = _m(x0(i + 1))
+            g[_m(y0(j)):_m(y0(j + 1)) + t, col - t + 1:col + 1] = WALL
+        else:
+            row = _m(y0(j + 1))
+            g[row - t + 1:row + 1, _m(x0(i)):_m(x0(i + 1)) + t] = WALL
+    for i, j in stairs_cells:
+        g[_m(y0(j)) + t:_m(y0(j + 1)) - t + 1, _m(x0(i)):_m(x0(i + 1))] = STAIRS
+    sx0, sy = x0(kd - 1), y0(js)
+    stairs = (sx0, sy, x0(kd + 1), sy + c)
+    entry = (centre(kd - 2, js), centre(kd + 1, js))
+    for (i, j), z in zone_of.items():
+        sl = (slice(_m(y0(j)), _m(y0(j + 1))), slice(_m(x0(i)), _m(x0(i + 1))))
+        zone[sl][g[sl] == FREE] = z
+
+    def open_sides(i, j):
+        return [(a, b) for a, b, key in nbrs(i, j) if not wall[key]]
+
+    def closed_sides(i, j):
+        """(direction name, facing angle into the cell) of walled sides."""
+        out = []
+        for name, key, ang in (('E', (i, j, 'E'), np.pi), ('W', (i - 1, j, 'E'), 0.0),
+                               ('N', (i, j, 'N'), -np.pi / 2), ('S', (i, j - 1, 'N'), np.pi / 2)):
+            border = (name == 'E' and i == nx - 1) or (name == 'W' and i == 0) or \
+                (name == 'N' and j == ny - 1) or (name == 'S' and j == 0)
+            if border or wall.get(key, False):
+                out.append((name, ang))
+        return out
+
+    def on_wall(i, j, name):
+        cx, cy = centre(i, j)
+        off = c / 2 - 0.05
+        return {'E': (cx + off, cy), 'W': (cx - off, cy),
+                'N': (cx, cy + off), 'S': (cx, cy - off)}[name]
+
+    free_cells = [k for k in zone_of if k not in stairs_cells]
+    entries = {(kd - 2, js), (kd + 1, js)}
+    # Start in zone 0 away from the stairs; DLA in zone 1.
+    z0 = [k for k in free_cells if zone_of[k] == 0 and abs(k[0] - (kd - 2)) +
+          abs(k[1] - js) >= 3]
+    st = z0[int(rng.integers(len(z0)))]
+    sx, sy_ = centre(*st)
+    start = (sx, sy_, float(rng.uniform(-np.pi, np.pi)))
+    z1 = [k for k in free_cells if zone_of[k] == 1 and k not in entries]
+    dla_cell = z1[int(rng.integers(len(z1)))]
+    used = {st, dla_cell} | entries
+    objects.append(WorldObject('dla', *centre(*dla_cell), 'drone_launch_area'))
+
+    # Rooms: dead-end cells (one open side) get furniture or a printed image;
+    # a few through-cells (two open sides) get a printed image only, so the
+    # route through them stays clear.
+    room_types: Dict[int, str] = {}
+    rid = 0
+    dead = [k for k in free_cells if len(open_sides(*k)) == 1 and k not in used]
+    through = [k for k in free_cells if len(open_sides(*k)) == 2 and k not in used]
+    rng.shuffle(dead)
+    rng.shuffle(through)
+    picks = [(k, True) for k in dead[:int(rng.integers(5, 9))]] + \
+        [(k, False) for k in through[:int(rng.integers(1, 4))]]
+    for (i, j), may_block in picks:
+        rtype = str(rng.choice(ROOM_TYPES))
+        sl = (slice(_m(y0(j)) + t, _m(y0(j + 1)) - t + 1),
+              slice(_m(x0(i)) + t, _m(x0(i + 1)) - t + 1))
+        rooms[sl] = rid
+        room_types[rid] = rtype
+        if may_block and rng.random() < 0.6:
+            # Toy furniture filling 30-70 % of the cell, at the back.
+            (oa, ob), = open_sides(i, j)
+            fw = float(rng.uniform(0.55, 0.85)) * c
+            fd = float(rng.uniform(0.45, 0.8)) * c
+            cx, cy = centre(i, j)
+            dx, dy = oa - i, ob - j          # towards the open side
+            if dx:
+                fx0 = cx - dx * (c / 2 - 0.08) - (fd if dx > 0 else 0)
+                fx0 = min(fx0, cx + c / 2 - 0.08 - fd) if dx < 0 else fx0
+                fx0 = cx - c / 2 + 0.08 if dx > 0 else cx + c / 2 - 0.08 - fd
+                fy0 = cy - fw / 2
+                fbox = (fx0, fy0, fx0 + fd, fy0 + fw)
+            else:
+                fy0 = cy - c / 2 + 0.08 if dy > 0 else cy + c / 2 - 0.08 - fd
+                fx0 = cx - fw / 2
+                fbox = (fx0, fy0, fx0 + fw, fy0 + fd)
+            g[_m(fbox[1]):_m(fbox[3]), _m(fbox[0]):_m(fbox[2])] = FURN
+            objects.append(WorldObject(
+                'prop', (fbox[0] + fbox[2]) / 2, (fbox[1] + fbox[3]) / 2,
+                rtype, room=rid, radius=min(fbox[2] - fbox[0], fbox[3] - fbox[1]) / 2))
+        else:
+            sides = closed_sides(i, j)
+            name, ang = sides[int(rng.integers(len(sides)))]
+            px, py = on_wall(i, j, name)
+            objects.append(WorldObject('prop', px, py, rtype, room=rid,
+                                       facing=ang))
+        used.add((i, j))
+        rid += 1
+
+    # Terrain: a through-cell with at least two open sides.
+    tcand = [k for k in free_cells if len(open_sides(*k)) >= 2 and k not in used]
+    tc = tcand[int(rng.integers(len(tcand)))]
+    used.add(tc)
+    terrain = (x0(tc[0]), y0(tc[1]), x0(tc[0] + 1), y0(tc[1] + 1))
+    objects.append(WorldObject('terrain', *centre(*tc), 'uneven_terrain'))
+    objects.append(WorldObject('stairs', entry[0][0] + c * 0.3, entry[0][1],
+                               'stairs_bottom_start'))
+    objects.append(WorldObject('stairs', entry[1][0] - c * 0.3, entry[1][1],
+                               'stairs_bottom_far'))
+
+    # Curtain: one open side between two zone-0 cells becomes a faux wall.
+    curtain_mask = np.zeros_like(g, bool)
+    cand = [(k, d) for k, d in ((key[:2], key[2]) for key, v in wall.items()
+                                if not v)
+            if zone_of[k] == 0 and k not in stairs_cells and
+            (k[0] + (d == 'E'), k[1] + (d == 'N')) not in stairs_cells and
+            k not in entries and k not in used and
+            (k[0] + (d == 'E'), k[1] + (d == 'N')) not in used]
+    # (curtains sit on traversal routes, never at a room: owner feedback)
+    if cand:
+        (ci, cj), d = cand[int(rng.integers(len(cand)))]
+        if d == 'E':
+            col = _m(x0(ci + 1))
+            curtain_mask[_m(y0(cj)) + t:_m(y0(cj + 1)), col - 1:col + 1] = True
+            cx, cy = x0(ci + 1), y0(cj) + c / 2
+        else:
+            row = _m(y0(cj + 1))
+            curtain_mask[row - 1:row + 1, _m(x0(ci)) + t:_m(x0(ci + 1))] = True
+            cx, cy = x0(ci) + c / 2, y0(cj + 1)
+        g[curtain_mask] = CURTAIN
+        objects.append(WorldObject('curtain', cx, cy, 'curtain', radius=0.05))
+
+    # Survivors (toy figures, no map footprint), QR codes and hazard signs on
+    # walls facing into a cell.
+    rest = [k for k in free_cells if k not in entries]
+    for _ in range(int(rng.integers(2, 4))):
+        k = rest[int(rng.integers(len(rest)))]
+        cx, cy = centre(*k)
+        objects.append(WorldObject('survivor', cx + float(rng.uniform(-0.15, 0.15)),
+                                   cy + float(rng.uniform(-0.15, 0.15)), 'person',
+                                   room=int(rooms[_m(cy), _m(cx)])))
+    for kind, labels in (('qr', [f'QR-{seed}-{n}' for n in range(2)]),
+                         ('hazard', list(rng.permutation(HAZARDS)[:2]))):
+        for label in labels:
+            for _ in range(50):
+                k = rest[int(rng.integers(len(rest)))]
+                sides = closed_sides(*k)
+                if sides:
+                    name, ang = sides[int(rng.integers(len(sides)))]
+                    px, py = on_wall(*k, name)
+                    objects.append(WorldObject(kind, px, py, str(label),
+                                               room=int(rooms[_m(py), _m(px)]),
+                                               facing=ang))
+                    break
+    for n, ob in enumerate(objects):
+        ob.oid = n + 1
+    return Arena(g, rooms, room_types, zone, objects, start, stairs, entry,
+                 curtain_mask, terrain, W, H, seed,
+                 [f'cell {c:.2f} m, {nx} x {ny} cells'])

@@ -56,8 +56,29 @@ SMALL_EXPERIMENTS: Dict[str, Dict] = {
                               push_curtain_for_points=False),
     'rf_no_detours': dict(strategy='room_first', detour_budget_s=0.0),
 }
+# Grid course of cells under 1 m that the robot walks (owner feedback):
+# narrow passages, printed images on walls, toy furniture in dead-end rooms.
+CELLS_BASE = dict(strategy='nearest', seg_method='pockets',
+                  seg_kw=dict(min_enclosed=0.75), room_turns=False,
+                  inspect_rooms=False, planner_radius_m=0.22,
+                  planner_cell_m=0.05, curtain_lineup_m=0.42,
+                  visual_min_cells=10, visual_target='cells', cells_near_m=1.5,
+                  _world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0))
+CELLS_EXPERIMENTS: Dict[str, Dict] = {
+    'cells_cover': dict(),
+    'cells_cover_after_frontiers': dict(cells_near_m=0.0),
+    'lidar_only': dict(visual_coverage=False),
+    'visit_all_cells': dict(cell_cover_frac=1.01, time_limit_s=1500.0),
+    'utility': dict(strategy='utility'),
+    'radius_0.30': dict(planner_radius_m=0.30),
+    'no_curtain_pts': dict(push_curtain_for_points=False),
+    'print_range_1.2': dict(_world=dict(COVER_RANGE_M=1.2, PRINT_RANGE_M=1.2)),
+    'detect_0.3': dict(_world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
+                                   DETECT_P=0.3)),
+}
 SEG_KW = {
     'grid': {},
+    'cells': {'pockets': dict(min_enclosed=0.75)},
     'small': {'pockets': dict(min_enclosed=0.75),
               'wall_lines': dict(max_gap_m=0.65, min_wall_m=0.15,
                                  min_room_m2=0.2),
@@ -73,13 +94,16 @@ STRESS = {
 }
 
 
-DEFAULTS = {attr: getattr(W, attr) for attr, _ in STRESS.values()}
+DEFAULTS = {attr: getattr(W, attr) for attr in
+            ('VLM_LATENCY_S', 'DETECT_P', 'COVER_RANGE_M', 'PRINT_RANGE_M')}
 
 
 def experiments(layout: str) -> Dict[str, Dict]:
     """Configurations for a layout (small-room runs share SMALL_BASE)."""
     if layout == 'small':
         return {k: {**SMALL_BASE, **v} for k, v in SMALL_EXPERIMENTS.items()}
+    if layout == 'cells':
+        return {k: {**CELLS_BASE, **v} for k, v in CELLS_EXPERIMENTS.items()}
     return EXPERIMENTS
 
 
@@ -94,7 +118,10 @@ def one(job: Tuple[str, int, str]) -> Dict:
         base = SMALL_BASE if layout == 'small' else {}
         params = M.Params(**{**base, 'strategy': 'room_first'})
     else:
-        params = M.Params(**experiments(layout)[name])
+        cfg = dict(experiments(layout)[name])
+        for attr, val in cfg.pop('_world', {}).items():
+            setattr(W, attr, val)
+        params = M.Params(**cfg)
     a = A.generate(seed, layout)
     t0 = time.time()
     m = M.Mission(a, params, seed=seed, snapshot_every_s=60.0).run()
@@ -119,7 +146,7 @@ def one(job: Tuple[str, int, str]) -> Dict:
 
 def summarise(rows: List[Dict], out: str, layout: str = 'grid') -> str:
     keys = ['completed', 'time_s', 'points', 'explored_frac', 'rooms_covered',
-            'rooms_viewed', 'recoveries',
+            'rooms_viewed', 'rooms_seen', 'recoveries',
             'survivors', 'qr', 'rooms_typed', 'stairs', 'curtains', 'terrain',
             'detours_accepted', 'detour_time_s', 'path_m']
     names = list(experiments(layout)) + list(STRESS)
@@ -153,12 +180,14 @@ def main() -> None:
     ap.add_argument('--seeds', type=int, default=20)
     ap.add_argument('--first-seed', type=int, default=100)
     ap.add_argument('--jobs', type=int, default=8)
-    ap.add_argument('--layout', choices=['grid', 'small'], default='grid')
+    ap.add_argument('--layout', choices=['grid', 'small', 'cells'],
+                    default='grid')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     seeds = range(args.first_seed, args.first_seed + args.seeds)
     jobs = [(n, s, args.layout)
-            for n in list(experiments(args.layout)) + list(STRESS)
+            for n in list(experiments(args.layout)) +
+            (list(STRESS) if args.layout != 'cells' else [])
             for s in seeds]
     t0 = time.time()
     with Pool(args.jobs) as pool:

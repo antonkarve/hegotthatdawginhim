@@ -254,8 +254,89 @@ def pockets(m: np.ndarray, min_enclosed: float = 0.8, reach_m: float = 1.0,
     return out
 
 
+def _fold_score(c: float, sums: np.ndarray) -> float:
+    pos = (np.arange(len(sums)) + 0.5) * RES
+    h, _ = np.histogram(pos % c, bins=int(round(c / RES)), range=(0, c),
+                        weights=sums)
+    k = int(np.argmax(h))
+    return (h[k] + h[k - 1] + h[(k + 1) % len(h)]) / max(sums.sum(), 1.0)
+
+
+def _pitches(pitch_range, colsum, rowsum):
+    """Coarse pitch grid plus a fine search around the best coarse ones."""
+    coarse = np.arange(pitch_range[0], pitch_range[1], 0.005)
+    sc = [_fold_score(c, colsum) + _fold_score(c, rowsum) for c in coarse]
+    top = max(sc)
+    out = list(coarse)
+    for c, v in zip(coarse, sc):
+        if v >= 0.97 * top:
+            out += list(np.arange(c - 0.005, c + 0.005, 0.0005))
+    return sorted(set(np.round(out, 5)))
+
+
+def lattice(m: np.ndarray, pitch_range=(0.6, 1.05)):
+    """Estimate a grid course's cell pitch and offsets from wall cells.
+
+    Walls lie on lines x = ox + k c and y = oy + k c. The pitch c maximises
+    how sharply the wall cells' coordinates fold onto one phase. Returns
+    (c, ox, oy) in metres, or None. Assumes the map is axis-aligned with the
+    grid (rotate with dominant_angle first otherwise).
+    """
+    occ = m == 100
+    if occ.sum() < 100:
+        return None
+    # Long wall lines dominate column / row sums; furniture edges do not.
+    colsum = occ.sum(axis=0).astype(float)
+    rowsum = occ.sum(axis=1).astype(float)
+    cand = []
+    for c in _pitches(pitch_range, colsum, rowsum):
+        score, phase = 0.0, []
+        for sums in (colsum, rowsum):
+            pos = (np.arange(len(sums)) + 0.5) * RES
+            h, e = np.histogram(pos % c, bins=int(round(c / RES)),
+                                range=(0, c), weights=sums)
+            k = int(np.argmax(h))
+            score += (h[k] + h[k - 1] + h[(k + 1) % len(h)]) / sums.sum()
+            phase.append(e[k] + RES / 2)
+        cand.append((score, c, phase[0], phase[1]))
+    top = max(sc for sc, _, _, _ in cand)
+    # Walls also fold onto fractions of the true pitch: of the near-best
+    # candidates take the largest pitch.
+    good = sorted((x for x in cand if x[0] >= 0.97 * top), key=lambda x: x[1])
+    # Group near-best pitches that lie within 2 cm of each other; take the
+    # group with the largest pitch, then the best score inside it.
+    groups, cur = [], [good[0]]
+    for x in good[1:]:
+        if x[1] - cur[-1][1] <= 0.02:
+            cur.append(x)
+        else:
+            groups.append(cur)
+            cur = [x]
+    groups.append(cur)
+    _, c, ox, oy = max(groups[-1], key=lambda x: x[0])
+    return c, ox, oy
+
+
+def grid_cells(m: np.ndarray, **kw) -> np.ndarray:
+    """Label free cells by the estimated grid cell they fall in."""
+    est = lattice(m)
+    out = np.zeros(m.shape, np.int32)
+    if est is None:
+        return out
+    c, ox, oy = est
+    h, w = m.shape
+    ys, xs = np.mgrid[0:h, 0:w]
+    ci = np.floor(((xs + 0.5) * RES - ox) / c).astype(int)
+    cj = np.floor(((ys + 0.5) * RES - oy) / c).astype(int)
+    ncol = ci.max() + 2
+    lab = (cj + 1) * ncol + (ci + 1) + 1
+    out = np.where(m == 0, lab, 0)
+    return out
+
+
 METHODS = {
     'pockets': pockets,
+    'grid_cells': grid_cells,
     'morphological': morphological,
     'distance': distance,
     'door_width': door_width,
