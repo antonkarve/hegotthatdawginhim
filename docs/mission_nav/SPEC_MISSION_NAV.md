@@ -126,7 +126,7 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - Crossing behaviour:
   1. Nav2 drives to the line-up pose.
   2. Square up using left versus right ToF columns; confirm the stepped profile.
-  3. Stop; request the stair gait (C4); pause SLAM mapping with `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`; verified on slam_toolbox 2.6.10, 2026-11-15). The service is a toggle with an empty request; the response `status` gives the new state, so the behaviour must track the state rather than assume it.
+  3. Stop; request the stair gait (C4); pause SLAM mapping with `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`; verified on slam_toolbox 2.6.10, 2026-11-15). The service is a toggle with an empty request. Its response `status` is `true` on both calls (success, not the new state; checked by `test_p1_pause.py`), so the behaviour reads the slam_toolbox parameter `paused_new_measurements` to know the state before and after each call.
   4. Walk forward slowly, holding heading from the IMU.
   5. Exit when the ToF shows level floor for `exit_level_frames` frames and pitch is under `exit_max_pitch_rad`: stop, request the normal gait, resume SLAM, hand back to Nav2.
   6. Abort on heading error over `max_heading_error_rad`, timeout `crossing_timeout_s` or pitch over `abort_max_pitch_rad`: stop, set PAUSED, log the reason.
@@ -432,7 +432,7 @@ All packages build; stub mission control publishes `/mission/state` and subscrib
 
 ### P1. SLAM and height slice (16-17 Nov)
 
-Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans/PLAN_P1_MISSION_NAV.md` (adds the `odom_bridge` node and the last four tests below).
+Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans/PLAN_P1_MISSION_NAV.md` (adds the `odom_bridge` node and the last five tests below).
 
 | Type | Gate test | Pass when |
 |---|---|---|
@@ -444,6 +444,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | pytest `test_clock_sync.py`, `test_frames.py` | All pass |
 | AUTO | `test_odom_bridge.py` | TF `odom -> base_link` at current ROS time; `base_footprint` z = 0; `/mission_nav/odom` restamped with frame ids |
 | AUTO | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
+| AUTO | `test_p1_pause.py`: pause toggle during `lab_walk` replay | While paused: no scans processed, map unchanged, TF `map -> base_link` > 95 %; after the second call: scans processed and the map changes |
 
 ### P2. Locomotion manager, twist_mux and safety (17-18 Nov)
 

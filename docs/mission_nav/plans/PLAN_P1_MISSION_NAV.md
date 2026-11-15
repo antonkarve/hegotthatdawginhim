@@ -39,7 +39,7 @@ Hence a small bridge node is the first task.
 | P1-D6 | **slam_toolbox `online_async`**, from the package's `mapper_params_online_async.yaml`, with `base_frame: base_footprint`, `scan_topic: /mission_nav/scan`, resolution 0.05 m, `max_laser_range` 12 m | Standard Humble choice; async keeps CPU bounded on the NUC | `online_sync` (heavier) |
 | P1-D7 | **Launch:** `mission_nav.launch.py` gains `odom_bridge`, `pointcloud_to_laserscan` (`/livox/points` -> `/mission_nav/scan`) and `slam_toolbox`, with argument `slam` (default true). The P0 tests (G3, G5-G7) keep launching everything; their node list grows from 7 to 10 | One launch for the robot; the P0 tests become stricter, not weaker | A separate SLAM launch file |
 | P1-D8 | **Bag-replay test** (`test_p1_bag_replay.py`) reads the bag path from `LITE3_LAB_WALK_BAG` (default `~/bags/lite3_20261111_113315`). If the bag is missing it skips with a clear message; a skip is not a pass. It replays at rate 1.0, so it takes about 4.5 min | Gate needs a repeatable bag test; the bag is not in git | Replay faster (changes timing) |
-| P1-D9 | **Pause service note:** `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`) is a toggle with an empty request; the response `status` gives the new state. The P4 stairs behaviour must track the state, not assume it. Recorded in spec 2.7 | Verified on the installed package (2.6.10) | none |
+| P1-D9 | **Pause service note:** `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`) is a toggle with an empty request; the response `status` gives the new state (corrected 2026-11-15: `status` is always `true`; the state is the parameter `paused_new_measurements`, see G9). The P4 stairs behaviour must track the state, not assume it. Recorded in spec 2.7 | Verified on the installed package (2.6.10) | none |
 
 ## Tasks
 
@@ -77,6 +77,7 @@ Spec P1 tests (G1-G4) plus added tests (G5-G8).
 | G6 | AUTO (added) | pytest `test_clock_sync.py`, `test_frames.py` | All pass |
 | G7 | AUTO (added) | `test_odom_bridge.py` | TF and odometry as in task 4 |
 | G8 | AUTO (added) | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
+| G9 | AUTO (added 2026-11-15) | `test_p1_pause.py` (bag replay to 120 s) | Paused at 60 s: no `/pose`, one distinct map, TF `map -> base_link` > 95 %; resumed at 90 s: `/pose` resumes and the map changes; state read from `paused_new_measurements` |
 
 ### Gate run (2026-11-15)
 
