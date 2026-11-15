@@ -151,3 +151,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Pause service (G9): `status` is `true` on both calls (success, not the new state; P1-D9 corrected); the state is the parameter `paused_new_measurements`. Paused 30 s: no scans processed, map unchanged, TF `map -> base_link` 214/214; after resume scans and map updates resume.
 - Tests: `test_tilt_buffer.py` 7 passed; `test_odom_bridge_robustness.py` OK (clock jump, IMU dropout and recovery, stale message); `test_odom_bridge.py` (G7) OK; `test_p1_pause.py` OK (125 s); flake8 and pep257 pass
 - Open: floor height (tape measurement); live IMU rates; full gate re-run on the final commit
+
+## 2026-11-15 | P1 | G9 pause test intermittent at the resume boundary
+- By: Claude Code (agent)
+- Changed: `test_p1_pause.py` failure message now lists each counted `/pose` with arrival time and scan stamp (criteria unchanged); earlier commit `def6052` moved the window end to the moment the resume request is sent (did not fix it)
+- Why: G9 failed in the full-suite re-run and in 2 of 5 stand-alone runs; every run produced 3 `/pose` messages, and in failures one moved from "after resume" into the pause window. Detail from a failing run: pose arrived +30.00 s after the pause call (the resume call), scan stamped +29.88 s, i.e. a scan taken 0.12 s before the resume, in flight when the pause lifted and correctly accepted by slam_toolbox. The probe's clock only advances with `/clock`, so this pose gets the same time as the recorded resume. The pause itself works in every run (map unchanged, TF available, no scan stamped inside the pause processed).
+- Proposed fix (needs owner approval, AGENTS.md 4.4): count a pose as "processed while paused" when its scan stamp lies in [pause call + 0.5 s, resume call - 0.5 s], instead of by arrival time. This tests the actual meaning of the pause (no scan taken during it is processed); the 0.5 s margins cover one scan period plus delivery latency at each edge.
+- Tests: `test_p1_pause.py` 5 runs: 3 pass, 2 fail as above; further run: fail with the detail above
+- Open: owner decision on the G9 criterion; G9 counts as failing until then

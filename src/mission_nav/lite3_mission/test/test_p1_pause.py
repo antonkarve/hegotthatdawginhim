@@ -120,7 +120,8 @@ class TestPause(unittest.TestCase):
             map_qos)
         node.create_subscription(
             PoseWithCovarianceStamped, '/pose',
-            lambda m: poses.append(node.get_clock().now()), 10)
+            lambda m: poses.append(
+                (node.get_clock().now(), Time.from_msg(m.header.stamp))), 10)
         pause = node.create_client(Pause,
                                    '/slam_toolbox/pause_new_measurements')
         params = node.create_client(GetParameters,
@@ -179,15 +180,20 @@ class TestPause(unittest.TestCase):
             return settle <= t <= resume_t
 
         paused_maps = {d for t, d in maps if in_pause(t)}
-        paused_poses = [t for t in poses if in_pause(t)]
+        paused_poses = [(t, s) for t, s in poses if in_pause(t)]
         after_maps = {d for t, d in maps if t > resume_t}
-        after_poses = [t for t in poses if t > resume_t]
+        after_poses = [t for t, _ in poses if t > resume_t]
         before_maps = [d for t, d in maps if t <= settle]
         print(f'pause: status={statuses} maps in pause={len(paused_maps)} '
               f'distinct, poses in pause={len(paused_poses)}, '
               f'tf {tf_ok}/{tf_samples}, poses after resume={len(after_poses)}, '
               f'distinct maps after resume={len(after_maps)}', flush=True)
-        self.assertEqual(len(paused_poses), 0, 'scans processed while paused')
+        detail = ', '.join(
+            f'arrived {(t - pause_t).nanoseconds * 1e-9:+.2f} s, scan stamp '
+            f'{(s - pause_t).nanoseconds * 1e-9:+.2f} s after the pause call'
+            for t, s in paused_poses)
+        self.assertEqual(len(paused_poses), 0,
+                         f'scans processed while paused: {detail}')
         self.assertLessEqual(len(paused_maps), 1, 'map changed while paused')
         self.assertGreater(tf_samples, 0)
         self.assertGreater(tf_ok / tf_samples, TF_PASS_FRACTION,
