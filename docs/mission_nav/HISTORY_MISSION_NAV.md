@@ -105,3 +105,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Proposed shared change (not made; needs both owners, `docs/SPEC.md` section 6): replace the `odom` row's publisher `TODO(mission_nav): fast_lio or leg odometry` with "mission_nav (`odom_bridge`, leg odometry plus IMU tilt; final choice at mission_nav P1 gate)"; add a row `base_footprint` | "Gravity-aligned frame under `base_link`, z = 0 at floor level; parent of `base_link`" | "mission_nav (`odom_bridge`, dynamic TF)"; change the `base_link` row's publisher to "`odom_bridge` (parent `base_footprint`); child frames from the URDF"; replace the floor-reference TODO(both) with "Floor-level frame: `base_footprint`". Reason: `base_link` now has a dynamic parent, so a future URDF in `lite3_bringup` must have `base_link` as its root and must not add a fixed `base_footprint` joint; perception can use `base_footprint` for heights above the floor.
 - Tests: `test_p1_bag_replay.py` via `launch_test` PASS (above); full gate run follows
 - Open: SPEC 6 proposal; `odom` z = 0 at floor level still UNVERIFIED (G2)
+
+## 2026-11-15 | P1 | AUTO gate tests pass; HUMAN tests handed to owner
+- By: Claude Code (agent)
+- Commit tested: `2ff02b8` on `mission_nav/p1-slam`, rebased on `origin/main` `99b3cb2` (no-op), clean build (`build/`, `install/`, `log/` removed), WSL Ubuntu 22.04, ROS 2 Humble, `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`
+- Tests:
+  - G1 AUTO `test_p1_bag_replay.py` in `colcon test`: PASS (255 s; asserts > 95 %; the stand-alone run on `0c57309`, same code, measured 2265/2295 = 98.7 %). `/map` non-empty, 370 x 331 cells.
+  - G5 AUTO `colcon build --symlink-install --packages-up-to` the five packages: exit 0, no warnings; `colcon test --packages-select` the five packages: 46 tests, 0 errors, 0 failures, 0 skipped (stderr holds only the flake8 plugin's `SelectableGroups` deprecation warning from Humble's environment). PASS
+  - G6 AUTO `test_clock_sync.py`, `test_frames.py`: PASS
+  - G7 AUTO `test_odom_bridge.py`: PASS
+  - G8 AUTO `ros2 service type /slam_toolbox/pause_new_measurements` with `mission_nav.launch.py` running (domain 78): `slam_toolbox/srv/Pause`. PASS. All ten nodes then exited on SIGINT.
+  - G2, G3, G4 HUMAN: pending, procedures in `PLAN_P1_MISSION_NAV.md`.
+- Observation: two replays of the same bag gave visibly different maps (313 x 308 and 370 x 331 cells); slam_toolbox async processing depends on timing. Both saved under `~/bags/p1_maps/` for G2.
+- Open: G2-G4 by the owner; SPEC 6 proposal (previous entry)

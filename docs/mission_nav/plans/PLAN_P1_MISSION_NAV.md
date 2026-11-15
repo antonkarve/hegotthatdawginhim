@@ -78,6 +78,12 @@ Spec P1 tests (G1-G4) plus added tests (G5-G8).
 | G7 | AUTO (added) | `test_odom_bridge.py` | TF and odometry as in task 4 |
 | G8 | AUTO (added) | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
 
+### Gate run (2026-11-15)
+
+- **Branch and commit to test:** `mission_nav/p1-slam` at `2ff02b8` (rebased on `origin/main` `99b3cb2`, no-op; clean build).
+- **AUTO results:** G1 PASS (98.7 % on `0c57309`, same code; > 95 % asserted again on `2ff02b8`), G5 PASS (46 tests, 0 failures, 0 skipped; build without warnings), G6 PASS, G7 PASS, G8 PASS (`slam_toolbox/srv/Pause`).
+- **Saved maps for G2** (outside git): `~/bags/p1_maps/lite3_p1_map.{pgm,yaml,png}` (run on `0c57309`, 313 x 308 cells) and `~/bags/p1_maps/lite3_p1_map_gate.{pgm,yaml,png}` (gate run, 370 x 331 cells). The two replays give visibly different maps (slam_toolbox async is not deterministic between runs); judge both for G2.
+
 ### G2 procedure (HUMAN): map check
 
 - **Setup:** dev machine, branch `mission_nav/p1-slam` at the commit given in the gate report, built. The map saved by G1 is at the path given in the gate report; to watch it build live instead, use the steps below.
