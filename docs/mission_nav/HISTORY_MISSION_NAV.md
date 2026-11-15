@@ -118,3 +118,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G2, G3, G4 HUMAN: pending, procedures in `PLAN_P1_MISSION_NAV.md`.
 - Observation: two replays of the same bag gave visibly different maps (313 x 308 and 370 x 331 cells); slam_toolbox async processing depends on timing. Both saved under `~/bags/p1_maps/` for G2.
 - Open: G2-G4 by the owner; SPEC 6 proposal (previous entry)
+
+## 2026-11-15 | P1 | G2 map check passed by owner
+- By: Luke (judged on phone from the two saved maps; recorded by Claude Code)
+- Changed: none
+- Why: owner viewed `~/bags/p1_maps/lite3_p1_map.png` (run on `0c57309`) and `lite3_p1_map_gate.png` (gate run on `2ff02b8`): "the maps look fine, they have the same layout, just shifted and rotated". The difference between runs is the map origin and orientation, not the structure. G2 judged from the saved maps, not a live RViz replay.
+- Tests: G2 HUMAN PASS (Luke, 2026-11-15)
+- Open: G3 (NUC compute) needs the robot; G4 follows G3. The optional off-device analysis items 1-7 proposed this session were not taken up.
