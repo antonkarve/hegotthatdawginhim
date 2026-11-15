@@ -166,3 +166,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: G9 counted a scan taken 0.12 s before the resume call, accepted by slam_toolbox once the pause lifted, as "processed while paused". New criterion (option C, stricter than judging by scan time alone): fail if a `/pose` arrives between 5 s after the pause call and 0.5 s before the resume call, or if any processed scan was taken between 0.5 s after the pause call and 0.5 s before the resume call. Other G9 checks unchanged.
 - Tests: `test_p1_pause.py` 5 stand-alone runs, 5 pass (0 poses in the window, TF 204-206/204-206)
 - Open: full-suite re-run on this commit
+
+## 2026-11-15 | P1 | AUTO tests re-run on the current code
+- By: Claude Code (agent)
+- Commit tested: `5e2ff00` on `mission_nav/p1-slam` (incremental build; `origin/main` still `99b3cb2`), `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`
+- Tests: `colcon test` for the five packages: 55 tests, 0 errors, 0 failures, 0 skipped (includes G1 bag replay, G6, G7, bridge robustness tests, G9 pause test with the refined window). G8 last checked on `2ff02b8`; launch and slam_toolbox unchanged since.
+- Open: P1 gate still needs G3 (NUC compute, script ready) and G4; floor-height tape measurement; the final gate run will be repeated after any further change
