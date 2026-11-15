@@ -173,6 +173,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `colcon test` for the five packages: 55 tests, 0 errors, 0 failures, 0 skipped (includes G1 bag replay, G6, G7, bridge robustness tests, G9 pause test with the refined window). G8 last checked on `2ff02b8`; launch and slam_toolbox unchanged since.
 - Open: P1 gate still needs G3 (NUC compute, script ready) and G4; floor-height tape measurement; the final gate run will be repeated after any further change
 
+## 2026-11-15 | P3 prep | Navigation simulation research (owner request)
+- By: Claude Code (agent), on branch `mission_nav/navsim-research` (stacked on `mission_nav/p1-slam`)
+- Changed: added `src/mission_nav/tools/navsim/` (ROS-free research simulator: arena generator, map revealed by line of sight, simulated perception events, room segmentation, mission controller, batch runner, plots) and `docs/mission_nav/research/NAVSIM_FINDINGS.md`
+- Why: owner asked for research and testing of higher-level navigation using simulated map data and simulated perception events while P1 waits for the robot. Not part of any phase gate; findings feed the P3 and P4 plans.
+- Results (30 random arenas per configuration, paired): wall-line room segmentation with map alignment 0.975 IoU on full maps, 0.89 on partial maps, versus 0.46-0.65 for published methods; alignment is essential on maps in the robot's start-heading frame. Room-first 578 s / 154 points / 100 % completion; dropping the turn on the spot saves 99 ± 14 s for 1.2 points; camera-coverage goals are needed for robustness; pushing the curtain for points is worth about 26 points; strategy choice (nearest / utility / room-first) is within noise. Arena-generator and controller bugs found and fixed along the way are listed in the findings.
+- Tests: `ament_flake8` on the simulator: no problems; 300 simulated missions in 172 s
+- Open: proposal to define SPEC 7.3 room coverage by camera coverage instead of a turn (contract wording is "e.g."; tell perception); task-driven objectives not simulated
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:

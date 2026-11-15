@@ -1,0 +1,55 @@
+# Navigation simulation findings (2026-11-15)
+
+Input for the P3 plan (exploration, rooms, objectives) and the P4 plan (stairs, curtain). Produced with `src/mission_nav/tools/navsim/` (see its README for the model and its limits). Simulated map data and simulated perception events; no IMU or lidar simulation. All numbers are from the simulator and must be re-checked in the practice arena.
+
+## Setup
+
+- 30 random arenas per configuration (seeds 100-129; each validated so the stairs and the Drone Launch Area are reachable at the planner's robot width), 13-17 x 9-12 m, 5-11 rooms, one curtain, one terrain cell, stairs between a start zone and a far zone.
+- Controller follows spec 2.5-2.10 and SPEC 7.3; 900 s limit unless stated; points from the booklet table without the completion bonus and drone.
+- Paired comparisons: every configuration runs on the same 30 arenas.
+
+## Results
+
+### Room segmentation
+
+| Method | Full maps, 20 arenas | Partial maps during runs | Rotated maps (±40 deg) |
+|---|---|---|---|
+| morphological (Bormann et al.) | 0.46 | 0.49 | not tested |
+| distance transform (Bormann et al.) | 0.52 | 0.53 | not tested |
+| door-width cut (doors <= 1.1 m) | 0.65 | 0.58 | not tested |
+| wall-line closing (spec D5) | 0.975 | 0.89 | 0.11-0.27 |
+| wall-line closing after alignment | 0.975 | 0.89 | 0.99 |
+
+Mean IoU of rooms matched to the true rooms (Hungarian). The published methods over-segment (rubble and narrow spots split rooms). Wall-line closing works because the arena is a grid of straight walls with doorways, but only on maps whose walls are aligned with the grid axes: slam_toolbox's map frame follows the robot's start heading, so the dominant wall angle must be estimated and the map rotated before segmenting (gradient-orientation histogram folded to 90 deg; 10 ms on a full map). A first version missed doorways at wall corners (gap closed only if both sides were long walls); fixed by closing a gap when at least one side is a long wall.
+
+### Strategies and features (room-first baseline: 578 s, 154 points, 100 % completed)
+
+| Change vs baseline | Time (s) | Points | Faster in |
+|---|---|---|---|
+| nearest frontier | +8 ± 9 | -0.2 ± 0.5 | 13/30 |
+| utility (frontier length vs travel) | +15 ± 12 | -1.7 ± 0.9 | 12/30 |
+| no turn on the spot in each room | **-99 ± 14** | -1.2 ± 0.7 | 29/30 |
+| no camera-coverage goals | -37 ± 19 | -5.3 ± 4.7 | 26/30 (1 failure) |
+| do not push the curtain unless needed | -91 ± 12 | **-25.7 ± 2.6** | 25/30 |
+| no attention detours | -14 ± 8 | -3.0 ± 1.6 | 20/30 |
+| VLM latency 8 s instead of 3.5 s | -6 | -1 | |
+| detection probability 0.3 instead of 0.6 | -9 | -3 | |
+| 600 s limit | -53 | -6 | |
+
+## Findings
+
+1. **Rooms: use wall-line closing with map alignment** (spec D5 confirmed, with the alignment step added).
+2. **Lidar frontiers are not enough.** The lidar maps a room from up to 8 m, the cameras need about 3 m. Without camera-coverage goals the robot can finish "exploring" without seeing the stairs or the curtain (it happened in early runs) and scores less. Keep camera-coverage goals after lidar frontiers: go near each 1.5 m tile of known cells the cameras have not seen within 3 m.
+3. **The turn on the spot costs about 100 s for about 1 point** when side cameras exist (front 90 deg plus two 110 deg side cameras already cover about 310 deg). SPEC 7.3 gives the turn only as an example ("e.g. a turn on the spot inside"); camera coverage of the room satisfies the agreement's intent. Proposal for P3: define room coverage as camera coverage of the room's cells, turn only where coverage stays low. Worth telling perception, since their room typing depends on the views.
+4. **Frontier choice barely matters** at this arena size: nearest, utility and room-first are within noise on time; room-first has the shortest paths and slightly more points. Choose room-first or nearest for simplicity.
+5. **Push the curtain for its points** even when another route exists: about +26 points for 90 s. The curtain must be usable in both directions; in some layouts the room behind it is a dead end and the robot must come back through it.
+6. **Detours are worth little but cost little**; keep them, with the 20 s cap.
+7. **Fallback when stuck:** if the robot runs out of goals before finding the stairs or the DLA, look again at every wall from closer. One arena needed this because the only exit was the curtain and the first glance missed its hint.
+8. **Consistent reachability tests:** the same function must decide "can I reach the stairs line-up" for every decision that depends on it; one arena failed because two checks used different search radii.
+9. **Planner inflation versus narrow approaches:** the arena check had to use the planner's effective robot width (0.4 m, not 0.3 m), otherwise layouts the planner cannot traverse passed as valid. On the robot, Nav2's inflation radius must be checked against the real stairs approach and doorway widths.
+
+## Open questions for later phases
+
+- Drone Launch Area: the simulation assumes perception recognises it within 4 m (SPEC 10 option a).
+- Task-driven objectives (`mission.yaml`, e.g. "find a first-aid location"): not yet simulated; would bias room order once rooms are typed.
+- SLAM drift, Nav2 recovery behaviour, stairs and curtain failures are not modelled.
