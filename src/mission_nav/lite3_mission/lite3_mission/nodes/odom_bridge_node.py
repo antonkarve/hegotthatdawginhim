@@ -7,8 +7,7 @@ position from leg odometry and roll/pitch from the IMU, and publishes
 odom -> base_footprint -> base_link TF and odometry for Nav2.
 """
 
-from collections import deque
-from typing import Deque, Optional, Tuple
+from typing import Optional, Tuple
 
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Quaternion, TransformStamped
@@ -23,6 +22,7 @@ from tf2_ros import TransformBroadcaster
 
 from lite3_mission.core.clock_sync import OffsetEstimator
 from lite3_mission.core.frames import rpy_from_quat, split_pose
+from lite3_mission.core.tilt_buffer import TiltBuffer
 
 ODOM_QOS_DEPTH = 10
 IMU_BUFFER_S = 1.0
@@ -62,8 +62,8 @@ class OdomBridgeNode(Node):
         p = self._params
         self._offset = OffsetEstimator(p['offset_window_s'],
                                        p['offset_reset_s'])
-        # (robot-clock stamp, roll, pitch), oldest first.
-        self._imu: Deque[Tuple[float, float, float]] = deque()
+        self._imu = TiltBuffer(IMU_BUFFER_S)
+        self._last_stamp: Optional[float] = None
         self._tf = TransformBroadcaster(self)
         self._odom_pub = self.create_publisher(
             Odometry, p['odom_topic'], ODOM_QOS_DEPTH)
@@ -77,16 +77,7 @@ class OdomBridgeNode(Node):
     def _on_imu(self, msg: Imu) -> None:
         q = msg.orientation
         roll, pitch, _ = rpy_from_quat((q.x, q.y, q.z, q.w))
-        stamp = _seconds(msg.header.stamp)
-        self._imu.append((stamp, roll, pitch))
-        while self._imu and self._imu[0][0] < stamp - IMU_BUFFER_S:
-            self._imu.popleft()
-
-    def _tilt_at(self, stamp: float) -> Optional[Tuple[float, float]]:
-        best = min(self._imu, key=lambda s: abs(s[0] - stamp), default=None)
-        if best is None or abs(best[0] - stamp) > self._params['imu_max_age_s']:
-            return None
-        return best[1], best[2]
+        self._imu.add(_seconds(msg.header.stamp), roll, pitch)
 
     def _on_leg_odom(self, msg: Odometry) -> None:
         receive = self.get_clock().now().nanoseconds * 1e-9
@@ -94,11 +85,16 @@ class OdomBridgeNode(Node):
             return  # no /clock yet in bag replay
         stamp = _seconds(msg.header.stamp)
         self._offset.update(receive, stamp)
-        corrected = _stamp(self._offset.correct(stamp))
+        corrected_s = self._offset.correct(stamp)
+        if self._last_stamp is not None and corrected_s <= self._last_stamp:
+            # Out-of-order or repeated message: TF would reject it as old.
+            return
+        self._last_stamp = corrected_s
+        corrected = _stamp(corrected_s)
 
         roll = pitch = 0.0
         if self._params['use_imu_tilt']:
-            tilt = self._tilt_at(stamp)
+            tilt = self._imu.tilt_at(stamp, self._params['imu_max_age_s'])
             if tilt is None:
                 self.get_logger().warn(
                     'no IMU sample near leg odometry stamp; tilt set to 0',
