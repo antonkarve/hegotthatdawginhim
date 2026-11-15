@@ -31,11 +31,25 @@ RES = A.RES
 # Sensor model (SPEC.md section 3; starting values for research).
 LIDAR_RANGE_M = 8.0
 LIDAR_RAYS = 720
-CAMERAS = [  # (yaw offset, horizontal FOV, range) front Orbbec + two side cameras
-    (0.0, np.radians(90), 4.0),
-    (np.pi / 2, np.radians(110), 3.0),
-    (-np.pi / 2, np.radians(110), 3.0),
+# (yaw offset, horizontal FOV, range, global shutter): front Orbbec RGB
+# (rolling shutter assumed) + two global-shutter side cameras (owner plan).
+CAMERAS = [
+    (0.0, np.radians(90), 4.0, False),
+    (np.pi / 2, np.radians(110), 3.0, True),
+    (-np.pi / 2, np.radians(110), 3.0, True),
 ]
+FRONT_ONLY = CAMERAS[:1]
+# Rolling-shutter blur: detection chance drops while the robot turns fast
+# (assumption: halved above 0.3 rad/s); global-shutter cameras unaffected.
+BLUR_YAW_RATE = 0.3
+BLUR_FACTOR = 0.5
+# VL53L7CX ToF at the front, pitched down (spec D4: 8 x 8 zones, 60 x 60 deg,
+# up to 3.5 m). Mount height and pitch are assumptions; footprint on the
+# floor approximated as a 60 deg sector from TOF_NEAR_M to TOF_FAR_M ahead.
+TOF_HALF_FOV = np.radians(30)
+TOF_NEAR_M = 0.15
+TOF_FAR_M = 1.2
+TOF_NOISE_M = 0.01
 DETECT_P = 0.6                # per frame, when visible
 QR_DECODE_M = 1.2
 VLM_LATENCY_S = 3.5
@@ -58,7 +72,7 @@ def _ray_cells(x, y, angles, rng_m):
 def camera_rays(x, y, yaw):
     """Ray angles and ranges covered by the cameras at a pose."""
     angs, rngs = [], []
-    for off, fov, rng in CAMERAS:
+    for off, fov, rng, _ in CAMERAS:
         n = int(np.degrees(fov) * 2)
         a = yaw + off + np.linspace(-fov / 2, fov / 2, n)
         angs.append(a)
@@ -194,6 +208,11 @@ class Perception:
         self.first_seen: Dict[int, float] = {}
 
     def _in_view(self, o, x, y, yaw) -> Optional[float]:
+        v = self._view(o, x, y, yaw)
+        return None if v is None else v[0]
+
+    def _view(self, o, x, y, yaw) -> Optional[Tuple[float, bool]]:
+        """(distance, seen by a global-shutter camera) or None."""
         d = np.hypot(o.x - x, o.y - y)
         bearing = np.arctan2(o.y - y, o.x - x)
         if o.facing is not None:
@@ -201,7 +220,8 @@ class Perception:
             view = np.angle(np.exp(1j * (bearing + np.pi - o.facing)))
             if abs(view) > WALL_VIEW_MAX:
                 return None
-        for off, fov, rng in CAMERAS:
+        best = None
+        for off, fov, rng, gs in CAMERAS:
             diff = np.angle(np.exp(1j * (bearing - yaw - off)))
             limit = HINT_RANGE.get(o.kind, rng)
             if o.facing is not None and o.kind != 'qr':
@@ -212,17 +232,26 @@ class Perception:
                 k = max(d - max(o.radius, 0.15), 0.0) / max(d, 1e-6)
                 if visible(self.occ, x, y, x + (o.x - x) * k,
                            y + (o.y - y) * k):
-                    return d
-        return None
+                    if gs:
+                        return d, True
+                    best = (d, False)
+        return best
 
     def step(self, t: float, x: float, y: float, yaw: float,
-             state: str) -> List[Event]:
+             state: str, yaw_rate: float = 0.0) -> List[Event]:
         """One perception cycle; returns events for mission_nav."""
         ev: List[Event] = []
         unreliable = state in ('ON_STAIRS', 'PUSHING_CURTAIN')
         for o in self.a.objects:
-            d = self._in_view(o, x, y, yaw)
-            if d is None or unreliable or self.rng.random() > DETECT_P:
+            if o.kind == 'debris':
+                continue          # below camera interest; the ToF handles it
+            v = self._view(o, x, y, yaw)
+            if v is None or unreliable:
+                continue
+            d, gs = v
+            p_det = DETECT_P if gs or yaw_rate <= BLUR_YAW_RATE else \
+                DETECT_P * BLUR_FACTOR
+            if self.rng.random() > p_det:
                 continue
             self.seen_ids.add(o.oid)
             self.first_seen.setdefault(o.oid, t)
@@ -362,3 +391,15 @@ class Planner:
         if d2[j] > rad * rad:
             return None
         return int(rr[j] + rs), int(cc[j] + cs)
+
+
+def tof_sees(occ: np.ndarray, x: float, y: float, yaw: float,
+             px: float, py: float) -> bool:
+    """Whether a floor point lies in the ToF footprint with a clear view."""
+    dx, dy = px - x, py - y
+    fwd = dx * np.cos(yaw) + dy * np.sin(yaw)
+    if not TOF_NEAR_M <= fwd <= TOF_FAR_M:
+        return False
+    if abs(np.arctan2(-dx * np.sin(yaw) + dy * np.cos(yaw), fwd)) > TOF_HALF_FOV:
+        return False
+    return visible(occ, x, y, px, py)

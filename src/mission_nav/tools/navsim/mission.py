@@ -69,6 +69,19 @@ class Params:
     cell_cover_frac: float = 0.8        # visual_target 'cells': interior seen
     cell_face_frac: float = 0.8         # ... and wall faces read
     centre_turn_rad: float = 1.6        # turn at a cell centre to cover the rear blind sector
+    tof_enabled: bool = True            # front VL53L7CX (owner plan)
+    # Terrain (assumptions): severity -> height variation (m) and the speed
+    # the robot crosses it safely at.
+    terrain_height: dict = field(default_factory=lambda: {
+        'mild': 0.03, 'moderate': 0.07, 'severe': 0.12})
+    terrain_safe_mps: dict = field(default_factory=lambda: {
+        'mild': 0.25, 'moderate': 0.15, 'severe': 0.08})
+    stumble_rate: float = 0.2           # per s, per unit of speed over safe
+    debris_step_mps: float = 0.1        # step over known low debris this slowly
+    stairs_heading_sd_deg: float = 6.0  # line-up heading error without ToF
+    stairs_heading_sd_tof_deg: float = 1.5  # squared up with ToF columns
+    stairs_max_heading_rad: float = 0.2  # abort above this (spec 2.7)
+    stairs_extra_no_tof_s: float = 5.0  # exit judged by IMU pitch only
     cells_near_m: float = 0.0           # >0: cover cells this close before frontiers
     time_limit_s: float = 900.0
     finish_margin_s: float = 60.0
@@ -136,6 +149,15 @@ class Mission:
         self.inspect_tried: List[Tuple[float, float]] = []
         self.recoveries = 0
         self.cells_tried: Dict[Tuple[int, int], int] = {}
+        self.rng = np.random.default_rng(seed + 2000)
+        self.terrain_known: Dict[int, str] = {}
+        self.terrain_hinted: set = set()
+        self.terrains_passed: set = set()
+        self.debris_known: set = set()
+        self.tripped: set = set()
+        self.stumbles = 0
+        self.stairs_aborts = 0
+        self._prev_yaw = self.yaw
         self.lattice = None
 
     # ---------------------------------------------------------------- events
@@ -158,9 +180,17 @@ class Mission:
                         self.curtain = [e.x, e.y, e.t]
                     else:
                         self.curtain[2] = e.t
-                elif e.sub == 'terrain' and self.terrain is None:
-                    self.terrain = (e.x, e.y)
-                    self.log.events.append((self.t, 'terrain hint'))
+                elif e.sub == 'terrain':
+                    i = self.terrain_at(e.x, e.y)
+                    if i is None:
+                        near = [(np.hypot(e.x - (r[0] + r[2]) / 2,
+                                          e.y - (r[1] + r[3]) / 2), k)
+                                for k, (r, _) in enumerate(self.a.terrains)]
+                        i = min(near)[1] if near and min(near)[0] < 0.8 else None
+                    if i is not None and i not in self.terrain_hinted:
+                        self.terrain_hinted.add(i)
+                        self.terrain = (e.x, e.y)
+                        self.log.events.append((self.t, 'terrain hint'))
                 elif e.sub == 'dla' and self.dla is None:
                     self.dla = (e.x, e.y)
                     self.log.events.append((self.t, 'DLA seen'))
@@ -393,9 +423,71 @@ class Mission:
             return True
         return False
 
+    def terrain_at(self, x: float, y: float) -> Optional[int]:
+        for i, ((x0, y0, x1, y1), _) in enumerate(self.a.terrains):
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return i
+        return None
+
     def in_terrain(self) -> bool:
-        x0, y0, x1, y1 = self.a.terrain
-        return x0 <= self.x <= x1 and y0 <= self.y <= y1
+        return self.terrain_at(self.x, self.y) is not None
+
+    def _classify(self, h: float) -> str:
+        th = self.p.terrain_height
+        if h < (th['mild'] + th['moderate']) / 2:
+            return 'mild'
+        if h < (th['moderate'] + th['severe']) / 2:
+            return 'moderate'
+        return 'severe'
+
+    def _tof_update(self) -> None:
+        """Read terrain severity and low debris in the ToF footprint."""
+        occ = self.per.occ
+        for i, ((x0, y0, x1, y1), sev) in enumerate(self.a.terrains):
+            if i in self.terrain_known:
+                continue
+            pts = [((x0 + x1) / 2, (y0 + y1) / 2)] + \
+                [(x0 + fx * (x1 - x0), y0 + fy * (y1 - y0))
+                 for fx in (0.25, 0.75) for fy in (0.25, 0.75)]
+            if any(W.tof_sees(occ, self.x, self.y, self.yaw, px, py)
+                   for px, py in pts):
+                h = self.p.terrain_height[sev] + self.rng.normal(0, W.TOF_NOISE_M)
+                self.terrain_known[i] = self._classify(h)
+                self.log.events.append(
+                    (self.t, f'ToF: terrain {self.terrain_known[i]} ({h * 100:.0f} cm)'))
+        for o in self.a.objects:
+            if o.kind == 'debris' and o.oid not in self.debris_known and \
+                    W.tof_sees(occ, self.x, self.y, self.yaw, o.x, o.y):
+                self.debris_known.add(o.oid)
+                self.log.events.append((self.t, 'ToF: low debris ahead'))
+
+    def _speed_here(self) -> float:
+        """Speed limit at the robot, with stumble and trip outcomes."""
+        p = self.p
+        v = p.speed_mps
+        i = self.terrain_at(self.x, self.y)
+        if i is not None:
+            self.terrains_passed.add(i)
+            true_sev = self.a.terrains[i][1]
+            if i in self.terrain_known:
+                v = p.terrain_safe_mps[self.terrain_known[i]]
+            elif i in self.terrain_hinted:
+                v = p.terrain_speed_mps
+            safe = p.terrain_safe_mps[true_sev]
+            if v > safe and self.rng.random() < min(
+                    1.0, p.stumble_rate * p.dt * (v / safe - 1.0) * 4):
+                self.stumbles += 1
+                self.log.events.append((self.t, f'stumble on {true_sev} terrain'))
+        for o in self.a.objects:
+            if o.kind != 'debris' or \
+                    np.hypot(o.x - self.x, o.y - self.y) > o.radius + 0.22:
+                continue
+            if o.oid in self.debris_known:
+                v = min(v, p.debris_step_mps)
+            elif v > p.debris_step_mps and o.oid not in self.tripped:
+                self.tripped.add(o.oid)
+                self.log.events.append((self.t, 'tripped on unseen low debris'))
+        return v
 
     def _recover(self) -> bool:
         """Back out to open space when the robot has boxed itself in.
@@ -772,9 +864,7 @@ class Mission:
                 self.action = None
             return
         # goto
-        speed = p.terrain_speed_mps if self.in_terrain() else p.speed_mps
-        if self.in_terrain():
-            self.per.score.terrain_passed = True
+        speed = self._speed_here()
         wps = a['wps']
         while wps and np.hypot(wps[0][0] - self.x, wps[0][1] - self.y) < 0.05:
             wps.pop(0)
@@ -790,10 +880,21 @@ class Mission:
                 self.action = dict(kind='wait', left=p.request_dwell_s,
                                    face=a['target'], t0=a['t0'])
             elif purpose == 'stairs':
-                self.log.events.append((self.t, 'stairs confirmed: crossing, SLAM paused'))
-                self.state = 'ON_STAIRS'
-                self.mapper.paused = True
-                self.action = dict(kind='stairs', left=p.stairs_cross_s)
+                sd = p.stairs_heading_sd_tof_deg if p.tof_enabled else \
+                    p.stairs_heading_sd_deg
+                err = abs(self.rng.normal(0, np.radians(sd)))
+                if err > p.stairs_max_heading_rad:
+                    # Abort before climbing (spec 2.7); back off, line up again.
+                    self.stairs_aborts += 1
+                    self.log.events.append(
+                        (self.t, f'stairs abort: heading error {np.degrees(err):.0f} deg'))
+                    self.action = dict(kind='wait', left=8.0, t0=self.t)
+                else:
+                    self.log.events.append((self.t, 'stairs confirmed: crossing, SLAM paused'))
+                    self.state = 'ON_STAIRS'
+                    self.mapper.paused = True
+                    extra = 0.0 if p.tof_enabled else p.stairs_extra_no_tof_s
+                    self.action = dict(kind='stairs', left=p.stairs_cross_s + extra)
             elif purpose == 'curtain':
                 self.log.events.append((self.t, 'curtain line-up: waiting for a fresh hint'))
                 self.action = dict(kind='curtain_wait', left=p.curtain_wait_s,
@@ -825,8 +926,12 @@ class Mission:
             if self.state not in ('ON_STAIRS', 'PUSHING_CURTAIN'):
                 self.mapper.camera_cover(self.x, self.y, self.yaw,
                                          self.cam_seen, self.face_seen)
+            if p.tof_enabled and self.state != 'ON_STAIRS':
+                self._tof_update()
+            yaw_rate = abs(np.angle(np.exp(1j * (self.yaw - self._prev_yaw)))) / p.dt
+            self._prev_yaw = self.yaw
             self._handle(self.per.step(self.t, self.x, self.y, self.yaw,
-                                       self.state))
+                                       self.state, yaw_rate))
             busy = self.action is not None and \
                 self.action['kind'] in ('turn', 'wait', 'stairs', 'push',
                                         'curtain_wait')
@@ -893,7 +998,7 @@ class Mission:
         points = (10 * len(s.survivors) + 5 * len(s.qr) +
                   10 * len(s.rooms_typed) +
                   10 * (correct_hazard in s.hazards) +
-                  5 * s.terrain_passed + 20 * s.stairs_crossed +
+                  5 * len(self.terrains_passed) + 20 * s.stairs_crossed +
                   10 * s.curtains_passed)
         acc = [d for d in self.log.detours if d[2] == 'accepted']
         dec = [d for d in self.log.detours if d[2] != 'accepted']
@@ -912,7 +1017,10 @@ class Mission:
             'qr': len(s.qr), 'qr_total': n_qr,
             'rooms_typed': len(s.rooms_typed),
             'hazard_correct': float(correct_hazard in s.hazards),
-            'terrain': float(s.terrain_passed),
+            'terrain': len(self.terrains_passed),
+            'stumbles': self.stumbles,
+            'trips': len(self.tripped),
+            'stairs_aborts': self.stairs_aborts,
             'stairs': float(s.stairs_crossed),
             'curtains': s.curtains_passed,
             'detours_accepted': len(acc), 'detours_declined': len(dec),

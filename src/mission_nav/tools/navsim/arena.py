@@ -59,6 +59,9 @@ class Arena:
     height_m: float
     seed: int = 0
     notes: List[str] = field(default_factory=list)
+    # (x0, y0, x1, y1), severity: mild | moderate | severe (height variation)
+    terrains: List[Tuple[Tuple[float, float, float, float], str]] = field(
+        default_factory=list)
 
     def cell(self, x: float, y: float) -> Tuple[int, int]:
         """Map metres to (row, col)."""
@@ -121,6 +124,8 @@ def generate(seed: int, layout: str = 'grid', max_tries: int = 50) -> Arena:
             _generate(seed * 1000 + k, layout)
         a.seed = seed
         dla = next(o for o in a.objects if o.kind == 'dla')
+        if not a.terrains:
+            a.terrains = [(a.terrain, 'moderate')]
         if _reachable(a.grid, a.start, a.stairs_entry[0], radius) and \
                 _reachable(a.grid, a.stairs_entry[1], (dla.x, dla.y), radius):
             if k:
@@ -637,12 +642,31 @@ def _generate_cells(seed: int) -> Arena:
         used.add((i, j))
         rid += 1
 
-    # Terrain: a through-cell with at least two open sides.
+    # Terrain: two through-cells (at least two open sides) of random
+    # severity (height variation, assumption: mild 3 cm, moderate 7 cm,
+    # severe 12 cm).
     tcand = [k for k in free_cells if len(open_sides(*k)) >= 2 and k not in used]
-    tc = tcand[int(rng.integers(len(tcand)))]
-    used.add(tc)
-    terrain = (x0(tc[0]), y0(tc[1]), x0(tc[0] + 1), y0(tc[1] + 1))
-    objects.append(WorldObject('terrain', *centre(*tc), 'uneven_terrain'))
+    rng.shuffle(tcand)
+    terrains = []
+    for tc in tcand[:2]:
+        used.add(tc)
+        rect = (x0(tc[0]), y0(tc[1]), x0(tc[0] + 1), y0(tc[1] + 1))
+        sev = str(rng.choice(['mild', 'moderate', 'severe']))
+        terrains.append((rect, sev))
+        objects.append(WorldObject('terrain', *centre(*tc), sev))
+    terrain = terrains[0][0]
+    # Low debris (4-9 cm): below the lidar slice band, so only the ToF sees
+    # it. On route cells, off-centre so the route stays passable.
+    route = [k for k in free_cells if k not in used and k not in entries
+             and len(open_sides(*k)) >= 2]
+    rng.shuffle(route)
+    for k in route[:int(rng.integers(2, 5))]:
+        cx, cy = centre(*k)
+        ang = float(rng.uniform(-np.pi, np.pi))
+        objects.append(WorldObject('debris', cx + 0.2 * np.cos(ang),
+                                   cy + 0.2 * np.sin(ang), 'low_debris',
+                                   radius=float(rng.uniform(0.07, 0.12))))
+        used.add(k)
     objects.append(WorldObject('stairs', entry[0][0] + c * 0.3, entry[0][1],
                                'stairs_bottom_start'))
     objects.append(WorldObject('stairs', entry[1][0] - c * 0.3, entry[1][1],
@@ -698,4 +722,4 @@ def _generate_cells(seed: int) -> Arena:
         ob.oid = n + 1
     return Arena(g, rooms, room_types, zone, objects, start, stairs, entry,
                  curtain_mask, terrain, W, H, seed,
-                 [f'cell {c:.2f} m, {nx} x {ny} cells'])
+                 [f'cell {c:.2f} m, {nx} x {ny} cells'], terrains)

@@ -62,15 +62,23 @@ CELLS_BASE = dict(strategy='nearest', seg_method='pockets',
                   seg_kw=dict(min_enclosed=0.75), room_turns=False,
                   inspect_rooms=False, planner_radius_m=0.22,
                   planner_cell_m=0.05, curtain_lineup_m=0.42,
-                  visual_min_cells=10, visual_target='cells', cells_near_m=1.5,
+                  visual_min_cells=10, visual_target='cells', cells_near_m=0.0,
                   _world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0))
+SIDE_ROLLING = [(o, f, r, False) for o, f, r, _ in W.CAMERAS]
 CELLS_EXPERIMENTS: Dict[str, Dict] = {
-    'cells_cover': dict(),
-    'cells_cover_after_frontiers': dict(cells_near_m=0.0),
+    'baseline': dict(),
+    'front_camera_only': dict(_world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
+                                          CAMERAS=W.FRONT_ONLY)),
+    'side_rolling_shutter': dict(_world=dict(COVER_RANGE_M=2.0,
+                                             PRINT_RANGE_M=2.0,
+                                             CAMERAS=SIDE_ROLLING)),
+    'no_tof': dict(tof_enabled=False),
+    'no_tof_no_side': dict(tof_enabled=False,
+                           _world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
+                                       CAMERAS=W.FRONT_ONLY)),
+    'cells_cover_interleaved': dict(cells_near_m=1.5),
     'lidar_only': dict(visual_coverage=False),
     'visit_all_cells': dict(cell_cover_frac=1.01, time_limit_s=1500.0),
-    'utility': dict(strategy='utility'),
-    'radius_0.30': dict(planner_radius_m=0.30),
     'no_curtain_pts': dict(push_curtain_for_points=False),
     'print_range_1.2': dict(_world=dict(COVER_RANGE_M=1.2, PRINT_RANGE_M=1.2)),
     'detect_0.3': dict(_world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
@@ -95,7 +103,8 @@ STRESS = {
 
 
 DEFAULTS = {attr: getattr(W, attr) for attr in
-            ('VLM_LATENCY_S', 'DETECT_P', 'COVER_RANGE_M', 'PRINT_RANGE_M')}
+            ('VLM_LATENCY_S', 'DETECT_P', 'COVER_RANGE_M', 'PRINT_RANGE_M',
+             'CAMERAS')}
 
 
 def experiments(layout: str) -> Dict[str, Dict]:
@@ -146,7 +155,8 @@ def one(job: Tuple[str, int, str]) -> Dict:
 
 def summarise(rows: List[Dict], out: str, layout: str = 'grid') -> str:
     keys = ['completed', 'time_s', 'points', 'explored_frac', 'rooms_covered',
-            'rooms_viewed', 'rooms_seen', 'recoveries',
+            'rooms_viewed', 'rooms_seen', 'recoveries', 'stumbles', 'trips',
+            'stairs_aborts',
             'survivors', 'qr', 'rooms_typed', 'stairs', 'curtains', 'terrain',
             'detours_accepted', 'detour_time_s', 'path_m']
     names = list(experiments(layout)) + list(STRESS)

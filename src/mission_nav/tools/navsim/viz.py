@@ -13,7 +13,8 @@ import arena as A  # noqa: E402
 MARK = {'survivor': ('*', 'red'), 'qr': ('s', 'black'),
         'hazard': ('^', 'gold'), 'prop': ('o', 'green'),
         'dla': ('D', 'blue'), 'terrain': ('x', 'cyan'),
-        'stairs': ('>', 'blue'), 'curtain': ('|', 'magenta')}
+        'stairs': ('>', 'blue'), 'curtain': ('|', 'magenta'),
+        'debris': ('v', 'sienna')}
 
 
 def map_image(m: np.ndarray, labels: Optional[np.ndarray] = None,
@@ -149,6 +150,22 @@ def save_clip(mission, t0: float, t1: float, path: str, title: str,
                                    ls='--'))
         ax.text((sx0 + sx1) / 2, sy1 + 0.08, 'stairs', color='royalblue',
                 ha='center', fontsize=8)
+        sev_col = {'mild': 'gold', 'moderate': 'darkorange', 'severe': 'red'}
+        for (tx0, ty0, tx1, ty1), sev in a.terrains:
+            ax.add_patch(plt.Rectangle((tx0, ty0), tx1 - tx0, ty1 - ty0,
+                                       fill=True, fc=sev_col[sev], alpha=0.18,
+                                       ec=sev_col[sev], lw=1))
+            ax.text((tx0 + tx1) / 2, (ty0 + ty1) / 2, sev, ha='center',
+                    va='center', fontsize=7, color=sev_col[sev])
+        if getattr(mission.p, 'tof_enabled', False):
+            from matplotlib.patches import Wedge
+            import world as W
+            x_, y_, yaw_ = pose
+            ax.add_patch(Wedge((x_, y_), W.TOF_FAR_M,
+                               np.degrees(yaw_ - W.TOF_HALF_FOV),
+                               np.degrees(yaw_ + W.TOF_HALF_FOV),
+                               width=W.TOF_FAR_M - W.TOF_NEAR_M,
+                               fc='mediumpurple', alpha=0.25, ec='none'))
         for o in a.objects:
             mk, col = MARK[o.kind]
             seen = mission.per.first_seen.get(o.oid, 1e9) <= t
@@ -179,8 +196,8 @@ def save_clip(mission, t0: float, t1: float, path: str, title: str,
         for k, e in enumerate(evs[-3:]):
             fig.text(0.02, 0.10 - 0.04 * k, f'{e[0]:.0f} s  {e[1]}',
                      fontsize=9, color='dimgray')
-        fig.text(0.70, 0.145, 'cyan = frontier   * = goal', fontsize=8.5,
-                 color='dimgray')
+        fig.text(0.58, 0.145, 'cyan frontier  * goal  purple ToF  v debris',
+                 fontsize=8.5, color='dimgray')
         fig.canvas.draw()
         w, h = fig.canvas.get_width_height()
         buf = np.frombuffer(fig.canvas.tostring_rgb(), np.uint8)
