@@ -159,3 +159,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Proposed fix (needs owner approval, AGENTS.md 4.4): count a pose as "processed while paused" when its scan stamp lies in [pause call + 0.5 s, resume call - 0.5 s], instead of by arrival time. This tests the actual meaning of the pause (no scan taken during it is processed); the 0.5 s margins cover one scan period plus delivery latency at each edge.
 - Tests: `test_p1_pause.py` 5 runs: 3 pass, 2 fail as above; further run: fail with the detail above
 - Open: owner decision on the G9 criterion; G9 counts as failing until then
+
+## 2026-11-15 | P1 | G9 criterion refined (owner-approved); P4 stairs gaps recorded
+- By: Luke (approval by phone, "proceed with both items", read as option C plus the P4 gaps); implemented by Claude Code
+- Changed: `test_p1_pause.py` (EDGE_S 0.5 s), spec P1 gate table row G9, plan G9 row; spec 2.7 new P4 open items (mapping during a manual stairs crossing; re-localisation after the pause)
+- Why: G9 counted a scan taken 0.12 s before the resume call, accepted by slam_toolbox once the pause lifted, as "processed while paused". New criterion (option C, stricter than judging by scan time alone): fail if a `/pose` arrives between 5 s after the pause call and 0.5 s before the resume call, or if any processed scan was taken between 0.5 s after the pause call and 0.5 s before the resume call. Other G9 checks unchanged.
+- Tests: `test_p1_pause.py` 5 stand-alone runs, 5 pass (0 poses in the window, TF 204-206/204-206)
+- Open: full-suite re-run on this commit

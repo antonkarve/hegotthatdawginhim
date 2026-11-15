@@ -132,6 +132,9 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
   6. Abort on heading error over `max_heading_error_rad`, timeout `crossing_timeout_s` or pitch over `abort_max_pitch_rad`: stop, set PAUSED, log the reason.
 - Assumption (UNVERIFIED): the Lite 3 has a built-in stair gait selectable by command and climbs unaided.
 - Main risk: the platform may be shorter than the robot body; sideways drift could take the robot off the edge.
+- Open for P4, TODO(mission_nav) (raised 2026-11-15):
+  - **Mapping during a manual stairs crossing.** Only the stairs behaviour pauses SLAM; teleoperation (vendor remote, `/cmd_vel/teleop`) and MANUAL do not, so a marshal or operator driving the robot over the stairs would map the steps as walls or misplace scans. Options: mission control pauses SLAM whenever the state is ON_STAIRS, whoever drives; or a sensor guard. A pitch guard does not fit (the `lab_walk` bag shows over 30 degrees of pitch while standing); a height-change guard from leg odometry needs leg-odometry z to track the stairs (UNVERIFIED; check on `stairs_walk`).
+  - **Re-localisation after the pause.** While paused, `map -> odom` is held and the pose is carried by leg odometry. slam_toolbox's scan matcher searches a 0.5 m window (`correlation_search_space_dimension`), so leg-odometry drift above about 0.25 m over the crossing may misplace the first scans after resuming; loop closure (`loop_search_maximum_distance` 3 m) may repair it. Test on `stairs_walk` replay with the pause applied over the crossing.
 
 ### 2.8 Curtains (O3)
 
@@ -444,7 +447,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | pytest `test_clock_sync.py`, `test_frames.py` | All pass |
 | AUTO | `test_odom_bridge.py` | TF `odom -> base_link` at current ROS time; `base_footprint` z = 0; `/mission_nav/odom` restamped with frame ids |
 | AUTO | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
-| AUTO | `test_p1_pause.py`: pause toggle during `lab_walk` replay | While paused: no scans processed, map unchanged, TF `map -> base_link` > 95 %; after the second call: scans processed and the map changes |
+| AUTO | `test_p1_pause.py`: pause toggle during `lab_walk` replay | While paused: no scans processed (no `/pose` arriving from 5 s after the pause call to 0.5 s before the resume call, and no processed scan taken from 0.5 s after the pause call to 0.5 s before the resume call), map unchanged, TF `map -> base_link` > 95 %; after the second call: scans processed and the map changes |
 
 ### P2. Locomotion manager, twist_mux and safety (17-18 Nov)
 

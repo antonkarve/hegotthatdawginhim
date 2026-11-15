@@ -77,7 +77,7 @@ Spec P1 tests (G1-G4) plus added tests (G5-G8).
 | G6 | AUTO (added) | pytest `test_clock_sync.py`, `test_frames.py` | All pass |
 | G7 | AUTO (added) | `test_odom_bridge.py` | TF and odometry as in task 4 |
 | G8 | AUTO (added) | `ros2 service type /slam_toolbox/pause_new_measurements` with the launch running | `slam_toolbox/srv/Pause` |
-| G9 | AUTO (added 2026-11-15) | `test_p1_pause.py` (bag replay to 120 s) | Paused at 60 s: no `/pose`, one distinct map, TF `map -> base_link` > 95 %; resumed at 90 s: `/pose` resumes and the map changes; state read from `paused_new_measurements` |
+| G9 | AUTO (added 2026-11-15) | `test_p1_pause.py` (bag replay to 120 s) | Paused at 60 s: no `/pose` arriving from 65 s to 89.5 s and no processed scan taken from 60.5 s to 89.5 s (criterion refined 2026-11-15, owner-approved), one distinct map, TF `map -> base_link` > 95 %; resumed at 90 s: `/pose` resumes and the map changes; state read from `paused_new_measurements` |
 
 ### Gate run (2026-11-15)
 

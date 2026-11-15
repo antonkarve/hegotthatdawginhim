@@ -5,7 +5,10 @@ Replays the first part of the bag through mission_nav_bag.launch.py. At
 PAUSE_AT_S of bag time it calls /slam_toolbox/pause_new_measurements, checks
 that slam_toolbox stops adding scans (no /pose, /map content unchanged) while
 TF map -> base_link stays available, then calls it again and checks that
-scans are processed and the map changes. The pause state is read from the
+scans are processed and the map changes. A scan counts as processed while
+paused if its /pose arrives between SETTLE_S after the pause call and EDGE_S
+before the resume call, or if the scan was taken between EDGE_S after the
+pause call and EDGE_S before the resume call. The pause state is read from the
 slam_toolbox parameter paused_new_measurements. Skipped without the bag,
 which does not pass.
 """
@@ -39,6 +42,7 @@ BAG_TOPICS = ['/livox/points', '/leg_odom2', '/imu/data', '/tf_static']
 BAG_START_DELAY_S = 4.0
 PAUSE_AT_S = 60.0          # bag time; the robot walks and turns throughout
 SETTLE_S = 5.0             # let an in-flight scan and map update finish
+EDGE_S = 0.5               # scan period plus delivery latency at each edge
 RESUME_AT_S = 90.0
 CHECK_UNTIL_S = 120.0
 SAMPLE_PERIOD_S = 0.1
@@ -175,12 +179,20 @@ class TestPause(unittest.TestCase):
 
         self.assertEqual(phase, 'done', f'replay did not finish (phase {phase})')
         settle = pause_t + Duration(seconds=SETTLE_S)
+        edge = Duration(seconds=EDGE_S)
 
         def in_pause(t):
-            return settle <= t <= resume_t
+            # Arrival window: after in-flight work settles, until just before
+            # the resume request (a scan in flight then is legitimately
+            # accepted once the pause lifts).
+            return settle <= t <= resume_t - edge
+
+        def taken_in_pause(stamp):
+            return pause_t + edge <= stamp <= resume_t - edge
 
         paused_maps = {d for t, d in maps if in_pause(t)}
-        paused_poses = [(t, s) for t, s in poses if in_pause(t)]
+        paused_poses = [(t, s) for t, s in poses
+                        if in_pause(t) or taken_in_pause(s)]
         after_maps = {d for t, d in maps if t > resume_t}
         after_poses = [t for t, _ in poses if t > resume_t]
         before_maps = [d for t, d in maps if t <= settle]
