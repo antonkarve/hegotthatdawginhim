@@ -188,6 +188,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: 330 simulated missions in 219 s; `ament_flake8` on navsim clean
 - Open: SPEC 7.3 room-coverage wording for rooms under 1 m (with perception); review fixes after P1 merge
 
+## 2026-11-15 | P3 prep | Simulation rerun for a grid course of cells under 1 m
+- By: Claude Code (agent), on the owner's feedback
+- Changed: navsim `cells` layout, face-based camera coverage, cell-coverage goals, `rooms.lattice`/`grid_cells`, recovery limited to robot-connected free space, wall-crossing check (commit `2c9e0e0`); findings file; summary doc updated
+- Why: owner clarified that the robot walks a grid of cells under 1 m, rooms have at least one full side open, objects are printed wall images or toy furniture 0.1-0.5 m, and routes stay clear except curtains (cell size, open-side count and room count not yet known). The booth model was wrong on doorways, object footprints, viewing angle and room detection; it is kept but marked superseded.
+- Results (30 arenas): lidar exploration sees 89 % of rooms in 593 s; coverage goals add nothing; visiting every cell gives 94 % at 1211 s; 1.2 m image range costs 116 s; detection 0.3 drops to 81 %; 0.1 m planner grid completes only 80 %. Simulator bugs fixed: recovery through walls, curtain at a furniture room.
+- Tests: 270 simulated missions, 0 wall crossings; `ament_flake8` clean
+- Open: owner questions (turning inside a cell, views between cells, known room count, image placement); measure image reading range and detection rate with perception
+
 ## 2026-11-17 | P1 | Booklet v5.1 contract adopted; p1-slam rebased onto main
 - By: Claude Code (agent), on Luke's instruction (Anton's handover list, forwarded by Luke, plus Luke's answers: commit the pending local edits after review; rebase all three branches; contract fixes on `p1-slam`)
 - Changed:
