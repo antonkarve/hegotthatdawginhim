@@ -58,7 +58,7 @@ src/perception/
   CLAUDE.md
   lite3_perception/                 ament_python
     package.xml  setup.py  setup.cfg  resource/
-    requirements.txt                pip dependencies (pinned)
+    requirements.txt                pip dependencies (pinned; zxing-cpp from P3)
     lite3_perception/
       nodes/                        thin ROS 2 wrappers, one file per node
         detector_node.py
@@ -76,6 +76,7 @@ src/perception/
         frames.py                   ring buffers, sharpness, mosaics, open-view check
         cell_map.py                 per-cell votes and scene resolution
         tasks.py                    task candidates, assignment, submit and overwrite rules
+        qr_decode.py                decoder wrapper (zxing-cpp)
         qr_text.py                  scene names from QR messages
         vlm_backends.py             course and cloud backends, prompts, circuit breaker
         validation.py               VLM reply validation
@@ -220,11 +221,15 @@ Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
 
 | Name | Driver | Image topic | Info topic | Optical frame | HFOV | Detector rate |
 |---|---|---|---|---|---|---|
-| front | `orbbec_camera` | `/camera/color/image_raw` (recorded as `/compressed` only) | `/camera/color/camera_info` | `camera_color_optical_frame` (verified, bag 2026-11-11) | 90 deg (team figure; `camera_info` at 640 x 480 implies about 70 deg, UNVERIFIED) | 10 Hz |
+| front | `orbbec_camera` | `/camera/color/image_raw` (recorded as `/compressed` only) | `/camera/color/camera_info` | `camera_color_optical_frame` (verified, bag 2026-11-11) | 69.6 deg at 640 x 480 (from `camera_info`, verified bag 2026-11-11; the 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED) | 10 Hz |
 | left | TODO(perception): `usb_cam` or `v4l2_camera` | `/left_camera/image_raw` | `/left_camera/camera_info` | `left_camera_optical_frame` | 110 deg | 2-5 Hz |
 | right | as left | `/right_camera/image_raw` | `/right_camera/camera_info` | `right_camera_optical_frame` | 110 deg | 2-5 Hz |
 
 - Side-camera models, drivers, resolution and exposure: TODO(perception).
+- Front camera facts from bag `lite3_20261111_113754` (verified 2026-11-16):
+  - **Colour:** 640 x 480 at about 23.5 Hz, plumb_bob, fx 460.08, fy 460.24, cx 317.83, cy 237.43.
+  - **Depth:** `/camera/depth/image_raw`, 16UC1 (mm), 640 x 480 at about 23 Hz, frame `camera_depth_optical_frame`, fx = fy 373.96 (about 81 deg HFOV). Depth is **not registered to colour** by default: different intrinsics and frames. The section 9.4 depth fallback needs registration, either through the static TF `camera_depth_frame -> camera_color_frame` or through the driver's aligned-depth option (which one: TODO(perception)). Raw depth is most of the bag's size; record it compressed or at a lower rate if it is only a fallback.
+  - **Mount (`/tf_static`):** `base_link -> camera_link` is [0.252, -0.001, 0.074] m, pitched about 20 deg down. Whether this is a measured value or a driver default is UNVERIFIED; calibration (9.1) replaces it.
 - Subscribe through `image_transport` with compressed images where available, so the detector can move to the workstation unchanged.
 - Fix exposure and white balance for the arena lighting; test at the time of day of the run (glare on printed graphics is a known risk).
 
@@ -255,7 +260,23 @@ Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
 - **Purpose:** decode QR codes.
 - **Subscribes:** `/perception/detections/<camera>`, camera images at full resolution.
 - **Publishes:** `/perception/qr`.
-- **Behaviour:** when a `qr_code` detection arrives, crop the box (with margin) from the full-resolution image and decode with OpenCV `QRCodeDetector`. If the crop fails, try the full frame once. Publish each successful decode; repeats are allowed.
+- **Behaviour:** when a `qr_code` detection arrives, crop the box (with margin) from the full-resolution image and decode it in grayscale with **zxing-cpp**:
+  1. decode the crop at 1x;
+  2. if that fails, upscale it 2x (cubic) and try once more;
+  3. if that fails, try the full frame once.
+
+  Publish each successful decode; repeats are allowed.
+- **Decoder:** zxing-cpp (`zxingcpp.read_barcodes`), pinned in `requirements.txt` as `zxing-cpp==3.1.1`, behind one function in `core/qr_decode.py` so it can be swapped. OpenCV `QRCodeDetector` is not used: the Ubuntu 22.04 apt OpenCV (4.5.4) is built without QUIRC, so it finds codes but never decodes them. Pip OpenCV wheels would shadow the system `cv2` for every Python process of the user and may need a newer numpy than Humble's. Evaluation in `HISTORY_PERCEPTION.md` (2026-11-17).
+- **Install on the robot (owner runs it once, at the start of P3; needs internet and `pip` on the robot, both UNVERIFIED):**
+
+  ```bash
+  cd <workspace root on the robot>          # after pulling the branch that adds the pin
+  python3 -m pip install --user -r src/perception/lite3_perception/requirements.txt
+  python3 -m pip show zxing-cpp             # expect Version: 3.1.1
+  python3 -c "import zxingcpp"              # must not error
+  ```
+
+  `--user` installs into `~/.local` without `sudo` and adds no module that shadows a system one. Dev machines run the same command.
 - **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH).
 - QR codes are 10-15 cm. Reading them from the cell centre is expected to work; revisit if testing shows otherwise.
 
@@ -681,6 +702,8 @@ Rules:
 | `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing near each cell centre |
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
+| `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
+| `depth_rgb_snapshots/` (exists) | 25 colour JPEGs, 640 x 480, no depth or timestamps. Image fixtures only (P1, P3, P4 prompt trials, P8) |
 
 ### P0. Skeleton
 
@@ -729,6 +752,7 @@ qr_reader node; QR message parsing for scene names.
 | AUTO | qr_reader on fixture images | All fixture codes decode to the expected text |
 | AUTO | `pytest` for `qr_text.py` | Scene names and synonyms found; text with no scene returns none |
 | HUMAN | 10 cm and 15 cm codes on a side wall, robot at the cell centre, each side camera | Decoded on every camera; record failures |
+| HUMAN | zxing-cpp installed on the robot with the command in 6.3 | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
 
 ### P4. Scene query
 
@@ -797,12 +821,13 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 ## 16. Hardware and network checks outstanding
 
 - Camera mount heights for the height check. (`arena` z = 0 is the floor via mission_nav's gravity-aligned `base_footprint`, `docs/SPEC.md` 6.1, so no `base_link_height_m` is needed.)
-- Livox field of view and the low close-range blind zone.
+- Livox field of view and the low close-range blind zone. (Frame `livox_frame`, `/livox/points` fields x y z t intensity tag line at about 10 Hz: verified, bag 2026-11-11.)
 - Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
 - Whether curtains return enough lidar points.
-- Orbbec aligned-depth option, and the colour stream's true horizontal FOV (frame name verified 2026-11-12).
+- Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
 - Side camera models, drivers, resolution, exposure control.
-- `/imu/data` message type and rate; `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox).
+- `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
+- Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.

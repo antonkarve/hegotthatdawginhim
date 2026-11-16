@@ -11,7 +11,7 @@
         transport: compressed
         info_topic: /camera/color/camera_info
         optical_frame: camera_color_optical_frame     # verified, bag 2026-11-11
-        hfov_deg: 90.0      # team figure; camera_info at 640x480 implies ~70
+        hfov_deg: 69.6      # from camera_info at 640x480 (verified)
         detector_rate_hz: 10.0
       left:
         image_topic: /left_camera/image_raw           # UNVERIFIED: driver TODO

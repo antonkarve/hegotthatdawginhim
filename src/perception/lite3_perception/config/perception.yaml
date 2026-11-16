@@ -58,7 +58,7 @@ reporter:
     task_submissions_topic: /perception/task_submissions
     task_status_topic: /perception/task_status
     mission_state_topic: /mission/state
-    imu_topic: /imu/data                              # sensor_msgs/Imu, UNVERIFIED
+    imu_topic: /imu/data                              # sensor_msgs/Imu, ~26 Hz, base_link (verified)
     map_topic: ""                                     # occupancy grid, TODO(mission_nav)
     reports_topic: /reports
     markers_topic: /reports/markers

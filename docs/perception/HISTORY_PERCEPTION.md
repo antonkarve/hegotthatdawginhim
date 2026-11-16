@@ -121,3 +121,39 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - All four SPEC message blocks are byte-identical to their `.msg` files (script, in the patched worktree).
   - `colcon build --packages-select lite3_interfaces lite3_bringup` passes with the patch applied.
 - Open: Luke's final agreement, and his confirmation that mission_nav owns the `map -> arena` node. P0 task 7 must now also fill `hint_id`, frame-time stamps and `AttentionRequest.point`. Anton is checking directly with Luke whether `base_footprint -> base_link` carries body height, pitch and roll (needed by the height check, 9.3).
+
+## 2026-11-17 | P0 | Facts verified from bag lite3_20261111_113754
+- By: Claude Code (agent), from a bag review by another agent (2026-11-16), spot-checked against the bag
+- Changed: `SPEC_PERCEPTION.md` sections 5, 15 (bags table), 16; `config/cameras.yaml` (front `hfov_deg` 69.6); `config/perception.yaml` (`/imu/data` comment); P0 plan facts list
+- Why: the bag answers several UNVERIFIED items. Checked here from `metadata.yaml` and one message per topic with `rosbag2_py`:
+  - `/imu/data`: `sensor_msgs/Imu`, about 26 Hz, frame `base_link`.
+  - `/livox/points`: `PointCloud2`, frame `livox_frame`, fields x y z t intensity tag line, about 19 900 points, about 10 Hz. `/livox/imu`: `Imu` in `livox_frame`.
+  - `/camera/depth/image_raw`: 16UC1, 640 x 480, `camera_depth_optical_frame`.
+  - `/leg_odom`: `PoseWithCovarianceStamped` in `odom`. `/leg_odom2`: `Odometry` with an empty frame. `/joint_states`: 12 joints, empty frame.
+
+  From the reviewing agent and not re-checked:
+  - Colour intrinsics fx 460.08 at 640 x 480, which gives HFOV 69.6 deg; the 90 deg team figure is replaced in config.
+  - Depth fx 373.96; depth is not registered to colour.
+  - `/tf_static` mounts: camera pitched about 20 deg down, lidar about 15 deg down. Whether these are measured or defaults is UNVERIFIED.
+
+  The bag was hand-carried (Anton): `/tf` has 0 messages and odometry is frozen, so nothing in `arena` can be tested from it. Its QR code was made by Anton and Luke before booklet v5.1, so its text is not evidence about competition QR codes. Decisions keep following the spec (Anton).
+- Tests: none (documentation and config comments); `colcon test` re-run after the config change, see the next entry.
+- Open: side cameras are missing from all data, so the P1 rate gate (every camera) cannot pass until they are installed. Which depth registration method to use is open. Data still to collect: `walk_cells` with the robot walking, ground truth and every scene; `people_outside`; `stairs_terrain_curtain`; calibration bags.
+
+## 2026-11-17 | P3 | QR decoder: zxing-cpp instead of OpenCV QRCodeDetector
+- By: Anton (approval); Claude Code (agent); evaluation by another agent on 2026-11-16
+- Changed: `SPEC_PERCEPTION.md` 3 (layout: `core/qr_decode.py`), 6.3 (decoder, retry order, robot install command), P3 gate (robot install check added)
+- Why: the Ubuntu 22.04 apt OpenCV (`python3-opencv` 4.5.4) is built without QUIRC. `QRCodeDetector` detects codes but logs "Library QUIRC is not linked. No decoding is performed." All 2 364 front frames of the bag were decoded as whole grayscale frames, with packages installed into a scratch folder only:
+
+  | Decoder | Scale | Frames decoded | ms/frame |
+  |---|---|---|---|
+  | OpenCV `QRCodeDetector` with QUIRC (pip 4.10.0.84) | 1x | 44 | 10.5 |
+  | | 2x | 126 | 47.2 |
+  | OpenCV WeChat (pip contrib 4.10.0.84) | 1x | 133 | 70.3 |
+  | | 2x | 150 | 343.1 |
+  | zxing-cpp 3.1.1 | 1x | 133 | 8.1 |
+  | | 2x | 137 | 23.1 |
+
+  None of the 723 decodes gave a wrong text. zxing-cpp at 1x matches WeChat at 1x, at about 1/9 of its cost, and is within 17 frames of the best result (WeChat 2x) at about 1/40 of its cost. It works with the system numpy 1.21.5 and system `cv2` 4.5.4 and does not replace `cv2`. Pip OpenCV wheels were rejected because they shadow the system `cv2` for every Python process of the user, and may need numpy 2 (UNVERIFIED).
+- Tests: none yet (implementation is P3)
+- Open: the P3 plan adds `zxing-cpp==3.1.1` to `requirements.txt`, the `core/qr_decode.py` wrapper and bag fixtures, and copies the robot install step from 6.3. Anton runs the install on the robot. Whether the robot has `pip` and internet access is UNVERIFIED.

@@ -122,7 +122,7 @@ G1-G5 and G7 can pass before the shared commit. G6 and the final gate run come a
 
 - PyYAML on the robot: `python3-yaml` is normally installed with ROS 2 Humble (UNVERIFIED on the robot; checked by `rosdep`).
 - Side camera topics: still TODO(perception), UNVERIFIED (spec section 5 placeholders used).
-- `/imu/data` message type: UNVERIFIED (`docs/SPEC.md` section 3). The reporter stub subscribes as `sensor_msgs/Imu` and is marked UNVERIFIED.
+- `/imu/data` message type: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified from bag `lite3_20261111_113754` on 2026-11-16. The reporter stub subscribes with that type.
 
 ## Risks and open questions
 
