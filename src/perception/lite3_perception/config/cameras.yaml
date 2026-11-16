@@ -14,16 +14,16 @@
         hfov_deg: 69.6      # from camera_info at 640x480 (verified)
         detector_rate_hz: 10.0
       left:
-        image_topic: /left_camera/image_raw           # UNVERIFIED: driver TODO
+        image_topic: /cam_left/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)
         transport: raw
-        info_topic: /left_camera/camera_info
-        optical_frame: left_camera_optical_frame
+        info_topic: /cam_left/camera_info
+        optical_frame: cam_left_optical_frame
         hfov_deg: 110.0
         detector_rate_hz: 3.0
       right:
-        image_topic: /right_camera/image_raw          # UNVERIFIED: driver TODO
+        image_topic: /cam_right/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)
         transport: raw
-        info_topic: /right_camera/camera_info
-        optical_frame: right_camera_optical_frame
+        info_topic: /cam_right/camera_info
+        optical_frame: cam_right_optical_frame
         hfov_deg: 110.0
         detector_rate_hz: 3.0

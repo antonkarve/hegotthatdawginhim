@@ -217,15 +217,43 @@ Contract topics (`/reports`, `/reports/markers`, `/perception/alerts`, `/percept
 
 ## 5. Cameras
 
-Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
+Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as installed. The side-camera drivers are launched from this package (`launch/side_cameras.launch.py`, `config/side_cameras.yaml`, from P1), so they need no shared change; `lite3_bringup` may include that launch file later.
 
 | Name | Driver | Image topic | Info topic | Optical frame | HFOV | Detector rate |
 |---|---|---|---|---|---|---|
 | front | `orbbec_camera` | `/camera/color/image_raw` (recorded as `/compressed` only) | `/camera/color/camera_info` | `camera_color_optical_frame` (verified, bag 2026-11-11) | 69.6 deg at 640 x 480 (from `camera_info`, verified bag 2026-11-11; the 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED) | 10 Hz |
-| left | TODO(perception): `usb_cam` or `v4l2_camera` | `/left_camera/image_raw` | `/left_camera/camera_info` | `left_camera_optical_frame` | 110 deg | 2-5 Hz |
-| right | as left | `/right_camera/image_raw` | `/right_camera/camera_info` | `right_camera_optical_frame` | 110 deg | 2-5 Hz |
+| left | `v4l2_camera` | `/cam_left/image_raw` | `/cam_left/camera_info` | `cam_left_optical_frame` | 110 deg (team figure, UNVERIFIED) | 2-5 Hz |
+| right | `v4l2_camera` | `/cam_right/image_raw` | `/cam_right/camera_info` | `cam_right_optical_frame` | 110 deg (team figure, UNVERIFIED) | 2-5 Hz |
 
-- Side-camera models, drivers, resolution and exposure: TODO(perception).
+- **Side cameras** (verified on the robot 2026-11-17 unless marked; details and test commands in `notes/2026-11-17_side_camera_integration.md`):
+  - **Hardware:** two DECXIN USB 3.0 5MP global-shutter modules (OmniVision OG05B10), standard UVC (`uvcvideo`, USB ID `0bda:5883`). Both report the same serial number (`20000001`), so a camera is never identified by serial.
+  - **USB:** both are plugged directly into the NUC's USB 3 ports 1 and 3 (Bus 004, controller `0000:00:14.0`, 5000M). They share one 10 Gbps root hub with the Orbbec (port 2), and stay plugged in, with cables secured against gait vibration.
+  - **Devices:** ROS runs in an LXC container with no `/dev/videoN`. Staff pass the cameras in as `/dev/camera1` (port 1) and `/dev/camera2` (port 3), mapped by physical port. Rules:
+    - always open `/dev/camera1` and `/dev/camera2` explicitly;
+    - never use `/dev/videoN`, `/dev/v4l/by-*`, or scanning of `/dev/video*` or `/sys/class/video4linux`;
+    - re-plugging a camera while the container runs leaves stale nodes, and only a container restart by staff fixes it;
+    - a cold boot with both cameras plugged in works without manual steps.
+  - **Driver:** `v4l2_camera` (`ros-humble-v4l2-camera`), which opens the given path directly. `usb_cam` was rejected: it builds its device list from `/dev/videoN`, so it rejects `/dev/camera1` in the container. `v4l2_camera` is an exec dependency of `lite3_perception` from P1.
+  - **Names:** namespaces `/cam_left` and `/cam_right`. Mount frames `cam_left` and `cam_right`; images are stamped with the optical frames `cam_left_optical_frame` and `cam_right_optical_frame` (`camera_frame_id`), which lidar projection and the height check (section 9) need. Code says left and right, never camera1 or camera2. Which port is on which side: TODO(perception).
+  - **Modes:** identical on both cameras:
+
+    | Format | Resolutions | Max fps |
+    |---|---|---|
+    | MJPG | 2592x1944 down to 640x480 (9 sizes) | 60 |
+    | YUYV | 2592x1944 | 25 |
+    | YUYV | 2560x1440, 2048x1536, 1600x1200 | 30 |
+    | YUYV | 1920x1080 | 50 |
+    | YUYV | 1280x720 and below | 60 |
+
+    Measured:
+    - `v4l2-ctl` at MJPG 2592x1944, requesting 30 fps: about 28.7 fps per camera.
+    - `v4l2_camera` at YUYV 1280x720, one camera: 33-47 Hz, with gaps up to 0.435 s. `ros2 topic hz` under-reads large images, so this is a lower bound.
+
+    The installed `v4l2_camera` has no frame-rate parameter, so the mode's default rate is used. MJPG decoding in `v4l2_camera` is untested. Bandwidth: MJPG at any size, or YUYV up to 1280x720, fits on both cameras alongside the Orbbec; full-resolution YUYV on both does not (estimate).
+  - **Exposure:** must be node parameters, because the node resets `gain` to 16 and `auto_exposure` to 3 (auto) at start-up, overriding `v4l2-ctl`. `auto_exposure` 1 = manual, 3 = auto. `exposure_time_absolute` is in units of 100 us. Provisional values (validate under site lighting): `auto_exposure: 1`, `exposure_time_absolute: 100` (10 ms), `gain: 32`, `exposure_dynamic_framerate: 0` (so exposure cannot lower the frame rate). The "Permission denied" warning for control 10092545 (`0x9A0001`) is a control-class header and is harmless.
+  - **Encoding:** `output_encoding` `rgb8` (the default) costs a YUYV conversion on every frame; `yuv422_yuy2` leaves conversion to the frames our nodes actually process. Choose after measuring CPU with both cameras running: TODO(perception).
+  - **Calibration:** one `camera_info_url` per camera, pointing at `package://lite3_perception/config/calibration/cam_<side>.yaml`. The driver's default URL is the same for both cameras, so it must be overridden. Checkerboard calibration (section 9.1) is not yet done.
+  - **Mounts:** `base_link -> cam_left` and `base_link -> cam_right` go in the shared URDF (`docs/SPEC.md` 6.3) once measured: TODO(perception).
 - Front camera facts from bag `lite3_20261111_113754` (verified 2026-11-16):
   - **Colour:** 640 x 480 at about 23.5 Hz, plumb_bob, fx 460.08, fy 460.24, cx 317.83, cy 237.43.
   - **Depth:** `/camera/depth/image_raw`, 16UC1 (mm), 640 x 480 at about 23 Hz, frame `camera_depth_optical_frame`, fx = fy 373.96 (about 81 deg HFOV). Depth is **not registered to colour** by default: different intrinsics and frames. The section 9.4 depth fallback needs registration, either through the static TF `camera_depth_frame -> camera_color_frame` or through the driver's aligned-depth option (which one: TODO(perception)). Raw depth is most of the bag's size; record it compressed or at a lower rate if it is only a fallback.
@@ -720,13 +748,14 @@ Both packages, all six nodes as stubs, launch files, config files, `competition.
 
 ### P1. Detector
 
-Detector node with the pretrained YOLO11n OpenVINO export; class mapping; optional debug image topic.
+Side-camera bringup first (`v4l2_camera` launch and parameters, section 5), then the detector node with the pretrained YOLO11n OpenVINO export; class mapping; optional debug image topic.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for class mapping and pre/post-processing in `core/` | All pass |
 | AUTO | Export script produces an OpenVINO model at `imgsz` 416 | Model loads and runs on a fixture image |
 | AUTO | Bag replay of `walk_cells`, script measures output rates | Each camera publishes at >= 90% of its configured rate |
+| HUMAN | `side_cameras.launch.py` on the robot, both cameras | `/cam_left/image_raw` and `/cam_right/image_raw` publish in the chosen mode; frame IDs are the optical frames; each camera on the correct side; record the rate (measured with a script, not `ros2 topic hz`) and CPU with both running |
 | HUMAN | On the NUC with SLAM and Nav2 running | Front >= 8 Hz, sides >= 2 Hz, perception RAM < 1.5 GB (target); record CPU and RAM |
 | HUMAN | Debug images in `rqt_image_view` with printed survivors | Owner judges detections usable; record misses |
 
@@ -825,7 +854,7 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
-- Side camera models, drivers, resolution, exposure control.
+- Side cameras: which port is on which side; mounting poses; `/cam_right` tested with `v4l2_camera`; final resolution, `output_encoding` and rate with both running (CPU); exposure and gain under site lighting; MJPG decoding in `v4l2_camera`; intrinsic calibration. (Models, driver and device paths: verified 2026-11-17.)
 - `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.

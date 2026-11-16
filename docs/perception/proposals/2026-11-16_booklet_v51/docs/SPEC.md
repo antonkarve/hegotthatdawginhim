@@ -150,7 +150,7 @@ Source: `Lite3_Robot_specs.md` unless stated.
 | Installed packages of note | `nav2_*`, `slam_toolbox`, `fast_lio`, `livox_ros_driver2`, `orbbec_camera` | `vision_msgs` and any YOLO package not yet installed |
 | Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar` (`livox_ros_driver2/CustomMsg`), `/livox/points` (`sensor_msgs/PointCloud2`, fields x y z t intensity tag line, about 19 900 points at about 10 Hz), `/livox/imu` (`sensor_msgs/Imu`, about 26 Hz); all in frame `livox_frame` (verified, bag 2026-11-11) | Livox Mid-360, per the team architecture deck; confirm on the robot (UNVERIFIED). Published field of view: 360 degrees horizontal, -7 to +52 degrees vertical ([Livox spec](https://www.livoxtech.com/mid-360s/specs)). |
 | Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points` | Colour HFOV 69.6 deg at 640 x 480 (from `camera_info`, bag 2026-11-11; the earlier 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED). Depth is not registered to colour by default; aligned-depth option UNVERIFIED |
-| Side cameras | At least two global-shutter cameras, left and right, 110 deg horizontal FOV | Purchased; models, drivers and topics TODO(perception) |
+| Side cameras | Two DECXIN USB 3.0 5MP global-shutter modules (OmniVision OG05B10, UVC), left and right, 110 deg horizontal FOV (team figure). In the container as `/dev/camera1` and `/dev/camera2`, mapped by physical USB port; driver `v4l2_camera` (`usb_cam` does not work in the container): `/cam_left/image_raw`, `/cam_right/image_raw` and their `camera_info` | Verified on the robot 2026-11-17. Left/right port assignment, mounts and calibration TODO(perception). Details in `docs/perception/SPEC_PERCEPTION.md` section 5 |
 | USB webcam | UGREEN, `/image_raw` | Spare |
 | ToF sensor | ST VL53L7CX: 8 x 8 distance zones, 60 x 60 degree field of view, range up to 3.5 m. Mounted on the front of the robot, angled downward. Read by an ESP32 dev kit over I2C; the ESP32 connects to the onboard computer by USB | Planned. Owner: mission_nav. Driver node, topic name and exact mount TODO(mission_nav) |
 | Robot topics | `/leg_odom` (`geometry_msgs/PoseWithCovarianceStamped`, frame `odom`), `/leg_odom2` (`nav_msgs/Odometry`, empty `frame_id`), `/imu/data` (`sensor_msgs/Imu`, frame `base_link`), `/joint_states` (`sensor_msgs/JointState`, 12 joints, empty `frame_id`), `/us_publisher/ultrasound_distance` (`std_msgs/Float64`), `/tf`, `/tf_static` (`tf2_msgs/TFMessage`); all about 26 Hz | Types and frames verified from bag `lite3_20261111_113754` (2026-11-11). That bag was hand-carried, so `/tf` had no messages and odometry did not move; behaviour while walking is unverified |
@@ -268,7 +268,7 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 
 | Frame | Meaning | Published by |
 |---|---|---|
-| `arena` | Organiser coordinate frame (section 1.4): origin at the start-cell centre on the floor, +X initial forward, +Y left, +Z up. All submissions, reports and hints use it | mission_nav: static transform `map -> arena` (section 6.1; proposed 2026-11-16, Luke confirms) |
+| `arena` | Organiser coordinate frame (section 1.4): origin at the start-cell centre on the floor, +X initial forward, +Y left, +Z up. All submissions, reports and hints use it | mission_nav: static transform `map -> arena` (section 6.1) |
 | `map` | SLAM map frame; origin at the SLAM start pose | mission_nav (slam_toolbox `online_async`) |
 | `odom` | Continuous odometry frame | TODO(mission_nav): `fast_lio` or leg odometry |
 | `base_footprint` | Robot footprint: gravity-aligned, z = 0 at floor level; slam_toolbox's `base_frame` | mission_nav `odom_bridge` |
@@ -276,14 +276,15 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 | `livox_frame` | Livox frame (verified, bag 2026-11-11); `base_link -> livox_frame` in `/tf_static` is [0.187, 0, 0.125] m, pitched about 15 deg down (measured or driver default: UNVERIFIED) | `/tf_static` on the robot; TODO(mission_nav): keep or move into the URDF |
 | `tof_link` (name to be confirmed) | ToF sensor, front of the robot, angled down | URDF in `lite3_bringup`; mount supplied by mission_nav |
 | front camera frames | Orbbec driver frames: `camera_link`, `camera_color_frame`, `camera_color_optical_frame`, `camera_depth_frame`, `camera_depth_optical_frame` (verified, bag 2026-11-11). `base_link -> camera_link` in `/tf_static` is [0.252, -0.001, 0.074] m, pitched about 20 deg down (measured or driver default: UNVERIFIED) | `orbbec_camera` driver and robot `/tf_static` |
-| `left_camera_optical_frame`, `right_camera_optical_frame` | Side cameras, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
+| `cam_left`, `cam_right` | Side camera mounts | URDF in `lite3_bringup`; mounts supplied by perception (not yet measured) |
+| `cam_left_optical_frame`, `cam_right_optical_frame` | Side camera images, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
 
 ### 6.1 The arena frame
 
 - Assumption: the operator places the robot on the organiser-marked start pose (start-cell centre, designated forward direction) before SLAM starts. Booklet p. 13: teams "initialize their robot's localization system using the marked starting position and orientation". Every cell index depends on this.
 - Mission_nav localises with slam_toolbox `online_async`, `base_frame: base_footprint`. `base_footprint` comes from mission_nav's `odom_bridge` and is gravity-aligned with z = 0 at floor level.
 - At startup, with the robot stationary, a node looks up `map -> base_footprint` once and publishes it as the static `map -> arena`, keeping yaw only: roll, pitch and z are zero, so `arena` z = 0 is the floor.
-- Owner: mission_nav (proposed 2026-11-16; Luke confirms).
+- Owner: mission_nav (agreed 2026-11-17).
 
 ### 6.2 Cells
 
@@ -398,11 +399,11 @@ uint8 STATE_MANUAL=8          # under manual teleoperation (rule 3)
 uint8 state
 ```
 
-`MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. The cell-based `Hint` and `AttentionRequest` include the changes from mission_nav's review of 2026-11-16 (`hint_id`, frame-time stamps, stairs floor point, optional target point); pending Luke's final agreement.
+`MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. The cell-based `Hint` and `AttentionRequest` include the changes from mission_nav's review of 2026-11-16 (`hint_id`, frame-time stamps, stairs floor point, optional target point); agreed by Luke on 2026-11-17.
 
 ### 7.3 Behavioural agreements
 
-Starting values; tune in the practice arena. Rows were confirmed by mission_nav on 2026-11-14 or proposed in its review of 2026-11-16; the 2026-11-16 changes (cell coverage, hint identity, final cell, mission state) are pending Luke's final agreement.
+Starting values; tune in the practice arena. Rows were confirmed by mission_nav on 2026-11-14 or proposed in its review of 2026-11-16; the 2026-11-16 changes (cell coverage, hint identity, final cell, mission state) were agreed by Luke on 2026-11-17.
 
 | Item | Agreement |
 |---|---|
@@ -459,11 +460,11 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Exact response format: practice-mode true/false fields, and whether a rejection is HTTP 200 with `"status": "rejected"` or a 4xx code | Anton (test now in practice mode) |
 | Group ID chosen and registered | Anton |
 | Who handles the drone launch, and how is it triggered? | TODO(both) |
-| Who writes and launches the `map -> arena` node (section 6.1)? Proposed: mission_nav; Luke to confirm | mission_nav |
+| Who writes and launches the `map -> arena` node (section 6.1)? Mission_nav (agreed 2026-11-17); remove this row once the node exists | mission_nav |
 | Dual-homed network and DDS interface restriction on robot, laptop and workstation | TODO(both) |
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
-| Side camera models, drivers and mounting positions | perception |
+| Side camera mounting positions and left/right port assignment (models and driver settled 2026-11-17) | perception |
 | ROS_DOMAIN_ID | both |
 | How does mission_nav find the Drone Launch Area (the final cell)? The booklet never says its location is given before the run, the wall facing the drone target "will not be installed" (p. 8), and the two arenas are mirrored (p. 13). Preferred: mission_nav detects it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell (`[i, j]`) in mission_nav's own config, not in the shared `arena.yaml`, so a change on competition morning needs no shared commit during the freeze | mission_nav |
 | What is the message the robot receives that it "has reached this last cell" (p. 8), after which the repositioning bonus applies, and how is it delivered (marshal, scoring server, other)? | Anton (coordinators) |
@@ -476,6 +477,6 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
-| 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV | Anton; Luke (pending) |
+| 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
 | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
 | YYYY-MM-DD | Initial contract | Anton; Luke |

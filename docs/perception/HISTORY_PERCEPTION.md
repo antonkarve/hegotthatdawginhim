@@ -164,3 +164,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton asked for the verified Livox frame and robot topic types to go into the pending shared commit rather than a later one. Two related facts that would otherwise leave the proposal stating known-wrong values were added in the same pass and flagged for Luke: the Orbbec frame names and the front HFOV (69.6 deg, so the cell-coverage row now says about 290 deg, not 310). `/tf_static` was read directly from the bag to confirm the frame names and mount values.
 - Tests: `git apply --check` against `origin/main` `99b3cb2` passes; all four message blocks are byte-identical to their `.msg` files; `lite3_interfaces` and `lite3_bringup` build with the patch.
 - Open: Luke to review the added facts along with his final agreement.
+
+## 2026-11-17 | P0 | Side cameras recorded; contract proposal agreed
+- By: Anton (decisions); Claude Code (agent)
+- Changed:
+  - `SPEC_PERCEPTION.md`: section 5 (side cameras), P1 scope and gate, section 16.
+  - `config/cameras.yaml`: side-camera topics `/cam_left`, `/cam_right` and optical frames.
+  - `docs/perception/notes/2026-11-17_side_camera_integration.md`: the test-session note, kept as a reference.
+  - The proposal (`SPEC.md` sections 3, 6, 10; changelog; README; `shared.patch`).
+- Why: side-camera test session on the robot, 2026-11-17 (see the note).
+  - Facts recorded:
+    - DECXIN OG05B10 UVC modules, both with serial `20000001`.
+    - The container exposes `/dev/camera1` (port 1) and `/dev/camera2` (port 3), mapped by physical port; never use `/dev/videoN`.
+    - `usb_cam` fails in the container; `v4l2_camera` works.
+    - The modes table, the measured rates, and the exposure reset at node start-up.
+  - Anton's decisions:
+    - Namespaces `/cam_left` and `/cam_right`, with mount frames `cam_left`/`cam_right` and optical frames `cam_left_optical_frame`/`cam_right_optical_frame` for images. The shared frames table is changed through the proposal.
+    - The side-camera drivers launch from `lite3_perception`, not `lite3_bringup`, so no shared change is needed.
+    - Bringup is the first task of P1 (`v4l2_camera` exec dependency, `side_cameras.launch.py`, `side_cameras.yaml`, calibration file paths).
+    - A P1 HUMAN gate test for both side cameras was added.
+  - Anton confirmed with Luke that the proposal can go to `main`. The pending markers were changed to agreed, including mission_nav owning the `map -> arena` node.
+- Tests: `git apply --check` against `origin/main` `99b3cb2` passes; all four message blocks are byte-identical to their `.msg` files; shared packages build; `colcon test` for perception, see below.
+- Open: left/right port assignment, mounts, encoding choice and CPU load, exposure under site lighting, MJPG decoding in `v4l2_camera`, calibration. Anton runs `rosdep install` for `v4l2_camera` when P1 adds it.

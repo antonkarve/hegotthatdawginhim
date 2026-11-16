@@ -4,7 +4,7 @@ From: perception (Anton). Needs: agreement of both owners (`docs/SPEC.md` sectio
 
 This folder holds proposed versions of shared files. Nothing here is live until both owners agree and the change is applied in a shared-only commit.
 
-**Status:** revision 2. It answers mission_nav's review (`mission_nav_review_booklet_v51.md`, same folder) and is waiting for Luke's final agreement.
+**Status:** agreed. Revision 2 answers mission_nav's review (`mission_nav_review_booklet_v51.md`, same folder). On 2026-11-17 Anton confirmed with Luke that it can go to `main`, including the later fact additions below.
 
 ## Why
 
@@ -61,10 +61,15 @@ These are verified facts, not design changes, but Luke has not seen them yet. Ea
 - **Section 6 frames table:** `livox_frame` replaces "TODO(mission_nav): name". The Orbbec frame names are listed. The `/tf_static` mounts are given (camera pitched about 20 deg down, lidar about 15 deg); whether they are measured or driver defaults is UNVERIFIED. Mission_nav decides whether `livox_frame` stays in the robot's `/tf_static` or moves into the URDF.
 - **Section 7.3, Cell coverage row:** with the corrected front FOV, the cameras cover about 290 deg, not 310. The no-turn default is unchanged.
 
-## Still needed from Luke
+## Added 2026-11-17: side cameras
 
-- Final agreement on the whole proposal. The changelog row then changes from "Luke (pending)" to "Luke".
-- Confirm mission_nav owns the `map -> arena` node (6.1, section 10).
+- **Section 3, Side cameras row:** models, device paths in the container, `v4l2_camera` driver and topics (verified on the robot).
+- **Section 6 frames table:** `left_camera_optical_frame` and `right_camera_optical_frame` are replaced by `cam_left` and `cam_right` (mounts) plus `cam_left_optical_frame` and `cam_right_optical_frame` (images), matching the tested `/cam_left` and `/cam_right` namespaces.
+- **Section 10:** the side-camera row now covers only mounts and the port assignment.
+
+## Agreement
+
+Luke agreed on 2026-11-17, through Anton. The changelog and the 7.2, 7.3, 6.1 and section 10 notes now say "agreed".
 
 ## Effect on existing code
 
@@ -93,4 +98,4 @@ rm -rf build install log && colcon build
 colcon test && colcon test-result --verbose
 ```
 
-Before merging, update the changelog row in `docs/SPEC.md` from "Luke (pending)" to "Luke". Then rebase both sections' branches onto the result and clean-build them.
+Then rebase both sections' branches onto the result and clean-build them.
