@@ -67,3 +67,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton rewrote the spec for booklet v5.1 and coordinator clarifications: one scene per cell, so cells replace rooms; per-cell VLM queries to the course and a cloud VLM; votes and task assignment for M01-M05; new `scoring_client` node and internal messages (`SceneRequest`, `SceneResult`, `TaskSubmission`, `TaskStatus`) replacing `SceneQuery.action`; `competition.yaml`. QR-survivor linking, clues and room reports removed (section 17). While merging, the camera-frame facts verified on 2026-11-12 (`camera_color_optical_frame`, compressed-only recording, HFOV note) were kept, and PAUSED and MANUAL were added to the mission-state table (10.8) to match the contract on `main`.
 - Tests: none (spec change)
 - Open: the P0 scope changed (six nodes, new internal types, `core/competition.py` with a new gate test), so the P0 AUTO gate results logged above do not cover the new spec; P0 code to be updated and the gate re-run. MANUAL behaviour depends on a coordinator answer (rule 3). Shared `docs/SPEC.md` update is proposed separately and needs Luke's agreement.
+
+## 2026-11-16 | P0 | Shared contract proposal for booklet v5.1 drafted
+- By: Claude Code (agent)
+- Changed: `docs/perception/proposals/2026-11-16_booklet_v51/` (proposed `docs/SPEC.md`, `Report.msg`, `Hint.msg`, `AttentionRequest.msg`, `arena.yaml`, deletion of `mission.yaml`, `shared.patch`, README)
+- Why: the v5.1 section spec depends on a cell-based contract and per-task `Report`. Shared files cannot be changed without both owners, so the change is drafted inside the perception section for Luke to review. Mission_nav proposals 1-9 (merged 2026-11-14) are kept; room coverage becomes cell coverage, pending Luke's agreement.
+- Tests: `git apply --check` against `origin/main` `99b3cb2` passes; `colcon build --packages-select lite3_interfaces lite3_bringup` with the patch applied (scratch worktree) passes.
+- Open: Luke to confirm `Hint`, `AttentionRequest`, cell coverage; mission_nav `_on_report` uses `msg.id`, which the new `Report` drops; mission_nav tests not run against the new messages.

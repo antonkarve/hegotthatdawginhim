@@ -1,0 +1,3 @@
+# Shared arena constants (docs/SPEC.md section 6.2).
+# Read by file path, not as ROS parameters.
+cell_pitch_m: 1.02            # distance between adjacent cell centres (booklet v5.1, p. 13)
