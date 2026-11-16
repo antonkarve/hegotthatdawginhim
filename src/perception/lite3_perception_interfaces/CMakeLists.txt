@@ -12,7 +12,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LocatedDetection.msg"
   "msg/LocatedDetectionArray.msg"
   "msg/QrDecode.msg"
-  "action/SceneQuery.action"
+  "msg/SceneRequest.msg"
+  "msg/SceneResult.msg"
+  "msg/TaskSubmission.msg"
+  "msg/TaskStatus.msg"
   DEPENDENCIES geometry_msgs sensor_msgs std_msgs vision_msgs
 )
 

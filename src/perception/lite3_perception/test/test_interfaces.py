@@ -1,8 +1,10 @@
 """P0 gate: internal interface fields match SPEC_PERCEPTION.md section 4."""
 
-from lite3_perception_interfaces.action import SceneQuery
+import importlib
+
 from lite3_perception_interfaces.msg import (
-    LocatedDetection, LocatedDetectionArray, QrDecode)
+    LocatedDetection, LocatedDetectionArray, QrDecode, SceneRequest,
+    SceneResult, TaskStatus, TaskSubmission)
 import pytest
 
 EXPECTED = {
@@ -14,7 +16,7 @@ EXPECTED = {
         'bbox': 'vision_msgs/BoundingBox2D',
         'has_position': 'boolean',
         'position': 'geometry_msgs/Point',
-        'facing': 'geometry_msgs/Vector3',
+        'camera_position': 'geometry_msgs/Point',
         'range_m': 'float',
         'top_height_m': 'float',
         'valid': 'boolean',
@@ -30,38 +32,63 @@ EXPECTED = {
         'text': 'string',
         'bbox': 'vision_msgs/BoundingBox2D',
     },
-    SceneQuery.Goal: {
-        'camera': 'string',
+    SceneRequest: {
+        'header': 'std_msgs/Header',
+        'request_id': 'uint32',
+        'cell_x': 'int32',
+        'cell_y': 'int32',
+        'cameras': 'sequence<string>',
         'image': 'sensor_msgs/CompressedImage',
-        'task_ids': 'sequence<string>',
-        'clue_ids': 'sequence<string>',
-        'clue_texts': 'sequence<string>',
     },
-    SceneQuery.Result: {
+    SceneResult: {
+        'header': 'std_msgs/Header',
+        'request_id': 'uint32',
+        'backend': 'string',
+        'cell_x': 'int32',
+        'cell_y': 'int32',
         'success': 'boolean',
         'error': 'string',
-        'scene_description': 'string',
-        'room_type': 'string',
-        'relevant_to_mission': 'boolean',
-        'relevant_task_ids': 'sequence<string>',
-        'evidence': 'sequence<string>',
-        'confidence': 'float',
-        'hazard_symbol': 'string',
+        'scene_type': 'string',
+        'object_labels': 'sequence<string>',
+        'hazard_labels': 'sequence<string>',
         'printed_person_visible': 'boolean',
-        'clue_ids_checked': 'sequence<string>',
-        'clue_satisfied': 'sequence<boolean>',
-        'clue_evidence': 'sequence<string>',
-        'clue_image_position': 'sequence<string>',
+        'qr_visible': 'boolean',
+        'confidence': 'float',
+        'evidence': 'string',
+        'latency_s': 'float',
         'raw_json': 'string',
     },
-    SceneQuery.Feedback: {
-        'stage': 'string',
+    TaskSubmission: {
+        'header': 'std_msgs/Header',
+        'task_id': 'string',
+        'task_type': 'string',
+        'scene_type': 'string',
+        'label': 'string',
+        'has_pos': 'boolean',
+        'pos_x': 'float',
+        'pos_y': 'float',
+        'message': 'string',
+        'score': 'float',
+    },
+    TaskStatus: {
+        'header': 'std_msgs/Header',
+        'task_id': 'string',
+        'status': 'uint8',
+        'detail': 'string',
+        'attempts': 'uint32',
+        'payload_json': 'string',
     },
 }
 
 
-@pytest.mark.parametrize('msg_type', list(EXPECTED), ids=lambda t: t.__qualname__)
+@pytest.mark.parametrize('msg_type', list(EXPECTED), ids=lambda t: t.__name__)
 def test_fields_match_spec(msg_type):
     """Field names, order and types match the spec exactly."""
     fields = msg_type.get_fields_and_field_types()
     assert list(fields.items()) == list(EXPECTED[msg_type].items())
+
+
+def test_scene_query_action_removed():
+    """The SceneQuery action was replaced by SceneRequest/SceneResult."""
+    with pytest.raises(ImportError):
+        importlib.import_module('lite3_perception_interfaces.action')

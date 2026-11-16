@@ -3,7 +3,7 @@
 <package format="3">
   <name>lite3_perception_interfaces</name>
   <version>0.0.0</version>
-  <description>Perception-internal message and action types (docs/perception/SPEC_PERCEPTION.md section 4).</description>
+  <description>Perception-internal message types (docs/perception/SPEC_PERCEPTION.md section 4).</description>
   <maintainer email="antonkarve@gmail.com">Anton</maintainer>
   <license>TODO</license>
 

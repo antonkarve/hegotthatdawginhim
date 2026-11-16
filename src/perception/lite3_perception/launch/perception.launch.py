@@ -51,7 +51,7 @@ def generate_launch_description() -> LaunchDescription:
         node('lidar_fusion'),
         node('qr_reader'),
         node('scene_query', {
-            'mission_path': mission_path,
+            'competition_path': os.path.join(config, 'competition.yaml'),
             'prompts_path': os.path.join(config, 'prompts.yaml')}),
         node('reporter', {
             'mission_path': mission_path,

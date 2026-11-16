@@ -1,7 +1,7 @@
 """
 Reporter node (SPEC_PERCEPTION.md section 6.5). P0 stub.
 
-Creates every publisher, subscription and the SceneQuery client. When
+Creates every publisher and subscription. When
 publish_fake_report is true it publishes one fake report and its marker, for
 the P0 HUMAN gate only.
 """
@@ -10,9 +10,7 @@ from typing import Dict, List
 
 from geometry_msgs.msg import Point
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
-from lite3_perception_interfaces.action import SceneQuery
 from lite3_perception_interfaces.msg import LocatedDetectionArray, QrDecode
-from rclpy.action import ActionClient
 from rclpy.node import Node
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
@@ -51,7 +49,6 @@ class ReporterNode(Node):
             'markers_topic': STRING,
             'hints_topic': STRING,
             'attention_topic': STRING,
-            'scene_query_action': STRING,
             'map_frame': STRING,
             'mission_path': STRING,
             'publish_fake_report': BOOL,
@@ -89,8 +86,6 @@ class ReporterNode(Node):
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_mission_state,
             contract_qos.MISSION_STATE)
-        self._scene_query = ActionClient(
-            self, SceneQuery, p['scene_query_action'])
 
         self.get_logger().info('reporter stub started')
         if p['publish_fake_report']:
@@ -170,11 +165,6 @@ class ReporterNode(Node):
 
     def _on_mission_state(self, msg: MissionState) -> None:
         self._mission_state = msg.state
-
-    def destroy_node(self) -> None:
-        """Destroy the action client, then the node."""
-        self._scene_query.destroy()
-        super().destroy_node()
 
 
 def main(args=None) -> None:

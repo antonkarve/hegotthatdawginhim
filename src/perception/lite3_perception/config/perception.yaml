@@ -38,12 +38,15 @@ qr_reader:
 
 scene_query:
   ros__parameters:
-    action_name: /perception/scene_query
-    server_url: http://192.168.10.141:8000
-    group_id: ""                                      # TODO(perception): from the lab handout
+    scene_requests_topic: /perception/scene_requests
+    scene_results_topic: /perception/scene_results
+    backends: [course, cloud]
+    max_queue: 3                                      # per backend, oldest dropped first
     timeout_s: 8.0
     retries: 1
-    health_period_s: 10.0
+    fail_limit: 3                                     # consecutive failures before the breaker opens
+    course_probe_period_s: 5.0                        # GET /health while open
+    cloud_cooldown_s: 10.0                            # then one request through
 
 reporter:
   ros__parameters:
@@ -54,7 +57,6 @@ reporter:
     markers_topic: /reports/markers
     hints_topic: /perception/hints
     attention_topic: /perception/attention
-    scene_query_action: /perception/scene_query
     map_frame: map
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false

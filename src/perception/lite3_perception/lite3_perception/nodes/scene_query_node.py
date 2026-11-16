@@ -1,48 +1,59 @@
 """
 Scene query node (SPEC_PERCEPTION.md section 6.4). P0 stub.
 
-Serves the SceneQuery action and answers every goal with
-success=false, error="not_implemented". No HTTP calls are made.
+Answers every SceneRequest with one failed SceneResult per backend
+(error "not_implemented"). No HTTP calls are made.
 """
 
-from lite3_perception_interfaces.action import SceneQuery
-from rclpy.action import ActionServer
+from lite3_perception_interfaces.msg import SceneRequest, SceneResult
 from rclpy.node import Node
 
+from lite3_perception import internal_qos
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
-    DOUBLE, INTEGER, STRING, declare_typed)
+    DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_typed)
 
 NOT_IMPLEMENTED = 'not_implemented'
 
 
 class SceneQueryNode(Node):
-    """The only client of the VLM server."""
+    """The only client of the VLM backends."""
 
     def __init__(self) -> None:
         super().__init__('scene_query')
         self._params = declare_typed(self, {
-            'action_name': STRING,
-            'server_url': STRING,
-            'group_id': STRING,
+            'scene_requests_topic': STRING,
+            'scene_results_topic': STRING,
+            'competition_path': STRING,
+            'prompts_path': STRING,
+            'backends': STRING_ARRAY,
+            'max_queue': INTEGER,
             'timeout_s': DOUBLE,
             'retries': INTEGER,
-            'health_period_s': DOUBLE,
-            'mission_path': STRING,
-            'prompts_path': STRING,
+            'fail_limit': INTEGER,
+            'course_probe_period_s': DOUBLE,
+            'cloud_cooldown_s': DOUBLE,
         })
-        self._server = ActionServer(
-            self, SceneQuery, self._params['action_name'], self._execute)
+        p = self._params
+        self._results_pub = self.create_publisher(
+            SceneResult, p['scene_results_topic'], internal_qos.INTERNAL)
+        self._requests_sub = self.create_subscription(
+            SceneRequest, p['scene_requests_topic'], self._on_request,
+            internal_qos.INTERNAL)
         self.get_logger().info('scene_query stub started')
 
-    def _execute(self, goal_handle) -> SceneQuery.Result:
-        goal_handle.abort()
-        return SceneQuery.Result(success=False, error=NOT_IMPLEMENTED)
-
-    def destroy_node(self) -> None:
-        """Destroy the action server, then the node."""
-        self._server.destroy()
-        super().destroy_node()
+    def _on_request(self, msg: SceneRequest) -> None:
+        for backend in self._params['backends']:
+            result = SceneResult()
+            result.header.stamp = self.get_clock().now().to_msg()
+            result.request_id = msg.request_id
+            result.backend = backend
+            result.cell_x = msg.cell_x
+            result.cell_y = msg.cell_y
+            result.success = False
+            result.error = NOT_IMPLEMENTED
+            result.scene_type = 'none'
+            self._results_pub.publish(result)
 
 
 def main(args=None) -> None:
