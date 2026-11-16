@@ -17,6 +17,7 @@ INTEGER = Parameter.Type.INTEGER
 BOOL = Parameter.Type.BOOL
 DOUBLE_ARRAY = Parameter.Type.DOUBLE_ARRAY
 STRING_ARRAY = Parameter.Type.STRING_ARRAY
+INTEGER_ARRAY = Parameter.Type.INTEGER_ARRAY
 
 
 def declare_typed(node: Node, specs: Dict[str, Parameter.Type]) -> Dict[str, Any]:

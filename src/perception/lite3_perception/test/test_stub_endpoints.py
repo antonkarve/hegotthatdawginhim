@@ -2,7 +2,8 @@
 P0 gate G7: the scene_query and scoring_client stubs answer on their topics.
 
 One SceneRequest gives one SceneResult per backend; one TaskSubmission gives
-one TaskStatus with status DRY_RUN.
+one TaskStatus with status DRY_RUN. With the fake report off, every task is
+reported with STATUS_NONE.
 """
 
 import os
@@ -16,18 +17,20 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing
 import launch_testing.actions
 import launch_testing.asserts
+from lite3_interfaces.msg import Report
+from lite3_perception.contract_qos import REPORT_MARKERS, REPORTS
 from lite3_perception.internal_qos import INTERNAL, TASKS
 from lite3_perception_interfaces.msg import (
     SceneRequest, SceneResult, TaskStatus, TaskSubmission)
 import pytest
 import rclpy
+from visualization_msgs.msg import Marker, MarkerArray
 
 SCENE_REQUESTS = '/perception/scene_requests'
 SCENE_RESULTS = '/perception/scene_results'
 TASK_SUBMISSIONS = '/perception/task_submissions'
 TASK_STATUS = '/perception/task_status'
 BACKENDS = {'course', 'cloud'}
-STATUS_DRY_RUN = 6
 TIMEOUT_S = 15.0
 
 
@@ -107,7 +110,25 @@ class TestStubEndpoints(unittest.TestCase):
 
         self.assertEqual(len(statuses), 1)
         self.assertEqual(statuses[0].task_id, 'M04')
-        self.assertEqual(statuses[0].status, STATUS_DRY_RUN)
+        self.assertEqual(statuses[0].status, Report.STATUS_DRY_RUN)
+
+    def test_reports_none_without_fake_report(self):
+        """By default every task is reported with STATUS_NONE and no marker."""
+        reports = {}
+        markers = []
+        self.probe.create_subscription(
+            Report, '/reports', lambda m: reports.__setitem__(m.task_id, m),
+            REPORTS)
+        self.probe.create_subscription(
+            MarkerArray, '/reports/markers', markers.append, REPORT_MARKERS)
+        self.assertTrue(self._spin_until(
+            lambda: len(reports) == 5 and markers), 'reports not received')
+        self.assertEqual(sorted(reports), ['M01', 'M02', 'M03', 'M04', 'M05'])
+        for report in reports.values():
+            self.assertEqual(report.status, Report.STATUS_NONE)
+            self.assertEqual(report.header.frame_id, 'arena')
+        self.assertEqual([m.action for m in markers[-1].markers],
+                         [Marker.DELETEALL])
 
 
 @launch_testing.post_shutdown_test()

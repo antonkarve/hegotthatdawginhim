@@ -62,6 +62,7 @@ reporter:
     map_topic: ""                                     # occupancy grid, TODO(mission_nav)
     reports_topic: /reports
     markers_topic: /reports/markers
+    alerts_topic: /perception/alerts
     hints_topic: /perception/hints
     attention_topic: /perception/attention
     cell_map_topic: /perception/debug/cell_map
@@ -105,25 +106,26 @@ reporter:
     finishing_min_score: 0.5
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
-    fake_report_position: [1.0, 0.0, 0.3]
-    fake_report_label: fake_survivor
-    fake_report_confidence: 1.0
-    fake_report_frame: map
+    fake_report_task_id: M03
+    fake_report_cell: [1, 0]
+    fake_report_score: 1.0
+    # Debug display (11.5): one marker per located task, RGBA by status
     marker_scale_m: 0.3
     marker_text_height_m: 0.15
     marker_text_offset_m: 0.3
-    # RGBA per Report kind
-    marker_colour_unknown: [0.5, 0.5, 0.5, 1.0]
-    marker_colour_room: [0.0, 0.4, 1.0, 1.0]
-    marker_colour_survivor: [1.0, 0.0, 0.0, 1.0]
-    marker_colour_qr: [1.0, 1.0, 1.0, 1.0]
-    marker_colour_hazard: [1.0, 0.6, 0.0, 1.0]
-    marker_colour_object: [0.0, 0.8, 0.2, 1.0]
+    marker_colour_none: [0.5, 0.5, 0.5, 1.0]
+    marker_colour_pending: [1.0, 0.9, 0.0, 1.0]
+    marker_colour_accepted: [0.0, 0.8, 0.2, 1.0]
+    marker_colour_failing: [1.0, 0.5, 0.0, 1.0]
+    marker_colour_rejected: [1.0, 0.0, 0.0, 1.0]
+    marker_colour_invalid: [1.0, 0.0, 0.0, 1.0]
+    marker_colour_dry_run: [0.6, 0.6, 0.6, 1.0]
 
 scoring_client:
   ros__parameters:
     task_submissions_topic: /perception/task_submissions
     task_status_topic: /perception/task_status
+    alerts_topic: /perception/alerts
     timeout_s: 3.0
     backoff_s: [1.0, 2.0, 4.0]
     backoff_max_s: 5.0

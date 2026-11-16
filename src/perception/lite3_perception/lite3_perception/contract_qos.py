@@ -16,8 +16,9 @@ def _profile(depth: int, durability: DurabilityPolicy) -> QoSProfile:
     )
 
 
-REPORTS = _profile(100, DurabilityPolicy.TRANSIENT_LOCAL)
+REPORTS = _profile(20, DurabilityPolicy.TRANSIENT_LOCAL)
 REPORT_MARKERS = _profile(1, DurabilityPolicy.TRANSIENT_LOCAL)
+ALERTS = _profile(20, DurabilityPolicy.TRANSIENT_LOCAL)
 HINTS = _profile(10, DurabilityPolicy.VOLATILE)
 ATTENTION = _profile(20, DurabilityPolicy.TRANSIENT_LOCAL)
 MISSION_STATE = _profile(1, DurabilityPolicy.TRANSIENT_LOCAL)

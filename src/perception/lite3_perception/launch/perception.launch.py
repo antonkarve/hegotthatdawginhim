@@ -16,6 +16,8 @@ def generate_launch_description() -> LaunchDescription:
     """Build the launch description."""
     share = get_package_share_directory(PACKAGE)
     config = os.path.join(share, 'config')
+    arena_path = os.path.join(
+        get_package_share_directory('lite3_bringup'), 'config', 'arena.yaml')
 
     use_sim_time = ParameterValue(
         LaunchConfiguration('use_sim_time'), value_type=bool)
@@ -59,6 +61,7 @@ def generate_launch_description() -> LaunchDescription:
             'prompts_path': os.path.join(config, 'prompts.yaml')}),
         node('reporter', {
             **competition,
+            'arena_path': arena_path,
             'publish_fake_report': publish_fake_report}),
         node('scoring_client', competition),
     ])
