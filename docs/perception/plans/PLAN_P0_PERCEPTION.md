@@ -59,7 +59,7 @@ Approach (to approve, see Q1): build everything that doesn't depend on the contr
    - `test_competition.py` (new, plain pytest): the shipped `competition.yaml` loads, plus one rejection case per validation rule, using small dictionaries in the test.
    - `test_launch.py`: six nodes alive after 10 s.
    - `test_stub_endpoints.py` (new, `launch_testing`): one `SceneRequest` gives two `SceneResult`s (one per backend), and one `TaskSubmission` gives one `TaskStatus` DRY_RUN.
-7. **Waits for the shared commit.** After `lite3_interfaces` and `arena.yaml` land on `main`:
+7. **After the shared commit** (done 2026-11-17: shared commit `df780c7`, task 7 at `4ffaf64`). After `lite3_interfaces` and `arena.yaml` land on `main`:
    - rebase onto `main`;
    - switch the reporter's fake output to a per-task `Report`: one per task in `competition.yaml`, all STATUS_NONE, plus one fake M03 at cell (1, 0) with STATUS_DRY_RUN for the HUMAN gate;
    - markers coloured by status (spec 11.5), frame `arena`;
@@ -97,24 +97,27 @@ From spec section 15 P0, plus G7 (added).
 | G4 | AUTO | `ros2 interface show` for each internal type (also `test/test_interfaces.py`) | Fields match section 4 |
 | G5 | AUTO | `pytest` for `competition.py` (`test/test_competition.py`) | Valid file loads; an unknown label, scene or task type is rejected |
 | G6 | HUMAN | Stub reporter publishes a fake `Report` and marker | Visible in RViz on the laptop over RI_network |
-| G7 | AUTO (added) | `test/test_stub_endpoints.py` | One `SceneRequest` gives one `SceneResult` per backend; one `TaskSubmission` gives one `TaskStatus` |
+| G7 | AUTO (added) | `test/test_stub_endpoints.py` | One `SceneRequest` gives one `SceneResult` per backend; one `TaskSubmission` gives one `TaskStatus`; with the fake report off, five STATUS_NONE reports and a marker array that only clears |
+| G8 | AUTO (added) | `test/test_fake_report.py` (`publish_fake_report:=true`) | Late subscriber gets five reports in `arena`; M03 DRY_RUN in cell (1, 0) at (1.02, 0); one sphere and one `M03: dry_run` label |
+| G9 | AUTO (added) | `test/test_contract.py`, `test/test_cells.py` | `lite3_interfaces` fields and constants and contract QoS match `docs/SPEC.md` 7.1-7.2; `arena.yaml` loads with pitch 1.02 and invalid files are rejected |
 
-G1-G5 and G7 can pass before the shared commit. G6 and the final gate run come after task 7, on the branch rebased onto `main` with the new contract.
+G1-G5 and G7 could pass before the shared commit. G6, G8, G9 and the final gate run come after task 7, on the branch rebased onto `main` with the new contract. G8 checks locally what G6 checks over the network.
 
 ### G6 procedure (HUMAN; after task 7)
 
-- **Setup:** two machines on RI_network with the same temporary non-default `ROS_DOMAIN_ID`, exported in every terminal:
-  - the robot or a dev machine running this branch (commit given in the gate report);
-  - Anton's laptop, with `lite3_interfaces` built from the same `main`.
+- **Branch and commit to test:** `perception/p0-skeleton` at `4ffaf64` or any later commit (later P0 commits change only docs), on `main` `df780c7`.
+- **Setup:** two machines on RI_network with the same `ROS_DOMAIN_ID` (still TODO(both); use any non-default value agreed with Luke, e.g. `export ROS_DOMAIN_ID=<n>` in every terminal on both machines):
+  - **Publisher:** the robot or a dev machine with this branch checked out and built: `colcon build --packages-up-to lite3_perception`. The robot needs the branch pushed first.
+  - **Laptop:** `lite3_interfaces` built from `main` `df780c7` or later, since the new `Report` fields are needed: `git pull origin main && colcon build --packages-select lite3_interfaces && source install/setup.bash`.
 - **Steps:**
   1. On the robot or dev machine: `source install/setup.bash && ros2 launch lite3_perception perception.launch.py publish_fake_report:=true`
   2. On the laptop: `ros2 topic echo /reports`. Start it after step 1, so the check also covers transient local.
-  3. On the laptop: run `rviz2` with Fixed Frame `arena`, and add a MarkerArray display on `/reports/markers` with Durability `Transient Local`.
+  3. On the laptop: run `rviz2` with Fixed Frame `arena` (type it in), and add a MarkerArray display on `/reports/markers` with Durability `Transient Local`. If RViz reports that frame `arena` does not exist and draws nothing, give it a frame with `ros2 run tf2_ros static_transform_publisher --frame-id world --child-frame-id arena` in another laptop terminal.
 - **Expected:**
   - one `Report` per task in `competition.yaml` (M01-M05);
   - M03 with `has_cell` true, cell (1, 0), position (1.02, 0, 0), status DRY_RUN (6);
   - the others STATUS_NONE;
-  - in RViz, a grey marker at (1.02, 0) labelled `M03`.
+  - in RViz, a grey sphere at (1.02, 0) labelled `M03: dry_run`.
 - **Pass:** the reports are echoed and the marker is drawn on the laptop over RI_network, including for a late subscriber.
 - **Record:** the `ROS_DOMAIN_ID` used, an RViz screenshot, the echoed M03 report, and whether the late subscription received it.
 

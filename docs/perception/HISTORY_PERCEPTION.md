@@ -186,3 +186,28 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Anton confirmed with Luke that the proposal can go to `main`. The pending markers were changed to agreed, including mission_nav owning the `map -> arena` node.
 - Tests: `git apply --check` against `origin/main` `99b3cb2` passes; all four message blocks are byte-identical to their `.msg` files; shared packages build; `colcon test` for perception, see below.
 - Open: left/right port assignment, mounts, encoding choice and CPU load, exposure under site lighting, MJPG decoding in `v4l2_camera`, calibration. Anton runs `rosdep install` for `v4l2_camera` when P1 adds it.
+
+## 2026-11-17 | P0 | Shared contract on main; task 7 done; AUTO gate passed
+- By: Anton (shared commit); Claude Code (agent)
+- Changed:
+  - Shared contract: Anton committed `df780c7` (`shared: apply booklet v5.1 contract`, content identical to the proposal, checked file by file). Pushed to `main` as a fast-forward from `99b3cb2`.
+  - Rebase: `perception/p0-skeleton` rebased onto it with no conflicts; clean build.
+  - Task 7:
+    - The reporter publishes one `Report` per task (STATUS_NONE) in `arena`, plus status-coloured markers (DELETEALL first). With `publish_fake_report`, M03 is shown as DRY_RUN in cell (1, 0).
+    - `arena.yaml` is loaded through the new `core/cells.py`. The reporter exits on an invalid `arena.yaml`, as it does on an invalid `competition.yaml`.
+    - `/perception/alerts` publishers added in the reporter and scoring_client.
+    - `/reports` QoS changed to keep last 20.
+    - `Report.STATUS_DRY_RUN` used in scoring_client.
+    - The `lite3_bringup` exec dependency is restored.
+  - Tests added: G8 (`test_fake_report.py`) and G9 (`test_contract.py`, `test_cells.py`).
+- Why: P0 plan revision 2, task 7. Before Anton's commit, mission_nav's 29 tests passed against `origin/main` with the patch applied, so the shared commit does not break `main`. Mission_nav's `msg.id` use only fails at runtime, and Luke has agreed to fix it.
+- Tests: `perception/p0-skeleton` at `4ffaf64` on `main` `df780c7`, clean build (`build/`, `install/` and `log/` removed), `ROS_DOMAIN_ID=87`:
+  - G1 build: exit 0, 0 warnings.
+  - G2 `colcon test`: 78 tests, 0 failures, 0 skipped.
+  - G3 six nodes alive after 10 s.
+  - G4 seven internal messages match section 4 (field counts 12, 2, 4, 6, 16, 10, 6).
+  - G5 `test_competition.py` passed.
+  - G7 stub endpoints and default reports passed.
+  - G8 fake report and markers passed.
+  - G9 contract fields, constants, QoS and `arena.yaml` passed. G5 and G9 were also run with plain pytest: 61 passed.
+- Open: G6 HUMAN (Anton, over RI_network; procedure in the plan). Then the gate entry and the merge. Luke to update mission_nav for the new contract.
