@@ -1,4 +1,4 @@
-"""P0 gate: all five perception nodes are alive 10 s after launch."""
+"""P0 gate: all six perception nodes are alive 10 s after launch."""
 
 import os
 import time
@@ -16,7 +16,7 @@ import pytest
 import rclpy
 
 NODE_NAMES = {'detector', 'lidar_fusion', 'qr_reader', 'scene_query',
-              'reporter'}
+              'reporter', 'scoring_client'}
 ALIVE_AFTER_S = 10.0
 DISCOVERY_TIMEOUT_S = 10.0
 
@@ -49,7 +49,7 @@ class TestNodesAlive(unittest.TestCase):
         rclpy.shutdown()
 
     def test_all_nodes_alive_after_10s(self, proc_info):
-        """Five processes running and five nodes in the graph after 10 s."""
+        """Six processes running and six nodes in the graph after 10 s."""
         time.sleep(ALIVE_AFTER_S)
 
         processes = proc_info.processes()

@@ -9,6 +9,7 @@ from lite3_perception_interfaces.msg import SceneRequest, SceneResult
 from rclpy.node import Node
 
 from lite3_perception import internal_qos
+from lite3_perception.nodes._competition import load_or_exit
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
     DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_typed)
@@ -35,6 +36,7 @@ class SceneQueryNode(Node):
             'cloud_cooldown_s': DOUBLE,
         })
         p = self._params
+        self._competition = load_or_exit(self, p['competition_path'])
         self._results_pub = self.create_publisher(
             SceneResult, p['scene_results_topic'], internal_qos.INTERNAL)
         self._requests_sub = self.create_subscription(

@@ -18,12 +18,19 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
+        DeclareLaunchArgument(
+            'competition_path',
+            default_value=os.path.join(
+                get_package_share_directory('lite3_perception'),
+                'config', 'competition.yaml'),
+            description='Group ID, servers, vocabularies and task targets'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main_launch),
             launch_arguments={
                 'use_sim_time': 'true',
                 'publish_fake_report':
                     LaunchConfiguration('publish_fake_report'),
+                'competition_path': LaunchConfiguration('competition_path'),
             }.items(),
         ),
     ])

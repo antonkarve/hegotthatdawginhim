@@ -1,18 +1,9 @@
 # Model class name -> our class (SPEC_PERCEPTION.md section 7).
-# Model classes not listed are dropped by the detector.
+# Model classes not listed are dropped by the detector. Scenes, objects and
+# hazards come from the VLMs, not the detector.
 
-our_classes: [survivor, qr_code, toy_furniture, curtain, stairs, uneven_terrain]
+our_classes: [survivor, qr_code, curtain, stairs, uneven_terrain]
 
 class_maps:
-  yolo11n_coco:
+  yolo11n_coco:            # COCO has no curtain, stairs, terrain or QR classes
     person: survivor
-    bed: toy_furniture
-    couch: toy_furniture
-    chair: toy_furniture
-    dining table: toy_furniture
-    tv: toy_furniture
-    toilet: toy_furniture
-    sink: toy_furniture
-    refrigerator: toy_furniture
-    oven: toy_furniture
-    microwave: toy_furniture

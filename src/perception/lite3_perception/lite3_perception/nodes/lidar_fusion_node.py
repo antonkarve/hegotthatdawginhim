@@ -14,7 +14,7 @@ QOS_DEPTH = 10
 
 
 class LidarFusionNode(Node):
-    """Give each detection a map position, facing, range and top height."""
+    """Give each detection an arena position, camera position, range and top height."""
 
     def __init__(self) -> None:
         super().__init__('lidar_fusion')
@@ -28,7 +28,7 @@ class LidarFusionNode(Node):
             'cluster_tolerance_m': DOUBLE,
             'min_cluster_points': INTEGER,
             'survivor_max_top_height_m': DOUBLE,
-            'floor_reference_frame': STRING,
+            'arena_frame': STRING,
         })
         self._cameras = declare_cameras(self)
 

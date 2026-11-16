@@ -29,6 +29,8 @@ setup(
             'qr_reader_node = lite3_perception.nodes.qr_reader_node:main',
             'scene_query_node = lite3_perception.nodes.scene_query_node:main',
             'reporter_node = lite3_perception.nodes.reporter_node:main',
+            'scoring_client_node = '
+            'lite3_perception.nodes.scoring_client_node:main',
         ],
     },
 )

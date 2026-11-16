@@ -1,5 +1,5 @@
-# Prompt templates for scene_query (SPEC_PERCEPTION.md section 10).
-# Written and tested once the mission tasks are released (phase P4).
+# VLM prompt template for scene_query (SPEC_PERCEPTION.md section 10.3).
+# Written and tested in P4. Vocabularies from competition.yaml are inserted
+# at start-up, so a vocabulary change needs no edit here.
 
-base_template: ""
-tasks: {}
+cell_prompt: ""

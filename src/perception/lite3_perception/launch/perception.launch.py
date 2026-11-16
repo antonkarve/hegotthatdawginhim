@@ -15,14 +15,14 @@ PACKAGE = 'lite3_perception'
 def generate_launch_description() -> LaunchDescription:
     """Build the launch description."""
     share = get_package_share_directory(PACKAGE)
-    bringup_share = get_package_share_directory('lite3_bringup')
     config = os.path.join(share, 'config')
-    mission_path = os.path.join(bringup_share, 'config', 'mission.yaml')
 
     use_sim_time = ParameterValue(
         LaunchConfiguration('use_sim_time'), value_type=bool)
     publish_fake_report = ParameterValue(
         LaunchConfiguration('publish_fake_report'), value_type=bool)
+    competition = {'competition_path': ParameterValue(
+        LaunchConfiguration('competition_path'), value_type=str)}
 
     common = [
         os.path.join(config, 'perception.yaml'),
@@ -46,14 +46,19 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
+        DeclareLaunchArgument(
+            'competition_path',
+            default_value=os.path.join(config, 'competition.yaml'),
+            description='Group ID, servers, vocabularies and task targets'),
         node('detector', {
             'classes_path': os.path.join(config, 'classes.yaml')}),
         node('lidar_fusion'),
         node('qr_reader'),
         node('scene_query', {
-            'competition_path': os.path.join(config, 'competition.yaml'),
+            **competition,
             'prompts_path': os.path.join(config, 'prompts.yaml')}),
         node('reporter', {
-            'mission_path': mission_path,
+            **competition,
             'publish_fake_report': publish_fake_report}),
+        node('scoring_client', competition),
     ])

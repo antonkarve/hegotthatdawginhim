@@ -1,6 +1,7 @@
-# Node parameters for lite3_perception (SPEC_PERCEPTION.md sections 6-9).
+# Node parameters for lite3_perception (SPEC_PERCEPTION.md sections 6-13).
 # Values are starting points to tune. Paths to classes.yaml, prompts.yaml and
-# the shared mission.yaml are set by the launch file.
+# competition.yaml are set by the launch file. Server URLs, the group ID and
+# task targets live only in competition.yaml.
 
 detector:
   ros__parameters:
@@ -11,7 +12,7 @@ detector:
     device: CPU
     imgsz: 416
     score_threshold: 0.35
-    side_rate_reduced_hz: 1.0
+    side_rate_reduced_hz: 1.0                         # ON_STAIRS, ON_TERRAIN
     publish_debug_image: false
     class_map: yolo11n_coco                           # key in classes.yaml
 
@@ -21,20 +22,19 @@ lidar_fusion:
     located_topic: /perception/located
     rejected_topic: /perception/debug/rejected
     cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
+    arena_frame: arena
     cloud_accumulation_s: 0.3
     box_shrink: 0.1
     cluster_tolerance_m: 0.1
     min_cluster_points: 5
     survivor_max_top_height_m: 0.6
-    floor_reference_frame: base_link
-    # base_link_height_m: measured in P2 (UNVERIFIED)
 
 qr_reader:
   ros__parameters:
     detections_topic_prefix: /perception/detections
     qr_topic: /perception/qr
     crop_margin: 0.2
-    min_box_px: 40
+    min_box_px: 40                                    # below this the reporter may request APPROACH
 
 scene_query:
   ros__parameters:
@@ -50,19 +50,65 @@ scene_query:
 
 reporter:
   ros__parameters:
+    # Topics and frames
     located_topic: /perception/located
     qr_topic: /perception/qr
+    scene_requests_topic: /perception/scene_requests
+    scene_results_topic: /perception/scene_results
+    task_submissions_topic: /perception/task_submissions
+    task_status_topic: /perception/task_status
     mission_state_topic: /mission/state
+    imu_topic: /imu/data                              # sensor_msgs/Imu, UNVERIFIED
+    map_topic: ""                                     # occupancy grid, TODO(mission_nav)
     reports_topic: /reports
     markers_topic: /reports/markers
     hints_topic: /perception/hints
     attention_topic: /perception/attention
-    map_frame: map
+    cell_map_topic: /perception/debug/cell_map
+    arena_frame: arena
+    base_frame: base_link
+    # Cell queries (10.1, 10.2)
+    pose_rate_hz: 5.0
+    query_centre_radius_m: 0.25
+    max_queries_per_cell: 2
+    frame_window_s: 0.5
+    exclude_open_views: true
+    wall_max_range_m: 0.8
+    mosaic_layout: grid                               # grid | per_camera
+    mosaic_max_width_px: 1024
+    mosaic_max_height_px: 768
+    # Cells and positions (8)
+    cell_margin_threshold_m: 0.15
+    cell_bias_m: 0.3
+    corner_ambiguity_m: 0.15
+    # Votes and scenes (10.4, 10.5)
+    vlm_min_conf: 0.5
+    w_course: 1.0
+    w_cloud: 1.0
+    w_local_survivor: 1.0
+    persist_frames: 3
+    persist_window_s: 2.0
+    min_viewpoint_change_m: 0.4
+    scene_min_score: 1.0
+    overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
+    # Hints and requests (10.6, 10.7)
+    hint_rate_hz: 2.0
+    curtain_hint_min_score: 0.6
+    qr_approach_after: 3
+    request_ttl_s: 45.0
+    approach_priority: 2
+    second_view_priority: 1
+    # Tasks (11)
+    item_min_score: 1.0
+    survivor_tasks_distinct_cells: true
+    submit_threshold: 1.0
+    finishing_min_score: 0.5
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
     fake_report_position: [1.0, 0.0, 0.3]
     fake_report_label: fake_survivor
     fake_report_confidence: 1.0
+    fake_report_frame: map
     marker_scale_m: 0.3
     marker_text_height_m: 0.15
     marker_text_offset_m: 0.3
@@ -73,3 +119,14 @@ reporter:
     marker_colour_qr: [1.0, 1.0, 1.0, 1.0]
     marker_colour_hazard: [1.0, 0.6, 0.0, 1.0]
     marker_colour_object: [0.0, 0.8, 0.2, 1.0]
+
+scoring_client:
+  ros__parameters:
+    task_submissions_topic: /perception/task_submissions
+    task_status_topic: /perception/task_status
+    timeout_s: 3.0
+    backoff_s: [1.0, 2.0, 4.0]
+    backoff_max_s: 5.0
+    probe_period_s: 10.0                              # GET /health while nothing is queued
+    dry_run: false
+    log_dir: ~/.ros/lite3_perception/scoring          # JSON-lines exchange log (P5)
