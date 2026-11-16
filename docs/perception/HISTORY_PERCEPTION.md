@@ -211,3 +211,24 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G8 fake report and markers passed.
   - G9 contract fields, constants, QoS and `arena.yaml` passed. G5 and G9 were also run with plain pytest: 61 passed.
 - Open: G6 HUMAN (Anton, over RI_network; procedure in the plan). Then the gate entry and the merge. Luke to update mission_nav for the new contract.
+
+## 2026-11-17 | P0 | GATE P0 PASSED
+- By: Anton (G6); Claude Code (agent, AUTO tests and merge)
+- Changed: none (gate record); merge of `perception/p0-skeleton` into `main`
+- Why: every P0 gate test of plan revision 2 has passed. Code tested at `4ffaf64` on `main` `df780c7`; later branch commits change only docs.
+- Tests:
+  - G1 AUTO `colcon build --packages-up-to lite3_perception`: pass (exit 0, 0 warnings), agent, 2026-11-17, clean build.
+  - G2 AUTO `colcon test --packages-select lite3_perception lite3_perception_interfaces`: pass (78 tests, 0 failures, 0 skipped), agent, 2026-11-17.
+  - G3 AUTO `test_launch.py`: pass (six nodes alive after 10 s, clean exit codes), agent, 2026-11-17.
+  - G4 AUTO `ros2 interface show` and `test_interfaces.py`: pass (seven messages match section 4), agent, 2026-11-17.
+  - G5 AUTO `test_competition.py`: pass, agent, 2026-11-17.
+  - G6 HUMAN fake `Report` and marker on the laptop over RI_network: pass, run by Anton on 2026-11-17.
+    - Setup: dev machine as publisher, `ROS_DOMAIN_ID=9`.
+    - `/reports` echoed M01-M05 in `arena`. M03 had `scene_type` kitchen, cell (1, 0), position (1.02, 0, 0), status 6, detail "P0 fake report"; the other four had status 0.
+    - A late subscriber received the reports.
+    - RViz showed a grey sphere at (1.02, 0) labelled `M03: dry_run`.
+  - G7 AUTO `test_stub_endpoints.py`: pass, agent, 2026-11-17.
+  - G8 AUTO `test_fake_report.py`: pass, agent, 2026-11-17.
+  - G9 AUTO `test_contract.py`, `test_cells.py`: pass, agent, 2026-11-17.
+- Merge: `perception/p0-skeleton` fast-forwarded into `main` at the commit that adds this entry, on top of `main` `df780c7`. `main` had not moved since the gate run, so the AUTO tests were not re-run.
+- Open: `ROS_DOMAIN_ID` 9 used for G6. Recording it in `AGENTS.md` section 5 and `docs/SPEC.md` section 3 is a shared change for the owners. Next phase: P1 (side-camera bringup first, then the detector), after a P1 plan is approved.
