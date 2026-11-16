@@ -22,11 +22,12 @@ A DEEP Robotics Lite 3 quadruped starts in a Start Area inside a ground robot ar
 ### Arena
 
 - A grid of cells. Adjacent cell centres are about 1.02 m apart (1.00 m wall sections plus 0.02 m posts) (p. 13).
-- One scene per cell, and each scene occupies exactly one cell. There are no multi-cell rooms **(coord.)**.
+- One scene per cell, and each scene occupies exactly one cell. There are no multi-cell rooms **(coord., written, 15 Nov: "max one scene per cell / 1 cell per scene")**. The booklet still says "room" (pp. 3, 13; M03); we read a room as one cell.
 - Props may be miniature or toy objects, printed graphics or simulated features, to be interpreted as the real-world object (p. 3).
 - Curtains hang from about 1 m (p. 5) and sit on the interface between two cells **(coord.)**.
+- Stairs are a one-cell obstacle; they never span two cells (team, Anton, 16 Nov).
 - QR codes are 10 x 10 cm to 15 x 15 cm, on the left or right walls of rooms that contain survivors, never on generic walls such as corridors (p. 7).
-- Hazard symbols come from a fixed list matching the hazard labels in section 1.3, with no distractor symbols **(coord.)**.
+- Hazard symbols come from a fixed list matching the hazard labels in section 1.3, with no distractor symbols **(coord., written, 15 Nov: "fixed hazard symbols, there will be a fixed list with fixed labels. we will update along the way but the current fixed list are in the 'label' key values in the reporting part of the booklet")**. The 10 example symbols on p. 6 are therefore not all in use.
 - Two mirrored arenas run concurrently (p. 4). The layout changes on the morning of 27 Nov. Pre-mapping is not allowed (pp. 3, 15).
 
 ### Run
@@ -267,9 +268,10 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 
 | Frame | Meaning | Published by |
 |---|---|---|
-| `arena` | Organiser coordinate frame (section 1.4): origin at the start-cell centre on the floor, +X initial forward, +Y left, +Z up. All submissions, reports and hints use it | Static transform `map -> arena`, TODO(both): owner (section 6.1) |
-| `map` | SLAM map frame; origin at the SLAM start pose | mission_nav (SLAM) |
+| `arena` | Organiser coordinate frame (section 1.4): origin at the start-cell centre on the floor, +X initial forward, +Y left, +Z up. All submissions, reports and hints use it | mission_nav: static transform `map -> arena` (section 6.1; proposed 2026-11-16, Luke confirms) |
+| `map` | SLAM map frame; origin at the SLAM start pose | mission_nav (slam_toolbox `online_async`) |
 | `odom` | Continuous odometry frame | TODO(mission_nav): `fast_lio` or leg odometry |
+| `base_footprint` | Robot footprint: gravity-aligned, z = 0 at floor level; slam_toolbox's `base_frame` | mission_nav `odom_bridge` |
 | `base_link` | Robot body | URDF via `robot_state_publisher` |
 | lidar frame | Livox frame | TODO(mission_nav): name, UNVERIFIED |
 | `tof_link` (name to be confirmed) | ToF sensor, front of the robot, angled down | URDF in `lite3_bringup`; mount supplied by mission_nav |
@@ -278,13 +280,10 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 
 ### 6.1 The arena frame
 
-- The robot is placed at the start-cell centre, facing the designated forward direction, before SLAM starts.
-- The SLAM origin is generally at the lidar's start pose, which is offset from the body centre by the lidar mount, so `map` cannot be used as `arena` directly.
-- At startup, with the robot stationary, a small node looks up `map -> base_link` once and publishes a static `map -> arena`:
-  - origin: `base_link`'s position with z lowered by `base_link_height_m` (measured), so `arena` z = 0 is the floor;
-  - yaw: `base_link`'s yaw; roll and pitch zero.
-- This assumes the `map` z-axis is aligned with gravity (UNVERIFIED for `fast_lio`).
-- TODO(both): which section writes and launches this node.
+- Assumption: the operator places the robot on the organiser-marked start pose (start-cell centre, designated forward direction) before SLAM starts. Booklet p. 13: teams "initialize their robot's localization system using the marked starting position and orientation". Every cell index depends on this.
+- Mission_nav localises with slam_toolbox `online_async`, `base_frame: base_footprint`. `base_footprint` comes from mission_nav's `odom_bridge` and is gravity-aligned with z = 0 at floor level.
+- At startup, with the robot stationary, a node looks up `map -> base_footprint` once and publishes it as the static `map -> arena`, keeping yaw only: roll, pitch and z are zero, so `arena` z = 0 is the floor.
+- Owner: mission_nav (proposed 2026-11-16; Luke confirms).
 
 ### 6.2 Cells
 
@@ -346,7 +345,8 @@ string detail                 # rejection reason or error, "" otherwise
 `Hint.msg` (navigation-relevant detection; not a submission):
 
 ```
-std_msgs/Header header        # frame_id "arena"
+std_msgs/Header header        # frame_id "arena"; stamp = time of the camera frame the detection came from
+uint32 hint_id                # stable per physical feature; repeated hints for the same feature reuse it
 uint8 KIND_UNKNOWN=0
 uint8 KIND_CURTAIN=1
 uint8 KIND_STAIRS=2
@@ -356,11 +356,11 @@ int32 near_cell_x             # stairs, terrain: the cell itself
 int32 near_cell_y             # curtain: the cell on the robot's side
 int32 far_cell_x              # stairs, terrain: same as near
 int32 far_cell_y              # curtain: the adjacent cell beyond it
-geometry_msgs/Point position  # cell centre, or the shared boundary midpoint for a curtain
+geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain: cell centre; curtain: shared boundary midpoint
 float32 confidence            # 0..1
 ```
 
-For a curtain, near and far always differ by exactly 1 in exactly one index.
+For a curtain, near and far always differ by exactly 1 in exactly one index. Stairs occupy one cell, so for stairs near and far are that cell. A hint is republished while its feature is in view, but its stamp stays the time of the newest camera frame that saw the feature, so its age means what the curtain rule (section 7.3) needs.
 
 `AttentionRequest.msg` (perception asks mission_nav to move the robot; mission_nav may decline):
 
@@ -375,6 +375,8 @@ bool cancel                   # true: withdraw request_id
 bool has_target
 int32 cell_x                  # target cell, valid if has_target
 int32 cell_y
+bool has_point
+geometry_msgs/Point point     # in arena, valid if has_point; e.g. the QR code's location on the wall
 uint8 priority                # higher = more important
 builtin_interfaces/Time expires
 string reason                 # human-readable, for logs
@@ -396,22 +398,23 @@ uint8 STATE_MANUAL=8          # under manual teleoperation (rule 3)
 uint8 state
 ```
 
-`MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. TODO(mission_nav): confirm the cell-based `Hint` and `AttentionRequest` (2026-11-16).
+`MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. The cell-based `Hint` and `AttentionRequest` include the changes from mission_nav's review of 2026-11-16 (`hint_id`, frame-time stamps, stairs floor point, optional target point); pending Luke's final agreement.
 
 ### 7.3 Behavioural agreements
 
-Starting values; tune in the practice arena. Rows other than cell coverage were confirmed by mission_nav on 2026-11-14. TODO(mission_nav): confirm the cell-coverage row, which replaces the room-coverage row.
+Starting values; tune in the practice arena. Rows were confirmed by mission_nav on 2026-11-14 or proposed in its review of 2026-11-16; the 2026-11-16 changes (cell coverage, hint identity, final cell, mission state) are pending Luke's final agreement.
 
 | Item | Agreement |
 |---|---|
-| Cell coverage | Exploration passes within about 0.25 m of the centre of every reachable cell, not only the cells needed for the route. Perception queries each cell from near its centre. Mission_nav finds cells itself from its 2D map and the cell grid (section 6.2); perception sends no cell or room boundaries |
+| Cell coverage | Exploration passes within about 0.25 m of the centre of every cell in the arena, not only the cells needed for the route. All cells are reachable, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs. No turn on the spot at the centre by default: the front (90 deg) and side cameras (110 deg each) cover about 310 deg, and perception sends SECOND_VIEW for a cell it cannot resolve. Perception queries each cell from near its centre. Mission_nav finds cells itself from its 2D map and the cell grid (section 6.2); perception sends no cell or room boundaries |
 | Request priority | APPROACH above SECOND_VIEW. Mission_nav may decline either |
 | Request lifetime | Requests expire 30-60 s after issue; perception cancels requests it no longer needs |
-| Detour budget | About 20 s per detour; no detours on stairs or terrain. The run is about 6 minutes |
-| Curtain hints | Mission_nav acts only on a hint under about 1 s old and only after its own geometric check |
-| Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
-| Mission state | Published on every state change. FINISHING is entered before the robot reaches the final cell, so perception can flush submissions while the run is still live |
-| Task progress | Mission_nav may read `/reports` to end exploration early once every task is ACCEPTED (optional) |
+| Detour budget | About 20 s per detour, total about a quarter of the expected run time; no detours on stairs or terrain. The run is about 6 minutes |
+| Curtain hints | Mission_nav acts only on a hint under about 1 s old (age from its `header.stamp`, the camera frame time) and only after its own geometric check |
+| Hint identity | Perception gives each physical feature (staircase, curtain, terrain cell) a stable `hint_id`, and repeated hints for that feature reuse it. Mission_nav merges hints by `hint_id` |
+| Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. `position` is the nearest observed point where the stairs meet the floor (approximate), for lining up on the first step. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
+| Mission state | Published on every state change. FINISHING is entered before the robot reaches the final cell, so perception can flush submissions while the run is still live. Depends on mission_nav knowing the final cell (section 10); otherwise FINISHING is entered on arrival |
+| Final cell | Exploration ends at the final cell and does not pass through its opening (p. 8; rule 9). Owner: mission_nav |
 
 ---
 
@@ -451,18 +454,19 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 
 | Question | Owner |
 |---|---|
-| Do submissions close when the robot reaches the final cell, or at the end of the 6-minute run? | Anton (coordinators) |
+| Do submissions close when the robot reaches the final cell, or at the end of the 6-minute run? Booklet p. 13: "Submissions received after the competition run ends will not be considered"; p. 8: the ground run "is officially completed once your robot reaches the final cell". Proposed mechanism if they close on arrival (not yet in the contract): perception publishes a latched `/perception/ready_to_finish` (`std_msgs/Bool`, true once its final submissions have been answered or have failed), and mission_nav waits for it before entering the final cell, with a timeout of about 5 s so a perception fault cannot block completion | Anton (coordinators); mechanism: both |
 | Can a survivor be submitted from a QR code plus its room alone, without the picture being detected (rule 13)? | Anton (coordinators) |
 | Exact response format: practice-mode true/false fields, and whether a rejection is HTTP 200 with `"status": "rejected"` or a 4xx code | Anton (test now in practice mode) |
 | Group ID chosen and registered | Anton |
 | Who handles the drone launch, and how is it triggered? | TODO(both) |
-| Who writes and launches the `map -> arena` node (section 6.1)? | TODO(both) |
+| Who writes and launches the `map -> arena` node (section 6.1)? Proposed: mission_nav; Luke to confirm | mission_nav |
 | Dual-homed network and DDS interface restriction on robot, laptop and workstation | TODO(both) |
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
 | Side camera models, drivers and mounting positions | perception |
 | ROS_DOMAIN_ID | both |
-| How does mission_nav learn where the Drone Launch Area (the final cell) is? Options: (a) perception recognises it and sends a new hint kind; (b) the organisers give its location and it goes in a shared config file (e.g. `arena.yaml`); (c) mission_nav detects it itself. | TODO(both) |
+| How does mission_nav find the Drone Launch Area (the final cell)? The booklet never says its location is given before the run, the wall facing the drone target "will not be installed" (p. 8), and the two arenas are mirrored (p. 13). Preferred: mission_nav detects it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell (`[i, j]`) in mission_nav's own config, not in the shared `arena.yaml`, so a change on competition morning needs no shared commit during the freeze | mission_nav |
+| What is the message the robot receives that it "has reached this last cell" (p. 8), after which the repositioning bonus applies, and how is it delivered (marshal, scoring server, other)? | Anton (coordinators) |
 
 ---
 
@@ -472,6 +476,6 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
-| 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage | Anton; Luke (pending) |
+| 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav | Anton; Luke (pending) |
 | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
 | YYYY-MM-DD | Initial contract | Anton; Luke |

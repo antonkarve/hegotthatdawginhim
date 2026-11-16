@@ -8,6 +8,8 @@ bool cancel                   # true: withdraw request_id
 bool has_target
 int32 cell_x                  # target cell, valid if has_target
 int32 cell_y
+bool has_point
+geometry_msgs/Point point     # in arena, valid if has_point; e.g. the QR code's location on the wall
 uint8 priority                # higher = more important
 builtin_interfaces/Time expires
 string reason                 # human-readable, for logs

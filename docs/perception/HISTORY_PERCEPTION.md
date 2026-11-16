@@ -101,3 +101,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G7 `test_stub_endpoints.py`: one result per backend; one DRY_RUN status per submission.
   - Manual check: the reporter given a `competition.yaml` with label `bandage` exits with code 1 and a single FATAL line.
 - Open: gate not passed. Task 7 and G6 (HUMAN) wait for the shared contract commit. G7 fails if another perception instance runs on the same `ROS_DOMAIN_ID`: a duplicate run seen during testing was a leftover launch of mine, not a code fault.
+
+## 2026-11-16 | P0 | Contract proposal revision 2 after mission_nav review
+- By: Anton (decisions); Claude Code (agent)
+- Changed:
+  - `docs/perception/proposals/2026-11-16_booklet_v51/`: proposed `SPEC.md`, the four `.msg` files, `shared.patch`, README.
+  - `docs/perception/SPEC_PERCEPTION.md`: 8.3, 10.6, 10.7, section 16.
+- Why: Luke's review (`mission_nav_review_booklet_v51.md`) raised 13 items. Anton's decisions:
+  - Task-progress row removed.
+  - Stairs hint `position` = nearest observed point where the stairs meet the floor (approximate); stairs are always one cell.
+  - `hint_id` added rather than a cell-based merge rule.
+  - Proposed `/perception/ready_to_finish` mechanism recorded in SPEC section 10, next to the coordinator question on when submissions close.
+  - No yaw turn at cell centres.
+  - `MissionState.msg` gets the comment-only change.
+
+  All of Luke's ACTION items were applied as written. Two errors from revision 1 were fixed: the detour cap had been dropped, and the `MissionState` block did not match its file. Coordinator sources were recorded: "max one scene per cell / 1 cell per scene" and the fixed hazard list, both written messages on 15 Nov. All cells are reachable (Anton). Perception's own spec now uses frame-time hint stamps (it previously asked for fresh stamps, which defeats the curtain freshness rule) and the stairs floor point.
+- Tests:
+  - `git apply --check` against `origin/main` `99b3cb2` passes.
+  - All four SPEC message blocks are byte-identical to their `.msg` files (script, in the patched worktree).
+  - `colcon build --packages-select lite3_interfaces lite3_bringup` passes with the patch applied.
+- Open: Luke's final agreement, and his confirmation that mission_nav owns the `map -> arena` node. P0 task 7 must now also fill `hint_id`, frame-time stamps and `AttentionRequest.point`. Anton is checking directly with Luke whether `base_footprint -> base_link` carries body height, pitch and roll (needed by the height check, 9.3).

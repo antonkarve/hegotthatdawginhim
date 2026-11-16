@@ -70,6 +70,7 @@ Approach (to approve, see Q1): build everything that doesn't depend on the contr
    - publish health-probe changes on `/perception/alerts` from `scoring_client` too (spec 13.4);
    - replace the local `STATUS_DRY_RUN = 6` in `scoring_client_node.py` with `Report.STATUS_DRY_RUN`;
    - replace the fake-report parameters and per-kind marker colours in `perception.yaml` with per-status colours.
+   - stub endpoints for the revised `Hint` (`hint_id`, frame-time stamp) and `AttentionRequest` (`has_point`, `point`): no behaviour in P0, but `test_interfaces`-style checks if the reporter fills them.
 
 Commit after each task; run the relevant tests after each.
 

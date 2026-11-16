@@ -330,7 +330,10 @@ Objects, hazards, scenes and the VLM's survivor flag belong to the cell the requ
 
 ### 8.3 Stairs
 
-Lidar position (section 9), snapped to the nearest cell centre. No bias: stairs fill the cell.
+Stairs are a one-cell obstacle, so near and far in the hint are both the stairs cell.
+
+- **Cell:** lidar position (section 9), snapped to the nearest cell centre. No bias: stairs fill the cell.
+- **Hint `position`:** the nearest observed point where the stairs meet the floor (approximate), from the floor ray at the bottom-centre pixel of the box (as in 8.4, without snapping). Mission_nav uses it to line up on the first step.
 
 ### 8.4 Uneven terrain
 
@@ -451,12 +454,13 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 ### 10.6 Hints
 
-- Persistent `curtain`, `stairs` and `uneven_terrain` detections are published on `/perception/hints` with cells from section 8, at up to `hint_rate_hz` (2) per hint, with fresh stamps so mission_nav can apply its freshness rule.
+- Persistent `curtain`, `stairs` and `uneven_terrain` detections are published on `/perception/hints` with cells from section 8, at up to `hint_rate_hz` (2) per hint. `header.stamp` is the time of the newest camera frame that saw the feature, never the publish time, so mission_nav's freshness rule for curtains measures how old the observation is.
+- Each physical feature keeps a stable `hint_id` across republishes, assigned by the persistence tracking in `core/tracking.py`.
 - Curtain hints need score >= `curtain_hint_min_score` (0.6).
 
 ### 10.7 Attention requests
 
-- APPROACH: a `qr_code` detection whose box stays below `min_box_px` after `qr_approach_after` (3) attempts; target = its cell.
+- APPROACH: a `qr_code` detection whose box stays below `min_box_px` after `qr_approach_after` (3) attempts; target = its cell, plus `point` = the QR code's lidar position (when it has one), so mission_nav can face the wall at decoding distance.
 - SECOND_VIEW: a cell that holds survivor, object or hazard votes but whose scene is unresolved after the robot has left it; target = that cell.
 - Each request has a unique id, an expiry of `request_ttl_s` (45) and a priority (APPROACH above SECOND_VIEW). Cancel a request once satisfied or no longer needed. Never resend an expired request for the same target more than once.
 
@@ -792,13 +796,13 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 
 ## 16. Hardware and network checks outstanding
 
-- Camera mount heights and `base_link_height_m` for the `arena` frame and the height check.
+- Camera mount heights for the height check. (`arena` z = 0 is the floor via mission_nav's gravity-aligned `base_footprint`, `docs/SPEC.md` 6.1, so no `base_link_height_m` is needed.)
 - Livox field of view and the low close-range blind zone.
 - Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option, and the colour stream's true horizontal FOV (frame name verified 2026-11-12).
 - Side camera models, drivers, resolution, exposure control.
-- `/imu/data` message type and rate; `fast_lio` registered-cloud topic; whether `map` is gravity-aligned.
+- `/imu/data` message type and rate; `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox).
 - Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.

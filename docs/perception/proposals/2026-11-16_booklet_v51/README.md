@@ -4,17 +4,17 @@ From: perception (Anton). Needs: agreement of both owners (`docs/SPEC.md` sectio
 
 This folder holds proposed versions of shared files. Nothing here is live until both owners agree and the change is applied in a shared-only commit.
 
+**Status:** revision 2. It answers mission_nav's review (`mission_nav_review_booklet_v51.md`, same folder) and is waiting for Luke's final agreement.
+
 ## Why
 
 Booklet v5.1 and the coordinators' answers changed the challenge:
 
-- The arena is a grid of cells about 1.02 m apart, and each scene fills exactly one cell. There are no multi-cell rooms.
+- The arena is a grid of cells about 1.02 m apart, and each scene fills exactly one cell.
 - Results go to a scoring server over HTTP, one task (M01-M05) at a time, with `pos` = cell centre in an organiser `arena` frame.
-- Mission tasks may be encoded before the run, so the robot never needs the raw task text.
+- Mission tasks may be encoded before the run.
 
-The old contract describes rooms, positions in `map` and a shared `mission.yaml` with task text. This proposal moves it to cells in `arena` and per-task status.
-
-Luke's proposals 1-9, merged on 2026-11-14, are kept unchanged: Mid-360, ToF, motion interface, `tof_link`, PAUSED/MANUAL, stairs hints and the Drone Launch Area question. Room coverage is the one exception: it becomes cell coverage (see below).
+The old contract describes rooms, positions in `map` and a shared `mission.yaml` with task text. This proposal moves it to cells in `arena` and per-task status. Mission_nav's proposals 1-9 (merged 2026-11-14) are kept, with the changes agreed in the review below.
 
 ## Files
 
@@ -22,33 +22,53 @@ Luke's proposals 1-9, merged on 2026-11-14, are kept unchanged: Mid-360, ToF, mo
 |---|---|---|
 | `docs/SPEC.md` | `docs/SPEC.md` | Full rewrite for v5.1; changelog entry 2026-11-16 |
 | `src/lite3_interfaces/msg/Report.msg` | same | Per-finding report becomes per-task status (`task_id`, cell, `status` constants) |
-| `src/lite3_interfaces/msg/Hint.msg` | same | `frame_id` `arena`; adds near and far cells (curtains sit between two cells) |
-| `src/lite3_interfaces/msg/AttentionRequest.msg` | same | Target is a cell (`cell_x`, `cell_y`) instead of a `map` point; `room_type` removed |
+| `src/lite3_interfaces/msg/Hint.msg` | same | `arena` frame; near and far cells; `hint_id`; stamp = camera frame time; stairs `position` = floor point |
+| `src/lite3_interfaces/msg/AttentionRequest.msg` | same | Target is a cell plus an optional point; `room_type` removed |
+| `src/lite3_interfaces/msg/MissionState.msg` | same | Comments only (FINISHING comment, alignment); no field or constant changes |
 | `src/lite3_bringup/config/arena.yaml` | new | `cell_pitch_m: 1.02` |
 | (deleted) | `src/lite3_bringup/config/mission.yaml` | Task data moves to perception's `competition.yaml`; mission_nav reads none of it |
 | `shared.patch` | | All of the above as one patch against `origin/main` at `99b3cb2` |
 
-`MissionState.msg`, `CMakeLists.txt` and `package.xml` do not change. Every message block in the proposed `SPEC.md` matches its `.msg` file exactly.
+`CMakeLists.txt` and `package.xml` do not change. Every message block in the proposed `SPEC.md` is byte-identical to its `.msg` file, for all four messages (checked by script, see below).
 
-## Contract changes for mission_nav to confirm
+## Response to mission_nav's review
 
-1. **`Hint`**: near and far cells, `arena` frame. For stairs and terrain, near = far = the cell itself.
-2. **`AttentionRequest`**: the target is a cell, and `room_type` is removed.
-3. **Cell coverage** replaces room coverage (7.3): exploration passes within about 0.25 m of every reachable cell centre. Mission_nav still finds cells from its own map and the grid, and perception sends no boundaries. This affects mission_nav D5 (room splitting), `room_turn_rad` and the P3 gate "enters and turns in every room". Whether a turn on the spot is still needed at each centre is mission_nav's call.
-4. **`/perception/alerts`** (`std_msgs/String`) is a new topic. It goes to the laptop only, so it doesn't affect mission_nav.
-5. **Drone Launch Area, option (b)**: it now says a shared config file such as `arena.yaml`, since `mission.yaml` is removed.
+| # | Item | Outcome |
+|---|---|---|
+| 1 | Restore the detour cap | **Done.** The "total about a quarter of the expected run time" clause is back; "The run is about 6 minutes" is kept. (Revision 1 dropped it while the README said the confirmed rows were unchanged; that was wrong.) |
+| 2 | Rewrite 6.1; assign the node to mission_nav | **Done as written.** `map -> arena` = `map -> base_footprint` at start-up, yaw only. `base_link_height_m` and the `fast_lio` line are removed. The start-pose assumption is quoted from p. 13. A `base_footprint` frame row is added. Frames table and section 10 now say mission_nav (proposed; Luke confirms). |
+| 3 | Task progress row | **Done: option (a), row removed** (Anton). ACCEPTED only means a well-formed payload, and perception cannot tell whether an answer is right either. |
+| 4a | Stairs `position` | **Done**, worded as "nearest observed point where the stairs meet the floor (approximate)". Perception gets it from the floor ray at the bottom of the detection box. Stairs never span two cells (Anton): this is recorded in SPEC section 1, and near = far = the stairs cell. |
+| 4b | Hint `header.stamp` | **Done.** The stamp is the time of the camera frame the detection came from. On a republish it stays the newest frame that saw the feature. Perception's own spec (10.6) is corrected to match. |
+| 4c | Feature identity | **Done: `uint32 hint_id` added** (Anton), plus a "Hint identity" row in 7.3. A cell-based merge rule was rejected because a curtain position near a cell boundary can flip cells between frames. |
+| 5 | Optional point in `AttentionRequest` | **Done** as suggested: `bool has_point`, `geometry_msgs/Point point`. |
+| 6 | Cell-coverage row | **Done.** All cells are reachable, including cells behind the curtain, terrain cells and cells beyond the stairs (Anton). There is no turn at the centre by default; SECOND_VIEW covers unresolved cells. The coordinator answer is recorded in section 1 as written, 15 Nov, with the quote "max one scene per cell / 1 cell per scene", plus a note on the booklet's room wording. |
+| 7 | Drone Launch Area | **Done as written.** Preferred: mission_nav detects the opening. Fallback: a per-arena `[i, j]` in mission_nav's own config. Owner: mission_nav. |
+| 8 | FINISHING timing | **Done.** Appended to the Mission state row. |
+| 9 | When submissions close | **Done: recorded in section 10** as a coordinator question (Anton) with the proposed mechanism: latched `/perception/ready_to_finish` (`std_msgs/Bool`), mission_nav timeout about 5 s. It is not in the contract until both owners choose. |
+| 10 | `MissionState` block mismatch | **Done: option (b).** A comment-only `MissionState.msg` change is in the patch. |
+| 11 | Do not leave through the final-cell opening | **Done.** "Final cell" row added to 7.3, owner mission_nav. |
+| 12 | "Reached the last cell" message | **Done.** Added to section 10, owner Anton (coordinators). |
+| 13 | Hazard symbol list | **Done.** The coordinator answer is recorded in section 1 as written, 15 Nov, with the quote. No open question remains. |
+
+## Still needed from Luke
+
+- Final agreement on the whole proposal. The changelog row then changes from "Luke (pending)" to "Luke".
+- Confirm mission_nav owns the `map -> arena` node (6.1, section 10).
 
 ## Effect on existing code
 
-- **mission_nav** `lite3_mission/nodes/mission_control_node.py`, `_on_report`, reads `msg.id`, which no longer exists. It would raise `AttributeError` on the first report received. Suggested change: `msg.task_id`.
-- **mission_nav** `SPEC_MISSION_NAV.md` (D5, sections 2.6 and 14, P3 gate): mentions of `mission.yaml` and rooms.
-- **perception** `reporter_node.py`, `perception.launch.py`, `perception.yaml` and `test_interfaces.py`: these use the old `Report` kinds and `mission.yaml`. Perception updates them in its own branch after the shared commit.
+- **mission_nav** (Luke agreed to update after the shared commit): `msg.id` becomes `msg.task_id` in `mission_control_node.py`, `/reports` depth goes from 100 to 20, plus room wording, D5 and the P3 gate. New: `Hint.hint_id` and `AttentionRequest.point` are available.
+- **perception**: the reporter, contract QoS and markers move to the new messages in P0 task 7 (`docs/perception/plans/PLAN_P0_PERCEPTION.md`).
 
-## Checks done
+## Checks done (revision 2)
 
-- `git apply --check shared.patch` on `origin/main` (`99b3cb2`): applies cleanly.
-- In a scratch worktree with the patch applied: `colcon build --packages-select lite3_interfaces lite3_bringup` succeeded, and `ros2 interface show lite3_interfaces/msg/Hint` shows the new fields.
-- Not yet run: the mission_nav test suite against the new messages.
+- `git apply --check shared.patch` on `origin/main` `99b3cb2` (latest at the time): passes.
+- With the patch applied in a scratch worktree:
+  - a script compared each of the four message blocks in `docs/SPEC.md` with its `.msg` file: all byte-identical;
+  - `colcon build --packages-select lite3_interfaces lite3_bringup` succeeded;
+  - `ros2 interface show` lists `Hint.hint_id` and `AttentionRequest.has_point` and `point`.
+- Not run: mission_nav's test suite against the new messages.
 
 ## Applying (after both owners agree)
 
