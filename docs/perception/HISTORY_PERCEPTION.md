@@ -157,3 +157,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   None of the 723 decodes gave a wrong text. zxing-cpp at 1x matches WeChat at 1x, at about 1/9 of its cost, and is within 17 frames of the best result (WeChat 2x) at about 1/40 of its cost. It works with the system numpy 1.21.5 and system `cv2` 4.5.4 and does not replace `cv2`. Pip OpenCV wheels were rejected because they shadow the system `cv2` for every Python process of the user, and may need numpy 2 (UNVERIFIED).
 - Tests: none yet (implementation is P3)
 - Open: the P3 plan adds `zxing-cpp==3.1.1` to `requirements.txt`, the `core/qr_decode.py` wrapper and bag fixtures, and copies the robot install step from 6.3. Anton runs the install on the robot. Whether the robot has `pip` and internet access is UNVERIFIED.
+
+## 2026-11-17 | P0 | Bag facts added to the contract proposal
+- By: Anton (approval); Claude Code (agent)
+- Changed: `docs/perception/proposals/2026-11-16_booklet_v51/` (`docs/SPEC.md` sections 3, 6, 7.3 and changelog; `shared.patch`; README)
+- Why: Anton asked for the verified Livox frame and robot topic types to go into the pending shared commit rather than a later one. Two related facts that would otherwise leave the proposal stating known-wrong values were added in the same pass and flagged for Luke: the Orbbec frame names and the front HFOV (69.6 deg, so the cell-coverage row now says about 290 deg, not 310). `/tf_static` was read directly from the bag to confirm the frame names and mount values.
+- Tests: `git apply --check` against `origin/main` `99b3cb2` passes; all four message blocks are byte-identical to their `.msg` files; `lite3_interfaces` and `lite3_bringup` build with the patch.
+- Open: Luke to review the added facts along with his final agreement.

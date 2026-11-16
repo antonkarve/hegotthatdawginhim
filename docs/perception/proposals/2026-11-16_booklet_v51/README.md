@@ -51,6 +51,16 @@ The old contract describes rooms, positions in `map` and a shared `mission.yaml`
 | 12 | "Reached the last cell" message | **Done.** Added to section 10, owner Anton (coordinators). |
 | 13 | Hazard symbol list | **Done.** The coordinator answer is recorded in section 1 as written, 15 Nov, with the quote. No open question remains. |
 
+## Added after the review: facts from bag `lite3_20261111_113754` (2026-11-17)
+
+These are verified facts, not design changes, but Luke has not seen them yet. Each was checked against the bag's `metadata.yaml`, one message per topic and `/tf_static`.
+
+- **Section 3, Lidar row:** message types for `/livox/lidar`, `/livox/points` (fields, about 10 Hz) and `/livox/imu`, all in frame `livox_frame`.
+- **Section 3, Robot topics row:** message types and frames for `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states`, `/us_publisher/ultrasound_distance`, `/tf` and `/tf_static`. The bag was hand-carried, so `/tf` was empty and odometry did not move; the row says so.
+- **Section 3, Front camera row:** colour HFOV is 69.6 deg at 640 x 480 (from `camera_info`), not the 90 deg team figure. Depth is not registered to colour by default.
+- **Section 6 frames table:** `livox_frame` replaces "TODO(mission_nav): name". The Orbbec frame names are listed. The `/tf_static` mounts are given (camera pitched about 20 deg down, lidar about 15 deg); whether they are measured or driver defaults is UNVERIFIED. Mission_nav decides whether `livox_frame` stays in the robot's `/tf_static` or moves into the URDF.
+- **Section 7.3, Cell coverage row:** with the corrected front FOV, the cameras cover about 290 deg, not 310. The no-turn default is unchanged.
+
 ## Still needed from Luke
 
 - Final agreement on the whole proposal. The changelog row then changes from "Luke (pending)" to "Luke".
