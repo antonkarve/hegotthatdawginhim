@@ -171,7 +171,7 @@ Source: `Lite3_Robot_specs.md` unless stated.
   - Internet traffic prefers RI_network and falls back to the hotspot (route metrics).
   - ROS 2 DDS discovery and traffic are restricted to the RI_network interface on every machine, so DDS never advertises or uses the hotspot address. Exact middleware setting UNVERIFIED (Humble default is Fast DDS).
   - Whether the NUC VM can see a second USB network interface: UNVERIFIED.
-- **ROS_DOMAIN_ID**: TODO(both). Other teams share RI_network, so pick a non-default value and use it on the robot, workstation and laptop.
+- **ROS_DOMAIN_ID**: 9 (agreed 2026-11-17). Other teams share RI_network, so use it on the robot, workstation and laptop.
 - **Debug display**: Anton's laptop subscribes to `/reports`, `/reports/markers` and `/perception/alerts` over RI_network. It is for the team only; scoring is done by the server.
 
 ### Arena (team observations and assumptions)
@@ -465,7 +465,6 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
 | Side camera mounting positions and left/right port assignment (models and driver settled 2026-11-17) | perception |
-| ROS_DOMAIN_ID | both |
 | How does mission_nav find the Drone Launch Area (the final cell)? The booklet never says its location is given before the run, the wall facing the drone target "will not be installed" (p. 8), and the two arenas are mirrored (p. 13). Preferred: mission_nav detects it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell (`[i, j]`) in mission_nav's own config, not in the shared `arena.yaml`, so a change on competition morning needs no shared commit during the freeze | mission_nav |
 | What is the message the robot receives that it "has reached this last cell" (p. 8), after which the repositioning bonus applies, and how is it delivered (marshal, scoring server, other)? | Anton (coordinators) |
 

@@ -94,7 +94,7 @@ Gate tests always run on your branch rebased onto the latest `main` (section 8.2
   colcon test-result --verbose
   ```
 
-- `ROS_DOMAIN_ID`: TODO(both). Set it in every terminal; other teams share RI_network.
+- `ROS_DOMAIN_ID`: **9** (agreed 2026-11-17). Set it in every terminal on the robot, workstation and laptop; other teams share RI_network. For local tests, use a different value with `ROS_LOCALHOST_ONLY=1` so test runs never mix with live traffic.
 - **Safety:** never run anything that commands robot motion on the real robot. All tests involving motion on the real robot are HUMAN tests run by the owner.
 - **Installs:** add dependencies to `package.xml` and, for pip packages, to the package's `requirements.txt`. Ask your owner before running `sudo apt install`, a system-wide `pip install`, or anything that changes the machine outside the workspace.
 

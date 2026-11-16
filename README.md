@@ -52,7 +52,7 @@ pip install --user -r src/perception/lite3_perception/requirements.txt
 Set the ROS domain in `~/.bashrc` (other teams share RI_network):
 
 ```bash
-export ROS_DOMAIN_ID=<TODO(both)>
+export ROS_DOMAIN_ID=9
 ```
 
 ## Build and test
