@@ -1,0 +1,45 @@
+# Competition data (SPEC_PERCEPTION.md section 14): group ID, servers,
+# vocabularies and task targets. Booklet v5.1 values; the tasks are the
+# booklet example missions (p. 12) until the final tasks are released.
+# Validated at start-up by core/competition.py.
+
+group_id: "group00_XXXX"            # TODO(perception): registered ID
+scoring:
+  url: http://192.168.10.141:8001/task_report
+vlm:
+  course:
+    url: http://192.168.10.141:8000
+  cloud:
+    provider: TODO                  # chosen in P4
+    model: TODO
+    api_key_env: CLOUD_VLM_API_KEY
+
+vocab:                              # booklet v5.1, p. 11
+  task_types: [object, hazard, survivor, qr]
+  scene_types: [kitchen, market, workshop, clinic, cleaning_room]
+  object_labels: [medical_kit, hand_tools, food, water, utensils]
+  hazard_labels: [high_voltage, radioactive, chemical, biological, flammable]
+
+scene_synonyms:                     # for reading scene names in QR messages
+  kitchen: [kitchen]
+  market: [market]
+  workshop: [workshop]
+  clinic: [clinic]
+  cleaning_room: [cleaning room, cleaning_room]
+
+tasks:
+  M01:                              # "...Find a location where medical equipment may be available"
+    task_type: object
+    label: medical_kit
+  M02:                              # "...identify the warning sign displayed nearby"
+    task_type: hazard
+    label: high_voltage
+  M03:                              # "A survivor is believed to be in ... the room for food preparation"
+    task_type: survivor
+    scene_type: kitchen
+  M04:                              # "The first survivor may be able to share useful information"
+    task_type: qr
+  M05:                              # "Locate and report the location of another survivor"
+    task_type: survivor
+    scene_type: from_qr
+    fallback: any

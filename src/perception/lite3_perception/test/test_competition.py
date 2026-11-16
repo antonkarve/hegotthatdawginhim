@@ -1,0 +1,148 @@
+"""P0 gate G5: competition.yaml loading and validation (core/competition.py)."""
+
+import copy
+import os
+
+from lite3_perception.core.competition import (
+    CompetitionError, load_competition, parse_competition)
+import pytest
+import yaml
+
+SHIPPED = os.path.join(
+    os.path.dirname(__file__), '..', 'config', 'competition.yaml')
+
+VALID = {
+    'group_id': 'group01_TEST',
+    'scoring': {'url': 'http://127.0.0.1:8001/task_report'},
+    'vlm': {
+        'course': {'url': 'http://127.0.0.1:8000'},
+        'cloud': {'provider': 'p', 'model': 'm', 'api_key_env': 'KEY'},
+    },
+    'vocab': {
+        'task_types': ['object', 'hazard', 'survivor', 'qr'],
+        'scene_types': ['kitchen', 'clinic', 'cleaning_room'],
+        'object_labels': ['medical_kit', 'food'],
+        'hazard_labels': ['high_voltage', 'chemical'],
+    },
+    'scene_synonyms': {
+        'kitchen': ['kitchen'],
+        'cleaning_room': ['cleaning room', 'cleaning_room'],
+    },
+    'tasks': {
+        'M01': {'task_type': 'object', 'label': 'medical_kit'},
+        'M02': {'task_type': 'hazard', 'label': 'chemical',
+                'scene_type': 'clinic'},
+        'M03': {'task_type': 'survivor', 'scene_type': 'kitchen'},
+        'M04': {'task_type': 'qr'},
+        'M05': {'task_type': 'survivor', 'scene_type': 'from_qr',
+                'fallback': 'wait'},
+    },
+}
+
+
+def variant(*edits):
+    """Copy VALID and apply (path, value) edits; value None deletes the key."""
+    data = copy.deepcopy(VALID)
+    for path, value in edits:
+        *parents, last = path.split('.')
+        node = data
+        for key in parents:
+            node = node[key]
+        if value is None:
+            del node[last]
+        else:
+            node[last] = value
+    return data
+
+
+def test_shipped_file_loads():
+    """The competition.yaml in config/ is valid and matches spec section 14."""
+    comp = load_competition(SHIPPED)
+    assert [t.task_id for t in comp.tasks] == ['M01', 'M02', 'M03', 'M04', 'M05']
+    m05 = comp.tasks[4]
+    assert (m05.task_type, m05.scene_type, m05.fallback) == (
+        'survivor', 'from_qr', 'any')
+    assert comp.vocab.scene_types == (
+        'kitchen', 'market', 'workshop', 'clinic', 'cleaning_room')
+    assert comp.cloud_vlm.api_key_env == 'CLOUD_VLM_API_KEY'
+
+
+def test_valid_dict_parses_in_yaml_order():
+    """Task order follows the file, since survivor tasks fill in order."""
+    comp = parse_competition(copy.deepcopy(VALID))
+    assert [t.task_id for t in comp.tasks] == ['M01', 'M02', 'M03', 'M04', 'M05']
+    assert comp.tasks[1].scene_type == 'clinic'
+    assert comp.tasks[3].label is None
+    assert comp.scene_synonyms['cleaning_room'] == ('cleaning room',
+                                                    'cleaning_room')
+
+
+def test_round_trip_through_yaml(tmp_path):
+    """load_competition reads a file written from the valid dictionary."""
+    path = tmp_path / 'competition.yaml'
+    path.write_text(yaml.safe_dump(VALID, sort_keys=False))
+    assert load_competition(str(path)).group_id == 'group01_TEST'
+
+
+REJECTED = {
+    # Unknown values (the spec gate cases).
+    'unknown object label': [('tasks.M01.label', 'bandage')],
+    'hazard label from object list': [('tasks.M02.label', 'food')],
+    'object label from hazard list': [('tasks.M01.label', 'chemical')],
+    'unknown scene on object task': [('tasks.M01.scene_type', 'bedroom')],
+    'unknown survivor scene': [('tasks.M03.scene_type', 'bedroom')],
+    'unknown task type': [('tasks.M04.task_type', 'room')],
+    'task type not in vocab': [
+        ('vocab.task_types', ['object', 'hazard', 'survivor'])],
+    'unsupported task type in vocab': [
+        ('vocab.task_types', ['object', 'hazard', 'survivor', 'qr', 'room'])],
+    # Task shape.
+    'object without label': [('tasks.M01.label', None)],
+    'label on survivor task': [('tasks.M03.label', 'food')],
+    'field on qr task': [('tasks.M04.scene_type', 'kitchen')],
+    'from_qr without fallback': [('tasks.M05.fallback', None)],
+    'invalid fallback': [('tasks.M05.fallback', 'guess')],
+    'fallback without from_qr': [('tasks.M03.fallback', 'any')],
+    'no tasks': [('tasks', {})],
+    'task not a mapping': [('tasks.M04', 'qr')],
+    # File shape.
+    'missing top-level key': [('scoring', None)],
+    'unknown top-level key': [('mission', {})],
+    'typo in task key': [('tasks.M01.lable', 'food')],
+    'synonyms for unknown scene': [('scene_synonyms.bedroom', ['bedroom'])],
+    'duplicate vocabulary entry': [
+        ('vocab.object_labels', ['food', 'food'])],
+    'empty vocabulary': [('vocab.hazard_labels', [])],
+    'empty group id': [('group_id', '')],
+    'non-string group id': [('group_id', 123)],
+    'url without scheme': [('scoring.url', '192.168.10.141:8001')],
+    'missing cloud key variable': [('vlm.cloud.api_key_env', None)],
+}
+
+
+@pytest.mark.parametrize('edits', REJECTED.values(), ids=REJECTED.keys())
+def test_invalid_rejected(edits):
+    """Each malformed or out-of-vocabulary file raises CompetitionError."""
+    with pytest.raises(CompetitionError):
+        parse_competition(variant(*edits))
+
+
+@pytest.mark.parametrize('data', [None, [], 'text'], ids=['empty', 'list', 'str'])
+def test_non_mapping_rejected(data):
+    """A file that is not a mapping is rejected."""
+    with pytest.raises(CompetitionError):
+        parse_competition(data)
+
+
+def test_missing_file_rejected(tmp_path):
+    """A missing file gives CompetitionError, not OSError."""
+    with pytest.raises(CompetitionError):
+        load_competition(str(tmp_path / 'absent.yaml'))
+
+
+def test_bad_yaml_rejected(tmp_path):
+    """Unparseable YAML gives CompetitionError."""
+    path = tmp_path / 'bad.yaml'
+    path.write_text('tasks: [unclosed\n')
+    with pytest.raises(CompetitionError):
+        load_competition(str(path))
