@@ -589,7 +589,7 @@ How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4
 - **No test submissions during a competition run:** a valid dummy result would replace a real one. Real submissions are fine while the server is in practice mode (assumed until 26 Nov; practice submissions are cleared before the competition).
 - **Health probe:** at startup, and every `probe_period_s` (10) while nothing is queued, call `GET /health` on the scoring server (port 8001). This sends no submission. HTTP 200 counts as healthy (response format UNVERIFIED). The result goes to the log and to `/perception/alerts` when it changes. A failing probe never blocks or delays sending: submissions are always attempted.
 - **Parameters:** `timeout_s` (3), `backoff_s` ([1, 2, 4]), `backoff_max_s` (5), `dry_run`, `log_dir`. The URL comes from `competition.yaml`.
-- The node refuses to start with `dry_run` false and the placeholder group ID still in place.
+- The node refuses to start with `dry_run` false and the placeholder group ID still in place. Implemented in P5, when the client starts sending HTTP; the P0 stub sends nothing and does not check this, so it starts with the default `dry_run` false.
 
 ---
 
@@ -744,6 +744,7 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 | AUTO | `pytest` for payload building, `""` and `null` handling, pre-send validation | Payloads match the booklet examples (p. 12) exactly |
 | AUTO | Node against a mock scoring server | Accepted, rejected, timeout, 5xx and unparseable cases give the statuses in 13.3; a newer payload supersedes a retrying one; an accepted payload is never resent; one request in flight; every exchange logged |
 | AUTO | `dry_run` | Nothing sent; DRY_RUN status; log written |
+| AUTO | Start-up check (13.4) | Node exits with an error when `dry_run` is false and the group ID is the placeholder; starts with `dry_run` true, or with a non-placeholder ID |
 | AUTO | Health probe against the mock server | Healthy and unhealthy transitions raise one alert each; a failing probe does not delay a queued submission |
 | HUMAN | Against the real scoring server in practice mode (before 26 Nov), with the registered group ID | `GET :8001/health` returns 200 and its body is recorded; the booklet example payloads (p. 12) are accepted and all fields come back true; a deliberately invalid `scene_type` is rejected; `pos` off by 0.4 m on one axis comes back true and off by 0.6 m false; record the exact response format, including the true/false fields and how a rejection is signalled |
 

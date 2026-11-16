@@ -74,3 +74,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the v5.1 section spec depends on a cell-based contract and per-task `Report`. Shared files cannot be changed without both owners, so the change is drafted inside the perception section for Luke to review. Mission_nav proposals 1-9 (merged 2026-11-14) are kept; room coverage becomes cell coverage, pending Luke's agreement.
 - Tests: `git apply --check` against `origin/main` `99b3cb2` passes; `colcon build --packages-select lite3_interfaces lite3_bringup` with the patch applied (scratch worktree) passes.
 - Open: Luke to confirm `Hint`, `AttentionRequest`, cell coverage; mission_nav `_on_report` uses `msg.id`, which the new `Report` drops; mission_nav tests not run against the new messages.
+
+## 2026-11-16 | P0 | Plan revision 2 approved
+- By: Anton (approval); Claude Code (agent)
+- Changed: `docs/perception/plans/PLAN_P0_PERCEPTION.md`, `docs/perception/SPEC_PERCEPTION.md` (13.4, P5 gate)
+- Why: P0 redone for the v5.1 spec. Anton approved starting before Luke agrees to the shared contract proposal, with task 7 (per-task `Report`, alerts, `arena.yaml`) held back until the shared commit lands. The scoring_client start-up refusal (dry_run false with placeholder group ID) is deferred to P5: with spec defaults it would stop the P0 stub from launching, and the stub sends nothing. A P5 AUTO gate test for the refusal was added so the requirement is not lost.
+- Tests: none
+- Open: task 7 and G6 wait for the shared commit.
