@@ -65,7 +65,11 @@ Approach (to approve, see Q1): build everything that doesn't depend on the contr
    - markers coloured by status (spec 11.5), frame `arena`;
    - add the `/perception/alerts` publisher;
    - pass `arena.yaml` (`cell_pitch_m`) from `lite3_bringup` in the launch files;
-   - update `test_interfaces.py` if needed.
+   - update `test_interfaces.py` if needed;
+   - change the `/reports` depth in `contract_qos.py` from keep last 100 (the contract on `main`) to keep last 20 (proposed contract 7.1), and add a profile for `/perception/alerts`;
+   - publish health-probe changes on `/perception/alerts` from `scoring_client` too (spec 13.4);
+   - replace the local `STATUS_DRY_RUN = 6` in `scoring_client_node.py` with `Report.STATUS_DRY_RUN`;
+   - replace the fake-report parameters and per-kind marker colours in `perception.yaml` with per-status colours.
 
 Commit after each task; run the relevant tests after each.
 

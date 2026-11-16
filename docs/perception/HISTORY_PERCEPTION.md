@@ -81,3 +81,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: P0 redone for the v5.1 spec. Anton approved starting before Luke agrees to the shared contract proposal, with task 7 (per-task `Report`, alerts, `arena.yaml`) held back until the shared commit lands. The scoring_client start-up refusal (dry_run false with placeholder group ID) is deferred to P5: with spec defaults it would stop the P0 stub from launching, and the stub sends nothing. A P5 AUTO gate test for the refusal was added so the requirement is not lost.
 - Tests: none
 - Open: task 7 and G6 wait for the shared commit.
+
+## 2026-11-16 | P0 | Tasks 1-6 of plan revision 2 done; AUTO checks pass
+- By: Claude Code (agent)
+- Changed:
+  - `lite3_perception_interfaces`: `SceneQuery.action` removed; `LocatedDetection.facing` replaced by `camera_position`; `SceneRequest`, `SceneResult`, `TaskSubmission` and `TaskStatus` added.
+  - `core/competition.py` and `config/competition.yaml` added.
+  - `perception.yaml`, `classes.yaml` (`toy_furniture` removed) and `prompts.yaml` rewritten.
+  - The `scoring_client` stub added. `scene_query` now uses topics instead of the action. The reporter has the new endpoints and exits on an invalid `competition.yaml`, as do `scene_query` and `scoring_client`.
+  - The launch files start six nodes and take a `competition_path` argument; the `lite3_bringup` dependency is dropped until `arena.yaml` exists.
+  - New `internal_qos.py` and `test_stub_endpoints.py` (G7).
+- Why: plan revision 2, approved today. The reporter still publishes its fake report on the old `Report` fields (frame `map`) so the branch keeps working against today's `main`; task 7 switches it once the shared contract lands.
+- Tests: on `perception/p0-skeleton` at `3dcf0a3`, rebased on `origin/main` `99b3cb2`, after a clean build (`build/`, `install/` and `log/` removed), with `ROS_DOMAIN_ID=87`:
+  - G1 `colcon build --packages-up-to lite3_perception`: exit 0, no warnings.
+  - G2 `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 50 tests, 0 failures, 0 skipped.
+  - G3 `test_launch.py`: six nodes alive after 10 s; clean exit codes.
+  - G4 `ros2 interface show` for all seven messages: field counts 12, 2, 4, 6, 16, 10, 6 match section 4, and the per-field checks in `test_interfaces.py` pass; no action types remain.
+  - G5 `pytest test/test_competition.py`: 34 passed (shipped file loads; unknown label, scene and task type rejected, plus file-shape cases).
+  - G7 `test_stub_endpoints.py`: one result per backend; one DRY_RUN status per submission.
+  - Manual check: the reporter given a `competition.yaml` with label `bandage` exits with code 1 and a single FATAL line.
+- Open: gate not passed. Task 7 and G6 (HUMAN) wait for the shared contract commit. G7 fails if another perception instance runs on the same `ROS_DOMAIN_ID`: a duplicate run seen during testing was a leftover launch of mine, not a code fault.
