@@ -60,3 +60,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G3 AUTO `test/test_launch.py`: all five nodes alive after 10 s, clean exit codes. Passed.
   - G4 AUTO `ros2 interface show` for the three msgs and the action: fields match the definitions in section 4 (12, 2, 4 and 21 fields); `test/test_interfaces.py` passed.
 - Open: G5 HUMAN not yet run; fetch and rebase onto `origin/main` before merge.
+
+## 2026-11-16 | P0 | Section spec replaced with booklet v5.1 version
+- By: Claude Code (agent), from Anton's updated spec
+- Changed: `docs/perception/SPEC_PERCEPTION.md`
+- Why: Anton rewrote the spec for booklet v5.1 and coordinator clarifications: one scene per cell, so cells replace rooms; per-cell VLM queries to the course and a cloud VLM; votes and task assignment for M01-M05; new `scoring_client` node and internal messages (`SceneRequest`, `SceneResult`, `TaskSubmission`, `TaskStatus`) replacing `SceneQuery.action`; `competition.yaml`. QR-survivor linking, clues and room reports removed (section 17). While merging, the camera-frame facts verified on 2026-11-12 (`camera_color_optical_frame`, compressed-only recording, HFOV note) were kept, and PAUSED and MANUAL were added to the mission-state table (10.8) to match the contract on `main`.
+- Tests: none (spec change)
+- Open: the P0 scope changed (six nodes, new internal types, `core/competition.py` with a new gate test), so the P0 AUTO gate results logged above do not cover the new spec; P0 code to be updated and the gate re-run. MANUAL behaviour depends on a coordinator answer (rule 3). Shared `docs/SPEC.md` update is proposed separately and needs Luke's agreement.

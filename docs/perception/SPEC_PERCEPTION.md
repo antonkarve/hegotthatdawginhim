@@ -2,7 +2,7 @@
 
 Owner: Anton. Scope: everything under `src/perception/` and `docs/perception/`.
 
-Read `docs/SPEC.md` first. It holds the challenge summary, constraints, frames and the interface contract with mission_nav (its section 7). This file never redefines that contract; where they disagree, `docs/SPEC.md` wins.
+Read `docs/SPEC.md` first. It holds the challenge summary, the task reporting rules, constraints, frames, cells and the interface contract with mission_nav (its section 7). This file never redefines that contract; where they disagree, `docs/SPEC.md` wins.
 
 Markers: `TODO(perception)` is an open item in this section. `UNVERIFIED` is a fact not yet checked on hardware or in official documentation; check it before building on it, and update this file when it is checked.
 
@@ -12,48 +12,42 @@ Markers: `TODO(perception)` is an open item in this section. `UNVERIFIED` is a f
 
 In scope:
 
-- Detecting survivors (printed pictures of people), QR codes, toy furniture, curtains, stairs and uneven terrain in the front and side cameras.
-- Locating detections in the `map` frame using the lidar.
-- Deciding when to query the scene-understanding (VLM) server, running the queries and validating the answers.
-- Decoding QR codes, linking them to survivors and handling the clues they carry.
-- Cross-checking, de-duplicating and publishing reports (`/reports`, `/reports/markers`).
-- Publishing navigation hints (`/perception/hints`) and movement requests (`/perception/attention`).
+- Detecting survivors (printed pictures of people), QR codes, curtains, stairs and uneven terrain in the front and side cameras.
+- Locating detections in the `arena` frame and assigning them to cells.
+- Querying the course VLM and a cloud VLM once per cell, and building a per-cell map of scenes, objects, hazards and survivors.
+- Decoding QR codes.
+- Choosing a result for each of M01-M05 and submitting it to the scoring server.
+- Publishing the debug display (`/reports`, `/reports/markers`, `/perception/alerts`), navigation hints (`/perception/hints`) and movement requests (`/perception/attention`).
 - Camera intrinsic calibration, camera-lidar extrinsic calibration and the camera frames in the shared URDF.
 
-Out of scope (mission_nav): SLAM, exploration, path planning, motion, stairs and curtain behaviours, deciding whether to act on a request.
+Out of scope (mission_nav): SLAM, exploration, path planning, motion, stairs and curtain behaviours, deciding whether to act on a request, stopping in the final cell.
 
 ---
 
 ## 2. Pipeline
 
 ```
- /camera/color/image_raw ─┐
- /left_camera/image_raw  ─┼─> detector ──> /perception/detections/<camera> (Detection2DArray)
- /right_camera/image_raw ─┘                    │
-                                                v
- /livox/lidar (or fast_lio cloud), TF ──> lidar_fusion ──> /perception/located (LocatedDetectionArray)
-                                                │
- images ──> qr_reader ──> /perception/qr        │
-                │                               v
-                └──────────────────────────> reporter <── /mission/state
-                                             │   ^
-                         SceneQuery goals    v   │ results
-                                          scene_query ──HTTP──> VLM server
-                                             
- reporter ──> /reports, /reports/markers, /perception/hints, /perception/attention
+ cameras ──> detector ──> /perception/detections/<camera>
+                              │
+ lidar cloud, TF ──> lidar_fusion ──> /perception/located ─────────┐
+                              │                                     │
+ cameras ──> qr_reader ──> /perception/qr ────────────────────────┤
+                                                                    v
+ TF (arena -> base_link), /mission/state ──────────────────────> reporter
+                                                         │   ^         │   ^
+                              /perception/scene_requests v   │         │   │ /perception/task_status
+                                                    scene_query         v   │
+                                       course VLM <──┘   └──> cloud VLM     scoring_client ──> scoring server
+                                                                        /perception/task_submissions
+ reporter ──> /reports, /reports/markers, /perception/alerts, /perception/hints, /perception/attention
 ```
 
-Stages, per candidate:
+Two evidence paths feed one per-cell map:
 
-1. **Detect.** YOLO on the front camera at about 10 Hz and the side cameras at 2-5 Hz.
-2. **Locate.** Each detection gets a `map` position from the lidar points inside its box, a facing direction, and (for survivors) the height of the box top.
-3. **Trigger.** A detection seen in several consecutive frames, and not near anything already reported, becomes a candidate worth a VLM query.
-4. **Capture.** No stop: pick the sharpest recent frame from the camera that saw it and resize it to fit 1024 x 768.
-5. **Query.** `scene_query` sends the frame and the mission prompt; the JSON reply is validated.
-6. **Cross-check.** A report needs agreement between the VLM and the detector (section 8.3). If unsure, request a second view.
-7. **Report.** Publish, record and draw the marker.
+1. **Local, always on.** The detector and lidar fusion place survivors, QR codes, curtains, stairs and terrain in cells. QR codes are decoded with OpenCV.
+2. **VLM, per cell.** When the robot first passes near a cell's centre, the reporter sends one request built from the cameras' views of that cell. `scene_query` sends it to the course VLM and the cloud VLM in parallel; each answer is a set of votes for that cell.
 
-QR codes skip the VLM: they are decoded with OpenCV once close enough, and each one creates or updates a survivor report.
+The reporter turns the per-cell map into results for M01-M05 (section 11) and hands them to `scoring_client`, which delivers them (section 13).
 
 ---
 
@@ -72,22 +66,26 @@ src/perception/
         qr_reader_node.py
         scene_query_node.py
         reporter_node.py
+        scoring_client_node.py
       core/                         ROS-free logic, unit-tested with pytest
-        projection.py               lidar-to-image projection, ray casting
-        geometry.py                 facing directions, distances, height check
-        tracking.py                 candidate persistence and association
-        triggers.py                 when to query, when to request movement
-        qr_linking.py               QR-survivor linking, pending codes, covering views
-        clues.py                    clue parsing and clue store
-        dedupe.py                   spatial de-duplication
-        frame_store.py              per-camera ring buffers, sharpness, per-room best frames
-        vlm_client.py               HTTP client, resize, retries
-        validation.py               VLM reply schema validation
+        competition.py              load and validate competition.yaml
+        projection.py               lidar-to-image projection, ray casting, floor rays
+        geometry.py                 height check, ranges
+        cells.py                    cell indices, margin bias, boundary snapping
+        tracking.py                 detection persistence and association
+        frames.py                   ring buffers, sharpness, mosaics, open-view check
+        cell_map.py                 per-cell votes and scene resolution
+        tasks.py                    task candidates, assignment, submit and overwrite rules
+        qr_text.py                  scene names from QR messages
+        vlm_backends.py             course and cloud backends, prompts, circuit breaker
+        validation.py               VLM reply validation
+        scoring.py                  payload building, pre-send validation, response parsing
     config/
+      competition.yaml              group ID, servers, vocabularies, task targets
       perception.yaml               node parameters
       cameras.yaml                  camera names, topics, rates, FOVs
       classes.yaml                  model class -> our class mapping
-      prompts.yaml                  prompt templates keyed by task id
+      prompts.yaml                  VLM prompt templates
     launch/
       perception.launch.py          all perception nodes
       perception_bag.launch.py      same, with use_sim_time for bag replay
@@ -98,14 +96,19 @@ src/perception/
     msg/LocatedDetection.msg
     msg/LocatedDetectionArray.msg
     msg/QrDecode.msg
-    action/SceneQuery.action
+    msg/SceneRequest.msg
+    msg/SceneResult.msg
+    msg/TaskSubmission.msg
+    msg/TaskStatus.msg
 ```
 
 Rules:
 
 - **Logic goes in `core/`, not in nodes.** `core/` imports nothing from `rclpy` or ROS message packages, so it is testable with plain `pytest`. Nodes convert messages to plain Python types, call `core/`, and convert back.
 - **Every number is a parameter** in `config/`. Defaults below are starting values to tune.
+- **Competition data is configuration.** Vocabularies, task targets, server addresses and the group ID live only in `competition.yaml`; code never hard-codes a scene, label or task ID.
 - **Weights are not committed.** `models/` is gitignored; the model path is a parameter. TODO(perception): decide where weights are stored and how they reach the robot.
+- **Secrets are not committed.** The cloud API key is read from the environment variable named in `competition.yaml` and never logged.
 
 ---
 
@@ -116,14 +119,14 @@ These live in `lite3_perception_interfaces` and may change without involving mis
 `LocatedDetection.msg`:
 
 ```
-std_msgs/Header header              # frame_id "map"; stamp = image stamp
+std_msgs/Header header              # frame_id "arena"; stamp = image stamp
 string camera                       # front | left | right
 string class_name                   # our class (classes.yaml), not the model's
 float32 score
 vision_msgs/BoundingBox2D bbox      # pixels, in the source image
 bool has_position
-geometry_msgs/Point position        # map
-geometry_msgs/Vector3 facing        # unit, horizontal: from target towards the camera, map frame
+geometry_msgs/Point position        # arena
+geometry_msgs/Point camera_position # arena; used by the margin bias
 float32 range_m                     # horizontal distance camera -> target
 float32 top_height_m                # height of box top above floor; NaN if not computed
 bool valid                          # false if rejected (e.g. survivor top too high)
@@ -141,49 +144,73 @@ string text
 vision_msgs/BoundingBox2D bbox      # pixels
 ```
 
-`SceneQuery.action`:
+`SceneRequest.msg` (one cell view):
 
 ```
-# Goal
-string camera
-sensor_msgs/CompressedImage image   # already selected; scene_query resizes it
-string[] task_ids                   # tasks from mission.yaml to evaluate
-string[] clue_ids
-string[] clue_texts                 # raw decoded QR text of active clues
----
-# Result
+std_msgs/Header header              # stamp = image stamp
+uint32 request_id
+int32 cell_x
+int32 cell_y
+string[] cameras                    # views included, in mosaic order
+sensor_msgs/CompressedImage image   # mosaic, already within 1024 x 768
+```
+
+`SceneResult.msg` (one backend's answer):
+
+```
+std_msgs/Header header
+uint32 request_id
+string backend                      # course | cloud
+int32 cell_x
+int32 cell_y
 bool success
 string error                        # empty on success
-string scene_description
-string room_type                    # from mission.yaml room_types, or "unknown"
-bool relevant_to_mission
-string[] relevant_task_ids
-string[] evidence
-float32 confidence
-string hazard_symbol                # from mission.yaml hazard_symbols, or "none"
-bool printed_person_visible         # survivor confirmation
-string[] clue_ids_checked
-bool[] clue_satisfied
-string[] clue_evidence
-string[] clue_image_position        # left | centre | right | none
+string scene_type                   # one of scene_types, or "none"
+string[] object_labels              # subset of object_labels
+string[] hazard_labels              # subset of hazard_labels
+bool printed_person_visible
+bool qr_visible
+float32 confidence                  # 0..1
+string evidence
+float32 latency_s
 string raw_json
----
-# Feedback
-string stage                        # queued | sending | waiting | parsing
 ```
+
+`TaskSubmission.msg` (reporter to scoring_client):
+
+```
+std_msgs/Header header
+string task_id
+string task_type
+string scene_type                   # "" if unused
+string label                        # "" if unused
+bool has_pos
+float32 pos_x                       # arena, cell centre
+float32 pos_y
+string message                      # "" if unused
+float32 score
+```
+
+`TaskStatus.msg` (scoring_client to reporter): `std_msgs/Header header`, `string task_id`, `uint8 status` (same constants as `lite3_interfaces/Report`), `string detail`, `uint32 attempts`, `string payload_json`.
 
 Topics inside the section:
 
-| Topic / action | Type | From | To |
+| Topic | Type | From | To |
 |---|---|---|---|
 | `/perception/detections/<camera>` | `vision_msgs/Detection2DArray` | detector | lidar_fusion, qr_reader |
 | `/perception/located` | `LocatedDetectionArray` | lidar_fusion | reporter |
 | `/perception/qr` | `QrDecode` | qr_reader | reporter |
-| `/perception/scene_query` | `SceneQuery` action | reporter (client) | scene_query (server) |
+| `/perception/scene_requests` | `SceneRequest` | reporter | scene_query |
+| `/perception/scene_results` | `SceneResult` | scene_query | reporter |
+| `/perception/task_submissions` | `TaskSubmission` | reporter | scoring_client |
+| `/perception/task_status` | `TaskStatus` | scoring_client | reporter |
 | `/perception/debug/rejected` | `LocatedDetectionArray` | lidar_fusion | debugging only |
 | `/perception/debug/<camera>/image` | `sensor_msgs/Image` | detector (if enabled) | debugging only |
+| `/perception/debug/cell_map` | `visualization_msgs/MarkerArray` | reporter | debugging only |
 
-Contract topics (`/reports`, `/reports/markers`, `/perception/hints`, `/perception/attention`, `/mission/state`) are defined in `docs/SPEC.md` section 7.
+Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20.
+
+Contract topics (`/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/mission/state`) are defined in `docs/SPEC.md` section 7.
 
 ---
 
@@ -212,48 +239,44 @@ Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
 - **Publishes:** `/perception/detections/<camera>` (`vision_msgs/Detection2DArray`, class ids are our class names).
 - **Behaviour:** each camera is processed at its own rate (drop frames, never queue them). Detections below `score_threshold` are dropped. Model classes are mapped to our classes via `classes.yaml`; unmapped classes are dropped.
 - **Mission state:** on `ON_STAIRS` and `ON_TERRAIN`, side cameras drop to `side_rate_reduced_hz` (default 1 Hz) to free CPU for navigation.
-- **Parameters:** `model_path`, `device` (`CPU`), `imgsz` (416), `score_threshold` (0.35), per-camera rates, `side_rate_reduced_hz`, `publish_debug_image` (false; when true, publishes annotated images on `/perception/debug/<camera>/image`).
-- **Runtime:** see section 7.
+- **Parameters:** `model_path`, `device` (`CPU`), `imgsz` (416), `score_threshold` (0.35), per-camera rates, `side_rate_reduced_hz`, `publish_debug_image` (false).
 
 ### 6.2 lidar_fusion
 
-- **Purpose:** give each detection a `map` position, facing direction, range and (survivors) top height.
+- **Purpose:** give each detection an `arena` position, camera position, range and (survivors) top height.
 - **Subscribes:** `/perception/detections/<camera>`, camera `camera_info`, the lidar cloud, TF.
 - **Publishes:** `/perception/located`, `/perception/debug/rejected`.
-- **Algorithm:** section 9.
-- **Built in-house**, using `ultralytics_ros`'s `tracker_with_cloud_node` as a reference only. Reason: we need three cameras, survivor height filtering and facing directions, which would mean modifying that package as much as writing ours.
-- **Parameters:** `cloud_topic`, `cloud_accumulation_s` (0.3), `box_shrink` (0.1), `cluster_tolerance_m` (0.1), `min_cluster_points` (5), `survivor_max_top_height_m` (0.6), `floor_reference` (`base_link` plus `base_link_height_m`).
+- **Algorithm:** section 9. Uneven-terrain detections use the floor ray instead (section 8.4).
+- **Built in-house**, using `ultralytics_ros`'s `tracker_with_cloud_node` as a reference only.
+- **Parameters:** `cloud_topic`, `cloud_accumulation_s` (0.3), `box_shrink` (0.1), `cluster_tolerance_m` (0.1), `min_cluster_points` (5), `survivor_max_top_height_m` (0.6).
 
 ### 6.3 qr_reader
 
 - **Purpose:** decode QR codes.
-- **Subscribes:** `/perception/detections/<camera>`, camera images.
+- **Subscribes:** `/perception/detections/<camera>`, camera images at full resolution.
 - **Publishes:** `/perception/qr`.
-- **Behaviour:** when a detection of class `qr_code` arrives, crop the box (with margin) from the matching image and decode with OpenCV `QRCodeDetector`. If the crop fails, try the full frame once. Publish each successful decode; repeated decodes of the same text are allowed (the reporter de-duplicates).
-- **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the code is too small and the reporter may request APPROACH).
+- **Behaviour:** when a `qr_code` detection arrives, crop the box (with margin) from the full-resolution image and decode with OpenCV `QRCodeDetector`. If the crop fails, try the full frame once. Publish each successful decode; repeats are allowed.
+- **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH).
+- QR codes are 10-15 cm. Reading them from the cell centre is expected to work; revisit if testing shows otherwise.
 
 ### 6.4 scene_query
 
-- **Purpose:** the only client of the VLM server. One query in flight at a time.
-- **Serves:** `/perception/scene_query` (`SceneQuery` action).
-- **Behaviour:**
-  1. Queue goals; serve them one at a time, highest priority first (live queries above background re-queries).
-  2. Resize the image to fit within 1024 x 768, keeping aspect ratio.
-  3. Build the prompt from `prompts.yaml` and the mission YAML: task texts, the fixed `room_types` and `hazard_symbols` lists, and a `clue_checks` section for any clues in the goal.
-  4. POST to the server with a timeout; on timeout or HTTP error, retry once; then return `success=false`.
-  5. Parse the `result` field with `json.loads`; validate against the schema (section 10). Anything missing, out of list or unparseable is `success=false` with `error` set.
-  6. Run HTTP calls off the executor thread so the node stays responsive and goals can be cancelled.
-- **Health:** call `GET /health` at startup and every `health_period_s`; while unhealthy, reject goals immediately with `error="server_unavailable"` so the reporter can store frames for later.
-- **Parameters:** `server_url`, `group_id` (TODO(perception): from the lab handout), `timeout_s` (8), `retries` (1), `health_period_s` (10).
+- **Purpose:** the only client of the VLM backends.
+- **Subscribes:** `/perception/scene_requests`. **Publishes:** `/perception/scene_results`.
+- **Behaviour:** every request goes to both backends independently (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread.
 
 ### 6.5 reporter
 
-- **Purpose:** the decision-maker of the section. Holds all perception state.
-- **Subscribes:** `/perception/located`, `/perception/qr`, camera images (for the frame store), `/imu/data` (for frame sharpness), `/mission/state`.
-- **Publishes:** `/reports`, `/reports/markers`, `/perception/hints`, `/perception/attention`.
-- **Action client:** `/perception/scene_query`.
-- **Logic:** section 8.
-- **Records** every published report to a log file in addition to the bag recording, so reports survive a crash.
+- **Purpose:** the decision-maker of the section. Holds the per-cell map and the state of every task.
+- **Subscribes:** `/perception/located`, `/perception/qr`, `/perception/scene_results`, `/perception/task_status`, camera images (frame buffers), `/imu/data` (sharpness), `/mission/state`, TF.
+- **Publishes:** `/perception/scene_requests`, `/perception/task_submissions`, `/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/perception/debug/cell_map`.
+- **Logic:** sections 10 and 11.
+
+### 6.6 scoring_client
+
+- **Purpose:** deliver task results to the scoring server. Transport only: it decides how to deliver, never what.
+- **Subscribes:** `/perception/task_submissions`. **Publishes:** `/perception/task_status`.
+- **Logic:** section 13.
 
 ---
 
@@ -263,120 +286,69 @@ Configured in `config/cameras.yaml`; drivers are launched from `lite3_bringup`.
 
 | Our class | Meaning | Used for |
 |---|---|---|
-| `survivor` | printed picture of a person | survivor reports (with VLM confirmation) |
-| `qr_code` | printed QR code | steering qr_reader and APPROACH requests |
-| `toy_furniture` | miniature furniture prop | room-type query trigger |
+| `survivor` | printed picture of a person | survivor votes (section 10.4) |
+| `qr_code` | printed QR code | cropping for qr_reader; APPROACH requests |
 | `curtain` | hanging curtain | hint to mission_nav |
 | `stairs` | staircase | hint to mission_nav |
 | `uneven_terrain` | rubble-like cell | hint to mission_nav |
 
+Scenes, objects and hazards are not detector classes; they come from the VLMs.
+
 ### Weights, in order
 
-1. **Pretrained first.** COCO-pretrained YOLO11: `person` maps to `survivor`; `bed`, `couch`, `chair`, `dining table`, `tv`, `toilet`, `sink`, `refrigerator`, `oven`, `microwave` map to `toy_furniture`. COCO has no curtain, stairs, terrain or QR classes. Ultralytics' Open Images V7 models include Curtain and Stairs, but YOLOv8n-oiv7 is listed at 18.4 mAP and about 142 ms per image on CPU with ONNX, so use it only as a comparison.
-2. **Fine-tune our own model on the six classes.** Photos of our printed props, toy furniture and curtains, plus practice-arena photos from 23 Nov. Auto-label on the workstation with an open-vocabulary detector (YOLO-World or Grounding DINO), check every label by hand, then train YOLO11n (or YOLO11s if the CPU budget allows). Scripts live in `tools/`.
-
-Open-vocabulary models stay off the robot: slower on CPU, and not needed once fine-tuned.
+1. **Pretrained first.** COCO-pretrained YOLO11: `person` maps to `survivor`. COCO has no curtain, stairs, terrain or QR classes.
+2. **Fine-tune our own model on the five classes.** Photos of our printed survivors, QR codes, curtains, stairs and terrain in the lab, plus practice-arena photos from 23 Nov. Auto-label on the workstation with an open-vocabulary detector (YOLO-World or Grounding DINO), check every label by hand, then train YOLO11n (or YOLO11s if the CPU budget allows). Scripts live in `tools/`.
 
 ### Runtime
 
 - Export to OpenVINO at the input size used (`yolo export model=... format=openvino imgsz=416`); try INT8 export.
-- Start with the Ultralytics Python API loading the OpenVINO export (fastest to a working node). It likely pulls in PyTorch even for OpenVINO inference (UNVERIFIED); if RAM is tight, switch to the OpenVINO runtime directly with our own letterbox and NMS in `core/`.
-- Benchmark on the NUC **with SLAM and Nav2 running**. Targets: front camera 10 Hz; side cameras at least 2 Hz; perception total RAM under about 1.5 GB (target, to be measured). Three cameras at 10 Hz each is probably beyond the CPU.
+- Start with the Ultralytics Python API loading the OpenVINO export. It likely pulls in PyTorch even for OpenVINO inference (UNVERIFIED); if RAM is tight, switch to the OpenVINO runtime directly with our own letterbox and NMS in `core/`.
+- Benchmark on the NUC **with SLAM and Nav2 running**. Targets: front camera 10 Hz; side cameras at least 2 Hz; perception total RAM under about 1.5 GB (target, to be measured).
 - Emergency fallback: run the detector on the workstation (same node, `device` and topics unchanged). Depends on RI_network.
 
 ---
 
-## 8. Reporter logic
+## 8. Cells and positions
 
-### 8.1 Candidates and triggering
+All positions are in the `arena` frame; cells and the `map -> arena` transform are defined in `docs/SPEC.md` section 6. `cell_pitch_m` is read from `lite3_bringup/config/arena.yaml`.
 
-- Associate located detections over time by class and position (within `assoc_radius_m`, 0.5) into candidates.
-- A candidate is **persistent** after `persist_frames` (3) detections within `persist_window_s` (2).
-- A persistent candidate **triggers a VLM query** if it is of class `survivor` or `toy_furniture`, is not within `dedupe_radius_m` of an existing report of the matching kind, and has not been queried in the last `requery_cooldown_s` (10).
-- Navigation classes (`curtain`, `stairs`, `uneven_terrain`) never trigger queries; they become hints (8.7).
-- No triggering while mission state is `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN`: frames are unusable while the body pitches.
+### 8.1 Point targets: margin bias, then snap
 
-### 8.2 Frame capture
+Used for survivors and QR codes. Prints on walls sit on cell boundaries, about 0.51 m from either cell centre, so plain rounding is unreliable. Per axis (x, then y):
 
-- Keep a ring buffer of the last `frame_buffer_s` (2) of compressed images per camera, with the IMU angular rate at each image's stamp.
-- For a query, choose the frame from the triggering camera with the lowest angular rate in which the candidate's box is visible; break ties by Laplacian variance. No pause is needed: the side cameras are global-shutter and the front camera gave usable images on the move in team tests.
-- Stop for a second look only when the VLM is unsure (SECOND_VIEW, 8.6).
+1. Offset from the nearest cell centre: `d = p - round(p / pitch) * pitch`.
+2. If `|d| > pitch / 2 - cell_margin_threshold_m`, the point is near a boundary on this axis: shift it towards the camera's coordinate on the same axis by `cell_bias_m`.
+3. Snap: cell index `round(p / pitch)`.
 
-### 8.3 Cross-check and reporting rules (rule 13)
+Defaults: `cell_margin_threshold_m` 0.15, `cell_bias_m` 0.3. A wall point 0.51 m from the correct centre ends 0.21 m from it.
 
-| Kind | Report when | Position |
-|---|---|---|
-| Survivor | Persistent `survivor` candidate, `valid` (height check passed), and VLM `printed_person_visible` with confidence >= `survivor_vlm_min_conf` (0.6) | Candidate position |
-| Room | VLM `room_type` in the list, confidence >= `room_vlm_min_conf` (0.6), and at least one located `toy_furniture` detection within `room_support_radius_m` (2) | Mean position of the supporting furniture detections |
-| Hazard | VLM `hazard_symbol` in the given list, confidence >= `hazard_vlm_min_conf` (0.75) | Position of the triggering detection, else ray-cast fallback (9.4) |
-| Mission object | VLM `relevant_to_mission` with a matching task id and non-empty evidence, confidence >= `object_vlm_min_conf` (0.6) | As hazard |
-| QR | Successful decode (self-verifying) | Located `qr_code` detection matched to the decode (same camera, stamp and overlapping box) |
+A wall print always faces into the cell the camera is in, so biasing towards the camera is correct for prints. The only failure is a free-standing object near an open boundary viewed from the neighbouring cell.
 
-- If the VLM is unavailable (`server_unavailable`, timeout), store the frame, its candidate and map pose, and re-query when the server is back. A survivor is reported on detector evidence alone only if `allow_detector_only_survivor` is true (default false; revisit after arena testing).
-- If the VLM disagrees with the detector, do not report; if its confidence is between `unsure_low` (0.4) and the threshold, send SECOND_VIEW once per candidate.
+### 8.2 Items from the VLM
 
-### 8.4 De-duplication
+Objects, hazards, scenes and the VLM's survivor flag belong to the cell the request was taken in. The open-view check (section 10.2) keeps neighbouring cells out of the images.
 
-- A new finding within `dedupe_radius_m` of an existing report of the same kind updates that report (same `id`, new position or confidence) instead of creating another. Defaults: 1 m for survivors, QR, hazards, objects; 2 m for rooms.
-- Survivor and QR de-duplication also require matching facing direction (8.5), so prints on opposite sides of a thin wall stay separate.
+### 8.3 Stairs
 
-### 8.5 QR codes and survivors
+Lidar position (section 9), snapped to the nearest cell centre. No bias: stairs fill the cell.
 
-Every QR code accompanies a survivor (team reading of booklet p. 5), but some survivors have no QR code. QR (5 points) and survivor (10 points) are separate scored items.
+### 8.4 Uneven terrain
 
-Linking rule: a QR code and a survivor are linked when their map positions are within `link_radius_m` (0.75-1, default 1.0) **and** their facing directions are within `link_max_angle_deg` (60). Facing is the horizontal unit vector from the print towards the camera that saw it, so prints on opposite walls of a corridor (directions about 180 deg apart) are never linked.
+Lidar is unreliable for low rubble, which often sits in the lidar's near blind zone. Instead:
 
-| Situation | Action |
-|---|---|
-| Survivor detected | Report immediately with a new survivor id |
-| QR decoded, survivor within link rule | Report QR with `linked_id` = nearest such survivor |
-| QR decoded, no survivor within link rule | Hold the QR as pending |
-| Pending QR, survivor then detected within link rule | Report the survivor (new id, own position) and the QR linked to it |
-| Pending QR, area covered, still no survivor | Create a survivor id at the QR position; report the QR linked to it |
-| Survivor later detected near a QR-created survivor (link rule) | Update that survivor id's position |
+1. Turn the bottom-centre pixel of the box into a ray (`projectPixelTo3dRay`).
+2. Transform it into `arena` at the image stamp.
+3. Intersect it with the floor plane z = 0 and snap the intersection to a cell centre.
 
-**Covering views** decide when the area around a pending QR has been looked at:
+### 8.5 Curtains
 
-- A covering view is a frame where the QR position projects into the middle half of the image horizontally and the camera is at least `cover_min_range_side_m` (0.7) from it for a side camera, or `cover_min_range_front_m` (1.0) for the front camera. At those ranges the frame spans at least 1 m either side of the code.
-- Resolve a pending QR after `cover_views_required` (2) covering views from clearly different viewpoints (robot positions at least 0.5 m apart, or two different cameras) with no linkable survivor.
-- Fallbacks: resolve after `pending_timeout_s` (60) once the robot has left the area, and resolve all pending codes when mission state becomes `FINISHING`.
-- If the QR is too small to decode (box under `min_box_px`), send APPROACH with its position.
+Curtains hang on the boundary between two cells.
 
-Open question for the coordinators: whether a QR-created survivor satisfies rule 13 (tracked in `docs/SPEC.md` section 10).
-
-### 8.6 Clues
-
-- **Parse only the room type** from decoded QR text: match it against the fixed `room_types` list in the mission YAML. Deterministic, instant, no VLM. Its only use is choosing which stored frames to re-query.
-- **Active clues** (raw text plus clue id) are added to every scene query's `clue_checks`; the VLM judges whether each is satisfied and where the target sits in the image (left, centre, right). Lidar fusion turns that image position into map coordinates using the located detections in that image third, else the ray-cast fallback.
-- **Guard against confirmation bias:** a clue-based finding needs the same standard as any report (8.3), including a supporting detection.
-- **Late clues:** the frame store keeps the best `frames_per_room` (3) frames of each reported room with their map poses. A clue naming a room type re-queries that room type's stored frames (one or two queries, no movement). A clue with no recognisable room type re-queries every room's frames in the background, only when the query queue is idle.
-- Remove a clue once satisfied. Watch whether long prompts slow the server.
-- No navigation goals from clues: exploration enters every room (room-coverage agreement, `docs/SPEC.md` 7.3).
-
-### 8.7 Hints
-
-- Persistent `curtain`, `stairs` and `uneven_terrain` candidates are published on `/perception/hints` at up to `hint_rate_hz` (2) per candidate, with fresh stamps, so mission_nav can apply its freshness rule.
-- Curtain hints need score >= `curtain_hint_min_score` (0.6).
-
-### 8.8 Attention requests
-
-- APPROACH: QR too small to decode. SECOND_VIEW: VLM unsure (8.3).
-- Each request has a unique id, an expiry of `request_ttl_s` (45) and a priority (APPROACH above SECOND_VIEW).
-- Cancel a request as soon as it is satisfied or no longer needed. Never resend an expired request for the same candidate more than once.
-
-### 8.9 Mission state
-
-| State | Perception behaviour |
-|---|---|
-| EXPLORING, APPROACHING | Normal |
-| ON_STAIRS, ON_TERRAIN | Side cameras at reduced rate; no triggering; hints continue |
-| PUSHING_CURTAIN | No triggering |
-| FINISHING | Resolve all pending QR codes; flush stored queries if the server is up |
-| UNKNOWN (or no message yet) | Normal |
-
-### 8.10 Markers
-
-One marker per report in `/reports/markers`: colour by kind, text label with id and label, updated in place when a report is updated.
+1. Locate the curtain with lidar (section 9). Whether the fabric returns enough points is UNVERIFIED.
+2. Find the nearest boundary line: vertical lines x = (k + 0.5) · pitch and horizontal lines y = (k + 0.5) · pitch.
+3. The two cells either side of that boundary are the pair; the one on the camera's side is `near`, the other `far`.
+4. Near a corner, where the point is within `corner_ambiguity_m` (0.15) of both a vertical and a horizontal boundary, choose the boundary the camera is looking across: the axis with the larger camera-to-curtain distance.
+5. `position` in the hint is the midpoint of the shared boundary.
 
 ---
 
@@ -394,10 +366,9 @@ One marker per report in `/reports/markers`: colour by kind, text label with id 
 2. Transform it into the camera optical frame with tf2 at the image stamp.
 3. Project with the intrinsics (`image_geometry.PinholeCameraModel`); keep points in front of the camera.
 4. Keep points inside the box shrunk by `box_shrink`; cluster (Euclidean, `cluster_tolerance_m`); take the nearest cluster with at least `min_cluster_points`.
-5. Transform its centroid into `map`: `position`. `range_m` is the horizontal distance from the camera.
-6. `facing` = horizontal unit vector from `position` to the camera position, in `map`.
+5. Transform its centroid into `arena`: `position`. Also record `camera_position` and `range_m` (horizontal distance from the camera).
 
-Printed survivors on walls return wall points, which is the correct location to report.
+Printed survivors on walls return wall points, which give the right cell after the margin bias.
 
 ### 9.3 Survivor height check
 
@@ -406,15 +377,15 @@ The arena walls are 0.35-0.5 m tall, so spectators, marshals and teammates outsi
 For every `survivor` detection:
 
 1. Turn the top-centre pixel of the box into a ray (`projectPixelTo3dRay`).
-2. Transform the ray into `map` with tf2 at the image stamp (the TF tree includes body pitch and roll).
-3. Extend the ray until its horizontal distance equals `range_m`; its height there is the box-top height.
-4. Subtract the floor height (from `base_link` and `base_link_height_m`; the `map` origin is not the floor, UNVERIFIED). If the result exceeds `survivor_max_top_height_m` (0.6), set `valid=false`, publish on the debug topic, and do not report.
+2. Transform the ray into `arena` with tf2 at the image stamp (the TF tree includes body pitch and roll).
+3. Extend the ray until its horizontal distance equals `range_m`; its z there is the box-top height above the floor (`arena` z = 0 is the floor).
+4. If it exceeds `survivor_max_top_height_m` (0.6), set `valid=false`, publish on the debug topic, and give no survivor vote.
 
-Range is essential: angle alone cannot separate a far spectator from a near print. The remaining gap (a person far back, located on a wall in front of them) is caught by the VLM's printed-picture confirmation. A depth-consistency test is deferred; add it only if testing shows false survivors getting through.
+Range is essential: angle alone cannot separate a far spectator from a near print. The remaining gap (a person far back, located on a wall in front of them) is reduced by the VLM's `printed_person_visible`. A depth-consistency test is deferred; add it only if testing shows false survivors getting through.
 
 ### 9.4 Fallbacks
 
-- **Ray-cast on the 2D map:** cast a ray from the camera through the box centre across the occupancy grid (TODO(mission_nav): map topic name) and take the first occupied cell. Good for prints on walls; wrong if something stands in front of the target.
+- **Ray-cast on the 2D map:** cast a ray from the camera through the box centre across the occupancy grid (TODO(mission_nav): map topic name) and take the first occupied cell. Good for prints on walls.
 - **Front depth camera:** for detections with no lidar points in the front camera, use the Orbbec depth inside the box.
 
 ### 9.5 Caveat
@@ -423,66 +394,273 @@ The Livox's vertical field of view and mount height leave a blind zone low and c
 
 ---
 
-## 10. Scene understanding
+## 10. Cell queries and the cell map
 
-### Server
+### 10.1 When a cell is queried
 
-From the Session 6 lab handout (`ROS_Lab_Session6.pdf`, not in this repo):
+- The reporter tracks the robot's cell from TF (`arena -> base_link`) at `pose_rate_hz` (5).
+- A cell is queried when `base_link` comes within `query_centre_radius_m` (0.25) of its centre and:
+  - fewer than `max_queries_per_cell` (2) requests have been sent for it, and
+  - this is the robot's first pass near the centre, or a later pass while the cell is still unresolved (10.5), and
+  - mission state is not `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN` (frames are unusable while the body pitches).
+- This is a sensor-based trigger (localisation reports the cell), as the booklet requires (p. 17).
 
-- `GET /health` returns status and the model name (gpt-6.1-terra).
-- Images larger than 1024 x 768 are rejected with HTTP 413.
-- One query at a time per group; about 3-4 s per query in the lab.
-- The answer is a JSON string in the response's `result` field. Answers can vary between identical requests.
-- Query endpoint path, request format and group id: TODO(perception): copy from the lab handout.
+### 10.2 Building the request image
 
-### Prompts
+1. **Frames:** for each camera, take the frame within `frame_window_s` (0.5) of the trigger with the lowest IMU angular rate; break ties by Laplacian variance. No pause is needed: the side cameras are global-shutter and the front camera gave usable images on the move in team tests.
+2. **Open-view check:** a view that looks through an opening shows a neighbouring cell and would put its items in the wrong cell. For each camera, ray-cast from the cell centre along the camera's optical axis across the occupancy grid. If no occupied cell lies within `wall_max_range_m` (0.8), the view is open and is left out (`exclude_open_views`, default true). Map topic TODO(mission_nav). Whether walls 0.35-0.5 m tall appear reliably in the map is UNVERIFIED.
+3. **Mosaic:** tile the remaining views into one image within 1024 x 768, keeping aspect ratio (`mosaic_layout`: `grid` or `per_camera`, which sends one request per view). Choose the layout in P4 by testing whether objects stay recognisable at mosaic resolution.
+4. If no view remains, the cell is not queried on this pass.
 
-`config/prompts.yaml` holds one base template plus per-task fragments keyed by the task ids in the mission YAML. Templates are written and tested the evening the tasks are released. Every prompt asks for JSON only, with this schema:
+### 10.3 What each backend answers
+
+The prompt (`prompts.yaml`) states that the images show one cell of an arena from near its centre, that props are miniatures or printed stand-ins to be read as the real thing, and that answers must come from the given lists. It asks for JSON only:
 
 ```json
 {
-  "scene_description": "string",
-  "room_type": "one of room_types, or unknown",
-  "relevant_to_mission": true,
-  "relevant_task_ids": ["task id"],
-  "evidence": ["short observation"],
-  "confidence": 0.0,
-  "hazard_symbol": "one of hazard_symbols, or none",
+  "scene_type": "one of scene_types, or none",
+  "object_labels": ["subset of object_labels"],
+  "hazard_labels": ["subset of hazard_labels"],
   "printed_person_visible": false,
-  "clue_checks": [
-    {"clue_id": "string", "satisfied": false, "evidence": "string", "image_position": "left|centre|right|none"}
-  ]
+  "qr_visible": false,
+  "confidence": 0.0,
+  "evidence": "short observation"
 }
 ```
 
-The prompt states that props are miniature or printed stand-ins to be read as the real thing, and asks whether any person visible is a printed picture rather than a real person.
+The lists are inserted from `competition.yaml` at startup, so a vocabulary change needs no prompt edit.
 
-### Validation
+### 10.4 Votes
 
-Reply is "no answer" (`success=false`) if: not valid JSON, any required field missing, `room_type` or `hazard_symbol` outside its list, `confidence` outside 0..1, or a `clue_id` not in the request.
+Each cell keeps scores for every hypothesis. Sources and weights:
+
+| Evidence | Votes for | Weight |
+|---|---|---|
+| Successful `SceneResult` with confidence >= `vlm_min_conf` (0.5) | its `scene_type`; each object and hazard label; survivor if `printed_person_visible` | `w_course` (1.0) or `w_cloud` (1.0) |
+| Persistent, valid `survivor` detection placed in the cell (persistent: `persist_frames` 3 within `persist_window_s` 2) | survivor | `w_local_survivor` (1.0) |
+
+- Votes count once per backend per request, and local survivor votes once per pass (a new pass needs the robot to leave the cell and return, or move at least `min_viewpoint_change_m` 0.4).
+- Repeat answers to the same request do not count twice.
+
+### 10.5 Resolving a cell's scene
+
+- A cell's scene is resolved when its top scene score is at least `scene_min_score` (1.0) and strictly above the second.
+- A resolved scene changes only if a challenger leads it by `overwrite_margin` (1.0).
+- `none` is a valid answer (corridor or empty cell); cells resolved to `none` are not used for tasks.
+- One scene per cell: a cell never holds two scenes.
+
+### 10.6 Hints
+
+- Persistent `curtain`, `stairs` and `uneven_terrain` detections are published on `/perception/hints` with cells from section 8, at up to `hint_rate_hz` (2) per hint, with fresh stamps so mission_nav can apply its freshness rule.
+- Curtain hints need score >= `curtain_hint_min_score` (0.6).
+
+### 10.7 Attention requests
+
+- APPROACH: a `qr_code` detection whose box stays below `min_box_px` after `qr_approach_after` (3) attempts; target = its cell.
+- SECOND_VIEW: a cell that holds survivor, object or hazard votes but whose scene is unresolved after the robot has left it; target = that cell.
+- Each request has a unique id, an expiry of `request_ttl_s` (45) and a priority (APPROACH above SECOND_VIEW). Cancel a request once satisfied or no longer needed. Never resend an expired request for the same target more than once.
+
+### 10.8 Mission state
+
+| State | Perception behaviour |
+|---|---|
+| EXPLORING, APPROACHING | Normal |
+| ON_STAIRS, ON_TERRAIN | Side cameras at reduced rate; no cell queries; hints continue |
+| PUSHING_CURTAIN | No cell queries |
+| FINISHING | Final submissions (11.4) |
+| PAUSED | Normal (robot stationary) |
+| MANUAL | Normal. TODO(perception): ask the coordinators whether results from observations made under manual control count (rule 3) |
+| UNKNOWN (or no message yet) | Normal |
 
 ---
 
-## 11. Configuration summary
+## 11. Tasks and submission
+
+### 11.1 Task targets
+
+Each task's target is written into `competition.yaml` before the run (section 14). The robot never reads the task text.
+
+| `task_type` | Target fields | Meaning |
+|---|---|---|
+| object | `label`, optional `scene_type` | A cell with that object label, and a resolved scene (matching, if given) |
+| hazard | `label`, optional `scene_type` | As object, with a hazard label |
+| survivor | `scene_type`: a scene name, `from_qr` or `any`; `fallback` for `from_qr`: `any` or `wait` | A cell with survivor votes and a resolved scene matching the target |
+| qr | none | The decoded QR message |
+
+The task list itself (IDs, types, targets) comes from the YAML, so changes to M01-M05 are YAML edits. A new `task_type` would need code.
+
+### 11.2 Candidates and assignment
+
+- **Object and hazard:** hypothesis = (label, cell, the cell's resolved scene); score = the cell's label score. The best hypothesis with score >= `item_min_score` (1.0) is the candidate.
+- **Survivor:** hypothesis = (cell, the cell's resolved scene); score = the cell's survivor score. Survivor tasks are filled in YAML order, and a cell assigned to an earlier survivor task is excluded from later ones (`survivor_tasks_distinct_cells`, true).
+  - `from_qr`: the target scene is the first scene name found in a decoded QR message (`qr_text.py`, using `scene_synonyms`). Until then, `fallback` applies: `any` uses any remaining survivor; `wait` submits nothing.
+- **QR:** message = the most frequently decoded text (first decoded wins ties).
+- **Position:** `pos` = cell centre [x, y] in `arena`, rounded to 2 decimals.
+
+### 11.3 Submit early, overwrite only on a clear lead
+
+Only the latest valid submission per task counts, so a wrong later submission can replace a right earlier one. Per task:
+
+1. **No submission yet:** submit the best candidate as soon as its score reaches `submit_threshold` (1.0).
+2. **Already submitted:** submit a different candidate only when its score is at least the submitted one's score + `overwrite_margin` (1.0). On a tie, the submitted one stays.
+3. **The submitted hypothesis itself changed** (for example, its cell's scene was re-resolved): treat the changed version as a new candidate under rule 2.
+4. **QR:** submit on the first decode; overwrite only if another text overtakes it by `overwrite_margin` decodes.
+
+### 11.4 Final submissions
+
+On `FINISHING`, any task with no submission gets its best candidate submitted if its score is at least `finishing_min_score` (0.5). A wrong valid submission scores the same as none, so a weakly supported guess is better than nothing at the end, as long as it is supported by at least one sensor observation (rule 13).
+
+Whether submissions still count after the robot reaches the final cell is an open question (`docs/SPEC.md` section 10). Mission_nav enters `FINISHING` before arrival so this step runs while the run is still live.
+
+### 11.5 Debug display
+
+- `/reports`: one `Report` per task in `competition.yaml`, republished whenever its hypothesis or status changes.
+- `/reports/markers`: one marker per task at its cell, coloured by status (accepted green, pending yellow, failing orange, rejected or invalid red, dry run grey).
+- `/perception/debug/cell_map`: each queried cell with its resolved scene and item labels.
+- `/perception/alerts`: one line per REJECTED or INVALID status (and per backend circuit-breaker change), also logged at `ERROR`. A rejection means our payload or vocabulary is wrong, so it needs fixing before the next run.
+
+---
+
+## 12. VLM backends
+
+### 12.1 Course server
+
+From the Session 6 lab handout (`ROS_Lab_Session6.pdf`, not in this repo) and the booklet:
+
+- `GET /health` returns status and the model name (gpt-6.1-terra).
+- Images larger than 1024 x 768 are rejected with HTTP 413.
+- One query at a time per group; about 3-4 s per query in the lab. The group ID must match the one used for scoring (booklet p. 9).
+- The answer is a JSON string in the response's `result` field. Answers can vary between identical requests.
+- The server needs internet access itself (coordinators).
+- Query endpoint path and request format: TODO(perception): copy from the lab handout.
+
+### 12.2 Cloud backend
+
+- Provider and model: TODO(perception), chosen in P4 between a Gemini and a Claude model by latency and accuracy on prop photos, measured from RI_network. Model names, rate limits and latency are UNVERIFIED until then.
+- Same prompt and schema as the course server. API key from the environment variable in `competition.yaml`.
+- No concurrency limit from the organisers; still one request in flight to keep behaviour predictable.
+
+### 12.3 Validation
+
+A reply is "no answer" (`success=false`) if: not valid JSON, any field missing, `scene_type` outside the list plus `none`, any label outside its list, or `confidence` outside 0..1.
+
+### 12.4 Failure handling, per backend
+
+- Timeout `timeout_s` (8), one retry, then `success=false`.
+- **Circuit breaker:** after `fail_limit` (3) consecutive failures the backend is open: new requests are dropped immediately (not queued).
+  - Course: probe `GET /health` every `probe_period_s` (5); close on success.
+  - Cloud: after `cooldown_s` (10), let one request through; close if it succeeds.
+- The reporter never waits on a backend. If both are down, local evidence keeps filling the map, but without a resolved scene M01, M02, M03 and M05 cannot be submitted.
+
+---
+
+## 13. Scoring client
+
+### 13.1 Payload
+
+POST with header `Content-Type: application/json`, body exactly in the booklet format (p. 9): `group_id`, `task_id`, `task_type`, `scene_type`, `label`, `pos`, `message`, with `""` for unused strings and `null` for an unused `pos`. `group_id` comes from `competition.yaml`.
+
+Before sending, the payload is checked against the vocabularies in `competition.yaml`. A payload that fails is not sent; its status is INVALID and an alert is raised.
+
+### 13.2 Delivery
+
+- One request in flight at a time.
+- The queue holds only the latest payload per task. A newer payload for a task replaces a queued or retrying older one.
+- Payloads are sent in the order they were queued.
+- An identical payload that was already accepted is never resent.
+
+### 13.3 Outcomes
+
+| Outcome | Status | Action |
+|---|---|---|
+| `"status": "accepted"` | ACCEPTED | Done for this payload |
+| `"status": "rejected"` | REJECTED | No retry. Alert, keep the payload for inspection. The previous valid submission still counts on the server |
+| Timeout, connection error, HTTP 5xx | FAILING | Retry the same payload with backoff 1, 2, 4 s, capped at 5 s, until it succeeds or a newer payload supersedes it. Resending is safe because only the latest submission counts |
+| Unparseable response | FAILING | As timeout |
+
+**Practice-mode feedback.** Until the competition, the server also returns true or false for each evaluated field, checked against the booklet's example missions (p. 12). If present, the client parses it, logs it, and copies it into the task's `Report.detail` for the debug display (e.g. `practice: scene_type=true pos=false`). It never changes the status or any decision, and the client must work unchanged when it is absent, as it will be during the competition. Field names UNVERIFIED; parse defensively.
+
+How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4xx code) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
+
+### 13.4 Other
+
+- **Log:** every request and response, with timestamps and attempt number, appended to a JSON-lines file in `log_dir`. This is the evidence for any scoring dispute.
+- **`dry_run`** (default false): build, validate and log payloads but send nothing; status DRY_RUN. Used for bag replay and practice runs.
+- **No test submissions during a competition run:** a valid dummy result would replace a real one. Real submissions are fine while the server is in practice mode (assumed until 26 Nov; practice submissions are cleared before the competition).
+- **Health probe:** at startup, and every `probe_period_s` (10) while nothing is queued, call `GET /health` on the scoring server (port 8001). This sends no submission. HTTP 200 counts as healthy (response format UNVERIFIED). The result goes to the log and to `/perception/alerts` when it changes. A failing probe never blocks or delays sending: submissions are always attempted.
+- **Parameters:** `timeout_s` (3), `backoff_s` ([1, 2, 4]), `backoff_max_s` (5), `dry_run`, `log_dir`. The URL comes from `competition.yaml`.
+- The node refuses to start with `dry_run` false and the placeholder group ID still in place.
+
+---
+
+## 14. Configuration
 
 | File | Contents |
 |---|---|
-| `config/perception.yaml` | All node parameters in sections 6-9 |
+| `config/competition.yaml` | Group ID, server URLs, cloud provider and key variable, vocabularies, scene synonyms, task targets |
+| `config/perception.yaml` | All node parameters in sections 6-13 |
 | `config/cameras.yaml` | Camera names, topics, frames, FOVs, rates |
 | `config/classes.yaml` | Per-model mapping from model class names to our classes |
-| `config/prompts.yaml` | Prompt templates keyed by task id |
-| `lite3_bringup/config/mission.yaml` | Shared; tasks, room types, hazard symbols (`docs/SPEC.md` 7.4) |
+| `config/prompts.yaml` | VLM prompt template; vocabularies are inserted at startup |
+| `lite3_bringup/config/arena.yaml` | Shared: `cell_pitch_m` |
+
+`competition.yaml`, with booklet v5.1 values and the example tasks from p. 12 (final tasks are expected during the week of 16 Nov):
+
+```yaml
+group_id: "group00_XXXX"            # TODO(perception): registered ID
+scoring:
+  url: http://192.168.10.141:8001/task_report
+vlm:
+  course:
+    url: http://192.168.10.141:8000
+  cloud:
+    provider: TODO                  # chosen in P4
+    model: TODO
+    api_key_env: CLOUD_VLM_API_KEY
+
+vocab:                              # booklet v5.1, p. 11
+  task_types: [object, hazard, survivor, qr]
+  scene_types: [kitchen, market, workshop, clinic, cleaning_room]
+  object_labels: [medical_kit, hand_tools, food, water, utensils]
+  hazard_labels: [high_voltage, radioactive, chemical, biological, flammable]
+
+scene_synonyms:                     # for reading scene names in QR messages
+  kitchen: [kitchen]
+  market: [market]
+  workshop: [workshop]
+  clinic: [clinic]
+  cleaning_room: [cleaning room, cleaning_room]
+
+tasks:
+  M01:                              # "...Find a location where medical equipment may be available"
+    task_type: object
+    label: medical_kit
+  M02:                              # "...identify the warning sign displayed nearby"
+    task_type: hazard
+    label: high_voltage
+  M03:                              # "A survivor is believed to be in ... the room for food preparation"
+    task_type: survivor
+    scene_type: kitchen
+  M04:                              # "The first survivor may be able to share useful information"
+    task_type: qr
+  M05:                              # "Locate and report the location of another survivor"
+    task_type: survivor
+    scene_type: from_qr
+    fallback: any
+```
+
+At startup, `core/competition.py` checks that every target value is in its vocabulary and every task type is supported; the reporter refuses to start otherwise.
 
 ---
 
-## 12. Phases and gates
+## 15. Phases and gates
 
 Work is split into phases. Each phase ends with a gate: a list of tests that must all pass before the phase counts as done and the next phase starts. The workflow (sub-plans, reporting, logging results) is in `AGENTS.md`; this section defines the phases and their gate tests.
 
 Test types:
 
 - **AUTO**: runs in a terminal with a pass/fail result (`colcon build`, `colcon test`, `pytest`, `launch_testing`, bag-replay scripts with assertions). The agent runs these itself.
-- **HUMAN**: needs a person, the robot, the real server or a visual judgement. The agent writes the procedure (setup, steps, expected result, what to record), then stops and asks the owner to run it and report the result.
+- **HUMAN**: needs a person, the robot, a real server or a visual judgement. The agent writes the procedure (setup, steps, expected result, what to record), then stops and asks the owner to run it and report the result.
 
 Rules:
 
@@ -490,27 +668,28 @@ Rules:
 - Numeric pass criteria marked "(target)" are starting values; the owner may revise them after measurement.
 - Bag-replay AUTO tests take the bag path as an argument and skip with a clear message if the bag is missing; a skipped test does not pass a gate.
 - Test fixtures small enough for git (a few PNGs, short JSON replies) live in `test/fixtures/`. Bags do not.
+- No test ever sends a non-dry-run submission to the real scoring server unless the owner runs it as a HUMAN test.
 
 ### Bags (store outside git)
 
 | Bag | Contents |
 |---|---|
-| `walk_props` | All cameras, lidar, TF, IMU while walking past survivors, QR codes and furniture |
+| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing near each cell centre |
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
-| `qr_pairs` | The four QR-survivor orderings (8.5), including opposite-wall prints in a corridor |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
 
 ### P0. Skeleton
 
-Both packages, all five nodes as stubs, launch files, config files.
+Both packages, all six nodes as stubs, launch files, config files, `competition.yaml` loading and validation.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `colcon build --packages-up-to lite3_perception` | Exit code 0, no warnings from our packages |
 | AUTO | `colcon test --packages-select lite3_perception lite3_perception_interfaces` | All tests pass (lint included) |
-| AUTO | `launch_testing`: start `perception.launch.py` | All five nodes alive after 10 s |
+| AUTO | `launch_testing`: start `perception.launch.py` | All six nodes alive after 10 s |
 | AUTO | `ros2 interface show` for each internal type | Fields match section 4 |
-| HUMAN | Stub reporter publishes a fake report | Report and marker visible in RViz on the laptop over RI_network |
+| AUTO | `pytest` for `competition.py` | Valid file loads; an unknown label, scene or task type is rejected |
+| HUMAN | Stub reporter publishes a fake `Report` and marker | Visible in RViz on the laptop over RI_network |
 
 ### P1. Detector
 
@@ -520,107 +699,130 @@ Detector node with the pretrained YOLO11n OpenVINO export; class mapping; option
 |---|---|---|
 | AUTO | `pytest` for class mapping and pre/post-processing in `core/` | All pass |
 | AUTO | Export script produces an OpenVINO model at `imgsz` 416 | Model loads and runs on a fixture image |
-| AUTO | Bag replay of `walk_props`, script measures output rates | Each camera publishes at >= 90% of its configured rate |
+| AUTO | Bag replay of `walk_cells`, script measures output rates | Each camera publishes at >= 90% of its configured rate |
 | HUMAN | On the NUC with SLAM and Nav2 running | Front >= 8 Hz, sides >= 2 Hz, perception RAM < 1.5 GB (target); record CPU and RAM |
-| HUMAN | Debug images in `rqt_image_view` with printed survivors and toy furniture | Owner judges detections usable; record misses |
+| HUMAN | Debug images in `rqt_image_view` with printed survivors | Owner judges detections usable; record misses |
 
-### P2. Calibration and lidar fusion
+### P2. Calibration, lidar fusion and cells
 
-Intrinsics, extrinsics in the URDF, lidar_fusion node, height check.
+Intrinsics, extrinsics in the URDF, lidar_fusion, height check, `cells.py` (bias, snapping, curtain boundaries), terrain floor ray.
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for projection, facing and height check on synthetic geometry with known answers | All pass |
-| AUTO | Bag replay of `walk_props` | >= 80% of persistent detections get a position (target) |
+| AUTO | `pytest` for projection, height check and floor ray on synthetic geometry with known answers | All pass |
+| AUTO | `pytest` for `cells.py`: snapping, margin bias on both axes and both sides, curtain near/far pairs, corner ambiguity | All pass |
+| AUTO | Bag replay of `walk_cells` | >= 80% of persistent detections get a position (target) |
 | HUMAN | Overlay of projected lidar points on each camera | Points line up with edges of props and walls |
-| HUMAN | Props at tape-measured positions | Position error < 0.3 m (target) |
+| HUMAN | Printed survivors on the walls of marked cells in the lab, robot at several cells | Every survivor assigned to the correct cell (target) |
 | HUMAN | `people_outside` bag or live | All real people rejected; all printed survivors at 0.5-3 m accepted |
 
 ### P3. QR
 
-qr_reader node; QR-survivor linking, pending codes, covering views in `core/`.
+qr_reader node; QR message parsing for scene names.
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for all six linking situations, the four orderings, the opposite-wall case and covering-view counting | All pass |
 | AUTO | qr_reader on fixture images | All fixture codes decode to the expected text |
-| HUMAN | A4 codes at 0.5, 1.0 and 1.5 m on each camera | Decodes at 1.5 m on every camera; record failures |
-| HUMAN | `qr_pairs` bag or live run | Every ordering produces the expected reports and links |
+| AUTO | `pytest` for `qr_text.py` | Scene names and synonyms found; text with no scene returns none |
+| HUMAN | 10 cm and 15 cm codes on a side wall, robot at the cell centre, each side camera | Decoded on every camera; record failures |
 
 ### P4. Scene query
 
-scene_query node, prompts, validation.
+scene_query node, both backends, prompts, validation, circuit breakers, mosaic layout.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for validation with good and malformed replies (fixtures) | All pass |
-| AUTO | Node against a mock HTTP server (pytest fixture) | Success path; timeout then one retry then failure; server down gives `server_unavailable`; images resized within 1024 x 768; never two requests in flight |
-| HUMAN | Against the real server on RI_network with prop photos | Valid JSON with sensible answers; record latency over at least 10 queries |
+| AUTO | Node against two mock HTTP servers (pytest fixtures) | Each backend publishes its own result; a slow backend does not delay the other; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight per backend |
+| HUMAN | Both real backends on RI_network with photos of our props arranged as cells | Valid JSON from both; record latency over at least 10 queries each and accuracy per scene; choose the cloud provider and the mosaic layout |
+| HUMAN | Dual-homed network (needs the shared network setup): cut RI_network's internet uplink during queries | Cloud queries continue through the hotspot; scoring server and laptop still reachable; record the switch-over time |
 
-### P5. Reporter
-
-reporter node: triggering, frame store, cross-check, dedupe, clues, hints, requests, markers, mission states.
+### P5. Scoring client
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for triggers, dedupe, cross-check rules, clue parsing, frame selection | All pass |
-| AUTO | `launch_testing` with scripted inputs and a mock `SceneQuery` server | Expected `/reports` sequence; requests issued and cancelled; no triggering in ON_STAIRS; pending QR resolved on FINISHING |
-| AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
-| HUMAN | `walk_props` replay with the real server, reports viewed on the laptop | Correct kinds and positions; no duplicates; record any false report |
+| AUTO | `pytest` for payload building, `""` and `null` handling, pre-send validation | Payloads match the booklet examples (p. 12) exactly |
+| AUTO | Node against a mock scoring server | Accepted, rejected, timeout, 5xx and unparseable cases give the statuses in 13.3; a newer payload supersedes a retrying one; an accepted payload is never resent; one request in flight; every exchange logged |
+| AUTO | `dry_run` | Nothing sent; DRY_RUN status; log written |
+| AUTO | Health probe against the mock server | Healthy and unhealthy transitions raise one alert each; a failing probe does not delay a queued submission |
+| HUMAN | Against the real scoring server in practice mode (before 26 Nov), with the registered group ID | `GET :8001/health` returns 200 and its body is recorded; the booklet example payloads (p. 12) are accepted and all fields come back true; a deliberately invalid `scene_type` is rejected; `pos` off by 0.4 m on one axis comes back true and off by 0.6 m false; record the exact response format, including the true/false fields and how a rejection is signalled |
 
-### P6. Integration with mission_nav
+### P6. Reporter
+
+Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tasks, overwrite rule, final submissions, hints, requests, debug display.
+
+| Type | Gate test | Pass when |
+|---|---|---|
+| AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
+| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; requests issued and cancelled |
+| AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
+| HUMAN | `walk_cells` replay with both real backends, `dry_run` scoring, display on the laptop | Correct scene per cell and correct result per task; record any wrong submission and the time to first submission |
+
+### P7. Integration with mission_nav
 
 Shared phase; gate agreed with the mission_nav owner.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | Perception plus mission_nav launched together on bags | Both sections start; contract topics connected (`ros2 topic info -v`) |
-| HUMAN | Lab run on the real robot | Hints and requests received and acted on; reports appear during the run |
+| HUMAN | Lab run on the real robot over marked cells | `arena` frame correct at the start cell; hints and requests received and acted on; all tasks submitted (`dry_run`) during the run |
 
-### P7. Fine-tuned model
+### P8. Fine-tuned detector
 
-Dataset, labelling, training (workstation), export.
+Dataset, labelling, training (workstation), export. Can run in parallel from P1 onwards.
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | Evaluation script on the held-out set | mAP per class reported; overall >= pretrained baseline on mapped classes |
+| AUTO | Evaluation script on the held-out set | mAP per class reported; `survivor` >= pretrained baseline |
 | AUTO | P1 AUTO gate with the new model | All pass |
 | HUMAN | P1 HUMAN gate with the new model | All pass |
 
-### P8. Arena tuning (23-26 Nov)
+### P9. Arena tuning (23-26 Nov)
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| HUMAN | Mock missions in the practice arena, at least three runs | All props reported; zero false reports in the last two runs; bags recorded |
-| HUMAN | Thresholds and prompts updated | Final values committed and logged in `HISTORY_PERCEPTION.md` |
+| HUMAN | Mock missions in the practice arena, at least three runs with `dry_run` scoring (practice-mode feedback is checked against the booklet's example answers, not our mock layout, so it cannot grade these runs) | All five tasks correct in the last two runs; zero wrong submissions in the last two runs; bags recorded |
+| HUMAN | Thresholds, weights and prompts updated | Final values committed and logged in `HISTORY_PERCEPTION.md` |
+| HUMAN | `competition.yaml` filled with the final tasks and the registered group ID, `dry_run` false | Reporter starts; validation passes |
 
-Timing: P0-P2 by the 18 Nov shared milestone; P3-P5 before first integration (21 Nov); P7 can run in parallel from P1 onwards.
+Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21 Nov); P8 in parallel.
 
 ---
 
-## 13. Hardware checks outstanding
+## 16. Hardware and network checks outstanding
 
-- Camera mount heights and the floor reference for the height check.
+- Camera mount heights and `base_link_height_m` for the `arena` frame and the height check.
 - Livox field of view and the low close-range blind zone.
+- Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
+- Whether curtains return enough lidar points.
 - Orbbec aligned-depth option, and the colour stream's true horizontal FOV (frame name verified 2026-11-12).
 - Side camera models, drivers, resolution, exposure control.
-- `/imu/data` message type and rate; `fast_lio` registered-cloud topic.
+- `/imu/data` message type and rate; `fast_lio` registered-cloud topic; whether `map` is gravity-aligned.
 - Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
+- Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
+- Cloud VLM latency and rate limits from RI_network and over the hotspot.
 
 ---
 
-## 14. Rejected or deferred designs
+## 17. Rejected or deferred designs
 
 Do not reintroduce these without a reason recorded in `docs/perception/HISTORY_PERCEPTION.md`.
 
 | Design | Status | Reason |
 |---|---|---|
-| CLIP zero-shot room vote, per-room Bayes filter, hand-drawn room polygons | Removed | The course VLM server replaces them; no pre-mapping makes polygons impossible |
-| Open-vocabulary detector (YOLO-World, YOLOE) on the robot | Rejected | Slower on CPU; `yolo_ros` does not support them; fine-tuning covers our classes |
-| Removing curtain points from the costmap | Rejected | Curtain is already in the SLAM map; a false detection would erase a real wall |
-| Full camera-coverage grid for pending QR codes | Rejected | Covering views are enough for small rooms; revisit if survivors are missed |
-| Depth-consistency test for survivors | Deferred | Height check plus VLM confirmation first |
-| Arena-boundary filter for survivors | Rejected | Map has no marked boundary; height check is simpler |
+| VLM queries triggered by detections (toy furniture) | Replaced | One scene per cell makes the cell the natural query unit; detection triggers need detector classes for every object |
+| `toy_furniture` detector class | Removed | Scenes come from the VLMs |
+| Scene from detected object classes via a mapping table | Rejected | Needs about 20 box-labelled classes from practice-arena data; the second cloud VLM is faster to build. Covers an internet-only outage, which the hotspot now covers |
+| Separate local scene classifier | Rejected | A second model to train and maintain; same data problem |
+| CLIP zero-shot scene classification | Deferred | Plan B if both VLMs prove unusable; heavier on CPU, accuracy on toy props unknown |
+| VLM interpretation of task text at runtime | Rejected | Targets are written into `competition.yaml` before the run, which the coordinators allow |
+| QR-survivor linking, pending QR codes, covering views | Removed | M04 scores only the message; survivors are assigned by the scene of their cell |
+| Frame store and re-querying for late clues | Removed | A QR clue is a lookup in the cell map |
+| Rooms as a separate report kind | Removed | Rooms are no longer scored separately; scene is a field of each task |
+| CLIP room vote, per-room Bayes filter, hand-drawn room polygons | Removed | Replaced by VLMs and the cell grid; no pre-mapping |
+| Open-vocabulary detector (YOLO-World, YOLOE) on the robot | Rejected | Slower on CPU; fine-tuning covers our classes |
+| Removing curtain points from the costmap | Rejected | A false detection would erase a real wall |
+| Depth-consistency test for survivors | Deferred | Height check plus VLM survivor flag first |
 | Pausing to capture frames | Rejected | Global-shutter and front camera give usable frames while walking |
-| Using `ultralytics_ros` directly for fusion | Rejected | Needs heavy modification for three cameras, height check and facing |
+| Using `ultralytics_ros` directly for fusion | Rejected | Needs heavy modification for three cameras and the height check |
