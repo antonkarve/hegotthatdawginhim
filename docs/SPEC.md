@@ -15,48 +15,103 @@ Rules for this file:
 
 ## 1. Challenge summary
 
-Source: `Legged_Robot_Challenge_Booklet_2026.pdf` (course booklet; page numbers in brackets).
+Source: `SUTD_Legged_Robot_Challenge_Booklet_2026_v5.1.pdf` (course booklet; page numbers in brackets), plus clarifications from the course coordinators marked **(coord.)**.
 
-A DEEP Robotics Lite 3 quadruped starts in a Start Area inside a ground robot arena representing an earthquake-damaged shopping mall. It must explore autonomously, complete scene-understanding mission tasks, traverse uneven terrain, stairs and movable obstacles (curtains), and reach the Drone Launch Area, where a drone is launched towards a distant target (pp. 2-6).
+A DEEP Robotics Lite 3 quadruped starts in a Start Area inside a ground robot arena representing an earthquake-damaged shopping mall. It must explore autonomously, complete five scene-understanding mission tasks, traverse uneven terrain, stairs and curtains, and reach the final cell, which is also the Drone Launch Area. A drone is then launched towards a distant target (pp. 2-8).
 
+### Arena
+
+- A grid of cells. Adjacent cell centres are about 1.02 m apart (1.00 m wall sections plus 0.02 m posts) (p. 13).
+- One scene per cell, and each scene occupies exactly one cell. There are no multi-cell rooms **(coord., written, 15 Nov: "max one scene per cell / 1 cell per scene")**. The booklet still says "room" (pp. 3, 13; M03); we read a room as one cell.
 - Props may be miniature or toy objects, printed graphics or simulated features, to be interpreted as the real-world object (p. 3).
-- The arena layout is changed on the morning of 27 Nov 2026. Pre-mapping is not allowed; autonomous exploration during the attempt is compulsory (pp. 3, 7).
-- Mission tasks are given before the competition starts. They may name a room type or describe objects rather than give coordinates (rule 8, p. 7).
+- Curtains hang from about 1 m (p. 5) and sit on the interface between two cells **(coord.)**.
+- Stairs are a one-cell obstacle; they never span two cells (team, Anton, 16 Nov).
+- QR codes are 10 x 10 cm to 15 x 15 cm, on the left or right walls of rooms that contain survivors, never on generic walls such as corridors (p. 7).
+- Hazard symbols come from a fixed list matching the hazard labels in section 1.3, with no distractor symbols **(coord., written, 15 Nov: "fixed hazard symbols, there will be a fixed list with fixed labels. we will update along the way but the current fixed list are in the 'label' key values in the reporting part of the booklet")**. The 10 example symbols on p. 6 are therefore not all in use.
+- Two mirrored arenas run concurrently (p. 4). The layout changes on the morning of 27 Nov. Pre-mapping is not allowed (pp. 3, 15).
 
-### Rules that constrain the design (p. 7)
+### Run
+
+- About 6 minutes per run including the drone launch (tentative). Restarts are allowed but the timer keeps running (p. 4).
+- The ground run is complete, and the time recorded, when the robot reaches the final cell (p. 8).
+- During the run the team may only emergency-stop, take over manually, or manually stop the robot in the final cell. No parameters may be changed **(coord.)**.
+- Mission tasks are given before the run. Teams may interpret and encode them in any way before the run; the raw text need not be used by the robot **(coord.)**. The tasks are fixed during the week of 16 Nov, and M01-M05 may still change **(coord.)**.
+
+### 1.3 Task reporting (pp. 9-13)
+
+Results go to the organisers' scoring server as HTTP POST requests with a JSON body, one request per task result.
+
+- URL: `http://192.168.10.141:8001/task_report`, header `Content-Type: application/json`. Live since 16 Nov **(coord.)**.
+- Group ID `group##_XXXX`, registered with the organisers and also used for every request to the course VLM server.
+- Body keys: `group_id`, `task_id`, `task_type`, `scene_type`, `label`, `pos` (`[x, y]` or `null`), `message`. Unused strings are `""` and an unused `pos` is `null`.
+- Response: JSON with `status` `accepted` or `rejected` (rejections carry a `reason`).
+- **Practice mode (coord.):** assumed to end on 26 Nov, the day before the competition, with all practice submissions cleared before the competition. Until then the response says whether each evaluated field is true or false, checked against the example missions in the current booklet (p. 12), not against any arena layout. During the competition this feedback is not given. Exact field names UNVERIFIED.
+- Only the latest valid submission per task counts. A valid submission is correctly formatted with permitted values, whether or not it is correct. Submissions after the run ends are ignored.
+
+Fixed vocabularies (p. 11):
+
+| Key | Values |
+|---|---|
+| `task_type` | object, hazard, survivor, qr |
+| `scene_type` | kitchen, market, workshop, clinic, cleaning_room |
+| `label` (objects) | medical_kit, hand_tools, food, water, utensils |
+| `label` (hazards) | high_voltage, radioactive, chemical, biological, flammable |
+
+The split of `label` into object and hazard lists is our reading of the booklet, which gives one list.
+
+Tasks (example texts on p. 12; final texts TBC):
+
+| Task | `task_type` | Evaluated fields | Points |
+|---|---|---|---|
+| M01 | object | label, scene_type, pos | 10 |
+| M02 | hazard | label, scene_type, pos | 10 |
+| M03 | survivor (first) | scene_type, pos | 10 |
+| M04 | qr | message | 5 |
+| M05 | survivor (second) | scene_type, pos | 10 |
+
+For M01, M02, M03 and M05: 5 points for the correct identification, and 5 for the location, which only counts if the identification is correct (p. 13).
+
+### 1.4 Arena coordinates (pp. 13-14)
+
+- Origin (0, 0) at the centre of the robot's start cell. +X along the robot's designated initial forward direction, +Y to its left.
+- `pos` is the centre of the cell containing the scene, object, hazard or survivor.
+- A position is correct if it lies within 0.5 m of the true cell centre on both X and Y.
+- Both arenas use the same start-pose convention although their layouts are mirrored.
+
+### Rules that constrain the design (p. 15)
 
 | Rule | Requirement |
 |---|---|
 | 3 | Manual teleoperation past an obstacle is allowed, but that obstacle scores nothing. Switching needs the Captain and the Marshal |
+| 6 | Pre-mapping is not allowed; autonomous exploration during the attempt is compulsory |
 | 9-10 | Stay in the arena; avoid striking walls, props, people or equipment. Major collisions are penalised |
 | 11-12 | Safe gait selection, stop and recovery behaviour on difficult terrain; stop immediately on marshal instruction |
 | 13 | Report a room, object, survivor or hazard only when sensor observations support it |
 | 14 | Recover gracefully if the scene-understanding service is slow or returns an unusable answer |
 
-Design guidance (p. 9): trigger scene-understanding queries from sensor data, not every frame; treat their outputs as uncertain and cross-check them; expect retries and timeouts.
+Design guidance (p. 17): trigger scene-understanding queries from sensor data, not every frame; treat their outputs as uncertain and cross-check them; expect retries and timeouts.
 
-### Scoring (p. 8, marked TBC by the organisers)
+### Scoring (p. 16, marked TBC by the organisers)
 
 | Task | Points | Section |
 |---|---|---|
-| Detect and localise each survivor | 10 | perception |
-| Decode and report a QR code | 5 | perception |
-| Correctly identify each room type and location | 10 | perception |
-| Identify the correct hazard | 10 | perception |
-| Autonomously pass each uneven-terrain cell | 5 | mission_nav |
-| Autonomously cross the stairs | 20 | mission_nav |
-| Autonomously pass each movable obstacle | 10 | mission_nav (perception supplies curtain hints) |
-| Drone component | 20 (TBC) | TODO(both): owner |
+| Uneven-terrain cell, each (4) | 5 (20 total) | mission_nav (perception supplies hints) |
+| Cross the stairs | 20 | mission_nav (perception supplies hints) |
+| Pass through the movable obstacle | 15 | mission_nav (perception supplies curtain hints) |
+| M01-M05 | 45 total | perception |
+| Autonomously stop within the final cell | 10 | mission_nav |
+| Drone component | 50 | TODO(both): owner |
 | Fastest / 2nd / 3rd completion | +20 / +10 / +5 | both |
-| Major collision | -10 | mission_nav |
+| Autonomous repositioning and orientation with successful launch | +10 | mission_nav |
+| Drone kept mounted until launch | +10 | mission_nav |
+| Drone bullseye (TBC) | +20 | TODO(both) |
+| Each manual recovery or major collision | -10 | mission_nav |
 
-Completion means passing through the arena to the Drone Launch Area and launching the drone (p. 8).
-
-### Schedule (p. 8)
+### Schedule (p. 17)
 
 | Date | Activity |
 |---|---|
-| 23-26 Nov 2026 | Practice arena available |
+| 23-26 Nov 2026 | Practice arena and preparation area available |
 | 27 Nov 2026, 09:00-11:30 | Preliminary rounds |
 | 27 Nov 2026, 13:00-14:00 | Final round, top four teams (tentative) |
 
@@ -66,15 +121,17 @@ Completion means passing through the arena to the Drone Launch Area and launchin
 
 In priority order:
 
-1. **Complete the run autonomously**: start to Drone Launch Area without manual intervention.
-2. **Score perception tasks without false reports**: every report must be supported by sensor evidence (rule 13).
+1. **Complete the run autonomously**: start to final cell without manual intervention.
+2. **Score M01-M05 without wrong submissions**: every submission supported by sensor evidence (rule 13).
 3. **Avoid major collisions.**
-4. **Be fast**: time spent stopped or detouring has a cost against the completion bonus.
+4. **Be fast**: time spent stopped or detouring costs against the completion bonus.
 
 Engineering principles that follow:
 
-- **Fail safe and degrade gracefully.** If a component (VLM server, a camera, the workstation) is unavailable, the robot keeps exploring and completes the run; it reports less rather than reporting wrongly.
+- **Fail safe and degrade gracefully.** If a component (a VLM backend, a camera, the workstation) is unavailable, the robot keeps exploring and completes the run; it submits less rather than submitting wrongly.
+- **Submit early, update later.** Only the latest valid submission per task counts and late ones are ignored, so a result goes out as soon as it is good enough and is replaced only on stronger evidence.
 - **Nothing layout-specific in code or config.** The layout changes on the morning of the run; everything is discovered at runtime.
+- **Competition data in YAML.** Vocabularies, task targets and server addresses are configuration, so organiser changes are edits, not code changes.
 - **Loose coupling.** Each section runs and is tested without the other, against recorded bags or fake messages.
 
 ---
@@ -91,28 +148,38 @@ Source: `Lite3_Robot_specs.md` unless stated.
 | OS and middleware | Ubuntu 22.04, ROS 2 Humble | |
 | Language | Python (`rclpy`) for nodes; `ament_cmake` for interface packages | |
 | Installed packages of note | `nav2_*`, `slam_toolbox`, `fast_lio`, `livox_ros_driver2`, `orbbec_camera` | `vision_msgs` and any YOLO package not yet installed |
-| Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar`, `/livox/points`, `/livox/imu` | Livox Mid-360, per the team architecture deck; confirm on the robot (UNVERIFIED). Published field of view: 360 degrees horizontal, -7 to +52 degrees vertical ([Livox spec](https://www.livoxtech.com/mid-360s/specs)). |
-| Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points` | 90 deg horizontal FOV (team figure). Aligned-depth option UNVERIFIED |
-| Side cameras | At least two global-shutter cameras, left and right, 110 deg horizontal FOV | Purchased; models, drivers and topics TODO(perception) |
+| Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar` (`livox_ros_driver2/CustomMsg`), `/livox/points` (`sensor_msgs/PointCloud2`, fields x y z t intensity tag line, about 19 900 points at about 10 Hz), `/livox/imu` (`sensor_msgs/Imu`, about 26 Hz); all in frame `livox_frame` (verified, bag 2026-11-11) | Livox Mid-360, per the team architecture deck; confirm on the robot (UNVERIFIED). Published field of view: 360 degrees horizontal, -7 to +52 degrees vertical ([Livox spec](https://www.livoxtech.com/mid-360s/specs)). |
+| Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points` | Colour HFOV 69.6 deg at 640 x 480 (from `camera_info`, bag 2026-11-11; the earlier 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED). Depth is not registered to colour by default; aligned-depth option UNVERIFIED |
+| Side cameras | Two DECXIN USB 3.0 5MP global-shutter modules (OmniVision OG05B10, UVC), left and right, 110 deg horizontal FOV (team figure). In the container as `/dev/camera1` and `/dev/camera2`, mapped by physical USB port; driver `v4l2_camera` (`usb_cam` does not work in the container): `/cam_left/image_raw`, `/cam_right/image_raw` and their `camera_info` | Verified on the robot 2026-11-17. Left/right port assignment, mounts and calibration TODO(perception). Details in `docs/perception/SPEC_PERCEPTION.md` section 5 |
 | USB webcam | UGREEN, `/image_raw` | Spare |
 | ToF sensor | ST VL53L7CX: 8 x 8 distance zones, 60 x 60 degree field of view, range up to 3.5 m. Mounted on the front of the robot, angled downward. Read by an ESP32 dev kit over I2C; the ESP32 connects to the onboard computer by USB | Planned. Owner: mission_nav. Driver node, topic name and exact mount TODO(mission_nav) |
-| Robot topics | `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states`, `/us_publisher/ultrasound_distance`, `/tf`, `/tf_static` | Message types and frames UNVERIFIED |
+| Robot topics | `/leg_odom` (`geometry_msgs/PoseWithCovarianceStamped`, frame `odom`), `/leg_odom2` (`nav_msgs/Odometry`, empty `frame_id`), `/imu/data` (`sensor_msgs/Imu`, frame `base_link`), `/joint_states` (`sensor_msgs/JointState`, 12 joints, empty `frame_id`), `/us_publisher/ultrasound_distance` (`std_msgs/Float64`), `/tf`, `/tf_static` (`tf2_msgs/TFMessage`); all about 26 Hz | Types and frames verified from bag `lite3_20261111_113754` (2026-11-11). That bag was hand-carried, so `/tf` had no messages and odometry did not move; behaviour while walking is unverified |
 | Motion command interface | DEEP Robotics Lite 3 ROS bridge over UDP, per the team architecture deck. Assumed to provide a built-in stair-climbing gait that can be selected by command. Both UNVERIFIED; mission_nav checks them on the robot. | |
 | Extra compute | Lab workstation, about 4 GB RAM and 4 GB GPU VRAM, same ROS 2 domain over RI_network | Depends on the network; development use and emergency offload only |
 
 ### Network and services
 
-- **RI_network**: internet access; assumed reliable on the day. Required for the scene-understanding server and scoring (p. 9, still TBC).
-- **Scene-understanding (VLM) server**: `http://192.168.10.141:8000`, model gpt-6.1-terra (Session 6 lab handout). One query at a time per group; images at most 1024 x 768; about 3-4 s per query in the lab. Only the perception `scene_query` node may use the group's server credentials during a run.
+| Service | Address | Reached via | Notes |
+|---|---|---|---|
+| Scoring server | `http://192.168.10.141:8001/task_report` | RI_network LAN | Live in practice mode since 16 Nov **(coord.)**. Health: `GET /health` on port 8001 (response format UNVERIFIED). Used only by the perception `scoring_client` node |
+| Course VLM server | `http://192.168.10.141:8000` (health: `GET /health`) | RI_network LAN | gpt-6.1-terra; needs internet itself **(coord.)**. One query at a time per group; images at most 1024 x 768; about 3-4 s per query (Session 6 lab handout) |
+| Cloud VLM | Provider API (TODO(perception): Gemini or Claude, chosen in perception P4) | Internet | External cloud models are allowed **(coord.)**. API key from an environment variable, never committed |
+
+- **RI_network** has internet access and carries the LAN services above. If the LAN fails, nothing can be scored.
+- **Dual-homed robot** (TODO(both): set up and test). A second network interface on the robot (USB 4G modem or USB Wi-Fi to a hotspot) is a backup route to the internet only:
+  - The LAN route to `192.168.10.0/24` (subnet UNVERIFIED) always uses RI_network.
+  - Internet traffic prefers RI_network and falls back to the hotspot (route metrics).
+  - ROS 2 DDS discovery and traffic are restricted to the RI_network interface on every machine, so DDS never advertises or uses the hotspot address. Exact middleware setting UNVERIFIED (Humble default is Fast DDS).
+  - Whether the NUC VM can see a second USB network interface: UNVERIFIED.
 - **ROS_DOMAIN_ID**: TODO(both). Other teams share RI_network, so pick a non-default value and use it on the robot, workstation and laptop.
-- **Judges' display**: Anton's laptop subscribes to `/reports` and the report markers over RI_network and shows them in RViz.
+- **Debug display**: Anton's laptop subscribes to `/reports`, `/reports/markers` and `/perception/alerts` over RI_network. It is for the team only; scoring is done by the server.
 
 ### Arena (team observations and assumptions)
 
 - Wooden construction; walls about 0.35-0.5 m tall, so people outside the arena are visible over them.
 - Staircase of steel checker plate. Uneven-terrain cells and hanging curtains present.
 - Daytime indoor lighting at SUTD Campus Centre.
-- Final arena dimensions TBC by organisers (p. 9).
+- Final arena dimensions TBC by organisers (p. 17).
 
 ---
 
@@ -139,11 +206,11 @@ lite3_ws/
     mission_nav/plans/                  mission_nav  phase plans
   src/
     lite3_interfaces/                   shared   cross-section msgs (section 7)
-    lite3_bringup/                      shared   URDF/xacro, top-level launch, mission YAML
+    lite3_bringup/                      shared   URDF/xacro, top-level launch, config/arena.yaml
     perception/                         perception
       CLAUDE.md
-      lite3_perception/                 ament_python: perception nodes
-      lite3_perception_interfaces/      ament_cmake: perception-internal msgs and actions
+      lite3_perception/                 ament_python: perception nodes, config/competition.yaml
+      lite3_perception_interfaces/      ament_cmake: perception-internal msgs
     mission_nav/                        mission_nav
       CLAUDE.md
       TODO(mission_nav): packages
@@ -156,6 +223,7 @@ lite3_ws/
 | shared | everything else | both |
 
 - Interface types used by only one section live in that section's own interface package, so changing them never touches shared paths. Only types that cross the boundary go in `lite3_interfaces`.
+- Competition data (vocabularies, task targets, server addresses, group ID) lives in perception's `config/competition.yaml`, so it can be edited before the run without a shared commit. Mission_nav reads nothing from it.
 - Ownership is enforced locally by `.githooks/pre-commit`: commits touching the other section are rejected, and commits touching shared paths need an explicit override. Setup is in `README.md`; agent rules are in `AGENTS.md`.
 
 ---
@@ -164,27 +232,30 @@ lite3_ws/
 
 ### Ownership principle
 
-Perception decides **what something is and whether to report it**. Mission_nav decides **where the robot goes and when**. Each side runs on its own; they meet only at the interfaces in section 7.
+Perception decides **what is in each cell and what to submit**. Mission_nav decides **where the robot goes and when**. Each side runs on its own; they meet only at the interfaces in section 7.
 
 | Perception | Mission_nav |
 |---|---|
 | Object detection on the front and side cameras | Localisation and mapping (SLAM) |
-| Locating detections in `map` using lidar | Exploration: choosing where to go next |
-| Deciding when to query the VLM, and validating its answers | Path planning and motion control (Nav2 or equivalent) |
-| QR decoding; linking QR codes to survivors; clue handling | Stairs, uneven terrain and curtain push-through behaviours |
-| De-duplicating and publishing reports | Deciding which perception requests to act on |
-| | Ending the mission: exit and drone launch (TODO(both): drone owner) |
+| Locating detections in the `arena` frame and assigning them to cells | Exploration: choosing which cell to visit next |
+| Per-cell scene queries to the course and cloud VLMs | Path planning and motion control (Nav2 or equivalent) |
+| QR decoding | Stairs, uneven terrain and curtain push-through behaviours |
+| Building the per-cell map, choosing results for M01-M05 | Deciding which perception requests to act on |
+| Submitting results to the scoring server | Stopping in the final cell, repositioning for launch |
+| | Drone launch preparation (TODO(both): drone owner) |
 
 ### Data flow
 
 ```
- cameras + lidar ──> [perception] ──> /reports, /reports/markers ──> laptop (RViz)
-                         │  ^
-       /perception/hints │  │ /mission/state
-   /perception/attention v  │
-                     [mission_nav] ──> robot motion commands
-                         ^
- lidar + leg odom + IMU ─┘   SLAM publishes map->odom TF, used by perception
+ cameras + lidar ──> [perception] ──HTTP──> scoring server (LAN)
+                       │  │  ^  └──HTTP──> course VLM (LAN), cloud VLM (internet)
+                       │  │  │
+                       │  │  └── /mission/state
+     /perception/hints │  │
+ /perception/attention v  └──> /reports, /reports/markers, /perception/alerts ──> laptop (debug)
+                   [mission_nav] ──> robot motion commands
+                       ^
+ lidar + leg odom + IMU┘   SLAM publishes map->odom TF; map->arena is static (section 6)
 ```
 
 Node-level design is in each section spec.
@@ -197,83 +268,116 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 
 | Frame | Meaning | Published by |
 |---|---|---|
-| `map` | SLAM map frame; origin at the robot's start pose. All reports use this frame | mission_nav (SLAM) |
+| `arena` | Organiser coordinate frame (section 1.4): origin at the start-cell centre on the floor, +X initial forward, +Y left, +Z up. All submissions, reports and hints use it | mission_nav: static transform `map -> arena` (section 6.1) |
+| `map` | SLAM map frame; origin at the SLAM start pose | mission_nav (slam_toolbox `online_async`) |
 | `odom` | Continuous odometry frame | TODO(mission_nav): `fast_lio` or leg odometry |
+| `base_footprint` | Robot footprint: gravity-aligned, z = 0 at floor level; slam_toolbox's `base_frame` | mission_nav `odom_bridge` |
 | `base_link` | Robot body | URDF via `robot_state_publisher` |
-| lidar frame | Livox frame | TODO(mission_nav): name, UNVERIFIED |
+| `livox_frame` | Livox frame (verified, bag 2026-11-11); `base_link -> livox_frame` in `/tf_static` is [0.187, 0, 0.125] m, pitched about 15 deg down (measured or driver default: UNVERIFIED) | `/tf_static` on the robot; TODO(mission_nav): keep or move into the URDF |
 | `tof_link` (name to be confirmed) | ToF sensor, front of the robot, angled down | URDF in `lite3_bringup`; mount supplied by mission_nav |
-| front camera frames | Orbbec driver frames, incl. colour optical frame | `orbbec_camera` driver; names UNVERIFIED |
-| `left_camera_optical_frame`, `right_camera_optical_frame` | Side cameras, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
+| front camera frames | Orbbec driver frames: `camera_link`, `camera_color_frame`, `camera_color_optical_frame`, `camera_depth_frame`, `camera_depth_optical_frame` (verified, bag 2026-11-11). `base_link -> camera_link` in `/tf_static` is [0.252, -0.001, 0.074] m, pitched about 20 deg down (measured or driver default: UNVERIFIED) | `orbbec_camera` driver and robot `/tf_static` |
+| `cam_left`, `cam_right` | Side camera mounts | URDF in `lite3_bringup`; mounts supplied by perception (not yet measured) |
+| `cam_left_optical_frame`, `cam_right_optical_frame` | Side camera images, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
+
+### 6.1 The arena frame
+
+- Assumption: the operator places the robot on the organiser-marked start pose (start-cell centre, designated forward direction) before SLAM starts. Booklet p. 13: teams "initialize their robot's localization system using the marked starting position and orientation". Every cell index depends on this.
+- Mission_nav localises with slam_toolbox `online_async`, `base_frame: base_footprint`. `base_footprint` comes from mission_nav's `odom_bridge` and is gravity-aligned with z = 0 at floor level.
+- At startup, with the robot stationary, a node looks up `map -> base_footprint` once and publishes it as the static `map -> arena`, keeping yaw only: roll, pitch and z are zero, so `arena` z = 0 is the floor.
+- Owner: mission_nav (agreed 2026-11-17).
+
+### 6.2 Cells
+
+- Shared constants in `src/lite3_bringup/config/arena.yaml`: `cell_pitch_m: 1.02`.
+- Cell (i, j) has its centre at (i · 1.02, j · 1.02) in `arena`. The start cell is (0, 0).
+- A point's cell is (round(x / 1.02), round(y / 1.02)). Boundaries lie at (k + 0.5) · 1.02.
+
+### 6.3 Other
 
 - **One source of static TF**: a single URDF/xacro in `lite3_bringup`. Perception supplies the camera mounts (from CAD, refined by calibration); mission_nav supplies the rest.
 - The Lite 3 already publishes `/tf` and `/tf_static`. TODO(mission_nav): record its existing tree (`ros2 run tf2_tools view_frames`) so the URDF does not duplicate frames.
-- Floor reference: `map` starts at the lidar's initial pose, not the floor (UNVERIFIED). Heights above the floor are computed from `base_link` plus the known mounting height. TODO(both): agree a floor-level frame (e.g. `base_footprint`) if one is needed.
 
 ---
 
 ## 7. Interface contract
 
-Everything in this section is a shared commitment. Change it only by agreement, in a commit that touches only shared files, and log the change in section 10.
+Everything in this section is a shared commitment. Change it only by agreement, in a commit that touches only shared files, and log the change in section 11.
 
 ### 7.1 Topics
 
 | Topic | Type | Publisher | Subscribers | QoS |
 |---|---|---|---|---|
-| `/reports` | `lite3_interfaces/Report` | perception | laptop, mission_nav | reliable, transient local, keep last 100 |
+| `/reports` | `lite3_interfaces/Report` | perception | laptop; mission_nav optional | reliable, transient local, keep last 20 |
 | `/reports/markers` | `visualization_msgs/MarkerArray` | perception | laptop (RViz) | reliable, transient local, keep last 1 |
+| `/perception/alerts` | `std_msgs/String` | perception | laptop | reliable, transient local, keep last 20 |
 | `/perception/hints` | `lite3_interfaces/Hint` | perception | mission_nav | reliable, volatile, keep last 10 |
 | `/perception/attention` | `lite3_interfaces/AttentionRequest` | perception | mission_nav | reliable, transient local, keep last 20 |
 | `/mission/state` | `lite3_interfaces/MissionState` | mission_nav | perception | reliable, transient local, keep last 1 |
 
-Transient local lets a late or reconnecting subscriber (the laptop, a restarted node) receive the latest state and all past reports.
+Transient local lets a late or reconnecting subscriber (the laptop, a restarted node) receive the latest state.
 
 ### 7.2 Messages
 
-`Report.msg` (one confirmed finding; a later report with the same `id` updates it):
+`Report.msg` (the current state of one task; a newer message with the same `task_id` replaces it):
 
 ```
-std_msgs/Header header        # frame_id "map"; stamp = time of the supporting observation
-uint8 KIND_UNKNOWN=0
-uint8 KIND_ROOM=1
-uint8 KIND_SURVIVOR=2
-uint8 KIND_QR=3
-uint8 KIND_HAZARD=4
-uint8 KIND_OBJECT=5
-uint8 kind
-uint32 id                     # unique per finding; reused for updates
-uint32 linked_id              # e.g. QR report -> survivor id; 0 = none
-string label                  # room type, hazard symbol, QR text, object name
-geometry_msgs/Point position  # in map
-float32 confidence            # 0..1
-string evidence               # short human-readable justification
+std_msgs/Header header        # frame_id "arena"
+string task_id                # e.g. M01
+string task_type              # object | hazard | survivor | qr
+string scene_type             # "" if unused or unknown
+string label                  # "" if unused
+bool has_cell
+int32 cell_x
+int32 cell_y
+geometry_msgs/Point position  # cell centre in arena, valid if has_cell
+string message                # QR text, "" if unused
+float32 score                 # evidence score of the current hypothesis
+uint8 STATUS_NONE=0           # nothing found yet
+uint8 STATUS_PENDING=1        # queued or being sent
+uint8 STATUS_ACCEPTED=2
+uint8 STATUS_REJECTED=3       # server rejected the payload
+uint8 STATUS_FAILING=4        # timeouts or network errors, still retrying
+uint8 STATUS_INVALID=5        # failed our own vocabulary check, not sent
+uint8 STATUS_DRY_RUN=6        # logged, not sent
+uint8 status
+string detail                 # rejection reason or error, "" otherwise
 ```
 
-`Hint.msg` (navigation-relevant detection; not a report):
+`Hint.msg` (navigation-relevant detection; not a submission):
 
 ```
-std_msgs/Header header        # frame_id "map"
+std_msgs/Header header        # frame_id "arena"; stamp = time of the camera frame the detection came from
+uint32 hint_id                # stable per physical feature; repeated hints for the same feature reuse it
 uint8 KIND_UNKNOWN=0
 uint8 KIND_CURTAIN=1
 uint8 KIND_STAIRS=2
 uint8 KIND_UNEVEN_TERRAIN=3
 uint8 kind
-geometry_msgs/Point position
+int32 near_cell_x             # stairs, terrain: the cell itself
+int32 near_cell_y             # curtain: the cell on the robot's side
+int32 far_cell_x              # stairs, terrain: same as near
+int32 far_cell_y              # curtain: the adjacent cell beyond it
+geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain: cell centre; curtain: shared boundary midpoint
 float32 confidence            # 0..1
 ```
+
+For a curtain, near and far always differ by exactly 1 in exactly one index. Stairs occupy one cell, so for stairs near and far are that cell. A hint is republished while its feature is in view, but its stamp stays the time of the newest camera frame that saw the feature, so its age means what the curtain rule (section 7.3) needs.
 
 `AttentionRequest.msg` (perception asks mission_nav to move the robot; mission_nav may decline):
 
 ```
-std_msgs/Header header
+std_msgs/Header header        # frame_id "arena"
 uint32 request_id
 uint8 TYPE_UNKNOWN=0
-uint8 TYPE_APPROACH=1         # e.g. QR code too far to decode
-uint8 TYPE_SECOND_VIEW=2      # VLM unsure; view the target from another position
+uint8 TYPE_APPROACH=1         # e.g. QR code seen but too small to decode
+uint8 TYPE_SECOND_VIEW=2      # cell still unresolved; view it again
 uint8 type
 bool cancel                   # true: withdraw request_id
 bool has_target
-geometry_msgs/Point target    # in map, valid if has_target
-string room_type              # optional context
+int32 cell_x                  # target cell, valid if has_target
+int32 cell_y
+bool has_point
+geometry_msgs/Point point     # in arena, valid if has_point; e.g. the QR code's location on the wall
 uint8 priority                # higher = more important
 builtin_interfaces/Time expires
 string reason                 # human-readable, for logs
@@ -289,42 +393,29 @@ uint8 STATE_APPROACHING=2
 uint8 STATE_ON_STAIRS=3
 uint8 STATE_ON_TERRAIN=4
 uint8 STATE_PUSHING_CURTAIN=5
-uint8 STATE_FINISHING=6
-uint8 STATE_PAUSED=7       # stopped: waiting to start, marshal stop (rule 12), or safety stop
-uint8 STATE_MANUAL=8       # under manual teleoperation (rule 3)
+uint8 STATE_FINISHING=6       # heading to or in the final cell
+uint8 STATE_PAUSED=7          # stopped: waiting to start, marshal stop (rule 12), or safety stop
+uint8 STATE_MANUAL=8          # under manual teleoperation (rule 3)
 uint8 state
 ```
 
+`MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. The cell-based `Hint` and `AttentionRequest` include the changes from mission_nav's review of 2026-11-16 (`hint_id`, frame-time stamps, stairs floor point, optional target point); agreed by Luke on 2026-11-17.
+
 ### 7.3 Behavioural agreements
 
-Starting values; tune in the practice arena.
+Starting values; tune in the practice arena. Rows were confirmed by mission_nav on 2026-11-14 or proposed in its review of 2026-11-16; the 2026-11-16 changes (cell coverage, hint identity, final cell, mission state) were agreed by Luke on 2026-11-17.
 
 | Item | Agreement |
 |---|---|
+| Cell coverage | Exploration passes within about 0.25 m of the centre of every cell in the arena, not only the cells needed for the route. All cells are reachable, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs. No turn on the spot at the centre by default: the front (about 70 deg) and side cameras (110 deg each) cover about 290 deg, and perception sends SECOND_VIEW for a cell it cannot resolve. Perception queries each cell from near its centre. Mission_nav finds cells itself from its 2D map and the cell grid (section 6.2); perception sends no cell or room boundaries |
 | Request priority | APPROACH above SECOND_VIEW. Mission_nav may decline either |
 | Request lifetime | Requests expire 30-60 s after issue; perception cancels requests it no longer needs |
-| Detour budget | About 20 s per detour, total about a quarter of the expected run time; no detours on stairs or terrain |
-| Room coverage | A room counts as explored only once the robot has entered it and the cameras have covered it (e.g. a turn on the spot inside). Mission_nav finds rooms itself by splitting its 2D map along the grid of walls. Perception does not need to send room boundaries for this. |
-| Curtain hints | Mission_nav acts only on a hint under about 1 s old and only after its own geometric check |
-| Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
-| Mission state | Published on every state change |
-
-### 7.4 Mission YAML
-
-`src/lite3_bringup/config/mission.yaml`, written once the tasks are released (at least 24 h before the run, assumed). Both sections read it; neither hard-codes task content.
-
-```yaml
-room_types: [kitchen, bedroom, living_room, bathroom, office, clinic]  # fixed list for prompts and parsing
-hazard_symbols: [electrical, fire, toxic, radiation]                  # list given with the task
-tasks:
-  - id: first_aid
-    text: "Find a location where first-aid equipment may be available"  # raw task text
-    kind: room                  # room | survivor | hazard | object
-    target_room_type: null      # if the task names one
-    target_objects: [first_aid_kit, medical_station]
-```
-
-The example values are placeholders. Perception keeps its prompt templates in its own config, keyed by task `id`. TODO(mission_nav): add any fields mission_nav needs.
+| Detour budget | About 20 s per detour, total about a quarter of the expected run time; no detours on stairs or terrain. The run is about 6 minutes |
+| Curtain hints | Mission_nav acts only on a hint under about 1 s old (age from its `header.stamp`, the camera frame time) and only after its own geometric check |
+| Hint identity | Perception gives each physical feature (staircase, curtain, terrain cell) a stable `hint_id`, and repeated hints for that feature reuse it. Mission_nav merges hints by `hint_id` |
+| Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. `position` is the nearest observed point where the stairs meet the floor (approximate), for lining up on the first step. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
+| Mission state | Published on every state change. FINISHING is entered before the robot reaches the final cell, so perception can flush submissions while the run is still live. Depends on mission_nav knowing the final cell (section 10); otherwise FINISHING is entered on arrival |
+| Final cell | Exploration ends at the final cell and does not pass through its opening (p. 8; rule 9). Owner: mission_nav |
 
 ---
 
@@ -333,12 +424,13 @@ The example values are placeholders. Perception keeps its prompt templates in it
 These apply to both sections. Agent workflow rules (logging, commits, verification) are in `AGENTS.md`.
 
 - **Units and axes:** SI units, REP 103. Angles in radians in messages.
-- **Naming:** `snake_case` for packages, nodes, topics, parameters and files. Section topics are namespaced (`/perception/...`, `/mission/...`); the two report topics are top-level for the judges' display.
+- **Naming:** `snake_case` for packages, nodes, topics, parameters and files. Section topics are namespaced (`/perception/...`, `/mission/...`); `/reports` and `/reports/markers` are top-level for the debug display.
 - **Parameters:** every threshold, rate, path and topic name is a ROS parameter loaded from the package's `config/` YAML. No magic numbers in node code.
 - **Time:** use message header stamps for TF lookups and fusion, never the time of processing. Nodes honour `use_sim_time`.
 - **QoS:** sensor subscriptions use the sensor-data profile unless there is a reason not to; contract topics use the QoS in section 7.1.
-- **Failure handling:** every external dependency (VLM server, workstation, a missing camera) has a timeout and a defined fallback. A node never blocks its executor on network I/O.
-- **Logging:** use the node logger; `INFO` for state changes and reports, `DEBUG` for per-frame detail.
+- **Failure handling:** every external dependency (VLM backends, scoring server, workstation, a missing camera) has a timeout and a defined fallback. A node never blocks its executor on network I/O.
+- **Secrets:** API keys come from environment variables, never from committed files, and are never logged.
+- **Logging:** use the node logger; `INFO` for state changes and submissions, `DEBUG` for per-frame detail.
 - **Testing:** `pytest` unit tests for pure logic; behaviour tested against recorded bags and fake publishers (`ros2 topic pub`). Each section must run without the other.
 - **Phases and gates:** each section's work is split into phases, defined in its section spec. A phase is done only when all its gate tests pass: AUTO tests run by the agent in a terminal, HUMAN tests run by the owner (robot, real server, visual checks). The workflow is in `AGENTS.md`.
 
@@ -350,11 +442,11 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 
 | By | Milestone | Done when |
 |---|---|---|
-| 13 Nov | Skeleton | Workspace builds; `lite3_interfaces` builds; each section has a stub node exchanging the section 7 topics |
-| 18 Nov | Sections work alone | Each section passes its own tests on bags or in simulation |
-| 21 Nov | First integration | Full system runs end to end on the real robot in the lab |
+| 17 Nov | Skeleton | Workspace builds; `lite3_interfaces` builds; each section has a stub node exchanging the section 7 topics |
+| 19 Nov | Sections work alone | Each section passes its own tests on bags or in simulation |
+| 21 Nov | First integration | Full system runs end to end on the real robot in the lab, including the `arena` frame and the dual-homed network |
 | 23-26 Nov | Arena tuning | Practice arena: data collection, detector fine-tuning, threshold tuning, timing |
-| 26 Nov | Freeze | Only bug fixes after this (cut-off time TBC by organisers) |
+| 26 Nov | Freeze | Only bug fixes and `competition.yaml` edits after this (cut-off time TBC by organisers) |
 | 27 Nov | Competition | |
 
 ---
@@ -363,14 +455,19 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 
 | Question | Owner |
 |---|---|
+| Do submissions close when the robot reaches the final cell, or at the end of the 6-minute run? Booklet p. 13: "Submissions received after the competition run ends will not be considered"; p. 8: the ground run "is officially completed once your robot reaches the final cell". Proposed mechanism if they close on arrival (not yet in the contract): perception publishes a latched `/perception/ready_to_finish` (`std_msgs/Bool`, true once its final submissions have been answered or have failed), and mission_nav waits for it before entering the final cell, with a timeout of about 5 s so a perception fault cannot block completion | Anton (coordinators); mechanism: both |
+| Can a survivor be submitted from a QR code plus its room alone, without the picture being detected (rule 13)? | Anton (coordinators) |
+| Exact response format: practice-mode true/false fields, and whether a rejection is HTTP 200 with `"status": "rejected"` or a 4xx code | Anton (test now in practice mode) |
+| Group ID chosen and registered | Anton |
 | Who handles the drone launch, and how is it triggered? | TODO(both) |
-| Attempt duration, restart rules and allowed human intervention (TBC by organisers, p. 9) | both |
-| Does a survivor inferred from a QR code (no picture detected) count under rule 13? Ask the coordinators | perception |
+| Who writes and launches the `map -> arena` node (section 6.1)? Mission_nav (agreed 2026-11-17); remove this row once the node exists | mission_nav |
+| Dual-homed network and DDS interface restriction on robot, laptop and workstation | TODO(both) |
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
-| Side camera models, drivers and mounting positions | perception |
+| Side camera mounting positions and left/right port assignment (models and driver settled 2026-11-17) | perception |
 | ROS_DOMAIN_ID | both |
-| How does mission_nav learn where the Drone Launch Area is? Options: (a) perception recognises it and sends a new hint kind; (b) the organisers give its location and it goes in `mission.yaml`; (c) mission_nav detects it itself. | TODO(both) |
+| How does mission_nav find the Drone Launch Area (the final cell)? The booklet never says its location is given before the run, the wall facing the drone target "will not be installed" (p. 8), and the two arenas are mirrored (p. 13). Preferred: mission_nav detects it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell (`[i, j]`) in mission_nav's own config, not in the shared `arena.yaml`, so a change on competition morning needs no shared commit during the freeze | mission_nav |
+| What is the message the robot receives that it "has reached this last cell" (p. 8), after which the repositioning bonus applies, and how is it delivered (marshal, scoring server, other)? | Anton (coordinators) |
 
 ---
 
@@ -380,5 +477,6 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
+| 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
 | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
 | YYYY-MM-DD | Initial contract | Anton; Luke |
