@@ -173,7 +173,7 @@ cd ~ && [ -d hegotthatdawginhim ] || git clone https://github.com/antonkarve/heg
 On the dev machine, copy the exported models to the robot. They are not in git. The remote path is relative to the robot user's home directory.
 
 ```bash
-ROBOT=<user>@<robot address>
+ROBOT=user@192.168.1.79
 cd ~/hegotthatdawginhim/src/perception/lite3_perception
 rsync -av models/yolo11n_coco_416_openvino models/yolo11n_coco_416_int8_openvino \
   "$ROBOT:hegotthatdawginhim/src/perception/lite3_perception/models/"
@@ -537,7 +537,7 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
 9. On the dev machine, copy the bag into the workspace's (gitignored) `bags/` folder:
 
    ```bash
-   ROBOT=<user>@<robot address>
+   ROBOT=user@192.168.1.79
    rsync -av --progress "$ROBOT:bags/walk_cells_provisional_20261117" ~/hegotthatdawginhim/bags/
    ```
 
