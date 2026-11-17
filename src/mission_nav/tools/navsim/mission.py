@@ -25,6 +25,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
 
 import arena as A
 import rooms as R
@@ -69,6 +70,9 @@ class Params:
     cell_cover_frac: float = 0.8        # visual_target 'cells': interior seen
     cell_face_frac: float = 0.8         # ... and wall faces read
     centre_turn_rad: float = 1.6        # turn at a cell centre to cover the rear blind sector
+    known_grid: bool = False            # cell grid from the arena frame (v5.1), not estimated
+    pass_centres: bool = False          # SPEC 7.3 v5.1: a cell counts once its centre is passed
+    cell_reach_m: float = 0.25          # ... within this distance
     tof_enabled: bool = True            # front VL53L7CX (owner plan)
     # Terrain (assumptions): severity -> height variation (m) and the speed
     # the robot crosses it safely at.
@@ -149,6 +153,7 @@ class Mission:
         self.inspect_tried: List[Tuple[float, float]] = []
         self.recoveries = 0
         self.cells_tried: Dict[Tuple[int, int], int] = {}
+        self.passed_cells: set = set()
         self.rng = np.random.default_rng(seed + 2000)
         self.terrain_known: Dict[int, str] = {}
         self.terrain_hinted: set = set()
@@ -278,6 +283,23 @@ class Mission:
                 if self.cells_tried.get(key, 0) >= 2:
                     continue
                 xa, ya = ox + i * c, oy + j * c
+                if self.p.pass_centres:
+                    # Goal is the centre itself; cells already passed and
+                    # centres the robot cannot stand on are skipped.
+                    if key in self.passed_cells:
+                        continue
+                    r0 = max(int(ya / RES), 0)
+                    c0 = max(int(xa / RES), 0)
+                    sub = m[r0:int((ya + c) / RES), c0:int((xa + c) / RES)]
+                    if sub.size == 0 or (sub != -1).mean() < 0.15:
+                        continue
+                    cx, cy = xa + c / 2, ya + c / 2
+                    rc = self.plan.nearest_trav(reach, cx, cy,
+                                                max_m=self.p.cell_reach_m)
+                    if rc is not None:
+                        out.append((rc, d[rc], None, key,
+                                    self.cells_tried.get(key, 0)))
+                    continue
                 r0, r1 = max(int(ya / RES) + 1, 0), min(int((ya + c) / RES), h)
                 c0, c1 = max(int(xa / RES) + 1, 0), min(int((xa + c) / RES), w)
                 if r1 - r0 < 4 or c1 - c0 < 4:
@@ -332,16 +354,33 @@ class Mission:
         return out
 
     def _cell_visit(self, g):
-        """Go to a cell goal; a second visit turns all the way round."""
-        self.cells_tried[g[3]] = g[4] + 1
-        turn = self.p.centre_turn_rad if g[4] == 0 else 2 * np.pi
-        self._goto(g[0], 'inspect', face=g[2], turn=turn)
+        """Go to a cell goal; a second visit turns all the way round.
+
+        A periodic replan that picks the cell already being driven to is
+        not a new attempt (it used to count, dropping far cells after two
+        replans, about 6 s, before the robot arrived).
+        """
+        a = self.action
+        tries = g[4]
+        if not (a is not None and a.get('purpose') == 'inspect' and
+                a.get('cell') == g[3]):
+            tries += 1
+            self.cells_tried[g[3]] = tries
+        # pass_centres: a repeat visit means the centre was not reached, so
+        # a full turn would not help.
+        full = tries > 1 and not self.p.pass_centres
+        turn = 2 * np.pi if full else self.p.centre_turn_rad
+        self._goto(g[0], 'inspect', face=g[2], turn=turn, cell=g[3])
 
     def _segment(self):
         self.labels = R.METHODS[self.p.seg_method](self.mapper.map,
                                                    **self.p.seg_kw)
         if self.p.visual_target == 'cells':
-            self.lattice = R.lattice(self.mapper.map)
+            if self.p.known_grid and self.a.cell_pitch:
+                # v5.1: the arena frame and cell_pitch_m give the grid.
+                self.lattice = (self.a.cell_pitch, *self.a.cell_origin)
+            else:
+                self.lattice = R.lattice(self.mapper.map)
 
     def _room_covered(self, rid: int) -> bool:
         return any(R.room_of(self.labels, x, y) == rid
@@ -804,6 +843,48 @@ class Mission:
         self.y += dy / dist * step
         return step >= dist - 1e-6
 
+    def _advance(self, wps, speed, lookahead_m: float = 0.3) -> None:
+        """Walk along the waypoint list for one step of dt at speed.
+
+        Planner waypoints are one grid cell apart (0.05-0.1 m). Moving at
+        most one waypoint per step capped the robot at cell / dt (0.1 m/s
+        on a 0.05 m grid) whatever speed_mps said, and charged turning time
+        for every 45 degree grid kink. Like a path-following controller, aim
+        at a point up to lookahead_m along the path and use the whole step.
+        Heading changes cost half their turn time (turning while walking).
+        """
+        t_left = self.p.dt
+        while wps and t_left > 1e-6:
+            # Drop waypoints already passed: start from the nearest one.
+            near = int(np.argmin([np.hypot(wx - self.x, wy - self.y)
+                                  for wx, wy in wps]))
+            del wps[:near]
+            k = 0
+            while k + 1 < len(wps) and np.hypot(
+                    wps[k + 1][0] - self.x,
+                    wps[k + 1][1] - self.y) <= lookahead_m:
+                k += 1
+            dx, dy = wps[k][0] - self.x, wps[k][1] - self.y
+            dist = np.hypot(dx, dy)
+            if dist < 1e-6:
+                del wps[:k + 1]
+                continue
+            heading = np.arctan2(dy, dx)
+            diff = np.angle(np.exp(1j * (heading - self.yaw)))
+            turn_time = 0.5 * abs(diff) / self.p.turn_rps
+            if turn_time >= t_left:
+                # Not aligned this step: rotate as far as the step allows.
+                self.yaw += np.sign(diff) * 2 * self.p.turn_rps * t_left
+                break
+            self.yaw = heading
+            t_left -= turn_time
+            step = min(dist, speed * t_left)
+            self.x += dx / dist * step
+            self.y += dy / dist * step
+            t_left -= step / speed
+            if step >= dist - 1e-6:
+                del wps[:k + 1]
+
     def _execute(self):
         a = self.action
         p = self.p
@@ -864,13 +945,8 @@ class Mission:
                 self.action = None
             return
         # goto
-        speed = self._speed_here()
         wps = a['wps']
-        while wps and np.hypot(wps[0][0] - self.x, wps[0][1] - self.y) < 0.05:
-            wps.pop(0)
-        if wps:
-            if self._move_toward(*wps[0], speed):
-                wps.pop(0)
+        self._advance(wps, self._speed_here())
         if not wps:
             purpose = a['purpose']
             self.action = None
@@ -948,6 +1024,12 @@ class Mission:
             self.t += p.dt
             self.log.t.append(self.t)
             self.log.pose.append((self.x, self.y, self.yaw))
+            if self.p.pass_centres and self.lattice is not None:
+                c, ox, oy = self.lattice
+                i, j = int((self.x - ox) // c), int((self.y - oy) // c)
+                if np.hypot(self.x - ox - (i + 0.5) * c,
+                            self.y - oy - (j + 0.5) * c) <= self.p.cell_reach_m:
+                    self.passed_cells.add((i, j))
             self.log.state.append(self.state)
             self.log.known_free.append(int((self.mapper.map == 0).sum()))
             if self.snap_every and self.t >= self._next_snap:
@@ -1032,4 +1114,34 @@ class Mission:
             'seg_miou': seg['miou'],
             'recoveries': self.recoveries,
             'wall_crossings': self._wall_crossings(),
+            # Booklet v5.1 navigation points (p. 16): terrain 5 each,
+            # stairs 20, curtain 15, autonomous stop in the final cell 10.
+            'nav_points_v51': (5 * len(self.terrains_passed) +
+                               20 * s.stairs_crossed +
+                               15 * min(s.curtains_passed, 1) +
+                               10 * s.completed),
+            **self._cells_passed(),
         }
+
+    def _cells_passed(self, reach_m: float = 0.25) -> Dict[str, float]:
+        """SPEC 7.3 cell coverage: share of open cells whose centre the
+        robot passed within reach_m. Cells whose centre is not free floor
+        (stairs, furniture) are not counted."""
+        a = self.a
+        if not a.cell_pitch or len(self.log.pose) < 2:
+            return {}
+        c, (ox, oy), (nx, ny) = a.cell_pitch, a.cell_origin, a.cell_shape
+        ii, jj = np.meshgrid(np.arange(nx), np.arange(ny), indexing='ij')
+        cx = (ox + (ii + 0.5) * c).ravel()
+        cy = (oy + (jj + 0.5) * c).ravel()
+        open_ = a.grid[(cy / RES).astype(int), (cx / RES).astype(int)] == A.FREE
+        cx, cy = cx[open_], cy[open_]
+        pose = np.array(self.log.pose)[:, :2]
+        # Densify the track so 0.5 s steps cannot jump over a centre.
+        seg = np.diff(pose, axis=0)
+        n = np.maximum(np.ceil(np.hypot(*seg.T) / 0.05), 1).astype(int)
+        pts = np.vstack([pose[:-1][k] + seg[k] * np.linspace(0, 1, n[k],
+                         endpoint=False)[:, None] for k in range(len(seg))])
+        d = cKDTree(pts).query(np.c_[cx, cy])[0]
+        return {'cells_open': float(len(cx)),
+                'cells_passed_frac': float((d <= reach_m).mean())}

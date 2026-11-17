@@ -239,6 +239,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `colcon test` for the five mission_nav packages: 55 tests, 0 errors, 0 failures, 0 skipped. Includes G1 bag replay (`test_p1_bag_replay`, 256 s) and G9 pause (`test_p1_pause`, 126 s), G6, G7, the bridge robustness tests and the contract QoS test at `/reports` depth 20.
 - Open: P1 gate still needs G3 (NUC compute) and G4 (odometry choice) on the robot; owner confirmation of the P3/P6 gate wording changed in the previous entry; bag tests should skip rather than fail when the bag is missing (TODO(mission_nav))
 
+## 2026-11-17 | P3 prep | Simulator fixed and re-run for booklet v5.1 cells and a 360 s run
+- By: Claude Code (agent), on Luke's request ("some points don't match the robot's behaviour, e.g. turning taking 100 s; discuss how it was derived, re-run with 1.02 m cells and 360 s")
+- Changed: `tools/navsim/` (`arena.py` settable cell pitch, grid size and terrain count, cell grid recorded; `mission.py` executor follows the path at the set speed, `known_grid`, `pass_centres`, `cells_passed_frac` and `nav_points_v51` metrics, cell-attempt fix; `run.py` `cells51` study); `research/NAVSIM_FINDINGS.md` new top section; `research/results/cells51/`
+- Why: two bugs made the 15 Nov times too slow: the executor moved at most one 0.05-0.1 m waypoint per 0.5 s step (speed capped at 0.1-0.2 m/s whatever `speed_mps` said), and periodic replans counted as cell attempts, dropping far cells. The "100 s of turning" was the total of 8 turns at an assumed 0.5 rad/s, not one turn. Real rates from `/leg_odom2` in the `lab_walk` bag: walking 90th percentile 0.32 m/s (max 1.08), turning in place median 0.49 rad/s (90th percentile 0.93).
+- Results (30 arenas per row, 600 runs, 0 wall crossings): SPEC 7.3 cell coverage (pass within 0.25 m of every cell centre) takes 300-370 s on a small arena of about 32 open cells and 650-890 s on a large one of about 90; on the large arena, pursuing it within 360 s drops completion to 17-50 % against 67-97 % for lidar frontiers. Walking speed is the strongest lever; the centre turn no longer matters.
+- Tests: `ament_flake8` on the three changed files: clean; 600 simulated missions in about 7 minutes
+- Open: SPEC 7.3 cell-coverage wording and the P3 HUMAN gate depend on the real arena size (TBC); measure the walking speed Nav2 can hold in 1 m cells; simulator still assumes two-cell stairs and a perception-recognised Drone Launch Area (SPEC now: one-cell stairs, mission_nav detects the opening)
+
 ## 2026-11-17 | P3 prep | Owner assumption: arena of under 20 cells
 - By: Luke (stated in session; recorded by Claude Code)
 - Changed: spec 2.6 (arena-size assumption and its consequence for coverage)

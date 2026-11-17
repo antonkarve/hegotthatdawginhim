@@ -84,6 +84,43 @@ CELLS_EXPERIMENTS: Dict[str, Dict] = {
     'detect_0.3': dict(_world=dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
                                    DETECT_P=0.3)),
 }
+# Booklet v5.1 (2026-11-17): 1.02 m cells, 4 terrain cells, about 360 s
+# per run, front colour camera 69.6 deg (SPEC 3). Two arena sizes because
+# the final dimensions are TBC (booklet K3). Turn rate 0.5 rad/s is the old
+# assumption; 0.9 rad/s is the 90th percentile of in-place turning in the
+# lab_walk bag (operator-driven, so not the robot's limit).
+FRONT_V51 = [(0.0, np.radians(69.6), 4.0, False)] + W.CAMERAS[1:]
+CELLS51_BASE = {**CELLS_BASE, 'time_limit_s': 360.0, 'detour_budget_s': 90.0,
+                'known_grid': True,
+                '_world': dict(COVER_RANGE_M=2.0, PRINT_RANGE_M=2.0,
+                               CAMERAS=FRONT_V51)}
+ARENA51 = {
+    'large': dict(pitch=(1.02, 1.02), nx=(10, 15), ny=(7, 11), n_terrain=4),
+    'small': dict(pitch=(1.02, 1.02), nx=(6, 9), ny=(5, 7), n_terrain=4),
+}
+CELLS51_VARIANTS = {
+    'frontiers_only': dict(visual_coverage=False),
+    'coverage': dict(),
+    'coverage_no_turn': dict(centre_turn_rad=0.0),
+    'coverage_fast_turn': dict(turn_rps=0.9),
+    'all_cells': dict(pass_centres=True),
+    'all_cells_fast_no_turn': dict(pass_centres=True, turn_rps=0.9,
+                                   centre_turn_rad=0.0),
+    'all_cells_unlimited': dict(pass_centres=True, turn_rps=0.9,
+                                centre_turn_rad=0.0, time_limit_s=1500.0),
+    # Walking speed sensitivity: 0.3 m/s is an assumption; the lab_walk bag
+    # shows a 90th percentile of 0.32 m/s and a maximum of 1.08 m/s.
+    'frontiers_only_0.5mps': dict(visual_coverage=False, speed_mps=0.5,
+                                  turn_rps=0.9),
+    'all_cells_0.5mps': dict(pass_centres=True, speed_mps=0.5, turn_rps=0.9,
+                             centre_turn_rad=0.0),
+    'all_cells_0.5mps_unlimited': dict(pass_centres=True, speed_mps=0.5,
+                                       turn_rps=0.9, centre_turn_rad=0.0,
+                                       time_limit_s=1500.0),
+}
+CELLS51_EXPERIMENTS: Dict[str, Dict] = {
+    f'{size}_{name}': {**CELLS51_BASE, **v, '_arena': ARENA51[size]}
+    for size in ARENA51 for name, v in CELLS51_VARIANTS.items()}
 SEG_KW = {
     'grid': {},
     'cells': {'pockets': dict(min_enclosed=0.75)},
@@ -113,6 +150,8 @@ def experiments(layout: str) -> Dict[str, Dict]:
         return {k: {**SMALL_BASE, **v} for k, v in SMALL_EXPERIMENTS.items()}
     if layout == 'cells':
         return {k: {**CELLS_BASE, **v} for k, v in CELLS_EXPERIMENTS.items()}
+    if layout == 'cells51':
+        return CELLS51_EXPERIMENTS
     return EXPERIMENTS
 
 
@@ -121,6 +160,8 @@ def one(job: Tuple[str, int, str]) -> Dict:
     # Pool workers are reused: restore module constants every job.
     for attr, val in DEFAULTS.items():
         setattr(W, attr, val)
+    A.CELLS.clear()
+    A.CELLS.update(A.CELLS_DEFAULT)
     if name in STRESS:
         attr, val = STRESS[name]
         setattr(W, attr, val)
@@ -130,8 +171,9 @@ def one(job: Tuple[str, int, str]) -> Dict:
         cfg = dict(experiments(layout)[name])
         for attr, val in cfg.pop('_world', {}).items():
             setattr(W, attr, val)
+        A.CELLS.update(cfg.pop('_arena', {}))
         params = M.Params(**cfg)
-    a = A.generate(seed, layout)
+    a = A.generate(seed, 'cells' if layout == 'cells51' else layout)
     t0 = time.time()
     m = M.Mission(a, params, seed=seed, snapshot_every_s=60.0).run()
     row = m.metrics()
@@ -153,12 +195,21 @@ def one(job: Tuple[str, int, str]) -> Dict:
     return row
 
 
+KEYS51 = ['completed', 'time_s', 'cells_passed_frac', 'cells_open',
+          'rooms_seen_frac', 'nav_points_v51', 'terrain', 'stairs',
+          'curtains', 'survivors', 'path_m', 'recoveries']
+
+
 def summarise(rows: List[Dict], out: str, layout: str = 'grid') -> str:
-    keys = ['completed', 'time_s', 'points', 'explored_frac', 'rooms_covered',
-            'rooms_viewed', 'rooms_seen', 'recoveries', 'stumbles', 'trips',
-            'stairs_aborts',
-            'survivors', 'qr', 'rooms_typed', 'stairs', 'curtains', 'terrain',
-            'detours_accepted', 'detour_time_s', 'path_m']
+    for r in rows:
+        r.setdefault('rooms_seen_frac',
+                     r['rooms_seen'] / max(r['rooms_total'], 1))
+    keys = KEYS51 if layout == 'cells51' else [
+        'completed', 'time_s', 'points', 'explored_frac', 'rooms_covered',
+        'rooms_viewed', 'rooms_seen', 'recoveries', 'stumbles', 'trips',
+        'stairs_aborts',
+        'survivors', 'qr', 'rooms_typed', 'stairs', 'curtains', 'terrain',
+        'detours_accepted', 'detour_time_s', 'path_m']
     names = list(experiments(layout)) + list(STRESS)
     lines = ['| experiment | n | ' + ' | '.join(keys) + ' |',
              '|' + '---|' * (len(keys) + 2)]
@@ -190,14 +241,14 @@ def main() -> None:
     ap.add_argument('--seeds', type=int, default=20)
     ap.add_argument('--first-seed', type=int, default=100)
     ap.add_argument('--jobs', type=int, default=8)
-    ap.add_argument('--layout', choices=['grid', 'small', 'cells'],
+    ap.add_argument('--layout', choices=['grid', 'small', 'cells', 'cells51'],
                     default='grid')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     seeds = range(args.first_seed, args.first_seed + args.seeds)
     jobs = [(n, s, args.layout)
             for n in list(experiments(args.layout)) +
-            (list(STRESS) if args.layout != 'cells' else [])
+            (list(STRESS) if not args.layout.startswith('cells') else [])
             for s in seeds]
     t0 = time.time()
     with Pool(args.jobs) as pool:

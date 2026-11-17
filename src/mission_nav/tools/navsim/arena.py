@@ -62,6 +62,10 @@ class Arena:
     # (x0, y0, x1, y1), severity: mild | moderate | severe (height variation)
     terrains: List[Tuple[Tuple[float, float, float, float], str]] = field(
         default_factory=list)
+    # 'cells' layout only: pitch (m), corner of cell (0, 0) (m), (nx, ny)
+    cell_pitch: float = 0.0
+    cell_origin: Tuple[float, float] = (0.0, 0.0)
+    cell_shape: Tuple[int, int] = (0, 0)
 
     def cell(self, x: float, y: float) -> Tuple[int, int]:
         """Map metres to (row, col)."""
@@ -463,13 +467,17 @@ def _generate(seed: int, layout: str = 'grid') -> Arena:
 
 
 CELL_WALL = 1                # 5 cm boards in the grid layout
+# 'cells' layout shape (assumptions unless noted); run.py may override per
+# experiment. Ranges are (low, high) for rng.uniform / rng.integers.
+CELLS = dict(pitch=(0.75, 0.95), nx=(10, 15), ny=(7, 11), n_terrain=2)
+CELLS_DEFAULT = dict(CELLS)
 
 
 def _generate_cells(seed: int) -> Arena:
     """Grid course of cells under 1 m (see generate)."""
     rng = np.random.default_rng(seed)
-    c = float(rng.uniform(0.75, 0.95))      # cell pitch, m (assumption)
-    nx, ny = int(rng.integers(10, 15)), int(rng.integers(7, 11))
+    c = float(rng.uniform(*CELLS['pitch']))  # cell pitch, m
+    nx, ny = int(rng.integers(*CELLS['nx'])), int(rng.integers(*CELLS['ny']))
     o = 0.05
     W, H = nx * c + 2 * o, ny * c + 2 * o
     g = np.zeros((_m(H), _m(W)), np.uint8)
@@ -648,7 +656,7 @@ def _generate_cells(seed: int) -> Arena:
     tcand = [k for k in free_cells if len(open_sides(*k)) >= 2 and k not in used]
     rng.shuffle(tcand)
     terrains = []
-    for tc in tcand[:2]:
+    for tc in tcand[:CELLS['n_terrain']]:
         used.add(tc)
         rect = (x0(tc[0]), y0(tc[1]), x0(tc[0] + 1), y0(tc[1] + 1))
         sev = str(rng.choice(['mild', 'moderate', 'severe']))
@@ -720,6 +728,8 @@ def _generate_cells(seed: int) -> Arena:
                     break
     for n, ob in enumerate(objects):
         ob.oid = n + 1
-    return Arena(g, rooms, room_types, zone, objects, start, stairs, entry,
-                 curtain_mask, terrain, W, H, seed,
-                 [f'cell {c:.2f} m, {nx} x {ny} cells'], terrains)
+    a = Arena(g, rooms, room_types, zone, objects, start, stairs, entry,
+              curtain_mask, terrain, W, H, seed,
+              [f'cell {c:.2f} m, {nx} x {ny} cells'], terrains)
+    a.cell_pitch, a.cell_origin, a.cell_shape = c, (o, o), (nx, ny)
+    return a

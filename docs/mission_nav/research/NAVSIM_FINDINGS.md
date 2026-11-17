@@ -1,4 +1,50 @@
-# Navigation simulation findings (2026-11-15)
+# Navigation simulation findings (2026-11-15, updated 2026-11-17)
+
+## 2026-11-17: booklet v5.1 re-run (`--layout cells51`) and executor fixes
+
+**Read this first: time figures from 15 Nov are too slow.** Two simulator bugs, found while checking the results against the robot, were fixed today:
+
+1. **Speed cap.** The executor advanced at most one planner waypoint per 0.5 s step. Waypoints are one planner cell apart, so the robot moved at most 0.1 m/s on the 0.05 m grid of the cell layouts (0.2 m/s on the 0.1 m grid of the first study) whatever `speed_mps` said, and paid turning time at every 45 degree grid kink. Every 15 Nov run time, including "about 600 s per run" and "visit every cell 1220 s", is inflated by roughly 2-3x. The executor now follows the path at the set speed with a 0.3 m lookahead, turns gradually at `turn_rps`, and drops waypoints already passed (0 wall crossings in 600 runs).
+2. **Cell attempts.** A periodic replan (every 3 s) that re-chose the cell already being driven to counted as a new attempt, so far cells were dropped after about 6 s. Attempts now count only for a new target.
+
+Relative findings from 15 Nov (side cameras matter most, ToF is a safety sensor, the curtain is worth its points) are not affected by bug 1 in direction, but their time costs are. Re-run before quoting any 15 Nov time.
+
+**How motion is modelled (unchanged):** no physics. The robot follows the planner path at `speed_mps` (0.3 m/s; 0.5 m/s in sensitivity runs), turns at `turn_rps` (0.5 rad/s old assumption; 0.9 rad/s here), half the turn time is charged when the heading changes while walking, stairs are a 25 s portal, the curtain push is 0.15 m/s. Real data for comparison, from `/leg_odom2` in the `lab_walk` bag (operator-driven, so not the robot's limits): walking speed 90th percentile 0.32 m/s, maximum 1.08 m/s; turning in place median 0.49 rad/s, 90th percentile 0.93 rad/s, maximum 2.7 rad/s. The "about 100 s for turning" in the first study was the total of one full turn (12.6 s at 0.5 rad/s) in each of about 8 rooms plus travel to a clear spot, not one turn.
+
+**v5.1 model changes:** 1.02 m cells (booklet p. 13); 4 terrain cells (p. 16); front colour camera 69.6 deg (SPEC 3); the cell grid comes from the `arena` frame (`known_grid`) instead of being estimated from walls; a `pass_centres` mode implements SPEC 7.3 (a cell counts once the robot passes within 0.25 m of its centre); new metric `cells_passed_frac` checks that rule on the true grid; `nav_points_v51` scores terrain 5 each, stairs 20, curtain 15, stop in the final cell 10. Time limit 360 s (p. 4), detour budget 90 s. Arena size is TBC (booklet K3), so two sizes: **small** 6-8 x 5-6 cells (about 32 open cells) and **large** 10-14 x 7-10 cells (about 90 open cells). Still assumed: stairs span two cells (SPEC 1 says one), the Drone Launch Area is recognised within 4 m (SPEC now has mission_nav detect the final cell's opening), perception ranges and rates as before.
+
+30 arenas per row, paired. "Done" = reached the final cell within the limit. Full table: `results/cells51/summary.md`.
+
+| Arena | Configuration | Done | Time (s) | Cell centres passed | Rooms seen | Nav points (of 65) |
+|---|---|---|---|---|---|---|
+| small | lidar frontiers only | 97 % | 214 | 40 % | 80 % | 59 |
+| small | frontiers + camera-coverage goals | 100 % | 254 | 45 % | 87 % | 62 |
+| small | every cell centre (SPEC 7.3), 0.5 rad/s, centre turn | 87 % | 321 | 70 % | 82 % | 58 |
+| small | every cell centre, 0.9 rad/s, no turn | 100 % | 304 | 80 % | 90 % | 63 |
+| small | every cell centre, no time limit | 100 % | 370 | 100 % | 98 % | 64 |
+| small | every cell centre, 0.5 m/s | 100 % | 285 | 94 % | 93 % | 64 |
+| small | every cell centre, 0.5 m/s, no time limit | 100 % | 303 | 100 % | 97 % | 64 |
+| large | lidar frontiers only | 67 % | 327 | 24 % | 63 % | 50 |
+| large | frontiers + camera-coverage goals, 0.9 rad/s | 73 % | 328 | 27 % | 58 % | 48 |
+| large | every cell centre, 0.9 rad/s, no turn | 17 % | 354 | 43 % | 48 % | 23 |
+| large | every cell centre, no time limit | 100 % | 885 | 99 % | 98 % | 65 |
+| large | lidar frontiers only, 0.5 m/s | 97 % | 290 | 35 % | 75 % | 60 |
+| large | every cell centre, 0.5 m/s | 50 % | 339 | 51 % | 57 % | 40 |
+| large | every cell centre, 0.5 m/s, no time limit | 100 % | 651 | 100 % | 97 % | 65 |
+
+Findings:
+
+1. **SPEC 7.3 cell coverage fits in 360 s only on a small arena.** About 32 open cells: every centre in 300-370 s at 0.3 m/s, 285-303 s at 0.5 m/s. About 90 open cells: 650-890 s, two to three times the run.
+2. **On a large arena, chasing every cell costs the run.** Within 360 s it reaches the final cell in 17-50 % of runs against 67-97 % for lidar frontiers, and scores fewer navigation points (23-40 against 50-60), because stairs, curtain and terrain are reached late or not at all. The booklet's completion (time bonus, 10 for stopping in the final cell) and the drone launch also have to fit in the same 6 minutes.
+3. **Walking speed is the strongest lever.** 0.3 to 0.5 m/s cuts small-arena full coverage from 370 to 303 s and lifts large-arena completion with frontiers from 67 to 97 %. Recoveries rise at 0.5 m/s (0.4-0.9 per run), so the speed Nav2 can hold safely in 1 m cells must be measured.
+4. **The turn on the spot is no longer a factor**: with camera-coverage goals the centre turn almost never triggers (identical rows with and without it). Turn rate still matters through heading changes on the 1 m grid (0.5 to 0.9 rad/s: 254 to 235 s small, 47 to 73 % completion large).
+5. **Lidar exploration alone passes only 24-42 % of cell centres** but sees 63-83 % of rooms: cameras cover cells from neighbouring cells, so "pass within 0.25 m" is a much stricter rule than "the cameras saw it".
+
+Implication for SPEC 7.3 (agreed 2026-11-17): if the real arena has more than about 40 open cells, "every cell centre" cannot be met with time left to finish. Options to take to perception: make it a time-boxed goal (cover cells in order, stop at a budget and finish), or count a cell as covered once the cameras have seen it from close (the 15 Nov proposal). Decide once the practice-arena size is known; re-run with `python3 run.py --out <dir> --layout cells51 --seeds 30 --jobs 14` (about 7 minutes on 14 cores).
+
+---
+
+## 2026-11-15 studies (time figures affected by the speed cap above)
 
 **Sensors (owner plan, same day): two global-shutter side cameras and a front ToF.** Modelled: front RGB 90 deg / 4 m (rolling shutter assumed: detection halves above 0.3 rad/s yaw rate), side cameras 110 deg / 3 m (global shutter), VL53L7CX ToF pitched down (floor footprint 0.15-1.2 m, 60 deg; mount assumed). Terrain severity mild/moderate/severe (3/7/12 cm, safe 0.25/0.15/0.08 m/s, assumed) and 2-4 low debris items (4-9 cm) per course. 30 grid courses, paired against the full set:
 
