@@ -5,8 +5,8 @@ from setuptools import find_packages, setup
 
 package_name = 'lite3_perception'
 
-# Exported model directories present at build time (models/ is gitignored;
-# see tools/models.yaml). Rebuild after adding a model.
+# Exported model directories present at build time (committed; listed in
+# tools/models.yaml). Rebuild after adding a model.
 model_dirs = [
     (os.path.join('share', package_name, d), glob(os.path.join(d, '*')))
     for d in sorted(glob('models/*')) if os.path.isdir(d)

@@ -353,3 +353,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - the variant A `sed` sets only the two side cameras to compressed;
   - the variant check prints B when no compressed topics exist.
 - Open: none
+
+## 2026-11-17 | P1 | Exported models committed to git
+- By: Anton (decision, shared commit `07b97f1`); Claude Code (agent)
+- Changed:
+  - `src/perception/lite3_perception/models/yolo11n_coco_416_openvino/` and `yolo11n_coco_416_int8_openvino/` committed. The `.xml` and `.bin` match `tools/models.yaml`, checked before committing.
+  - `SPEC_PERCEPTION.md` section 3: layout line and weights rule.
+  - `tools/models.yaml` header.
+  - `PLAN_P1_PERCEPTION.md`:
+    - robot setup: `rsync` replaced by `git pull`, keeping the checksum check;
+    - bag recording steps 9-10: G3 runs on the robot;
+    - Q2 marked revised;
+    - file list.
+  - Messages and comments that said the models are not in git: `test_model_fixture.py`, `core/openvino_model.py`, `setup.py`.
+- Why:
+  - The dev machine (WSL) cannot reach the robot's network, so the planned `rsync` of models to the robot (Q2) cannot work. Git is the one path both machines share.
+  - Anton committed the shared rule change: `.gitignore` allows `models/*_openvino/`, and `AGENTS.md` 8.1 allows exported perception models listed in `tools/models.yaml`. Source `.pt` weights and training outputs stay out of git.
+  - Cost: about 14 MB in the history now, and about 11 MB per later FP32 export. Only deployed models are committed.
+  - For the same reason the bag cannot reach the dev machine, and bags are never committed, so G3 runs on the robot. The replay uses `ROS_DOMAIN_ID` 86 and localhost only.
+- Tests: see the commit; perception `colcon test` re-run after the rebase onto `07b97f1`.
+- Open: Anton to tell Luke about the `AGENTS.md` change.

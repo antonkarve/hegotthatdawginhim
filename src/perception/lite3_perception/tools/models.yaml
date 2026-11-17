@@ -1,8 +1,10 @@
-# Exported detector models (SPEC_PERCEPTION.md section 7). The files live in
-# the gitignored models/ directory; regenerate them with the command shown
-# (tools/requirements-export.txt) and copy them to the robot with
-#   rsync -a models/<name>/ <robot>:<workspace>/src/perception/lite3_perception/models/<name>/
-# then check: sha256sum models/<name>/*
+# Exported detector models (SPEC_PERCEPTION.md sections 3 and 7). Each
+# models/<name>/ directory listed here is committed to git (AGENTS.md 8.1),
+# so the robot gets it with `git pull`; check it against the sums below
+# (the robot-setup step in the phase plan has a script). Source weights
+# (.pt) are not committed: regenerate them, and re-export, with the command
+# shown (tools/requirements-export.txt). Commit only models that are
+# deployed; each FP32 export adds about 11 MB to the history for good.
 #
 # The .xml and .bin are reproducible (identical sums on re-export);
 # metadata.yaml holds the export date, so its sum changes on every export.

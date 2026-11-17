@@ -129,6 +129,7 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
 - `src/perception/lite3_perception/lite3_perception/nodes/detector_node.py`
 - `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py}` (new)
 - `src/perception/lite3_perception/test/{test_side_cameras_launch, test_images, test_detection, test_rate_stats, test_detector_node, test_bag_rates, test_model_fixture}.py` (new)
+- `src/perception/lite3_perception/models/{yolo11n_coco_416_openvino,yolo11n_coco_416_int8_openvino}/` (committed exports)
 - `src/perception/lite3_perception/test/fixtures/`: two or three JPEGs from `bags/depth_rgb_snapshots/` with printed survivors and background people
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`
 
@@ -170,16 +171,7 @@ On the robot, in the container user's home directory, clone the repository if it
 cd ~ && [ -d hegotthatdawginhim ] || git clone https://github.com/antonkarve/hegotthatdawginhim.git
 ```
 
-**Run this on the dev machine (WSL, `/home/anton`), not on the robot.** The models exist only on the dev machine (they are not in git), and this pushes them to the robot. Run on the robot, it fails with `link_stat ... No such file or directory`. The robot's clone must already exist (previous step). The remote path is relative to the robot user's home directory.
-
-```bash
-ROBOT=user@192.168.1.79
-cd ~/hegotthatdawginhim/src/perception/lite3_perception
-rsync -av models/yolo11n_coco_416_openvino models/yolo11n_coco_416_int8_openvino \
-  "$ROBOT:hegotthatdawginhim/src/perception/lite3_perception/models/"
-```
-
-On the robot:
+On the robot. The exported models are committed (`src/perception/lite3_perception/models/*_openvino/`), so `git pull` brings them; nothing is copied from the dev machine.
 
 ```bash
 cd ~/hegotthatdawginhim
@@ -208,7 +200,7 @@ for name, entry in models.items():
 EOF
 ```
 
-Build (after the models are in place, so the build installs them):
+Build (this installs the models with the package):
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -447,7 +439,7 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 ## Decisions (Anton, 2026-11-17)
 
 - Q1: build on the OpenVINO runtime directly. Ultralytics is used only in the dev-machine export venv (export and the G7 parity check).
-- Q2: weights handled as proposed: gitignored `models/`, `tools/models.yaml` with the export command and sha256 sums, `rsync` to the robot.
+- Q2: weights handled as proposed: gitignored `models/`, `tools/models.yaml` with the export command and sha256 sums, `rsync` to the robot. **Revised 2026-11-17:** the dev machine cannot reach the robot's network, so exported models are committed to git (shared commit `07b97f1` allows `models/*_openvino/`); the robot gets them with `git pull`. Source `.pt` weights stay ignored.
 - Q3: the detector exits with FATAL when the model is missing or cannot be loaded.
 - Q4: a walking bag can be recorded today with the cameras not yet in their confirmed positions. It is enough for G3, which measures rates, not positions. It is named `walk_cells_provisional_20261117`. It does not replace the `walk_cells` bag P2 and P6 need, which is recorded after the mounts are fixed and calibrated.
 - Q5: all installs approved: the export venv, `pip install --user` of OpenVINO on the dev machine and the robot, and `rosdep install` for `v4l2_camera`.
@@ -534,36 +526,32 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
    ros2 bag info ~/bags/walk_cells_provisional_20261117
    ```
 
-9. **On the dev machine (WSL), not on the robot**, pull the bag into the workspace's (gitignored) `bags/` folder:
+9. **Run G3 on the robot**, where the bag already is. The dev machine cannot reach the robot's network, and bags are never committed. First stop the side cameras (terminal 1) and anything else that publishes camera or perception topics. The replay runs on its own ROS domain, localhost only, so it does not mix with the robot's live topics on domain 9. If you need the bag on another machine (for H3 review or P3 fixtures), copy it to a USB drive.
 
-   ```bash
-   ROBOT=user@192.168.1.79
-   rsync -av --progress "$ROBOT:bags/walk_cells_provisional_20261117" ~/hegotthatdawginhim/bags/
-   ```
-
-10. On the dev machine, run G3. For **variant A**, first make a cameras file that reads the side cameras' compressed topics:
+10. On the robot, run G3. For **variant A**, first make a cameras file that reads the side cameras' compressed topics:
 
     ```bash
     cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-    mkdir -p bags/config
-    sed 's/transport: raw/transport: compressed/' install/lite3_perception/share/lite3_perception/config/cameras.yaml > bags/config/cameras_walk_cells_provisional.yaml
-    grep -n transport bags/config/cameras_walk_cells_provisional.yaml
+    mkdir -p ~/p1_logs
+    sed 's/transport: raw/transport: compressed/' install/lite3_perception/share/lite3_perception/config/cameras.yaml > ~/p1_logs/cameras_walk_cells_provisional.yaml
+    grep -n transport ~/p1_logs/cameras_walk_cells_provisional.yaml
     ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
-      LITE3_BAG_WALK_CELLS=bags/walk_cells_provisional_20261117 \
-      LITE3_BAG_CAMERAS_YAML=$PWD/bags/config/cameras_walk_cells_provisional.yaml \
-      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py
+      LITE3_BAG_WALK_CELLS=$HOME/bags/walk_cells_provisional_20261117 \
+      LITE3_BAG_CAMERAS_YAML=$HOME/p1_logs/cameras_walk_cells_provisional.yaml \
+      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py 2>&1 | tee ~/p1_logs/g3_bag_rates.txt
     ```
 
     For **variant B**:
 
     ```bash
     cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+    mkdir -p ~/p1_logs
     ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
-      LITE3_BAG_WALK_CELLS=bags/walk_cells_provisional_20261117 \
-      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py
+      LITE3_BAG_WALK_CELLS=$HOME/bags/walk_cells_provisional_20261117 \
+      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py 2>&1 | tee ~/p1_logs/g3_bag_rates.txt
     ```
 
-    The test prints one line per camera with the achieved rate and the percentage of its target; every camera needs at least 90%.
+    The test prints one line per camera with the achieved rate and the percentage of its target; every camera needs at least 90%. Report back `~/p1_logs/g3_bag_rates.txt`. Run on the robot, G3 also shows whether the NUC keeps up without SLAM and Nav2; H2 measures it with them.
 
 ## Risks and open questions
 

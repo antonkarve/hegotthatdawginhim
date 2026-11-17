@@ -1,9 +1,9 @@
 """
 P1 G2: the exported OpenVINO model loads and runs on fixture images.
 
-The model is not in git. Set LITE3_MODEL_DIR, or export it to
-models/yolo11n_coco_416_openvino (tools/models.yaml). Without it these tests
-skip, and a skipped test does not pass the gate.
+The model is committed at models/yolo11n_coco_416_openvino (tools/models.yaml);
+LITE3_MODEL_DIR overrides it. Without it these tests skip, and a skipped test
+does not pass the gate.
 """
 
 import os
@@ -24,8 +24,8 @@ MODEL_DIR = os.environ.get(
 
 needs_model = pytest.mark.skipif(
     not os.path.isdir(MODEL_DIR),
-    reason=f'model not found at {MODEL_DIR}: export it with '
-           'tools/export_detector.py or set LITE3_MODEL_DIR '
+    reason=f'model not found at {MODEL_DIR}: pull it from git or '
+           'set LITE3_MODEL_DIR '
            '(a skip does not pass the P1 gate)')
 
 

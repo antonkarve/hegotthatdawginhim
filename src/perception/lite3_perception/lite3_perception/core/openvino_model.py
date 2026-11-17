@@ -36,8 +36,8 @@ def resolve_model_dir(model_path: str, models_root: str) -> str:
             else os.path.join(models_root, model_path))
     if not os.path.isdir(path):
         raise ModelLoadError(
-            f'model directory {path} not found (export it with '
-            'tools/export_detector.py and rebuild; see tools/models.yaml)')
+            f'model directory {path} not found (pull it from git and '
+            'rebuild; see tools/models.yaml)')
     return path
 
 

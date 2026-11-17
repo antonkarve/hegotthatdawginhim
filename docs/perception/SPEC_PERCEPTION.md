@@ -99,7 +99,7 @@ src/perception/
       perception.launch.py          all perception nodes
       side_cameras.launch.py        both side-camera drivers
       perception_bag.launch.py      same, with use_sim_time for bag replay
-    models/                         weights; gitignored
+    models/                         exported OpenVINO models (*_openvino/, committed); .pt gitignored
     tools/                          export, measurement, dataset and training scripts
                                     (export_detector.py, check_parity.py, models.yaml,
                                     topic_rate.py, proc_monitor.py)
@@ -119,7 +119,7 @@ Rules:
 - **Logic goes in `core/`, not in nodes.** `core/` imports nothing from `rclpy` or ROS message packages, so it is testable with plain `pytest`. Nodes convert messages to plain Python types, call `core/`, and convert back.
 - **Every number is a parameter** in `config/`. Defaults below are starting values to tune.
 - **Competition data is configuration.** Vocabularies, task targets, server addresses and the group ID live only in `competition.yaml`; code never hard-codes a scene, label or task ID.
-- **Weights are not committed.** `models/` is gitignored; the model path is a parameter. Exported model directories are regenerated with `tools/export_detector.py`; `tools/models.yaml` (committed) records each one's export command and sha256 sums. They reach the robot by `rsync` into the same path, followed by a checksum check, and `colcon build` installs every directory in `models/` with the package. Weights that cannot be regenerated (P8) also get a team-drive copy.
+- **Only exported models are committed.** Exported OpenVINO model directories (`models/*_openvino/`) are committed, so the robot gets them with `git pull`; the dev machine cannot reach the robot's network (decided 2026-11-17; shared rule in `AGENTS.md` 8.1). Each is listed in `tools/models.yaml` with its export command and sha256 sums, and checked against them after a pull. Source weights (`.pt`) and training outputs stay gitignored. Commit only models that are deployed, not every experiment: each FP32 export adds about 11 MB to the history for good. `colcon build` installs every directory in `models/` with the package; the model path is a parameter.
 - **Secrets are not committed.** The cloud API key is read from the environment variable named in `competition.yaml` and never logged.
 
 ---
