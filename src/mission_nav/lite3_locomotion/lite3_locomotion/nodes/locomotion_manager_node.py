@@ -205,10 +205,11 @@ class LocomotionManagerNode(Node):
                 if p['send_moving_mode']:
                     self._send_code(p['moving_mode_code'])
                 response.success = self._send_code(code)
-        level = self.get_logger().info if response.success \
-            else self.get_logger().warn
-        level(f'set_gait {request.gait}: '
-              f'{"sent" if response.success else response.error}')
+        if response.success:
+            self.get_logger().info(f'set_gait {request.gait}: sent')
+        else:
+            self.get_logger().warn(
+                f'set_gait {request.gait}: {response.error}')
         return response
 
 
