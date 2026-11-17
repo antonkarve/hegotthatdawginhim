@@ -47,14 +47,21 @@ def generate_launch_description() -> LaunchDescription:
             description='Let locomotion_manager command the real robot '
                         '(owner only, HUMAN tests; P2-D1)'),
         DeclareLaunchArgument(
+            'locomotion_overrides',
+            default_value=_config('lite3_locomotion', 'locomotion.yaml'),
+            description='Extra parameter file for locomotion_manager, '
+                        'applied after locomotion.yaml (HUMAN-test settings '
+                        'such as send_moving_mode); cannot enable robot output'),
+        DeclareLaunchArgument(
             'slam', default_value='true',
             description='Start the height slice and slam_toolbox'),
     ]
     robot_output = {'robot_output_enabled': ParameterValue(
         LaunchConfiguration('robot_output'), value_type=bool)}
     for package, executable, config in NODES:
-        extra = [robot_output] if executable == 'locomotion_manager_node' \
-            else []
+        # robot_output comes last so an override file cannot enable output.
+        extra = [LaunchConfiguration('locomotion_overrides'), robot_output] \
+            if executable == 'locomotion_manager_node' else []
         actions.append(Node(
             package=package,
             executable=executable,

@@ -159,6 +159,10 @@ def main() -> int:
     """Run the G3 procedure."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[1])
     ap.add_argument('--out', default=None, help='output folder')
+    ap.add_argument('--lidar-height-m', type=float, default=None,
+                    help='tape-measured lidar centre height above the floor')
+    ap.add_argument('--walked', choices=['yes', 'no'], default=None,
+                    help='robot walked with the vendor remote during snapshots')
     ap.add_argument('--no-perception', action='store_true')
     ap.add_argument('--floor-bag', action='store_true',
                     help='record a 30 s open-floor bag first')
@@ -181,6 +185,13 @@ def main() -> int:
         lines.append(text)
 
     note(f'G3 run {stamp} on {os.uname().nodename}; output in {out}')
+    commit_file = os.path.join(os.getcwd(), 'SESSION_COMMIT')
+    if os.path.isfile(commit_file):
+        with open(commit_file) as f:
+            note(f'Code commit: {f.read().strip()}')
+    note('Lidar height (tape): ' + (f'{args.lidar_height_m:.3f} m'
+         if args.lidar_height_m is not None else 'not given'))
+    note(f'Walked with the remote during snapshots: {args.walked or "not given"}')
     note(f'ROS_DOMAIN_ID={os.environ.get("ROS_DOMAIN_ID", "(unset)")}, '
          f'cores={os.cpu_count()}')
     note(sh(['free', '-m'], timeout=5).rstrip())

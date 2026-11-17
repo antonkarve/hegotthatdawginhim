@@ -12,5 +12,5 @@ Local rules:
 - Contract QoS, typed parameter declaration and the node entry point come from `lite3_mission_nav_common`; do not copy them into other packages.
 - Parameters are declared typed with no default in code; every value lives in the package's `config/` YAML.
 - Only `locomotion_manager` may ever command the robot (spec C1). Every failure path in locomotion code ends in a zero-velocity command.
-- Run launch tests isolated from other ROS traffic: `export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77` before `colcon test`.
+- Run launch tests isolated from other ROS traffic: `export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77` before `colcon test`, and add `--executor sequential`: packages tested in parallel share that domain, and one package's launch test can publish on another's topics (seen 2026-11-18 with `/mission_nav/pause`).
 - The owner often approves by mobile while away: keep questions short and self-contained, push the branch after each commit.
