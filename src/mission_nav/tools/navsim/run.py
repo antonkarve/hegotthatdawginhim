@@ -97,6 +97,8 @@ CELLS51_BASE = {**CELLS_BASE, 'time_limit_s': 360.0, 'detour_budget_s': 90.0,
 ARENA51 = {
     'large': dict(pitch=(1.02, 1.02), nx=(10, 15), ny=(7, 11), n_terrain=4),
     'small': dict(pitch=(1.02, 1.02), nx=(6, 9), ny=(5, 7), n_terrain=4),
+    # Owner, 2026-11-17: the real arena is small, under 20 cells in total.
+    'tiny': dict(pitch=(1.02, 1.02), nx=(4, 6), ny=(3, 5), n_terrain=4),
 }
 CELLS51_VARIANTS = {
     'frontiers_only': dict(visual_coverage=False),

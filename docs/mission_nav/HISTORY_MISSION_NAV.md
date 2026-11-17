@@ -247,6 +247,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `ament_flake8` on the three changed files: clean; 600 simulated missions in about 7 minutes
 - Open: SPEC 7.3 cell-coverage wording and the P3 HUMAN gate depend on the real arena size (TBC); measure the walking speed Nav2 can hold in 1 m cells; simulator still assumes two-cell stairs and a perception-recognised Drone Launch Area (SPEC now: one-cell stairs, mission_nav detects the opening)
 
+## 2026-11-17 | P3 prep | Simulation for an arena of under 20 cells
+- By: Claude Code (agent), on Luke's statement that the real arena will be small, with under 20 cells in total (owner assumption; final dimensions TBC by the organisers, booklet K3)
+- Changed: `tools/navsim/arena.py` (small grids: stairs column clamped so cells exist on both sides; start falls back to the farthest start-zone cell; failed layouts retried; curtain falls back to the far zone, then to any pair of unfurnished cells other than the start and the final cell; arenas of 10+ columns unchanged, checked on seed 100); `run.py` `tiny` arena (4-5 x 3-4 cells); `NAVSIM_FINDINGS.md` finding 0; `results/cells51/` now 900 runs
+- Why: the earlier sizes (about 32 and 90 open cells) were larger than the expected arena. A first tiny run showed furniture hits in one arena because the curtain fallback put the push exit inside a furnished cell; fixed by excluding furnished cells.
+- Results (30 arenas per row, 7-18 open cells, 0 wall crossings in all 900 runs): passing within 0.25 m of every reachable cell centre takes 148-175 s at 0.3 m/s with 100 % completion, against 101 s for lidar frontiers (97 % completion, 59 % of centres, 85 % of rooms seen). Full coverage raises rooms seen to 96-98 % and navigation points from 54 to 59-60. SPEC 7.3 cell coverage and the P3 HUMAN gate wording stand as agreed.
+- Tests: `ament_flake8` on `arena.py`, `mission.py`, `run.py`: clean; 300 tiny-arena missions
+- Open: confirm the arena size in the practice arena (23-26 Nov); simulator still assumes two-cell stairs and a perception-recognised Drone Launch Area
+
 ## 2026-11-17 | P3 prep | Owner assumption: arena of under 20 cells
 - By: Luke (stated in session; recorded by Claude Code)
 - Changed: spec 2.6 (arena-size assumption and its consequence for coverage)

@@ -124,8 +124,12 @@ def generate(seed: int, layout: str = 'grid', max_tries: int = 50) -> Arena:
     """
     radius = 0.25 if layout == 'cells' else 0.4
     for k in range(max_tries):
-        a = _generate_cells(seed * 1000 + k) if layout == 'cells' else \
-            _generate(seed * 1000 + k, layout)
+        try:
+            a = _generate_cells(seed * 1000 + k) if layout == 'cells' else \
+                _generate(seed * 1000 + k, layout)
+        except (IndexError, ValueError):
+            # Small grids can run out of candidate cells: next layout.
+            continue
         a.seed = seed
         dla = next(o for o in a.objects if o.kind == 'dla')
         if not a.terrains:
@@ -497,6 +501,9 @@ def _generate_cells(seed: int) -> Arena:
     # Zones split by a dividing line between columns kd-1 and kd; the stairs
     # occupy cells (kd-1, js) and (kd, js) and cross it.
     kd = int(rng.integers(nx // 2 - 1, nx // 2 + 2))
+    # Small grids: keep a cell before the stairs (kd - 2 >= 0) and after
+    # them (kd + 1 <= nx - 1). No effect for nx >= 8.
+    kd = min(max(kd, 2), nx - 2)
     js = int(rng.integers(1, ny - 1))
     stairs_cells = {(kd - 1, js), (kd, js)}
     zone_of = {(i, j): (0 if i < kd else 1) for i in range(nx) for j in range(ny)}
@@ -591,8 +598,15 @@ def _generate_cells(seed: int) -> Arena:
     free_cells = [k for k in zone_of if k not in stairs_cells]
     entries = {(kd - 2, js), (kd + 1, js)}
     # Start in zone 0 away from the stairs; DLA in zone 1.
-    z0 = [k for k in free_cells if zone_of[k] == 0 and abs(k[0] - (kd - 2)) +
-          abs(k[1] - js) >= 3]
+    def stairs_dist(k):
+        return abs(k[0] - (kd - 2)) + abs(k[1] - js)
+
+    z0 = [k for k in free_cells if zone_of[k] == 0 and stairs_dist(k) >= 3]
+    if not z0:
+        # Small grids: start as far from the stairs as the zone allows.
+        far = max(stairs_dist(k) for k in free_cells if zone_of[k] == 0)
+        z0 = [k for k in free_cells if zone_of[k] == 0 and
+              stairs_dist(k) == far]
     st = z0[int(rng.integers(len(z0)))]
     sx, sy_ = centre(*st)
     start = (sx, sy_, float(rng.uniform(-np.pi, np.pi)))
@@ -682,12 +696,21 @@ def _generate_cells(seed: int) -> Arena:
 
     # Curtain: one open side between two zone-0 cells becomes a faux wall.
     curtain_mask = np.zeros_like(g, bool)
-    cand = [(k, d) for k, d in ((key[:2], key[2]) for key, v in wall.items()
-                                if not v)
-            if zone_of[k] == 0 and k not in stairs_cells and
-            (k[0] + (d == 'E'), k[1] + (d == 'N')) not in stairs_cells and
-            k not in entries and k not in used and
-            (k[0] + (d == 'E'), k[1] + (d == 'N')) not in used]
+    def curtain_cands(zone, taken):
+        return [(k, d) for k, d in ((key[:2], key[2])
+                                    for key, v in wall.items() if not v)
+                if zone_of[k] == zone and k not in stairs_cells and
+                (k[0] + (d == 'E'), k[1] + (d == 'N')) not in stairs_cells and
+                k not in entries and k not in taken and
+                (k[0] + (d == 'E'), k[1] + (d == 'N')) not in taken and
+                zone_of.get((k[0] + (d == 'E'), k[1] + (d == 'N'))) == zone]
+
+    # Start zone first; small grids may only have room in the far zone, and
+    # in grids of under 20 cells every cell may hold a scene, so last of all
+    # allow any pair except the start, the final cell and furnished cells.
+    keep = {st, dla_cell} | furnished      # never push into furniture
+    cand = curtain_cands(0, used) or curtain_cands(1, used) or \
+        curtain_cands(0, keep) or curtain_cands(1, keep)
     # (curtains sit on traversal routes, never at a room: owner feedback)
     if cand:
         (ci, cj), d = cand[int(rng.integers(len(cand)))]
