@@ -1,0 +1,34 @@
+# Exported detector models (SPEC_PERCEPTION.md section 7). The files live in
+# the gitignored models/ directory; regenerate them with the command shown
+# (tools/requirements-export.txt) and copy them to the robot with
+#   rsync -a models/<name>/ <robot>:<workspace>/src/perception/lite3_perception/models/<name>/
+# then check: sha256sum models/<name>/*
+#
+# The .xml and .bin are reproducible (identical sums on re-export);
+# metadata.yaml holds the export date, so its sum changes on every export.
+
+yolo11n_coco_416_openvino:
+  source_weights: yolo11n.pt
+  source_sha256: 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
+  imgsz: 416
+  int8: false
+  calibration_data: null
+  ultralytics: 8.4.215
+  classes: 80
+  command: tools/export_detector.py --weights models/yolo11n.pt --imgsz 416 --name yolo11n_coco_416
+  files:
+    yolo11n.bin: 40755267191fa13e3944a7e5682a55c0bfcd62a6ecbb4952e401db5bc2c17768
+    yolo11n.xml: 3bde6ad1291ba456a4dd8ab287fd07f5a9f68a8f3e209aac3f50b9c8696f4136
+
+yolo11n_coco_416_int8_openvino:
+  source_weights: yolo11n.pt
+  source_sha256: 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
+  imgsz: 416
+  int8: true
+  calibration_data: coco8.yaml       # generic COCO samples, not arena images
+  ultralytics: 8.4.215
+  classes: 80
+  command: tools/export_detector.py --weights models/yolo11n.pt --imgsz 416 --name yolo11n_coco_416 --int8
+  files:
+    yolo11n.bin: 428105118d4100f8c9b7d12c95e130f81575ce78dfa99e167f21427978277c5c
+    yolo11n.xml: 9c36a212ebc6fb9f72e885c7f05b5a68769ebac8d147497e815522c9e85d8a45

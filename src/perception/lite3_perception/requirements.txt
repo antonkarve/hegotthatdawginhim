@@ -1,2 +1,8 @@
-# Pinned pip dependencies for lite3_perception.
-# P0 stubs need none; the detector model runtime is added in P1.
+# Pinned pip dependencies for lite3_perception (SPEC_PERCEPTION.md section 3).
+# Install for the user only, so no system module is replaced:
+#   python3 -m pip install --user -r src/perception/lite3_perception/requirements.txt
+#
+# openvino: detector runtime (spec 7). Requires numpy>=1.16.6,<2.6, so the
+# system numpy 1.21.5 is kept; checked with system cv2 4.5.4 on 2026-11-17.
+openvino==2026.4.1
+openvino-telemetry==2025.2.0

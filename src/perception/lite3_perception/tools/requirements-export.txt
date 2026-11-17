@@ -1,0 +1,17 @@
+# Export venv only (dev machine or workstation), never on the robot:
+# ultralytics pulls numpy 2 and opencv-python, which would shadow the system
+# numpy and cv2 that ROS uses.
+#
+#   python3 -m venv --without-pip ~/venvs/lite3-export
+#   PYTHONPATH=/usr/lib/python3/dist-packages \
+#       ~/venvs/lite3-export/bin/python -m pip install --upgrade pip
+#   env -u PYTHONPATH ~/venvs/lite3-export/bin/python -m pip install \
+#       --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 torchvision==0.29.2
+#   env -u PYTHONPATH ~/venvs/lite3-export/bin/python -m pip install \
+#       -r tools/requirements-export.txt
+#
+# (python3-venv is not installed, hence --without-pip and the pip bootstrap.)
+ultralytics==8.4.215
+openvino==2026.4.1
+nncf==3.4.0
+pyyaml==6.0.3
