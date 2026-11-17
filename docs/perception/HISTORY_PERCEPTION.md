@@ -496,3 +496,26 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Which node publishes `/tf`, its frames and rate (UNVERIFIED; check with `ros2 run tf2_tools view_frames` in `lite3_auto` with Nav2).
   - Whether `/leg_odom` moves without it.
   - The shared `docs/SPEC.md` section 3 still attributes the empty `/tf` only to hand-carrying. A wording change is proposed to Anton (shared file, mission_nav's area).
+
+## 2026-11-17 | P1 | Segments of walk_cells_provisional_20261117; left camera upside down
+- By: Anton (bag, report of the fall); Claude Code (agent, analysis)
+- Changed:
+  - `logs/2026-11-17_P1_G3/README.md`: bag segments table and the left-camera note.
+  - New `logs/2026-11-17_P1_G3/bag_segments.yaml`.
+  - `SPEC_PERCEPTION.md` section 15: the bag is added to the bags table.
+- Why: Anton reported that the robot flipped over on unsteady terrain and was set down in a different cell. Bags are not in git, so the segment boundaries are recorded next to the run that used the bag.
+  - Found from `/imu/data`: tilt is computed from the gravity direction, smoothed over 0.2 s, together with the rotation rate.
+    - falls: tilt passes 60 deg at 41.2 s;
+    - flipped: about 125 deg from 41.8 s to 56.0 s;
+    - upright again (tilt < 20 deg): 57.7 s;
+    - carried: until 86.6 s, when it is set down still in another cell (stairs to the right);
+    - moving again from 104.5 s.
+  - Checked against front, left and right frames at 12 moments.
+  - Pose and cell work (P2 onwards) must not run across 37.0-86.6 s.
+  - Found on the way:
+    - `/imu/data` is stamped on the robot's own clock, not wall time; the offset to bag time is 1794921363.056 s. The cameras are stamped about 0.02-0.07 s before bag time.
+    - **The left camera's image is upside down.** Not fixed: options for Anton below.
+- Tests: none (analysis of the bag on the dev machine).
+- Open:
+  - Left camera orientation: mount it the right way up, or add a per-camera rotation to the detector's input (and later `camera_info`). Decision for Anton.
+  - IMU clock: P2 matches frames to IMU and TF by stamp, so the clock domains must be understood first. `/imu/data` at 105 Hz against about 26 Hz in the first bag is also still open.

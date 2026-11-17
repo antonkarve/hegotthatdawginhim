@@ -762,6 +762,7 @@ Rules:
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
+| `walk_cells_provisional_20261117` (exists) | 158.5 s, recorded on the workstation over RI_network: front and both side cameras (compressed), Livox, `/imu/data` (105 Hz, robot clock), `/tf_static`; `/tf` empty (`lite3_manual`, no Nav2). Cameras not in final mounts; the left image is upside down. The robot falls over at 41.2 s and is carried to another cell, set down at 86.6 s. Segments: `docs/perception/logs/2026-11-17_P1_G3/bag_segments.yaml`. Good for P1 G3 (passed), side-camera detection trials (rotate the left image), P3 fixtures; not for anything in `arena` |
 | `depth_rgb_snapshots/` (exists) | 25 colour JPEGs, 640 x 480, no depth or timestamps. Image fixtures only (P1, P3, P4 prompt trials, P8) |
 
 ### P0. Skeleton

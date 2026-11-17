@@ -1,0 +1,29 @@
+# Segments of bag walk_cells_provisional_20261117 (kept on the workstation,
+# ~/bags/; also in bags/ on the dev machine). Found from /imu/data and checked
+# against camera frames; see README.md in this folder.
+#
+# Times are seconds from the start of the bag (bag receive time). Converting:
+#   bag time        = bag_start_s + t
+#   camera stamps   ~ bag time - 0.02 s (sides) / - 0.07 s (front), median
+#   /imu/data stamp = bag time - imu_stamp_offset_s (robot clock, not wall time)
+# Use with: ros2 bag play <bag> --start-offset <t>
+
+bag: walk_cells_provisional_20261117
+bag_start_s: 1794924112.783          # 2026-11-17 22:01:52 +0800
+duration_s: 158.5
+imu_stamp_offset_s: 1794921363.056
+
+segments:
+  - {start: 0.0,   end: 37.0,  label: upright,      note: "on its feet in the first cell area; still until about 20 s, small movements after"}
+  - {start: 37.0,  end: 41.2,  label: unsteady,     note: "uneven terrain, tilt up to about 30 deg"}
+  - {start: 41.2,  end: 41.8,  label: falling,      note: "tilt passes 60 deg at 41.2 s and reaches about 124 deg"}
+  - {start: 41.8,  end: 56.0,  label: flipped,      note: "lying on its right side, tilt about 125 deg; right camera dark"}
+  - {start: 56.0,  end: 57.7,  label: righting,     note: "picked up; tilt back below 20 deg at 57.7 s"}
+  - {start: 57.7,  end: 86.6,  label: carried,      note: "carried by hand to another cell; tilt up to about 20 deg; left camera covered; front sees the room and people outside the arena"}
+  - {start: 86.6,  end: 104.5, label: set_down,     note: "set down in the new cell (stairs to the right), still"}
+  - {start: 104.5, end: 158.5, label: upright,      note: "moving again from the new cell"}
+
+# The robot's pose is not continuous across 41.2-86.6 s (fall, carry,
+# repositioning). Anything that needs a consistent pose or cell (P2 onwards)
+# should use only 0-37 s or 86.6-158.5 s, as two separate pieces.
+exclude_for_pose: [{start: 37.0, end: 86.6}]
