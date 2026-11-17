@@ -1,0 +1,10 @@
+/cam_left/image_raw/compressed:
+  history: keep_last
+  depth: 10
+  reliability: best_effort
+  durability: volatile
+/cam_right/image_raw/compressed:
+  history: keep_last
+  depth: 10
+  reliability: best_effort
+  durability: volatile

@@ -1,0 +1,29 @@
+# Cameras (SPEC_PERCEPTION.md section 5). Applies to every perception node.
+# transport: compressed subscribes to <image_topic>/compressed (rclpy has no
+# image_transport).
+
+/**:
+  ros__parameters:
+    cameras:
+      names: [front, left, right]
+      front:
+        image_topic: /camera/color/image_raw
+        transport: compressed
+        info_topic: /camera/color/camera_info
+        optical_frame: camera_color_optical_frame     # verified, bag 2026-11-11
+        hfov_deg: 69.6      # from camera_info at 640x480 (verified)
+        detector_rate_hz: 10.0
+      left:
+        image_topic: /cam_left/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)
+        transport: compressed
+        info_topic: /cam_left/camera_info
+        optical_frame: cam_left_optical_frame
+        hfov_deg: 110.0
+        detector_rate_hz: 3.0
+      right:
+        image_topic: /cam_right/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)
+        transport: compressed
+        info_topic: /cam_right/camera_info
+        optical_frame: cam_right_optical_frame
+        hfov_deg: 110.0
+        detector_rate_hz: 3.0

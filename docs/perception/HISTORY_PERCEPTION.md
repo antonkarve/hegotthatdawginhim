@@ -447,3 +447,35 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - The NUC address the workstation can reach is found in session 2 (UNVERIFIED).
   - Whether the robot's usual drivers survive the disconnect depends on how Anton starts them.
+
+## 2026-11-17 | P1 | G3 passed on the NUC; test logs reorganised
+- By: Anton (recording, replay, decision on the log layout); Claude Code (agent)
+- Changed:
+  - Logs: `docs/perception/p1_logs/` is replaced by `docs/perception/logs/`. Rules and a run index are in `logs/README.md`.
+    - One folder per test run (`<YYYY-MM-DD>_P<n>_<test>`), one subfolder per machine.
+    - File names are kept as written, and each file is stored once.
+    - Each run has a `README.md`.
+    - Bags, `.pid` files and `.DS_Store` are not committed.
+  - The H1 files were moved with `git mv` into `logs/2026-11-17_P1_H1/`. The new G3 files went into `logs/2026-11-17_P1_G3/`. The duplicate copies from the NUC were byte-identical (checked with `cmp`) and dropped.
+  - `PLAN_P1_PERCEPTION.md`: H2 and H3 write to one `LOG=~/perception_logs/<date>_P1_<test>` folder per machine; H1 points to its new log folder.
+- Why:
+  - The logs arrived in two folders, the workstation's and a copy of the NUC's, with duplicates and no record of which machine wrote what.
+  - Per-run folders sort by date and keep where each file came from. Writing straight into one folder per machine and run makes copying into the repo a single step.
+- Tests:
+  - G3 AUTO (`test_bag_rates.py`, bag replay): **pass**. Run by Anton on the NUC on 2026-11-17 at `c70a9df`, without SLAM or Nav2:
+
+    | Camera | Input | Output | Target | Achieved |
+    |---|---|---|---|---|
+    | front | 4122 frames, 26.0 Hz | 9.59 Hz | 10 Hz | 96% |
+    | left | 8063 frames, 50.9 Hz | 2.95 Hz | 3 Hz | 98% |
+    | right | 7302 frames, 46.1 Hz | 2.95 Hz | 3 Hz | 98% |
+
+  - The bag is `walk_cells_provisional_20261117`: variant A, 158.5 s, recorded on the workstation over RI_network and kept there; the NUC copy was deleted after the replay. The longest header-stamp gaps were 0.30, 0.25 and 0.24 s, so the recording was clean.
+- Open:
+  - During the recording the side cameras ran with `rgb8` output, not `yuv422_yuy2`. Their log shows the driver's "yuv422_yuy2 => rgb8" conversion warning, which H1 showed only in `rgb8` mode. The installed config follows the source through `--symlink-install`, so the NUC's checkout most likely did not yet have `836a277` when the cameras started. Anton to check `git log -1` and `grep output_encoding` in the NUC's checkout.
+  - G3 is unaffected: the bag holds JPEG images and the replay decoded those.
+  - The compressed-image check passed for `rgb8` only, so whether `image_transport` compresses `yuv422_yuy2` output stays UNVERIFIED. The 2026-11-17 "H1 passed" entry's open item still applies.
+  - `/imu/data` is at 105.4 Hz in this bag, against about 26 Hz in `lite3_20261111_113754` (spec section 5, `docs/SPEC.md` section 3). To check before P2.
+  - `/tf` is empty again.
+  - NUC addresses: `192.168.1.79` (hotspot) and `192.168.10.79` (likely RI_network).
+  - The H1 commit stays inferred (`9065e88`).

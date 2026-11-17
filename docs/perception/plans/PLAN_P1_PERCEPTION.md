@@ -219,7 +219,7 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
 
 Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` and `cam_right_optical_frame`; each camera is on its own side; rates and CPU recorded.
 
-**Run by Anton on 2026-11-17; all criteria met.** Logs in `docs/perception/p1_logs/`; results in the history. `side_cameras.yaml` now defaults to `yuv422_yuy2`, so steps 4 and 5 below (rgb8 first, then yuv422_yuy2) describe the run as it was done. Repeating them today would measure yuv422_yuy2 twice.
+**Run by Anton on 2026-11-17; all criteria met.** Logs in `docs/perception/logs/2026-11-17_P1_H1/`; results in the history. `side_cameras.yaml` now defaults to `yuv422_yuy2`, so steps 4 and 5 below (rgb8 first, then yuv422_yuy2) describe the run as it was done. Repeating them today would measure yuv422_yuy2 twice.
 
 1. Terminal 1, start both drivers and keep their log:
 
@@ -318,6 +318,12 @@ Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` 
 
 Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PSS of the perception processes); CPU and RAM recorded; and whether SLAM or Nav2 slowed down.
 
+**Logs.** All files of this run go into one folder on the NUC (see `docs/perception/logs/README.md`). Every H2 terminal starts with the robot terminal line above, then this line. Open all terminals on the same day, or set the date by hand.
+
+```bash
+LOG=~/perception_logs/$(date +%F)_P1_H2 && mkdir -p $LOG && echo $LOG
+```
+
 1. Setup:
    - Ask Luke to start SLAM and Nav2 as he runs them for a mission, with the Orbbec and Livox drivers running.
    - Ask Luke for two or three topics whose rate shows SLAM and Nav2 health, for example the map and controller outputs. Put them in `NAV_TOPICS` below.
@@ -325,7 +331,7 @@ Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PS
 
    ```bash
    NAV_TOPICS="<topic1> <topic2>"
-   python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 60 2>&1 | tee ~/p1_logs/h2_nav_baseline.txt
+   python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 60 2>&1 | tee $LOG/nav_baseline.txt
    ```
 
 3. Make the parameter variants (2 threads FP32 is the shipped default):
@@ -333,16 +339,16 @@ Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PS
    ```bash
    P=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/perception.yaml
    for t in 1 2 4; do
-     sed "s/^    num_threads: 2 /    num_threads: $t /" "$P" > ~/p1_logs/perception_t$t.yaml
+     sed "s/^    num_threads: 2 /    num_threads: $t /" "$P" > $LOG/perception_t$t.yaml
    done
-   sed 's/model_path: yolo11n_coco_416_openvino /model_path: yolo11n_coco_416_int8_openvino /' "$P" > ~/p1_logs/perception_int8_t2.yaml
-   grep -H -E 'num_threads|model_path' ~/p1_logs/perception_*.yaml
+   sed 's/model_path: yolo11n_coco_416_openvino /model_path: yolo11n_coco_416_int8_openvino /' "$P" > $LOG/perception_int8_t2.yaml
+   grep -H -E 'num_threads|model_path' $LOG/perception_*.yaml
    ```
 
 4. Terminal 1, side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2`), so no arguments are needed:
 
    ```bash
-   ros2 launch lite3_perception side_cameras.launch.py
+   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
    ```
 
 5. For each variant `V` in `t2`, `t1`, `t4`, `int8_t2`, in this order:
@@ -350,56 +356,60 @@ Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PS
 
       ```bash
       V=t2   # then t1, t4, int8_t2
-      ros2 launch lite3_perception perception.launch.py perception_path:=$HOME/p1_logs/perception_$V.yaml 2>&1 | tee ~/p1_logs/h2_launch_$V.log
+      ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
       ```
 
    2. Run these three at the same time, in terminals 2, 3 and 5. Set `V` in each terminal to the same value as in terminal 4:
 
       ```bash
       V=t2
-      python3 src/perception/lite3_perception/tools/topic_rate.py /perception/detections/front /perception/detections/left /perception/detections/right --reliable --duration 120 2>&1 | tee ~/p1_logs/h2_rates_$V.txt
+      python3 src/perception/lite3_perception/tools/topic_rate.py /perception/detections/front /perception/detections/left /perception/detections/right --reliable --duration 120 2>&1 | tee $LOG/rates_$V.txt
       ```
 
       ```bash
       V=t2
-      python3 src/perception/lite3_perception/tools/proc_monitor.py detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node --duration 120 | tee ~/p1_logs/h2_cpu_perception_$V.txt
+      python3 src/perception/lite3_perception/tools/proc_monitor.py detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node --duration 120 | tee $LOG/cpu_perception_$V.txt
       ```
 
       ```bash
       V=t2; NAV_TOPICS="<topic1> <topic2>"
-      python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 120 2>&1 | tee ~/p1_logs/h2_nav_$V.txt
+      python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 120 2>&1 | tee $LOG/nav_$V.txt
       ```
 
    3. Stop terminal 4 (Ctrl-C) before the next variant.
 6. While the `t2` variant runs, also measure SLAM and Nav2 CPU and RAM in another terminal:
 
    ```bash
-   python3 src/perception/lite3_perception/tools/proc_monitor.py slam_toolbox nav2_ orbbec livox --duration 120 | tee ~/p1_logs/h2_cpu_stack_t2.txt
+   python3 src/perception/lite3_perception/tools/proc_monitor.py slam_toolbox nav2_ orbbec livox --duration 120 | tee $LOG/cpu_stack_t2.txt
    ```
 
 7. Detector's own figures (inference time per camera, frames replaced) from the log:
 
    ```bash
-   grep -h 'detector:' ~/p1_logs/h2_launch_*.log | tail -n 40 | tee ~/p1_logs/h2_detector_stats.txt
+   grep -h 'detector:' $LOG/launch_*.log | tail -n 40 | tee $LOG/detector_stats.txt
    ```
 
-**Report back** `~/p1_logs/h2_*`. Read the `stamp` lines of `h2_rates_*` and the `TOTAL` `pss_peak` of `h2_cpu_perception_*`.
+**Report back:** copy `$LOG` from the NUC into `docs/perception/logs/<date>_P1_H2/nuc/`, the same way as the H1 logs (small files only). Add your terminal transcripts in `terminals/` if you keep them. The key figures are the `stamp` lines of `rates_*.txt` and the `TOTAL` `pss_peak` of `cpu_perception_*.txt`.
 
 #### H3: debug images with printed survivors
 
 Pass: Anton judges the detections usable on each camera; misses and false detections recorded.
 
+**Logs.** One folder per machine for this run (see `docs/perception/logs/README.md`): on the NUC for the launch logs, on your laptop for screenshots and notes. The laptop's bag is not committed and goes to `~/bags/`.
+
 1. Setup: put printed survivors at about 0.5, 1, 2 and 3 m from the robot, on walls seen by the front, left and right cameras. Ask one or two people to stand behind a low wall in view.
-2. On the robot, terminal 1:
+2. On the robot, terminal 1 (started with the robot terminal line above):
 
    ```bash
-   ros2 launch lite3_perception side_cameras.launch.py
+   LOG=~/perception_logs/$(date +%F)_P1_H3 && mkdir -p $LOG && echo $LOG
+   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
    ```
 
-3. On the robot, terminal 2:
+3. On the robot, terminal 2 (started with the robot terminal line above):
 
    ```bash
-   ros2 launch lite3_perception perception.launch.py publish_debug_image:=true
+   LOG=~/perception_logs/$(date +%F)_P1_H3 && mkdir -p $LOG
+   ros2 launch lite3_perception perception.launch.py publish_debug_image:=true 2>&1 | tee $LOG/perception_launch.log
    ```
 
 4. On your laptop, connected to the NUC's hotspot (the only network from which your computer reaches the NUC); only standard ROS 2 packages needed:
@@ -407,25 +417,27 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
    ```bash
    export ROS_DOMAIN_ID=9
    source /opt/ros/humble/setup.bash
+   LOG=~/perception_logs/$(date +%F)_P1_H3 && mkdir -p $LOG && echo $LOG
    ros2 topic list | grep /perception/debug
    ros2 run rqt_image_view rqt_image_view
    ```
 
-   In the window's topic list, pick `/perception/debug/front/image/compressed`, then `/perception/debug/left/image/compressed` and `/perception/debug/right/image/compressed`. Take a screenshot of each.
+   In the window's topic list, pick `/perception/debug/front/image/compressed`, then `/perception/debug/left/image/compressed` and `/perception/debug/right/image/compressed`. Save a screenshot of each into the laptop's `$LOG` folder, named after the camera (`front.png`, `left.png`, `right.png`).
 5. Laptop, second terminal: record what you see for later review (stop with Ctrl-C after about 60 s):
 
    ```bash
-   export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash
-   ros2 bag record -o ~/p1_h3_debug /perception/debug/front/image/compressed /perception/debug/left/image/compressed /perception/debug/right/image/compressed /perception/detections/front /perception/detections/left /perception/detections/right
+   export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash && mkdir -p ~/bags
+   ros2 bag record -o ~/bags/p1_h3_debug_$(date +%F) /perception/debug/front/image/compressed /perception/debug/left/image/compressed /perception/debug/right/image/compressed /perception/detections/front /perception/detections/left /perception/detections/right
    ```
 
-**Report back**, per camera:
+**Report back:**
 
-- which survivors at which distance were boxed, and their scores;
-- which were missed;
-- false detections other than the real people (who are expected; P2 removes them);
-- the screenshots;
-- the bag `~/p1_h3_debug`.
+- Write `notes.md` in the laptop's `$LOG` folder, per camera:
+  - which survivors at which distance were boxed, and their scores;
+  - which were missed;
+  - false detections other than the real people (who are expected; P2 removes them).
+- Copy the NUC's `$LOG` into `docs/perception/logs/<date>_P1_H3/nuc/`, and the laptop's `$LOG` (screenshots and `notes.md`) into `.../laptop/`.
+- The bag `~/bags/p1_h3_debug_<date>` stays out of git; mention where it is kept.
 
 ## Facts to verify
 

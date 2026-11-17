@@ -1,0 +1,33 @@
+# Perception test logs
+
+Raw output from HUMAN gate tests and recordings, kept as evidence. The history (`../HISTORY_PERCEPTION.md`) records results and decisions; this folder holds the files behind them.
+
+## Layout
+
+```
+logs/
+  <YYYY-MM-DD>_P<n>_<test>/      one folder per test run, e.g. 2026-11-17_P1_H1
+    README.md                    what was run, by whom, commit, result, file list
+    nuc/                         files written on the NUC
+    workstation/                 files written on the workstation
+    laptop/                      files written on your own computer (screenshots, notes)
+    terminals/                   transcripts of terminal sessions
+```
+
+## Rules
+
+1. **One folder per test run**, named `<YYYY-MM-DD>_P<n>_<test>`, where `<test>` is the gate test ID (`H1`, `G3`, ...). The date comes first, so the folders sort in time order. A re-run gets a new folder; a second run on the same day adds `_2`.
+2. **One subfolder per machine** that wrote the files: `nuc/`, `workstation/`, `laptop/`, plus `terminals/` for transcripts. Only the subfolders a run needs exist.
+3. **File names stay as the procedure wrote them**, so they match the commands in the phase plan. Files are not edited.
+4. **Each file is stored once**, under the machine that produced it, even if it was copied between machines.
+5. **Each run has a `README.md`**, linked from the history's gate entry. It gives the test and pass criterion, the date, who ran it, the commit tested on each machine, the bag used (by name; bags are not committed), the result, and what each file is.
+6. **Not committed:** bags, `.pid` files, `.DS_Store`, anything large. The bags stay on the workstation.
+
+Procedures written from P1 H2 onwards create one log folder per run on each machine (`LOG=~/perception_logs/<run>`). Bringing a run into the repo is then one copy per machine, into `logs/<run>/<machine>/`.
+
+## Runs
+
+| Run | Test | Result | Summary |
+|---|---|---|---|
+| [2026-11-17_P1_H1](2026-11-17_P1_H1/README.md) | P1 H1: side cameras on the robot | Pass | Sides confirmed (port 1 left); frame IDs; rates and CPU; `yuv422_yuy2` chosen (22% CPU against 115% for `rgb8`); MJPG unsupported |
+| [2026-11-17_P1_G3](2026-11-17_P1_G3/README.md) | P1 G3: bag replay rates | Pass | Front 96%, left 98%, right 98% of target on the NUC; bag `walk_cells_provisional_20261117` |

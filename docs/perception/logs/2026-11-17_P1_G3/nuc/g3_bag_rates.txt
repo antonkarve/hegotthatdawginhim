@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-6.2.5, py-1.10.0, pluggy-0.13.0
+rootdir: /home/user/hegotthatdawginhim/src/perception/lite3_perception
+plugins: launch-testing-1.0.14, launch-testing-ros-0.19.14, ament-flake8-0.12.15, ament-pep257-0.12.15, ament-xmllint-0.12.15, ament-copyright-0.12.15, ament-lint-0.12.15, cov-3.0.0, colcon-core-0.21.1
+collected 1 item
+
+src/perception/lite3_perception/test/test_bag_rates.py front: input 4122 frames over 158.5 s (26.0 Hz), output 1519 (9.59 Hz), target 10 Hz, 96%
+left: input 8063 frames over 158.5 s (50.9 Hz), output 468 (2.95 Hz), target 3 Hz, 98%
+right: input 7302 frames over 158.5 s (46.1 Hz), output 468 (2.95 Hz), target 3 Hz, 98%
+.
+
+======================== 1 passed in 163.43s (0:02:43) =========================

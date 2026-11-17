@@ -1,0 +1,18 @@
+[INFO] [1794924316.073678373] [rosbag2_storage]: Opened database '/home/user/bags/walk_cells_provisional_20261117/walk_cells_provisional_20261117_0.db3' for READ_ONLY.
+/home/user/bags/walk_cells_provisional_20261117
+duration 158.5 s, 57448 messages, storage sqlite3
+topic                                            count  mean Hz
+/cam_left/camera_info                             8129     51.3
+/cam_left/image_raw/compressed                    8116     51.2
+/cam_right/camera_info                            7358     46.4
+/cam_right/image_raw/compressed                   7347     46.4
+/camera/color/camera_info                         4084     25.8
+/camera/color/image_raw/compressed                4124     26.0
+/imu/data                                        16705    105.4
+/livox/points                                     1582     10.0
+/tf                                                  0      0.0
+/tf_static                                           3      0.0
+header stamps:
+  /camera/color/image_raw/compressed: n=4124 span=158.45s mean=26.02Hz median_dt=33.4ms max_gap=300.8ms backwards=0
+  /cam_left/image_raw/compressed: n=8116 span=158.47s mean=51.21Hz median_dt=16.2ms max_gap=252.9ms backwards=0
+  /cam_right/image_raw/compressed: n=7347 span=158.46s mean=46.36Hz median_dt=16.9ms max_gap=242.6ms backwards=0
