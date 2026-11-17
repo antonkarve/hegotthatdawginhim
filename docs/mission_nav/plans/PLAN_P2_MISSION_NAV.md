@@ -78,13 +78,48 @@ Spec P2 tests (G1-G4) plus added tests (G5-G9).
 | G8 | AUTO (added; criterion changed 2026-11-17 with option B, owner-approved) | `test_p2_mux.py`: C4 and gait output | `not_stopped` while moving; once stopped for `stopped_hold_s`, `GAIT_NORMAL` and `GAIT_TERRAIN` each publish exactly their configured code and answer `success`; `GAIT_STAIRS` answers `not_supported` and publishes nothing |
 | G9 | AUTO (added 2026-11-17) | `test_gait.py` (C6 allow-list) | No deny-listed code is ever allowed, even if put in `allowed_codes`; AI codes refused in P2; unknown codes refused |
 
+### Before G3 and G4 (prerequisites)
+
+- P1 G3 has been run on the NUC (owner override, 2026-11-17).
+- Machines (lab handout, Group 9 on Robot 5): our code runs on the Group 9 computer, an LXC container on the robot NUC (`user@192.168.10.79`, `ROS_DOMAIN_ID` 9). The drivers and the vendor `transfer` bridge run on the System Computer LXC (`192.168.10.65`, domain 65, bridged to 9), which we never change. Workstation VC 9A (`192.168.10.109`) stores files. Step-by-step session guide: `ROBOT_SESSION_P1G3_P2G3.md`.
+- On the Group 9 computer, `echo $ROS_DISTRO` must print `humble` (the lab handout described the robot side as Jazzy in Lab 3; UNVERIFIED for this container). If it is not `humble`, stop: the build and the P1 gate results do not carry over.
+- Branch `mission_nav/p2-locomotion` at the commit named in the gate report, copied from VC 9A and built on the Group 9 computer: `colcon build --symlink-install --packages-up-to lite3_mission lite3_locomotion transfer_interfaces`, then `source install/setup.bash`.
+- `ROS_DOMAIN_ID=9` and `ROS_LOCALHOST_ONLY` unset in every terminal (live robot traffic, not the test domain).
+- Group 10 shares the robot: tell them before the session and confirm they are not controlling it.
+- On the NUC, compare the robot's message type with our copy: `ros2 interface show transfer_interfaces/msg/MotionSimpleCMD` must print exactly `int32 cmd_code`, `int32 size`, `int32 type`. If it differs, stop.
+- `ros2 topic info /cmd_vel` and `ros2 topic info /simple_cmd`: record the subscriber (expected: the vendor `transfer` node). If there is no subscriber, stop and record what runs instead.
+- Never send AI, stunt or action codes; never use the controller's AI sub-modes (organiser rule). The allow-list blocks them in our code; `ros2 topic pub` by hand is not checked, so only type the codes given below.
+
 ### G3 procedure (HUMAN): robot lifted
 
-Written in full at gate time with the commit hash. Outline: robot on its stand, legs free; App in auto mode; owner holds the vendor remote and E-stop. Launch with `robot_output:=true`; release the lock (`ros2 topic pub` on `/mission_nav/pause` false, while mission control is not running, or a test switch); publish a slow `/cmd_vel/teleop` command; observe legs; set the lock; kill the source and observe the stop; with the legs still, call `set_gait` for `GAIT_TERRAIN` then `GAIT_NORMAL` and record the gait shown (if nothing changes, repeat with `send_moving_mode` true, then with `heartbeat_enabled` true); test each soft emergency stop code (`0x21020C0E`, then `0x21010C0E`) with `ros2 topic pub --once /simple_cmd` and record which stops the robot and how it recovers; switch the App to manual mode and record what happens; `ros2 topic list` and `ros2 topic echo` on App-related topics while pressing remote buttons (record names). Record: latency from command to leg motion and from lock to stop (phone video), App topic names, whether the robot stops by itself if our stream stops, which gait codes acted, which stop code acted, whether heartbeat or moving mode were needed. Never send AI, stunt or action codes; never use the controller's AI sub-modes.
+- **Setup:** robot on its stand, legs free of the ground and of obstacles; owner holds the vendor remote and is ready to E-stop; Group 10 told and not controlling; phone recording video of the legs with the terminal in view.
+- **Steps:**
+  1. Terminal 1: `ros2 launch lite3_mission mission_nav.launch.py robot_output:=true slam:=false`. Check the log line `robot output ENABLED on /cmd_vel and /simple_cmd`.
+  2. Terminal 2: record the robot's state at start (App screen: gait, AI state on or off). Then switch the robot to autonomous mode with the lab alias `lite3_auto` (publishes `0x21010C03` on `/simple_cmd`).
+  3. Terminal 3, release the lock (mission control publishes it as true at 1 Hz, so publish faster): `ros2 topic pub -r 10 /mission_nav/pause std_msgs/msg/Bool "{data: false}"`.
+  4. Terminal 4: `ros2 topic pub -r 10 /cmd_vel/teleop geometry_msgs/msg/Twist "{linear: {x: 0.1}}"`. Expected: legs step. Record the delay from Enter to leg motion (video).
+  5. Stop terminal 3 and publish the lock once: `ros2 topic pub --once /mission_nav/pause std_msgs/msg/Bool "{data: true}"`. Expected: legs stop within about 0.5 s. Record the delay. Restart terminal 3.
+  6. Stop terminal 4 (Ctrl-C). Expected: legs stop within about 0.8 s (mux timeout 0.5 s + watchdog 0.3 s). Record the delay.
+  7. Stop terminal 3 entirely and keep terminal 4 running. Expected: the lock engages by itself after about 3 s (lock timeout) and the legs stop. Restart terminal 3, stop terminal 4.
+  8. Legs still for at least 1 s. `ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"` (RUG general obstacle). Expected: `success: true`; the App shows the gait change. Then `"{gait: 0}"` (REG low speed), same check.
+     If the gait does not change: stop terminal 1, set `send_moving_mode: true` in `src/mission_nav/lite3_locomotion/config/locomotion.yaml` on the NUC (the `--symlink-install` build picks it up without rebuilding), relaunch and repeat step 8. If it still does not change, also set `heartbeat_enabled: true`, relaunch and repeat. Record which setting was needed; leave the file changed only if the setting was needed, and tell the agent so it can be committed.
+  9. `"{gait: 1}"` (stairs). Expected: `success: false`, `error: not_supported`, no gait change.
+  10. Soft emergency stop codes, with legs stepping (repeat step 4): `ros2 topic pub --once /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553782286, size: 0, type: 0}"` (`0x21020C0E`). Record whether the robot stops and how it recovers (App). Then the same with `cmd_code: 553716750` (`0x21010C0E`).
+  11. Stop terminal 4; switch to manual mode with `lite3_manual` (or from the App) and record what happens; restart terminal 4 and record whether our commands are ignored in manual mode; move the remote sticks and record what happens. Stop terminal 4.
+  12. `ros2 topic list` and `ros2 topic echo` on App-related topics while pressing remote buttons (record topic names for MANUAL detection).
+  13. `lite3_auto` again; with the lock released, start terminal 4, then stop terminal 1 (Ctrl-C) while terminal 4 runs and record whether the robot keeps its last motion or stops (our stream ends). Stop terminal 4.
+  14. Finish with `lite3_manual` (lab rule: always return to manual mode).
+- **Pass:** steps 4-7 behave as expected; step 8 changes the gait both ways (with whichever P2-D12 setting was needed); step 9 refused; vendor remote takeover recorded.
+- **Record:** the four delays (steps 4-7), gait results and the P2-D12 settings needed, which stop code acts and the recovery, App topic names, the robot's behaviour when our stream ends, the robot's state at start (AI on or off), the commit hash tested.
 
 ### G4 procedure (HUMAN): robot on the floor
 
-Outline: open floor, owner beside the robot with remote and E-stop. 0.1 m/s forward for 2 s, turn 0.3 rad/s for 2 s, stop on lock; repeat three times. Then from a stop: `GAIT_TERRAIN`, 0.1 m/s forward for 2 s, stop, `GAIT_NORMAL`. Record latency, stopping distance and that both gait switches acted.
+- **Setup:** open flat floor, at least 2 m clear in front; owner beside the robot with the remote, ready to E-stop; G3 passed; launch as in G3 step 1, lock released as in step 3.
+- **Steps:**
+  1. `ros2 topic pub -r 10 /cmd_vel/teleop geometry_msgs/msg/Twist "{linear: {x: 0.1}}"` for about 2 s, then Ctrl-C. Then `"{angular: {z: 0.3}}"` for about 2 s, then Ctrl-C. Then forward again and set the lock (G3 step 5). Repeat three times.
+  2. From a stop (at least 1 s): `set_gait` `{gait: 2}`, forward at 0.1 m/s for 2 s, stop, `set_gait` `{gait: 0}`.
+- **Pass:** the robot moves slowly as commanded, stops on Ctrl-C and on the lock every time; both gait switches act.
+- **Record:** delay from command to motion and from lock to stop, stopping distance (tape), both gait switches, the commit hash tested.
 
 ## Facts to verify
 

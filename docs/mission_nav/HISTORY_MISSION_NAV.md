@@ -287,3 +287,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Found by the tests: `set_gait` crashed the node on the first success (rclpy refuses to change log severity at one call site); fixed in `898ad08`.
 - Tests: `colcon test` `lite3_locomotion`: 59 tests, 0 failures, 0 skipped (`test_p2_mux` passed three runs in a row); `lite3_mission` without the two bag replays: 39 tests, 0 failures; `test_p2_output_off`: pass. Reverse check: `mission_nav.launch.py robot_output:=true slam:=false` on an isolated domain shows one publisher each on `/cmd_vel` and `/simple_cmd`, so the output-off test can fail.
 - Open: gate run (task 8) with the bag tests; HUMAN G3/G4 after P1 G3
+
+## 2026-11-17 | P2 | AUTO gate tests pass; HUMAN G3 prepared for the robot session
+- By: Claude Code (agent)
+- Commit tested: `e15c4bc` on `mission_nav/p2-locomotion` (`origin/main` `2816817`, no rebase needed), `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`, bag at `~/bags/lite3_20261111_113315/`
+- Tests: build of the six packages without warnings; `colcon test` for the six packages: 113 tests, 0 errors, 0 failures, 0 skipped. P2 G1 (`test_limits.py`), G2/G6/G8 (`test_p2_mux.py`), G5, G7 (`test_p2_output_off.py`), G9 (`test_gait.py`) PASS; P0 and P1 tests incl. both bag replays PASS.
+- Changed after the run (documentation and a measurement script only, no node code): G3/G4 HUMAN procedures written in full in the P2 plan and adapted to the lab setup from Luke's lab-handout summary (Group 9 computer LXC `192.168.10.79` on domain 9 runs our code; System Computer `192.168.10.65` runs drivers and `transfer` and is not changed; autonomous and manual mode by the lab aliases `lite3_auto`/`lite3_manual` on `/simple_cmd`; Group 10 shares Robot 5; `ROS_DISTRO` check because the handout called the robot side Jazzy in Lab 3); `ROBOT_SESSION_P1G3_P2G3.md` added (transfer via workstation VC 9A, build, P1 G3, P2 G3, copy back); `g3_compute.py` counts `twist_mux` in the mission_nav memory total
+- Open: robot session: P1 G3 (then P1 G4 and `GATE P1 PASSED`) and P2 G3, then P2 G4; `ROS_DISTRO` and installed packages on the Group 9 computer UNVERIFIED
