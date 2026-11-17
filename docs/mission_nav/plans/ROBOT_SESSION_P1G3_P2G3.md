@@ -2,7 +2,7 @@
 
 Step-by-step guide for the owner at the robot. The pass criteria are in `PLAN_P1_MISSION_NAV.md` (G3) and `PLAN_P2_MISSION_NAV.md` (G3); this file only says how to get the code onto the robot and run them. Network facts come from the lab handout summary `LITE3_TESTING_AND_BAGS.md` (kept outside git because it contains logins).
 
-Time needed: about 1 h 15 min (transfer and build 20 min, P1 G3 15 min, P2 G3 30 min, copy back 10 min).
+Time needed: about 1 h 15 min (transfer and build 15 min, P1 G3 15 min, P2 G3 30 min, copy back 10 min).
 
 ## The machines
 
@@ -17,7 +17,7 @@ All on RI_network. Group 10 shares Robot 5: tell them before you start, and make
 
 ## What goes to the robot
 
-One archive, about 1 MB: `lite3_session_<commit>.tar.gz`, made from the tested commit. It holds:
+One archive, under 100 kB: `lite3_session_<commit>.tar.gz`, made from the tested commit. It holds:
 
 | Path | Why |
 |---|---|
