@@ -14,13 +14,13 @@ Also spec 2.3 (control rules C1-C5), 2.4 (software stop), 5.7 (twist_mux), 5.8 (
 
 In scope: `twist_mux` configuration and launch, the locomotion manager's limits, watchdog and gait rule, its robot output path (switched off by default), AUTO tests, HUMAN test procedures.
 
-Out of scope: Nav2 and the velocity smoother (P3), the ToF hardware (P4; the stop check is written and tested now but switched off), the robot's gait command (no documented interface; hardware check), MANUAL detection (needs the App topic names from the first HUMAN test).
+Out of scope: Nav2 and the velocity smoother (P3), the ToF hardware (P4; the stop check is written and tested now but switched off), sending the robot's gait commands (codes now documented, see below; whether P2 sends them is open under P2-D7), MANUAL detection (needs the App topic names from the first HUMAN test).
 
 Before HUMAN tests: P1 must be merged (override covers AUTO work only).
 
 ## What we know about the robot interface
 
-From DEEP Robotics' `Lite3_ROS` README (spec 5.8): the `transfer` package subscribes to `/cmd_vel` (`geometry_msgs/Twist`; `linear.x`, `linear.y`, `angular.z` used) and forwards it over UDP; commands act only in App auto mode; App manual mode stops autonomous motion. Not documented: whether the robot holds the last command or needs a stream, any heartbeat, the gait or stair command, App status topic names. Installed `twist_mux` 4.3.0 uses `geometry_msgs/Twist` and supports Bool locks with a timeout (lock engages when its publisher goes silent).
+From DEEP Robotics' `Lite3_ROS` README (spec 5.8): the `transfer` package subscribes to `/cmd_vel` (`geometry_msgs/Twist`; `linear.x`, `linear.y`, `angular.z` used) and forwards it over UDP; commands act only in App auto mode; App manual mode stops autonomous motion. Not documented: whether the robot holds the last command or needs a stream, App status topic names. Added 2026-11-17 (spec 2.7 and 5.8): `/simple_cmd` forwards motion-host command codes unchanged to UDP port 43893 (read in the `transfer` source); the motion host manual gives the gait, mode, AI enter/exit and stop codes and a 2 Hz heartbeat for UDP clients (the bridge sends none; whether `/simple_cmd` needs it is UNVERIFIED); organiser rule: AI gait only from the cell before to the cell after the stairs, no stunts (spec C6). Installed `twist_mux` 4.3.0 uses `geometry_msgs/Twist` and supports Bool locks with a timeout (lock engages when its publisher goes silent).
 
 ## Decisions for approval
 
@@ -32,7 +32,7 @@ From DEEP Robotics' `Lite3_ROS` README (spec 5.8): the `transfer` package subscr
 | P2-D4 | **`twist_mux` inputs** as spec 5.7: `/cmd_vel/teleop` 100, `/cmd_vel/behaviour` 50, `/cmd_vel/nav` 10, timeout 0.5 s each; output `/cmd_vel/mux`. In `lite3_locomotion/config/twist_mux.yaml`, launched from `mission_nav.launch.py` (P0 node list grows to 11) | Spec values; YAML only | Own mux node |
 | P2-D5 | **Limits in `core/limits.py`:** clamp `linear.x` to `max_linear_mps`, `linear.y` to new `max_lateral_mps` (0.15), `angular.z` to `max_angular_rps`; in ON_TERRAIN the planar speed is scaled to `terrain_max_speed_mps`; non-finite values give zero; unused fields zeroed | C5; the Lite 3 accepts lateral velocity (README), so it needs its own limit | Ignore `linear.y` (loses the lateral motion MPPI Omni could use in P3) |
 | P2-D6 | **Watchdog:** zero output when the last `/cmd_vel/mux` message is older than `watchdog_timeout_s` (0.3). Ages use the node clock | Spec 5.8 | none |
-| P2-D7 | **C4 gait rule now, gait command later:** `set_gait` is accepted only if the commanded velocity is zero and the measured planar speed from `/mission_nav/odom` is below `stopped_speed_mps` (0.03) for `stopped_hold_s` (0.5); otherwise `not_stopped`. When allowed, it still answers `not_supported` until the robot's gait command is known | C4 is testable now; no undocumented UDP codes are sent | Leave the stub (C4 untested until P4) |
+| P2-D7 | **C4 gait rule now, gait command later:** `set_gait` is accepted only if the commanded velocity is zero and the measured planar speed from `/mission_nav/odom` is below `stopped_speed_mps` (0.03) for `stopped_hold_s` (0.5); otherwise `not_stopped`. When allowed, it still answers `not_supported` until the robot's gait command is known. Open since 2026-11-17 (owner decision): the codes are now documented (spec 5.8), so P2 could send `GAIT_NORMAL`/`GAIT_TERRAIN` codes through `/simple_cmd` with the C6 allow-list, leaving `GAIT_STAIRS` (AI state, cell rule) to P4 | C4 is testable now; no undocumented UDP codes are sent | Leave the stub (C4 untested until P4) |
 | P2-D8 | **ToF stop check written but off:** `tof_stop_enabled` (config `false` until P4). Logic in `core/limits.py`: stop if any valid ToF range in the configured rows is below `tof_stop_distance_m`, or if the ToF data is older than `tof_max_age_s` while enabled | Hardware arrives in P4; requiring it now would block all motion | Require ToF now |
 | P2-D9 | **P2 gate HUMAN tests also record** how the vendor remote / App takes over (O1), the App status topic names (MANUAL detection), whether the robot needs a command stream, and command-to-motion latency | These unblock spec 2.4 and later phases | Separate hardware session |
 
@@ -84,7 +84,7 @@ Outline: open floor, owner beside the robot with remote and E-stop. 0.1 m/s forw
 - `transfer` is what runs on our robot and subscribes to `/cmd_vel`: UNVERIFIED (G3).
 - Robot behaviour when the command stream stops: UNVERIFIED (G3).
 - App status topic names: UNVERIFIED (G3).
-- Gait / stair command: not documented; hardware check (spec 8).
+- Gait / stair commands: documented in the motion host manual (spec 2.7, 5.8); UNVERIFIED on our robot until the lifted test (spec 8).
 - `twist_mux` lock with timeout engages when its publisher stops: from the installed package's example config; confirmed by G6.
 
 ## Risks and open questions
