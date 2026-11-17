@@ -19,6 +19,13 @@ def generate_launch_description() -> LaunchDescription:
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
         DeclareLaunchArgument(
+            'cameras_path',
+            default_value=os.path.join(
+                get_package_share_directory('lite3_perception'),
+                'config', 'cameras.yaml'),
+            description='Camera topics, transports and rates (e.g. a '
+                        'bag-specific copy with compressed side cameras)'),
+        DeclareLaunchArgument(
             'publish_debug_image', default_value='false',
             description='Detector publishes annotated images'),
         DeclareLaunchArgument(
@@ -36,6 +43,7 @@ def generate_launch_description() -> LaunchDescription:
                 'competition_path': LaunchConfiguration('competition_path'),
                 'publish_debug_image':
                     LaunchConfiguration('publish_debug_image'),
+                'cameras_path': LaunchConfiguration('cameras_path'),
             }.items(),
         ),
     ])

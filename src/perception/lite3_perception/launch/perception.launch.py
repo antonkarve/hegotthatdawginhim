@@ -30,7 +30,7 @@ def generate_launch_description() -> LaunchDescription:
 
     common = [
         os.path.join(config, 'perception.yaml'),
-        os.path.join(config, 'cameras.yaml'),
+        LaunchConfiguration('cameras_path'),
         {'use_sim_time': use_sim_time},
     ]
 
@@ -50,6 +50,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
+        DeclareLaunchArgument(
+            'cameras_path',
+            default_value=os.path.join(config, 'cameras.yaml'),
+            description='Camera topics, transports and rates'),
         DeclareLaunchArgument(
             'publish_debug_image', default_value='false',
             description='Detector publishes annotated images'),
