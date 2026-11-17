@@ -270,6 +270,7 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Mission_nav implements "nearest free point in the cell".
   - `perception/p1-detector` is to be rebased onto this `main`.
+
 ## 2026-11-17 | P1 | Plan written; open questions decided
 - By: Anton (decisions); Claude Code (agent)
 - Changed: `docs/perception/plans/PLAN_P1_PERCEPTION.md`
