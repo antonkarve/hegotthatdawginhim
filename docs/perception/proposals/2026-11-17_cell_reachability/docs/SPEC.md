@@ -479,7 +479,7 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
-| 2026-11-17 | Cell coverage: not every grid position is a cell, and props may block a cell centre. Exploration gets as close to each centre as free space allows; perception queries at the closest approach. Arena (section 1) and cells (6.2) notes added | Anton; Luke (pending) |
+| 2026-11-17 | Cell coverage: not every grid position is a cell, and props may block a cell centre. Exploration gets as close to each centre as free space allows; perception queries at the closest approach. Arena (section 1) and cells (6.2) notes added | Anton; Luke |
 | 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
 | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
 | YYYY-MM-DD | Initial contract | Anton; Luke |

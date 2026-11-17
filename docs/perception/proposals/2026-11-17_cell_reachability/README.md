@@ -4,7 +4,7 @@ From: perception (Anton). Needs: agreement of both owners. The "Cell coverage" r
 
 This folder holds a proposed version of a shared file. Nothing here is live until both owners agree and Anton applies it in a shared-only commit (`ALLOW_SHARED=1`).
 
-**Status:** ready for Luke's review. Anton approved the wording and the closest-approach trigger on 2026-11-17, and keeps his attribution for the two arena facts. The perception-spec consequences below are applied on this branch.
+**Status:** agreed. Anton approved the wording and the closest-approach trigger on 2026-11-17 and keeps his attribution for the two arena facts. Luke agreed on 2026-11-17. The perception-spec consequences below are applied on this branch. Anton applies `shared.patch` in a shared-only commit.
 
 ## Why
 
@@ -20,7 +20,7 @@ The 7.3 "Cell coverage" row says "All cells are reachable" and asks exploration 
 | 1, Arena | Two notes: the layout may leave out grid positions; props may block a cell centre |
 | 6.2, Cells | The grid is a coordinate system: a cell index does not mean the cell exists or that its centre is free |
 | 7.3, Cell coverage | See below |
-| 11, Changelog | Row for 2026-11-17, Luke's agreement pending |
+| 11, Changelog | Row for 2026-11-17, agreed by Anton and Luke |
 
 What changes in the "Cell coverage" row:
 

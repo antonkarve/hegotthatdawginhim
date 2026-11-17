@@ -251,3 +251,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton, 2026-11-17: "all cells are reachable" is too broad. Props in a scene cell may leave no room at its centre, and the competition layout may leave grid positions out. With the old 0.25 m trigger, a cell whose centre is blocked would never be queried, and those are the scene cells the tasks depend on. The facts are attributed to Anton (team), not the coordinators.
 - Tests: `git apply --check` of `shared.patch` against `origin/main` passes; perception `colcon test`, see below.
 - Open: Luke's agreement. After that, Anton applies the shared patch in a shared-only commit, and mission_nav implements "nearest free point in the cell" for blocked centres.
+
+## 2026-11-17 | P1 | Cell-reachability proposal agreed by mission_nav
+- By: Luke (agreement, reported by Anton); Claude Code (agent)
+- Changed: `docs/perception/proposals/2026-11-17_cell_reachability/` (status agreed; changelog row "Anton; Luke"; `shared.patch` regenerated against `main` `d70c814`)
+- Why: Luke approved the proposal. Next, Anton applies `shared.patch` to `docs/SPEC.md` in a shared-only commit, then this branch is merged.
+- Tests: `git apply --check` against `origin/main` `d70c814` passes.
+- Open: mission_nav implements "nearest free point in the cell" for blocked centres.
