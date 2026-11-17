@@ -69,7 +69,7 @@ Topic names under `/mission_nav/` and `/cmd_vel/` are this section's choices, se
 |---|---|---|---|
 | D1 | **2D map from a lidar height slice.** The 3D cloud is cut to a band between `min_height` and `max_height` and converted to a laser scan (`pointcloud_to_laserscan`) for SLAM and Nav2 | Arena is a grid of 1.02 m cells with walls about 0.5 m tall; 2D costs far less CPU and RAM on the shared 6 GB VM | Global 2.5D / elevation map (too heavy; stairs handled locally, D3) |
 | D2 | **One velocity switch, one commander.** Nav2, behaviours and teleop each publish on their own topic; `twist_mux` passes one by priority; a Bool lock pauses all. The locomotion manager after the mux is the only node commanding the robot | Behaviours stay plain Python; `twist_mux` is YAML only; teleop fits without breaking C1 | Stairs and curtain behaviours as Nav2 behaviour-tree plugins (C++, against the Python rule) |
-| D3 | **Stairs crossed by a scripted behaviour**, not Nav2. Confirmed stairs become a Nav2 keepout zone | Nav2 cannot plan on a 2D map across steps; a script with the built-in stair gait is simpler | |
+| D3 | **Stairs crossed by a scripted behaviour**, not Nav2. Confirmed stairs become a Nav2 keepout zone | Nav2 cannot plan on a 2D map across steps; a script with the AI gait (section 2.7, organiser rule of 2026-11-17) is simpler | |
 | D4 | **ToF sensor (VL53L7CX) via ESP32 over USB serial** for the near floor | The lidar (Livox Mid-360 per the team architecture deck, UNVERIFIED on the robot; published field of view 360 degrees horizontal, -7 to +52 degrees vertical) sees only 7 degrees below horizontal, so low objects close to the robot get few or no points. The ToF and front depth camera cover that gap | micro-ROS on the ESP32 (deferred, section 9) |
 | D5 | **Cells from the arena grid** (SPEC 6.2 and the 7.3 cell-coverage row; revised 2026-11-17). Cell centres come from the `arena` frame plus `cell_pitch_m`; mission_nav's 2D map says which cells are open and which have been visited | One scene per cell (coordinators, recorded in SPEC 1), so no map splitting is needed; no new message between sections | Splitting the map into rooms along the wall grid (the original D5; superseded); perception sending boundaries |
 | D6 | **Mission state**: internal sub-states are reported as the contract state the robot was already in | Perception only adapts to the contract states | |
@@ -83,6 +83,7 @@ D1 assumptions (UNVERIFIED): the tops of the walls are always in view of the lid
 - **C3:** mission control influences locomotion only through gait requests and by choosing which behaviour runs.
 - **C4:** gait switches happen only from a stop.
 - **C5:** speed limits and the terrain check apply to every command.
+- **C6:** the locomotion manager sends only motion-host codes on its allow-list (section 5.8). Jumps, flips, other stunts, the AI jump, AI stand and AI extreme-speed gaits and all AI actions are never sent (organiser rule, 2026-11-17). The AI state is entered only for the stairs, within the cells the rule allows (section 2.7).
 
 ### 2.4 Stopping and teleoperation (O1)
 
@@ -128,14 +129,22 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - Geometry (team observation): three steps up, a narrow platform, three steps down. Dimensions UNVERIFIED.
 - Detection: perception's `KIND_STAIRS` hint is stored as a candidate whatever its age, since stairs do not move; repeated hints are merged by `hint_id` (SPEC 7.3 hint-identity row). Its `position` is the nearest observed point where the stairs meet the floor (approximate), in `arena`, and is the starting point for the line-up pose; near and far cells are both the stairs cell (stairs never span two cells, SPEC 1). Mission_nav approaches and confirms with the ToF and front depth camera before acting (SPEC 7.3 stairs-hints row). The 2D map alone cannot identify stairs: depending on the height band they appear as a wall or as free floor.
 - Stairs registry: stores confirmed stairs (position, crossing direction, line-up pose); publishes RViz markers and the keepout mask (`nav_msgs/OccupancyGrid` plus `nav2_msgs/CostmapFilterInfo`), so Nav2 never plans across them. Nav2 is inactive during the crossing, so the zone never needs disabling.
+- **Organiser rule (announced 2026-11-17, may change):** an AI gait mode, unlocked per robot by the manufacturer on the organisers' request, is allowed **only for the stairs**: the robot may switch into it at the earliest in the cell before the stairs and must switch back by the cell after the stairs. Every other terrain uses the normal gaits (the organisers call them "REG/RUG"; which section 1.2.5 gaits these names mean is UNVERIFIED). Jumps and other stunts are banned in both normal and AI modes, including the AI sub-modes on the vendor controller; the team is liable for damage caused by them. Switch into AI by command, not from the controller. The organisers report that teleoperation in AI mode is fast, and that lower speeds worked through `cmd_vel` sent programmatically. Unlock status on our robot: pending (organisers expected it by 17-18 Nov).
+- **AI state, from the motion host manual** (DEEP Robotics "Motion Host Communication Interface", UDP section 1.2; the English excerpt from the organisers matches the Chinese copy read on 2026-11-17; codes UNVERIFIED on our robot until the lifted test):
+  - Enter AI state `0x21010528`, exit AI state `0x2101052B` (simple commands, value 0, type 0).
+  - In the AI state, the AI basic gait `0x2101052A` is the walking gait used for the stairs. AI jump `0x21010529` and AI stand `0x2101052C` are for posture adjustment only (the manual says not to command motion in them), and AI extreme-speed `0x2101052E` is not needed; none of the three is ever sent (C6). AI actions `0x2101030E` (handstand, flip, jump) are stunts and never sent.
+  - Normal gait-switch commands (section 1.2.5) and the in-place/moving mode commands (1.2.4) are valid only outside the AI state, so returning to a normal gait means exit AI first, then select the gait. (The organisers' note says to switch back "using the usual commands you have been using for gait-switching"; the manual's restriction is taken as authoritative until checked on the robot.)
+  - The robot cannot be switched into autonomous mode (`0x21010C03`, the mode in which it obeys velocity commands from the onboard computer) while in the AI state. So the robot must already be in autonomous mode when it enters AI; whether `/cmd_vel` velocity commands are obeyed in the AI state (the organisers say yes) is UNVERIFIED on our robot.
+  - State report: `robot_basic_state` 16 means AI state; `robot_policy_state` gives the AI gait (0 basic, 16 jump, 18 stand, 20 extreme speed). How these reach ROS through `transfer` is UNVERIFIED.
 - Crossing behaviour:
-  1. Nav2 drives to the line-up pose.
+  1. Nav2 drives to the line-up pose, which lies in the cell before the stairs (the earliest cell where the AI state is allowed).
   2. Square up using left versus right ToF columns; confirm the stepped profile.
-  3. Stop; request the stair gait (C4); pause SLAM mapping with `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`; verified on slam_toolbox 2.6.10, 2026-11-15). The service is a toggle with an empty request. Its response `status` is `true` on both calls (success, not the new state; checked by `test_p1_pause.py`), so the behaviour reads the slam_toolbox parameter `paused_new_measurements` to know the state before and after each call.
+  3. Stop; request `GAIT_STAIRS` (C4), which the locomotion manager carries out as enter AI state, then AI basic gait, after checking the robot is in an allowed cell; pause SLAM mapping with `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`; verified on slam_toolbox 2.6.10, 2026-11-15). The service is a toggle with an empty request. Its response `status` is `true` on both calls (success, not the new state; checked by `test_p1_pause.py`), so the behaviour reads the slam_toolbox parameter `paused_new_measurements` to know the state before and after each call.
   4. Walk forward slowly, holding heading from the IMU.
-  5. Exit when the ToF shows level floor for `exit_level_frames` frames and pitch is under `exit_max_pitch_rad`: stop, request the normal gait, resume SLAM, hand back to Nav2.
+  5. Exit when the ToF shows level floor for `exit_level_frames` frames and pitch is under `exit_max_pitch_rad`: stop, request `GAIT_NORMAL` (exit AI state, then the normal gait) before the robot leaves the cell after the stairs, resume SLAM, hand back to Nav2.
   6. Abort on heading error over `max_heading_error_rad`, timeout `crossing_timeout_s` or pitch over `abort_max_pitch_rad`: stop, set PAUSED, log the reason.
-- Assumption (UNVERIFIED): the Lite 3 has a built-in stair gait selectable by command and climbs unaided.
+- Superseded 2026-11-17: the earlier assumption of a built-in stair gait. The stairs gait is the AI basic gait under the organiser rule above.
+- Open, TODO(mission_nav), decided in the P4 plan: what an abort does about the AI state (stay in AI and stop on the stairs, or exit AI first; the rule allows AI anywhere from the cell before to the cell after); how "the cell after" is judged when the stairs cell's far side is not yet mapped; speed limits in AI mode (`max_linear_mps` applies to every command, C5).
 - Main risk: the platform may be shorter than the robot body; sideways drift could take the robot off the edge.
 - Open for P4, TODO(mission_nav) (raised 2026-11-15):
   - **Mapping during a manual stairs crossing.** Only the stairs behaviour pauses SLAM; teleoperation (vendor remote, `/cmd_vel/teleop`) and MANUAL do not, so a marshal or operator driving the robot over the stairs would map the steps as walls or misplace scans. Options: mission control pauses SLAM whenever the state is ON_STAIRS, whoever drives; or a sensor guard. A pitch guard does not fit (the `lab_walk` bag shows over 30 degrees of pitch while standing); a height-change guard from leg odometry needs leg-odometry z to track the stairs (UNVERIFIED; check on `stairs_walk`).
@@ -152,7 +161,7 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 ### 2.9 Uneven terrain (O2)
 
 - Nav2 crosses at a reduced speed limit (`terrain_max_speed_mps`, applied by the locomotion manager) while the state is ON_TERRAIN. Terrain hints from perception, confirmed by the ToF, switch the limit.
-- Gait for terrain: TODO(mission_nav). Cell type and geometry: UNVERIFIED.
+- Gait for terrain: a normal gait only; the AI state is not allowed on terrain (organiser rule, section 2.7). Candidates from the motion host manual (section 1.2.5, valid only outside the AI state and in moving mode): general obstacle gait `0x21010401`, grip obstacle gait `0x21010402`, high-step obstacle gait `0x21010407`. Which of these the organisers' "REG/RUG" names refer to, and the choice: TODO(mission_nav), P5. Cell type and geometry: UNVERIFIED.
 - No detours on terrain (SPEC 7.3).
 
 ### 2.10 Attention requests
@@ -302,9 +311,9 @@ float32 distance_pushed_m
 
 ```
 # SetGait.srv
-uint8 GAIT_NORMAL=0
-uint8 GAIT_STAIRS=1
-uint8 GAIT_TERRAIN=2                    # TODO(mission_nav): exists only if the robot offers one
+uint8 GAIT_NORMAL=0                     # normal walking gait; exits the AI state first if needed
+uint8 GAIT_STAIRS=1                     # AI state + AI basic gait; only from the cell before to the cell after the stairs (2.7)
+uint8 GAIT_TERRAIN=2                    # a normal obstacle gait (2.9); choice TODO(mission_nav), P5
 uint8 gait
 ---
 bool success
@@ -371,7 +380,11 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Subscribes:** `/cmd_vel/mux`, `/mission_nav/tof`, `/imu/data`, `/mission/state`.
 - **Serves:** `/mission_nav/set_gait`.
 - **Behaviour:** clamps velocity to `max_linear_mps`, `max_angular_rps` (and `terrain_max_speed_mps` in ON_TERRAIN); sends zero if no command for `watchdog_timeout_s` (0.3); stops on a ToF drop-off or obstacle under `tof_stop_distance_m` unless a behaviour has disabled that check (stairs); accepts gait switches only when stopped (C4).
-- **Robot interface:** per DEEP Robotics' `Lite3_ROS` README (branch `ros2-foxy`, read 2026-11-15), the `transfer` package bridges ROS 2 and the motion host over UDP. It subscribes to `/cmd_vel` (`geometry_msgs/Twist`: `linear.x` forward m/s, `linear.y` left m/s, `angular.z` rad/s; other fields ignored) and publishes `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states` (matching the bag, section 2.11). Velocity commands take effect only after the robot is switched to auto mode in the vendor App; switching back to manual mode stops autonomous motion. The `jetson2app` node publishes App button and joystick status as ROS topics (names not documented; candidate source for MANUAL detection, section 2.4). It also defines `MotionSimpleCMD`/`MotionComplexCMD` (`/simple_cmd`, `/complex_cmd`) with undocumented command codes. Still UNVERIFIED on our robot: that `transfer` is what runs, the App status topic names, any heartbeat requirement, and the gait/stair command (none documented; hardware check, section 8).
+- **Robot interface:** per DEEP Robotics' `Lite3_ROS` README (branch `ros2-foxy`, read 2026-11-15), the `transfer` package bridges ROS 2 and the motion host over UDP. It subscribes to `/cmd_vel` (`geometry_msgs/Twist`: `linear.x` forward m/s, `linear.y` left m/s, `angular.z` rad/s; other fields ignored) and publishes `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states` (matching the bag, section 2.11). Velocity commands take effect only after the robot is switched to auto mode in the vendor App; switching back to manual mode stops autonomous motion. The `jetson2app` node publishes App button and joystick status as ROS topics (names not documented; candidate source for MANUAL detection, section 2.4). It also defines `MotionSimpleCMD`/`MotionComplexCMD` (`/simple_cmd`, `/complex_cmd`).
+- **Command path (read in the `transfer` source, `src/transfer/src/Jetson2Motion.cpp`, branch `ros2-foxy`, 2026-11-17):** `/simple_cmd` (`transfer_interfaces/MotionSimpleCMD`: `int32 cmd_code`, `int32 size`, `int32 type`) is forwarded unchanged over UDP to the motion host, port 43893. `/cmd_vel` becomes the complex velocity commands `0x140` (forward m/s), `0x145` (lateral m/s) and `0x141` (turn rad/s). The bridge sends no heartbeat.
+- **Command codes (motion host manual, section 1.2; see 2.7 for its provenance):** heartbeat `0x21040001` at 2 Hz or more for UDP clients (whether simple commands through `transfer` need it: UNVERIFIED); soft emergency stop `0x21020C0E` per the manual and the organisers, but DEEP Robotics' newer `sdk_deploy` repository sends `0x21010C0E` for its emergency stop (firmware-dependent; UNVERIFIED which our robot obeys, lifted test); autonomous mode `0x21010C03`, manual mode `0x21010C02`; moving mode `0x21010D06`; normal gaits (outside AI only) `0x21010300` low speed, `0x21010307` medium, `0x21010303` high, `0x21010401` general obstacle, `0x21010402` grip obstacle, `0x21010407` high step; AI codes in 2.7. Velocity command limits: forward -1.0 to 1.0 m/s, lateral -0.5 to 0.5 m/s, turn -1.5 to 1.5 rad/s; velocity commands only in autonomous mode.
+- **Allow-list (C6):** the locomotion manager publishes on `/simple_cmd` only the gait, mode, AI enter/exit, AI basic gait and stop codes above. Never: stand/sit and reset to zero while running, the action commands of manual section 1.2.6 (twist body `0x21010204`, roll over `0x21010205`, moonwalk `0x2101030C`, backflip `0x21010502`, greet `0x21010507`, jump forward `0x2101050B`, twist jump `0x2101020D`; stunts, including jumps and flips), AI jump/stand/extreme-speed gaits, AI actions `0x2101030E`, save-data `0x21010C01` (zeroes motor torque).
+- Still UNVERIFIED on our robot: that `transfer` is what runs, the App status topic names, whether the codes above act as documented (lifted test, section 8), and how AI-state status is reported.
 - **Safety:** agents never run this node against the real robot; motion tests are HUMAN tests run by the owner (`AGENTS.md` section 5).
 
 ### 5.9 stairs_behaviour
@@ -486,8 +499,9 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | tof_node against a fake serial port (pty) | Publishes 8 x 8 `32FC1` at the configured rate; recovers after disconnect |
 | HUMAN | ToF on the robot, objects at known distances | Distance error < 5 cm at 0.2-1.5 m (target); mount angle recorded for the URDF |
 | HUMAN | ToF versus Orbbec depth, on and off | No visible depth degradation, or recorded |
-| HUMAN | Stair gait selection, robot lifted then on a single step | Gait switch works from a stop; records the command |
-| HUMAN | Full stairs crossing, at least three attempts, spotter present | Three consecutive successful crossings; aborts stop safely |
+| AUTO (added 2026-11-17) | `pytest` for the C6 allow-list and the AI-state cell rule in `core/` | Codes outside the allow-list are never published; `GAIT_STAIRS` is refused outside the cell before, the stairs cell and the cell after; `GAIT_NORMAL` from the AI state sends exit AI before any normal gait code |
+| HUMAN | Stair gait selection, robot lifted then on a single step | Gait switch works from a stop; enter AI, AI basic gait and exit AI work by command (never from the controller); `/cmd_vel` at low speed is obeyed in the AI state; records the codes and the state report |
+| HUMAN | Full stairs crossing, at least three attempts, spotter present | Three consecutive successful crossings; aborts stop safely; logs show the AI state entered no earlier than the cell before the stairs and exited by the cell after, in every attempt |
 
 ### P5. Curtains and terrain (22-23 Nov)
 
@@ -516,7 +530,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 ## 8. Hardware checks outstanding
 
 - Motion command interface: DEEP Robotics Lite 3 ROS bridge over UDP (architecture deck): topics, message types, rate.
-- Built-in stair gait: existence, how to select it, gait-switch commands; any terrain gait.
+- AI mode (organiser rule, section 2.7): unlock on our robot (organisers, pending); enter/exit AI and AI basic gait codes act as documented; `/cmd_vel` obeyed in AI at low speed; how AI state shows in ROS. Normal gait-switch codes (5.8) act as documented; which gaits the organisers call REG/RUG. Soft emergency stop: `0x21020C0E` or `0x21010C0E`.
 - Vendor remote: how it takes over from ROS commands and whether the takeover is visible to software (O1).
 - Existing robot TF tree (`ros2 run tf2_tools view_frames`), required by `docs/SPEC.md` section 6. Static part known from the bag (section 2.11); check on the live robot that nothing publishes `odom -> base_link`.
 - ~~Message types and frames of `/leg_odom`, `/leg_odom2`, `/imu/data`, `/livox/points`~~: verified from the bag (section 2.11). Still to check live: the robot clock offset, and the real IMU rates.
