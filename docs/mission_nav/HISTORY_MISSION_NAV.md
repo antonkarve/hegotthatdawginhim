@@ -199,3 +199,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: on an arena of under 20 cells the simulator (`navsim-research` `cdc9ba8`) passes every reachable cell centre in about 150-175 s of the 360 s run, so SPEC 7.3 cell coverage and the P3 HUMAN gate wording changed earlier today stand. Planned P3 exploration: lidar frontiers plus explicit cell-centre goals, no centre turn.
 - Tests: none (documentation)
 - Open: confirm the arena size in the practice arena (23-26 Nov); revisit SPEC 7.3 with perception only if the arena has more than about 40 open cells
+
+## 2026-11-17 | P1 | Rebased onto main 07b97f1; bag-test skip fix; coverage wording aligned
+- By: Claude Code (agent), on Luke's instruction
+- Changed:
+  - Rebased `mission_nav/p1-slam` onto `origin/main` `07b97f1` (shared SPEC 7.3 cell-coverage change `8faf1a8`, perception commits, `.gitignore`/AGENTS model-weights rule). Clean rebase; no mission_nav file changed. No `lite3_interfaces`/`lite3_bringup` change, so incremental build.
+  - `test_p1_bag_replay.py`, `test_p1_pause.py`: `pytest.mark.skipif(not BAG_PRESENT)` on the launch description, so a missing bag reports as skipped instead of failing at launch (`2244f4f`). Rejected: keeping the launch alive with a placeholder process; launch_testing then reported the in-test skip as a pass ("0 skipped"), which would hide a missing bag. Pass criteria unchanged; a skip is still not a pass.
+  - Spec 2.6 coverage line and the P3 HUMAN gate aligned with the SPEC 7.3 wording agreed on 2026-11-17: every enterable cell, within about 0.25 m of a free centre or at the free point nearest a blocked centre, never a grid position outside the layout (`c84332e`). Owner-approved in session (AGENTS.md 4.4).
+  - Owner confirmed in session the P3 and P6 gate wording changed for booklet v5.1 in the entry "Booklet v5.1 contract adopted" above.
+- Tests (working tree of `c84332e` minus the spec-only commit, i.e. code of `2244f4f`; `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`, bag at `~/bags/lite3_20261111_113315/`): build of the five packages without warnings; `colcon test` for the five packages: 55 tests, 0 errors, 0 failures, 0 skipped (G1, G5, G6, G7, G9 and the bridge robustness tests). G8: `ros2 service type /slam_toolbox/pause_new_measurements` with `mission_nav.launch.py` running returned `slam_toolbox/srv/Pause`. Without the bag (`LITE3_LAB_WALK_BAG=/nonexistent`) the two bag tests report 2 skipped.
+- Open: slam_toolbox still does not exit promptly on SIGINT when the launch is stopped from outside (seen during G8; plan risk, not covered by a gate test)
+
+## 2026-11-17 | P1 | AUTO gate passed; G3 and G4 deferred by owner override; merge approved
+- By: Luke (decisions in session); recorded by Claude Code (agent)
+- Changed: none (record of decisions)
+- Why: G3 (NUC compute) and G4 (odometry choice) need the robot. P1 never commands motion and every AUTO gate test passes, so Luke approved merging P1 before G3/G4 (AGENTS.md 4.3/4.4 override). Luke also approved that G3, when run, passes on mission_nav's own numbers (mission_nav < 1.5 GB, total RAM under about 5 GB) because perception has no real model on the NUC yet; the combined check moves to perception's NUC benchmark and P6.
+- Gate status: G1 PASS, G2 PASS (Luke, 2026-11-15), G5-G9 PASS (previous entry). G3 DEFERRED, G4 DEFERRED (candidate (a) stands from G2; G4 is logged with the G3 numbers).
+- Tests: as in the previous entry
+- Open: G3 must run before any P2 HUMAN test on the robot (it also checks live that nothing publishes `odom -> base_link`, topic rates and the slam_toolbox version on the NUC); tape-measure the lidar height; then log G4 and `GATE P1 PASSED`
