@@ -70,8 +70,11 @@ reporter:
     base_frame: base_link
     # Cell queries (10.1, 10.2)
     pose_rate_hz: 5.0
-    query_centre_radius_m: 0.25
+    query_centre_radius_m: 0.25                       # query at once this close to the centre
+    query_min_inside_m: 0.15                          # else at closest approach, this far inside every boundary
+    query_retreat_m: 0.1                              # pass ends when distance grows this much past its minimum
     max_queries_per_cell: 2
+    frame_buffer_s: 5.0                               # keeps closest-approach frames until the pass ends
     frame_window_s: 0.5
     exclude_open_views: true
     wall_max_range_m: 0.8

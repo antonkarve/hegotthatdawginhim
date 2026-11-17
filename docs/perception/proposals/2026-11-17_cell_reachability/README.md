@@ -4,7 +4,7 @@ From: perception (Anton). Needs: agreement of both owners. The "Cell coverage" r
 
 This folder holds a proposed version of a shared file. Nothing here is live until both owners agree and Anton applies it in a shared-only commit (`ALLOW_SHARED=1`).
 
-**Status:** drafted, not yet sent to Luke.
+**Status:** ready for Luke's review. Anton approved the wording and the closest-approach trigger on 2026-11-17, and keeps his attribution for the two arena facts. The perception-spec consequences below are applied on this branch.
 
 ## Why
 
@@ -46,9 +46,9 @@ Unchanged:
 - APPROACH and SECOND_VIEW targets are cells. If a target cell's centre is blocked, the same rule applies, and mission_nav may decline the request as before.
 - The mission_nav spec has no text that assumes reachable centres, so only behaviour changes.
 
-## Consequences for the perception spec (perception-internal, decided separately)
+## Consequences for the perception spec (perception-internal; applied)
 
-These are not part of the shared change, but the new 7.3 wording assumes the first item.
+These are not part of the shared change, but the new 7.3 wording depends on the first item. Anton approved them on 2026-11-17, and they are applied in `SPEC_PERCEPTION.md` on this branch. A P6 AUTO gate test for the trigger was added.
 
 1. **Query trigger (10.1).** Today a cell is queried only when `base_link` comes within 0.25 m of its centre. A cell whose centre is blocked would never be queried, and those are exactly the scene cells. Proposed: keep the 0.25 m trigger, and add a closest-approach trigger:
    - While `base_link` is inside the cell, at least `query_min_inside_m` (0.15) from each of its boundaries, the reporter tracks the smallest distance to the centre on the current pass.

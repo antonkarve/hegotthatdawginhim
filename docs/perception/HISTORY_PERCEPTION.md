@@ -232,3 +232,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G9 AUTO `test_contract.py`, `test_cells.py`: pass, agent, 2026-11-17.
 - Merge: `perception/p0-skeleton` fast-forwarded into `main` at the commit that adds this entry, on top of `main` `df780c7`. `main` had not moved since the gate run, so the AUTO tests were not re-run.
 - Open: `ROS_DOMAIN_ID` 9 used for G6. Recording it in `AGENTS.md` section 5 and `docs/SPEC.md` section 3 is a shared change for the owners. Next phase: P1 (side-camera bringup first, then the detector), after a P1 plan is approved.
+
+## 2026-11-17 | P1 | Missing cells and blocked centres: shared proposal and query trigger
+- By: Anton (decisions); Claude Code (agent)
+- Changed:
+  - `docs/perception/proposals/2026-11-17_cell_reachability/`: proposed `docs/SPEC.md` and `shared.patch` against `main` `d70c814`.
+    - Section 1 gains two arena notes: the layout may leave out grid positions; props may block a cell centre.
+    - Section 6.2: a cell index does not mean the cell exists or that its centre is free.
+    - Section 7.3 "Cell coverage" row: "All cells are reachable" is replaced. Exploration visits every cell it can enter, as close to the centre as free space allows, and perception queries at the closest approach.
+    - A changelog row, marked Luke pending.
+  - `SPEC_PERCEPTION.md`:
+    - 6.3 and 10.3 wording;
+    - 10.1, the closest-approach trigger;
+    - 10.2, frames at the query moment, and the open-view check cast from the camera position;
+    - bags table;
+    - P6 gate: an AUTO trigger test added.
+  - `perception.yaml` and the reporter stub: `query_min_inside_m` (0.15), `query_retreat_m` (0.1), `frame_buffer_s` (5).
+- Why: Anton, 2026-11-17: "all cells are reachable" is too broad. Props in a scene cell may leave no room at its centre, and the competition layout may leave grid positions out. With the old 0.25 m trigger, a cell whose centre is blocked would never be queried, and those are the scene cells the tasks depend on. The facts are attributed to Anton (team), not the coordinators.
+- Tests: `git apply --check` of `shared.patch` against `origin/main` passes; perception `colcon test`, see below.
+- Open: Luke's agreement. After that, Anton applies the shared patch in a shared-only commit, and mission_nav implements "nearest free point in the cell" for blocked centres.

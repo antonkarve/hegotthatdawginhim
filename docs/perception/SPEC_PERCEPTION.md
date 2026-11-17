@@ -306,7 +306,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
   `--user` installs into `~/.local` without `sudo` and adds no module that shadows a system one. Dev machines run the same command.
 - **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH).
-- QR codes are 10-15 cm. Reading them from the cell centre is expected to work; revisit if testing shows otherwise.
+- QR codes are 10-15 cm. Reading them from inside the cell, near its centre, is expected to work; revisit if testing shows otherwise.
 
 ### 6.4 scene_query
 
@@ -451,22 +451,29 @@ The Livox's vertical field of view and mount height leave a blind zone low and c
 ### 10.1 When a cell is queried
 
 - The reporter tracks the robot's cell from TF (`arena -> base_link`) at `pose_rate_hz` (5).
-- A cell is queried when `base_link` comes within `query_centre_radius_m` (0.25) of its centre and:
-  - fewer than `max_queries_per_cell` (2) requests have been sent for it, and
-  - this is the robot's first pass near the centre, or a later pass while the cell is still unresolved (10.5), and
-  - mission state is not `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN` (frames are unusable while the body pitches).
+- Not every grid position is a cell, and props may block a cell's centre (`docs/SPEC.md` sections 1, 6.2 and 7.3). The robot may never get close to the centre of a scene cell, so the query does not depend on reaching it.
+- A **pass** through a cell lasts while `base_link` is inside the cell and at least `query_min_inside_m` (0.15) from each of its boundaries. Leaving that inner region ends the pass.
+- On each pass the cell is queried once, at the first of:
+  - **near the centre:** `base_link` comes within `query_centre_radius_m` (0.25) of the centre; frames from that moment;
+  - **closest approach:** the pass ends, or the distance to the centre grows by `query_retreat_m` (0.1) past its minimum on this pass; frames from the moment of that minimum.
+
+  The frame ring buffers keep `frame_buffer_s` (5) per camera, so the closest-approach frames are still there when the pass ends. If they have already left the buffer, the oldest frames are used.
+- A pass is queried only if:
+  - fewer than `max_queries_per_cell` (2) requests have been sent for the cell, and
+  - it is the cell's first pass, or the cell is still unresolved (10.5), and
+  - mission state is not `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN` at the frame time (frames are unusable while the body pitches).
 - This is a sensor-based trigger (localisation reports the cell), as the booklet requires (p. 17).
 
 ### 10.2 Building the request image
 
-1. **Frames:** for each camera, take the frame within `frame_window_s` (0.5) of the trigger with the lowest IMU angular rate; break ties by Laplacian variance. No pause is needed: the side cameras are global-shutter and the front camera gave usable images on the move in team tests.
-2. **Open-view check:** a view that looks through an opening shows a neighbouring cell and would put its items in the wrong cell. For each camera, ray-cast from the cell centre along the camera's optical axis across the occupancy grid. If no occupied cell lies within `wall_max_range_m` (0.8), the view is open and is left out (`exclude_open_views`, default true). Map topic TODO(mission_nav). Whether walls 0.35-0.5 m tall appear reliably in the map is UNVERIFIED.
+1. **Frames:** for each camera, take the frame within `frame_window_s` (0.5) of the query moment (10.1: the trigger, or the closest approach) with the lowest IMU angular rate; break ties by Laplacian variance. No pause is needed: the side cameras are global-shutter and the front camera gave usable images on the move in team tests.
+2. **Open-view check:** a view that looks through an opening shows a neighbouring cell and would put its items in the wrong cell. For each camera, ray-cast from the camera's position at the frame time (TF) along its optical axis across the occupancy grid. The camera may be well off the cell centre (10.1). If no occupied cell lies within `wall_max_range_m` (0.8), the view is open and is left out (`exclude_open_views`, default true). Map topic TODO(mission_nav). Whether walls 0.35-0.5 m tall appear reliably in the map is UNVERIFIED.
 3. **Mosaic:** tile the remaining views into one image within 1024 x 768, keeping aspect ratio (`mosaic_layout`: `grid` or `per_camera`, which sends one request per view). Choose the layout in P4 by testing whether objects stay recognisable at mosaic resolution.
 4. If no view remains, the cell is not queried on this pass.
 
 ### 10.3 What each backend answers
 
-The prompt (`prompts.yaml`) states that the images show one cell of an arena from near its centre, that props are miniatures or printed stand-ins to be read as the real thing, and that answers must come from the given lists. It asks for JSON only:
+The prompt (`prompts.yaml`) states that the images show one cell of an arena, taken from inside that cell (not necessarily at its centre), that props are miniatures or printed stand-ins to be read as the real thing, and that answers must come from the given lists. It asks for JSON only:
 
 ```json
 {
@@ -727,7 +734,7 @@ Rules:
 
 | Bag | Contents |
 |---|---|
-| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing near each cell centre |
+| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow |
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
@@ -812,6 +819,7 @@ Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tas
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
+| AUTO | `pytest` for the cell-query trigger (10.1) on synthetic pose tracks | A pass through the centre queries at the 0.25 m point; a pass that never comes within 0.25 m (blocked centre) queries once at its closest approach, with frames from that moment; one query per pass; no query outside the inner region; `max_queries_per_cell` respected |
 | AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; requests issued and cancelled |
 | AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
 | HUMAN | `walk_cells` replay with both real backends, `dry_run` scoring, display on the laptop | Correct scene per cell and correct result per task; record any wrong submission and the time to first submission |

@@ -63,7 +63,8 @@ class ReporterNode(Node):
             'arena_frame', 'base_frame', 'competition_path', 'arena_path',
             'mosaic_layout', 'fake_report_task_id')}
         specs.update({name: DOUBLE for name in (
-            'pose_rate_hz', 'query_centre_radius_m', 'frame_window_s',
+            'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
+            'query_retreat_m', 'frame_buffer_s', 'frame_window_s',
             'wall_max_range_m', 'cell_margin_threshold_m', 'cell_bias_m',
             'corner_ambiguity_m', 'vlm_min_conf', 'w_course', 'w_cloud',
             'w_local_survivor', 'persist_window_s', 'min_viewpoint_change_m',
