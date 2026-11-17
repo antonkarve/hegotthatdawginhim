@@ -38,6 +38,7 @@ MUX_TIMEOUT_S = 0.5            # twist_mux.yaml
 MAX_LINEAR = 0.3               # locomotion.yaml
 STOPPED_HOLD_S = 0.5           # locomotion.yaml
 SETTLE_S = 1.5
+CHECK_WINDOW_S = 2.0          # observation time after each deadline
 SERVICE_TIMEOUT_S = 5.0
 STARTUP_TIMEOUT_S = 15.0
 
@@ -169,9 +170,9 @@ class TestMux(unittest.TestCase):
         self._run(1.0, {'nav': _twist(0.2)})
         self.assertAlmostEqual(self._last_vx(), 0.2)
         stop = time.monotonic()
-        self._run(MUX_TIMEOUT_S + WATCHDOG_S + 0.5)
-        late = [m.linear.x for t, m in self.out
-                if t > stop + WATCHDOG_S + 0.1]
+        deadline = stop + WATCHDOG_S + 0.1
+        self._run(WATCHDOG_S + 0.1 + CHECK_WINDOW_S)
+        late = [m.linear.x for t, m in self.out if t > deadline]
         self.assertTrue(late)
         self.assertTrue(all(v == 0.0 for v in late),
                         'non-zero output after the watchdog')
@@ -182,10 +183,10 @@ class TestMux(unittest.TestCase):
         self._run(1.0, {'nav': _twist(0.2)})
         self.assertAlmostEqual(self._last_vx(), 0.2)
         silent = time.monotonic()
-        self._run(LOCK_TIMEOUT_S + WATCHDOG_S + 1.0, {'nav': _twist(0.2)},
-                  send_lock=False)
-        late = [m.linear.x for t, m in self.out
-                if t > silent + LOCK_TIMEOUT_S + WATCHDOG_S + 0.5]
+        deadline = silent + LOCK_TIMEOUT_S + WATCHDOG_S + 0.5
+        self._run(LOCK_TIMEOUT_S + WATCHDOG_S + 0.5 + CHECK_WINDOW_S,
+                  {'nav': _twist(0.2)}, send_lock=False)
+        late = [m.linear.x for t, m in self.out if t > deadline]
         self.assertTrue(late)
         self.assertTrue(all(v == 0.0 for v in late),
                         'output not zero after the lock timeout')

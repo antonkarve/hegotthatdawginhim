@@ -92,6 +92,8 @@ Spec P2 tests (G1-G4) plus added tests (G5-G9).
 
 ### G3 procedure (HUMAN): robot lifted
 
+Run guided and recorded by `src/mission_nav/tools/p2_g3_session.py` (added 2026-11-18): it performs the steps below with the same commands, logs every command and the owner's answers with timestamps in `events.csv`, records a bag of every light topic, and `p2_g3_analyse.py` computes the delays from `/joint_states` into `results.md`. The manual commands below remain the reference and the fallback.
+
 - **Setup:** robot on its stand, legs free of the ground and of obstacles; owner holds the vendor remote and is ready to E-stop; Group 10 told and not controlling; phone recording video of the legs with the terminal in view.
 - **Steps:**
   1. Terminal 1: `ros2 launch lite3_mission mission_nav.launch.py robot_output:=true slam:=false`. Check the log line `robot output ENABLED on /cmd_vel and /simple_cmd`.
@@ -100,7 +102,7 @@ Spec P2 tests (G1-G4) plus added tests (G5-G9).
   4. Terminal 4: `ros2 topic pub -r 10 /cmd_vel/teleop geometry_msgs/msg/Twist "{linear: {x: 0.1}}"`. Expected: legs step. Record the delay from Enter to leg motion (video).
   5. Stop terminal 3 and publish the lock once: `ros2 topic pub --once /mission_nav/pause std_msgs/msg/Bool "{data: true}"`. Expected: legs stop within about 0.5 s. Record the delay. Restart terminal 3.
   6. Stop terminal 4 (Ctrl-C). Expected: legs stop within about 0.8 s (mux timeout 0.5 s + watchdog 0.3 s). Record the delay.
-  7. Stop terminal 3 entirely and keep terminal 4 running. Expected: the lock engages by itself after about 3 s (lock timeout) and the legs stop. Restart terminal 3, stop terminal 4.
+  7. Stop terminal 3 entirely and keep terminal 4 running. Expected: the legs stop within about 1-2 s, because mission control re-publishes the lock as true at 1 Hz (corrected 2026-11-18; the 3 s lock timeout alone is covered by AUTO G6). Restart terminal 3, stop terminal 4.
   8. Legs still for at least 1 s. `ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"` (RUG general obstacle). Expected: `success: true`; the App shows the gait change. Then `"{gait: 0}"` (REG low speed), same check.
      If the gait does not change: stop terminal 1, set `send_moving_mode: true` in `src/mission_nav/lite3_locomotion/config/locomotion.yaml` on the NUC (the `--symlink-install` build picks it up without rebuilding), relaunch and repeat step 8. If it still does not change, also set `heartbeat_enabled: true`, relaunch and repeat. Record which setting was needed; leave the file changed only if the setting was needed, and tell the agent so it can be committed.
   9. `"{gait: 1}"` (stairs). Expected: `success: false`, `error: not_supported`, no gait change.
@@ -110,7 +112,7 @@ Spec P2 tests (G1-G4) plus added tests (G5-G9).
   13. `lite3_auto` again; with the lock released, start terminal 4, then stop terminal 1 (Ctrl-C) while terminal 4 runs and record whether the robot keeps its last motion or stops (our stream ends). Stop terminal 4.
   14. Finish with `lite3_manual` (lab rule: always return to manual mode).
 - **Pass:** steps 4-7 behave as expected; step 8 changes the gait both ways (with whichever P2-D12 setting was needed); step 9 refused; vendor remote takeover recorded.
-- **Record:** the four delays (steps 4-7), gait results and the P2-D12 settings needed, which stop code acts and the recovery, App topic names, the robot's behaviour when our stream ends, the robot's state at start (AI on or off), the commit hash tested.
+- **Record (automatic with the guided script, except what the App shows):** the four delays (steps 4-7), gait results and the P2-D12 settings needed, which stop code acts and the recovery, App topic names, the robot's behaviour when our stream ends, the robot's state at start (AI on or off), the commit hash tested.
 
 ### G4 procedure (HUMAN): robot on the floor
 
