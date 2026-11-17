@@ -1,16 +1,60 @@
-"""Detector node (SPEC_PERCEPTION.md section 6.1). P0 stub: I/O only."""
+"""Detector node (SPEC_PERCEPTION.md section 6.1)."""
 
+import os
+import threading
+import time
+from typing import Dict, List
+
+from ament_index_python.packages import get_package_share_directory
 from lite3_interfaces.msg import MissionState
 from rclpy.node import Node
-from vision_msgs.msg import Detection2DArray
+from sensor_msgs.msg import CompressedImage, Image
+from std_msgs.msg import Header
+from vision_msgs.msg import (
+    Detection2D, Detection2DArray, ObjectHypothesisWithPose)
 
-from lite3_perception import contract_qos
+from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core.detection import (
+    ClassMap, Detection, DetectionConfigError, draw_detections,
+    LatestSlots, load_yaml, postprocess, preprocess, RateGate)
+from lite3_perception.core.images import (
+    decode_compressed, decode_raw, downscale_to_width, encode_jpeg,
+    ImageDecodeError)
+from lite3_perception.core.openvino_model import (
+    load_model_info, ModelLoadError, OpenVinoDetector, resolve_model_dir)
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
-    BOOL, DOUBLE, INTEGER, STRING, declare_cameras, declare_typed)
+    BOOL, DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_cameras,
+    declare_typed)
 
-DETECTIONS_QOS_DEPTH = 10
+REDUCED_RATE_STATES = (MissionState.STATE_ON_STAIRS,
+                       MissionState.STATE_ON_TERRAIN)
+WORKER_POLL_S = 0.5
+
+
+def _stamp_s(header: Header) -> float:
+    return header.stamp.sec + header.stamp.nanosec * 1e-9
+
+
+def to_detection_array(header: Header, detections: List[Detection]
+                       ) -> Detection2DArray:
+    """Convert detections in source pixels to vision_msgs (image header)."""
+    out = Detection2DArray(header=header)
+    for d in detections:
+        det = Detection2D(header=header)
+        cx, cy = d.center
+        w, h = d.size
+        det.bbox.center.position.x = cx
+        det.bbox.center.position.y = cy
+        det.bbox.size_x = w
+        det.bbox.size_y = h
+        hyp = ObjectHypothesisWithPose()
+        hyp.hypothesis.class_id = d.class_name
+        hyp.hypothesis.score = d.score
+        det.results.append(hyp)
+        out.detections.append(det)
+    return out
 
 
 class DetectorNode(Node):
@@ -18,7 +62,8 @@ class DetectorNode(Node):
 
     def __init__(self) -> None:
         super().__init__('detector')
-        self._params = declare_typed(self, {
+        self._closing = False
+        p = self._params = declare_typed(self, {
             'detections_topic_prefix': STRING,
             'debug_image_topic_prefix': STRING,
             'mission_state_topic': STRING,
@@ -26,37 +71,194 @@ class DetectorNode(Node):
             'class_map': STRING,
             'model_path': STRING,
             'device': STRING,
+            'num_threads': INTEGER,
             'imgsz': INTEGER,
             'score_threshold': DOUBLE,
+            'nms_iou': DOUBLE,
+            'max_detections': INTEGER,
+            'reduced_rate_cameras': STRING_ARRAY,
             'side_rate_reduced_hz': DOUBLE,
             'publish_debug_image': BOOL,
+            'debug_image_max_width': INTEGER,
+            'debug_jpeg_quality': INTEGER,
+            'stats_log_period_s': DOUBLE,
         })
-        self._cameras = declare_cameras(self)
-        self._mission_state = MissionState.STATE_UNKNOWN
+        self._cameras = {c.name: c for c in declare_cameras(self)}
+        self._load_model_or_exit()
 
-        prefix = self._params['detections_topic_prefix']
+        unknown = set(p['reduced_rate_cameras']) - set(self._cameras)
+        if unknown:
+            self.get_logger().fatal(
+                f'reduced_rate_cameras has unknown cameras: {sorted(unknown)}')
+            raise SystemExit(1)
+
+        self._gates = {name: RateGate(cam.detector_rate_hz)
+                       for name, cam in self._cameras.items()}
+        self._reduced = False
+        self._slots = LatestSlots()
+        self._stats_lock = threading.Lock()
+        self._processed: Dict[str, int] = {n: 0 for n in self._cameras}
+        self._infer_s: Dict[str, float] = {n: 0.0 for n in self._cameras}
+
+        prefix = p['detections_topic_prefix']
         self._detection_pubs = {
-            cam.name: self.create_publisher(
-                Detection2DArray, f'{prefix}/{cam.name}',
-                DETECTIONS_QOS_DEPTH)
-            for cam in self._cameras
+            name: self.create_publisher(
+                Detection2DArray, f'{prefix}/{name}', internal_qos.INTERNAL)
+            for name in self._cameras
         }
+        self._debug_pubs = {}
+        if p['publish_debug_image']:
+            dprefix = p['debug_image_topic_prefix']
+            for name in self._cameras:
+                topic = f'{dprefix}/{name}/image'
+                self._debug_pubs[name] = (
+                    self.create_publisher(Image, topic, 1),
+                    self.create_publisher(
+                        CompressedImage, topic + '/compressed', 1))
+
         self._image_subs = [
-            subscribe_image(self, cam, self._on_image)
-            for cam in self._cameras
+            subscribe_image(self, cam, self._image_callback(name))
+            for name, cam in self._cameras.items()
         ]
         self._state_sub = self.create_subscription(
-            MissionState, self._params['mission_state_topic'],
-            self._on_mission_state, contract_qos.MISSION_STATE)
-        self.get_logger().info(
-            'detector stub started for cameras: '
-            + ', '.join(c.name for c in self._cameras))
+            MissionState, p['mission_state_topic'], self._on_mission_state,
+            contract_qos.MISSION_STATE)
+        self._stats_timer = self.create_timer(
+            p['stats_log_period_s'], self._log_stats)
 
-    def _on_image(self, msg) -> None:
-        pass
+        self._worker = threading.Thread(
+            target=self._work, name='detector_worker', daemon=True)
+        self._worker.start()
+        self.get_logger().info(
+            f'detector started: model {self._model.info.model_dir} '
+            f'({self._params["device"]}, {p["num_threads"]} threads); '
+            + ', '.join(f'{n} {c.detector_rate_hz:g} Hz'
+                        for n, c in self._cameras.items()))
+
+    # ------------------------------------------------------------ start-up
+
+    def _load_model_or_exit(self) -> None:
+        p = self._params
+        try:
+            models_root = os.path.join(
+                get_package_share_directory('lite3_perception'), 'models')
+            info = load_model_info(
+                resolve_model_dir(p['model_path'], models_root))
+            if info.imgsz != p['imgsz']:
+                raise ModelLoadError(
+                    f'model input size {info.imgsz} != imgsz {p["imgsz"]}')
+            self._class_map = ClassMap.build(
+                load_yaml(p['classes_path']), p['class_map'], info.names)
+            self._model = OpenVinoDetector(
+                info, p['device'], p['num_threads'])
+        except (ModelLoadError, DetectionConfigError, OSError) as e:
+            self.get_logger().fatal(f'detector model not usable: {e}')
+            raise SystemExit(1) from e
+
+    # ------------------------------------------------------------ executor
+
+    def _image_callback(self, camera: str):
+        def cb(msg) -> None:
+            stamp = _stamp_s(msg.header)
+            if self._gates[camera].offer(stamp):
+                self._slots.put(camera, stamp, msg)
+        return cb
 
     def _on_mission_state(self, msg: MissionState) -> None:
-        self._mission_state = msg.state
+        reduced = msg.state in REDUCED_RATE_STATES
+        if reduced == self._reduced:
+            return
+        self._reduced = reduced
+        for name in self._params['reduced_rate_cameras']:
+            rate = (self._params['side_rate_reduced_hz'] if reduced
+                    else self._cameras[name].detector_rate_hz)
+            self._gates[name].set_rate(rate)
+        self.get_logger().info(
+            'side cameras at reduced rate' if reduced
+            else 'side cameras at normal rate')
+
+    def _log_stats(self) -> None:
+        with self._stats_lock:
+            processed = dict(self._processed)
+            infer_s = dict(self._infer_s)
+            for name in self._cameras:
+                self._processed[name] = 0
+                self._infer_s[name] = 0.0
+        period = self._params['stats_log_period_s']
+        parts = []
+        for name in self._cameras:
+            n = processed[name]
+            ms = 1000.0 * infer_s[name] / n if n else 0.0
+            parts.append(f'{name} {n / period:.1f} Hz {ms:.0f} ms')
+        replaced = sum(self._slots.replaced.values())
+        self.get_logger().info(
+            'detector: ' + ', '.join(parts) + f'; replaced {replaced}')
+
+    # ------------------------------------------------------------ worker
+
+    def _work(self) -> None:
+        while True:
+            taken = self._slots.take(WORKER_POLL_S)
+            if taken is None:
+                if self._closing:
+                    return
+                continue
+            camera, msg = taken
+            try:
+                self._process(camera, msg)
+            except ImageDecodeError as e:
+                self.get_logger().error(
+                    f'{camera}: {e}', throttle_duration_sec=5.0)
+            except Exception as e:  # keep detecting on the other frames
+                self.get_logger().error(
+                    f'{camera}: {type(e).__name__}: {e}',
+                    throttle_duration_sec=5.0)
+
+    def _process(self, camera: str, msg) -> None:
+        if isinstance(msg, CompressedImage):
+            img = decode_compressed(bytes(msg.data))
+        else:
+            img = decode_raw(bytes(msg.data), msg.width, msg.height,
+                             msg.step, msg.encoding)
+        p = self._params
+        t0 = time.monotonic()
+        tensor, lb = preprocess(img, p['imgsz'])
+        output = self._model.infer(tensor)
+        detections = postprocess(
+            output, lb, self._class_map, p['score_threshold'],
+            p['nms_iou'], p['max_detections'])
+        elapsed = time.monotonic() - t0
+        self._detection_pubs[camera].publish(
+            to_detection_array(msg.header, detections))
+        with self._stats_lock:
+            self._processed[camera] += 1
+            self._infer_s[camera] += elapsed
+        if camera in self._debug_pubs:
+            self._publish_debug(camera, msg.header, img, detections)
+
+    def _publish_debug(self, camera: str, header: Header, img,
+                       detections: List[Detection]) -> None:
+        drawn = draw_detections(img, detections)
+        small = downscale_to_width(drawn, self._params['debug_image_max_width'])
+        raw_pub, jpeg_pub = self._debug_pubs[camera]
+        h, w = small.shape[:2]
+        raw_pub.publish(Image(header=header, height=h, width=w,
+                              encoding='bgr8', is_bigendian=0, step=w * 3,
+                              data=small.tobytes()))
+        jpeg_pub.publish(CompressedImage(
+            header=header, format='jpeg',
+            data=encode_jpeg(small, self._params['debug_jpeg_quality'])))
+
+    def destroy_node(self) -> None:
+        """Stop the worker, then destroy the node."""
+        self._closing = True
+        slots = getattr(self, '_slots', None)  # absent if start-up failed
+        if slots is not None:
+            slots.close()
+        worker = getattr(self, '_worker', None)
+        if worker is not None:
+            worker.join(timeout=2.0)
+        super().destroy_node()
 
 
 def main(args=None) -> None:

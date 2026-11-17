@@ -23,6 +23,8 @@ def generate_launch_description() -> LaunchDescription:
         LaunchConfiguration('use_sim_time'), value_type=bool)
     publish_fake_report = ParameterValue(
         LaunchConfiguration('publish_fake_report'), value_type=bool)
+    publish_debug_image = ParameterValue(
+        LaunchConfiguration('publish_debug_image'), value_type=bool)
     competition = {'competition_path': ParameterValue(
         LaunchConfiguration('competition_path'), value_type=str)}
 
@@ -49,11 +51,15 @@ def generate_launch_description() -> LaunchDescription:
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
         DeclareLaunchArgument(
+            'publish_debug_image', default_value='false',
+            description='Detector publishes annotated images'),
+        DeclareLaunchArgument(
             'competition_path',
             default_value=os.path.join(config, 'competition.yaml'),
             description='Group ID, servers, vocabularies and task targets'),
         node('detector', {
-            'classes_path': os.path.join(config, 'classes.yaml')}),
+            'classes_path': os.path.join(config, 'classes.yaml'),
+            'publish_debug_image': publish_debug_image}),
         node('lidar_fusion'),
         node('qr_reader'),
         node('scene_query', {

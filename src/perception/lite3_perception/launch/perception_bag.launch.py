@@ -19,6 +19,9 @@ def generate_launch_description() -> LaunchDescription:
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
         DeclareLaunchArgument(
+            'publish_debug_image', default_value='false',
+            description='Detector publishes annotated images'),
+        DeclareLaunchArgument(
             'competition_path',
             default_value=os.path.join(
                 get_package_share_directory('lite3_perception'),
@@ -31,6 +34,8 @@ def generate_launch_description() -> LaunchDescription:
                 'publish_fake_report':
                     LaunchConfiguration('publish_fake_report'),
                 'competition_path': LaunchConfiguration('competition_path'),
+                'publish_debug_image':
+                    LaunchConfiguration('publish_debug_image'),
             }.items(),
         ),
     ])

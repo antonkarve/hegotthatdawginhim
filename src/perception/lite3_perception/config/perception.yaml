@@ -6,15 +6,22 @@
 detector:
   ros__parameters:
     detections_topic_prefix: /perception/detections   # + /<camera>
-    debug_image_topic_prefix: /perception/debug       # + /<camera>/image
+    debug_image_topic_prefix: /perception/debug       # + /<camera>/image (+ /compressed)
     mission_state_topic: /mission/state
-    model_path: ""                                    # set in P1; weights are not in git
-    device: CPU
-    imgsz: 416
-    score_threshold: 0.35
-    side_rate_reduced_hz: 1.0                         # ON_STAIRS, ON_TERRAIN
-    publish_debug_image: false
+    model_path: yolo11n_coco_416_openvino             # dir; relative = under the package's models/ (tools/models.yaml)
     class_map: yolo11n_coco                           # key in classes.yaml
+    device: CPU
+    num_threads: 2                                    # OpenVINO inference threads; caps CPU taken from SLAM/Nav2
+    imgsz: 416                                        # must match the model
+    score_threshold: 0.35
+    nms_iou: 0.5
+    max_detections: 50                                # per frame
+    reduced_rate_cameras: [left, right]               # slowed on ON_STAIRS, ON_TERRAIN
+    side_rate_reduced_hz: 1.0
+    publish_debug_image: false
+    debug_image_max_width: 640
+    debug_jpeg_quality: 80
+    stats_log_period_s: 30.0                          # rates and inference time in the log
 
 lidar_fusion:
   ros__parameters:
