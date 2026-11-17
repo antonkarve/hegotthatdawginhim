@@ -235,3 +235,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the organisers' "REG" means all flat-ground gaits (low, medium, high speed) and "RUG" the rugged-mode gaits (general obstacle, grip obstacle, high step), so terrain cells use a RUG gait and the AI state stays for the stairs only
 - Tests: none (documentation)
 - Open: choice among the RUG gaits for terrain (P5)
+
+## 2026-11-17 | P4 prep | AI stairs rule docs merged to main
+- By: Claude Code (agent), on Luke's instruction
+- Changed: `mission_nav/ai-stairs-rule` (spec and history only, from `cabc6ed`) fast-forwarded into `main` with this entry; branch deleted locally and on origin
+- Why: documentation of the organiser rule and command codes; no phase gate applies
+- Tests: none (documentation only; no code changed)
+- Open: `docs/SPEC.md` proposal for the same rule (shared, needs Anton); P2-D7 decision
