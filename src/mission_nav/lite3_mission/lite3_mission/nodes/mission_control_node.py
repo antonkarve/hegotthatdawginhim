@@ -95,7 +95,8 @@ class MissionControlNode(Node):
             f'attention request id={msg.request_id} type={msg.type}')
 
     def _on_report(self, msg: Report) -> None:
-        self.get_logger().debug(f'report id={msg.id} label={msg.label}')
+        self.get_logger().debug(
+            f'report task={msg.task_id} status={msg.status}')
 
     def _on_map(self, msg: OccupancyGrid) -> None:
         self.get_logger().debug(

@@ -10,7 +10,7 @@ VOLATILE = DurabilityPolicy.VOLATILE
 
 # Profile name: (reliability, durability, keep-last depth), from SPEC 7.1.
 SPEC_7_1 = {
-    'REPORTS': (RELIABLE, TRANSIENT_LOCAL, 100),
+    'REPORTS': (RELIABLE, TRANSIENT_LOCAL, 20),
     'HINTS': (RELIABLE, VOLATILE, 10),
     'ATTENTION': (RELIABLE, TRANSIENT_LOCAL, 20),
     'MISSION_STATE': (RELIABLE, TRANSIENT_LOCAL, 1),
