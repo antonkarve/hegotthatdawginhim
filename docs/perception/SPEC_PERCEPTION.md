@@ -102,7 +102,8 @@ src/perception/
     models/                         exported OpenVINO models (*_openvino/, committed); .pt gitignored
     tools/                          export, measurement, dataset and training scripts
                                     (export_detector.py, check_parity.py, models.yaml,
-                                    topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py)
+                                    topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py,
+                                    detect_bag.py)
     test/
   lite3_perception_interfaces/      ament_cmake; perception-internal types
     msg/LocatedDetection.msg

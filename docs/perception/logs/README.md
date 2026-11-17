@@ -11,13 +11,14 @@ logs/
     nuc/                         files written on the NUC
     workstation/                 files written on the workstation
     laptop/                      files written on your own computer (screenshots, notes)
+    dev/                         files written on the dev machine (offline analyses)
     terminals/                   transcripts of terminal sessions
 ```
 
 ## Rules
 
-1. **One folder per test run**, named `<YYYY-MM-DD>_P<n>_<test>`, where `<test>` is the gate test ID (`H1`, `G3`, ...). The date comes first, so the folders sort in time order. A re-run gets a new folder; a second run on the same day adds `_2`.
-2. **One subfolder per machine** that wrote the files: `nuc/`, `workstation/`, `laptop/`, plus `terminals/` for transcripts. Only the subfolders a run needs exist.
+1. **One folder per test run**, named `<YYYY-MM-DD>_P<n>_<test>`, where `<test>` is the gate test ID (`H1`, `G3`, ...), or a short name for an analysis that is not a gate test (`bag_detection`). The date comes first, so the folders sort in time order. A re-run gets a new folder; a second run on the same day adds `_2`.
+2. **One subfolder per machine** that wrote the files: `nuc/`, `workstation/`, `laptop/`, `dev/`, plus `terminals/` for transcripts. Only the subfolders a run needs exist.
 3. **File names stay as the procedure wrote them**, so they match the commands in the phase plan. Files are not edited.
 4. **Each file is stored once**, under the machine that produced it, even if it was copied between machines.
 5. **Each run has a `README.md`**, linked from the history's gate entry. It gives the test and pass criterion, the date, who ran it, the commit tested on each machine, the bag used (by name; bags are not committed), the result, and what each file is.
@@ -31,3 +32,4 @@ Procedures written from P1 H2 onwards create one log folder per run on each mach
 |---|---|---|---|
 | [2026-11-17_P1_H1](2026-11-17_P1_H1/README.md) | P1 H1: side cameras on the robot | Pass | Sides confirmed (port 1 left); frame IDs; rates and CPU; `yuv422_yuy2` chosen (22% CPU against 115% for `rgb8`); MJPG unsupported |
 | [2026-11-17_P1_G3](2026-11-17_P1_G3/README.md) | P1 G3: bag replay rates | Pass | Front 96%, left 98%, right 98% of target on the NUC; bag `walk_cells_provisional_20261117` |
+| [2026-11-17_P1_bag_detection](2026-11-17_P1_bag_detection/README.md) | P1 analysis (not a gate test): detector offline on the G3 bag | n/a | Pipeline works on all three cameras; left near-misses (scores 0.2-0.3); right misses the prints beside the QR codes even at 0.10; real people and legs give false survivors. Supports P8 |

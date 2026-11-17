@@ -1,0 +1,22 @@
+bag bags/walk_cells_provisional_20261117, model yolo11n_coco_416_openvino, score >= 0.1, 1 frame/s per camera, rotated 180: ['/cam_left/image_raw/compressed']
+front  0-37 upright             frames   37; frames with: survivor 37
+front  104.5-158.5 upright      frames   54; frames with: survivor 24
+front  37-41.2 unsteady         frames    5; frames with: survivor 5
+front  41.8-56 flipped          frames   14
+front  56-57.7 righting         frames    2
+front  57.7-86.6 carried        frames   29; frames with: survivor 16
+front  86.6-104.5 set_down      frames   18; frames with: survivor 1
+left   0-37 upright             frames   37; frames with: survivor 8
+left   104.5-158.5 upright      frames   54; frames with: survivor 40
+left   37-41.2 unsteady         frames    5; frames with: survivor 5
+left   41.8-56 flipped          frames   14
+left   56-57.7 righting         frames    2; frames with: survivor 1
+left   57.7-86.6 carried        frames   29; frames with: survivor 14
+left   86.6-104.5 set_down      frames   18; frames with: survivor 9
+right  0-37 upright             frames   37; frames with: survivor 37
+right  104.5-158.5 upright      frames   54; frames with: survivor 54
+right  37-41.2 unsteady         frames    5; frames with: survivor 1
+right  41.8-56 flipped          frames   14
+right  56-57.7 righting         frames    2
+right  57.7-86.6 carried        frames   29; frames with: survivor 22
+right  86.6-104.5 set_down      frames   18; frames with: survivor 14

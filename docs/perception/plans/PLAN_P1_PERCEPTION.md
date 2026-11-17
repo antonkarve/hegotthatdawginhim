@@ -127,7 +127,7 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
 - `src/perception/lite3_perception/launch/side_cameras.launch.py` (new); `perception{,_bag}.launch.py` (`publish_debug_image`, `cameras_path` and `perception_path` arguments)
 - `src/perception/lite3_perception/lite3_perception/core/{side_cameras,images,detection,openvino_model,rate_stats,proc_stats}.py` (new)
 - `src/perception/lite3_perception/lite3_perception/nodes/detector_node.py`
-- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py}` (new)
+- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py, detect_bag.py}` (new)
 - `src/perception/lite3_perception/test/{test_side_cameras_launch, test_images, test_detection, test_rate_stats, test_detector_node, test_bag_rates, test_model_fixture}.py` (new)
 - `src/perception/lite3_perception/models/{yolo11n_coco_416_openvino,yolo11n_coco_416_int8_openvino}/` (committed exports)
 - `src/perception/lite3_perception/test/fixtures/`: two or three JPEGs from `bags/depth_rgb_snapshots/` with printed survivors and background people
@@ -383,7 +383,17 @@ LOG=~/perception_logs/$(date +%F)_P1_H2 && mkdir -p $LOG && echo $LOG
    python3 src/perception/lite3_perception/tools/proc_monitor.py slam_toolbox nav2_ orbbec livox --duration 120 | tee $LOG/cpu_stack_t2.txt
    ```
 
-7. Detector's own figures (inference time per camera, frames replaced) from the log:
+7. While SLAM and Nav2 run (any variant), record the TF tree and the TF topic rates, in another terminal. `view_frames` listens for 10 s and writes `tf_frames.pdf` and `tf_frames.gv` into `$LOG`. This answers which node publishes `/tf` in `lite3_auto` with Nav2, and which frames it carries (spec section 16).
+
+   ```bash
+   cd $LOG && ros2 run tf2_tools view_frames -t 10 -o tf_frames && cd ~/hegotthatdawginhim
+   python3 src/perception/lite3_perception/tools/topic_rate.py /tf /tf_static --reliable --duration 20 2>&1 | tee $LOG/tf_rates.txt
+   ros2 topic info -v /tf 2>&1 | tee $LOG/tf_publishers.txt
+   ```
+
+   `/tf` messages have no single header, so `topic_rate.py` reports only receive times for them. `tf_publishers.txt` names the nodes publishing `/tf`.
+
+8. Detector's own figures (inference time per camera, frames replaced) from the log:
 
    ```bash
    grep -h 'detector:' $LOG/launch_*.log | tail -n 40 | tee $LOG/detector_stats.txt

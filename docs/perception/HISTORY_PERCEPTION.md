@@ -529,3 +529,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton confirmed that the upside-down left image comes from the provisional mount, which is fixed before any further bag is recorded. The detector keeps assuming upright images; no per-camera rotation parameter is added. When `walk_cells_provisional_20261117` is used, its left images are rotated 180 deg by hand.
 - Tests: none
 - Open: none
+
+## 2026-11-17 | P1 | Detector run offline on the G3 bag; view_frames in H2
+- By: Anton (requests); Claude Code (agent)
+- Changed:
+  - New `tools/detect_bag.py`: the detector's `core/` pipeline run offline on a bag's camera images. It samples by header stamp, can rotate chosen topics by 180 deg, labels frames with bag segments, and writes a CSV, a summary and annotated frames.
+  - New log run `logs/2026-11-17_P1_bag_detection/`, an analysis rather than a gate test. `logs/README.md` rules now allow such runs and a `dev/` subfolder.
+  - `PLAN_P1_PERCEPTION.md` H2 step 7: `view_frames` (written to `$LOG/tf_frames.pdf`), `/tf` and `/tf_static` rates, and the `/tf` publishers. The output naming was checked locally.
+  - Spec section 3 and the plan's file list name the new tool.
+- Why:
+  - Anton asked what else `walk_cells_provisional_20261117` can show for P1. G3 is the only gate test that needs a bag. H2 needs SLAM and Nav2 running live; H3 is a judgement of live debug images.
+  - Running the detector over the recorded images previews H3 on real side-camera footage, shows the stock model's misses, and finds candidate frames for P8.
+- Tests:
+  - `detect_bag.py` at 1 frame/s per camera, left rotated: 474 frames in 29 s on the dev machine, at thresholds 0.35 and 0.10. Findings (by eye from contact sheets; see the run README):
+    - front: far-wall print found at low scores (0.38-0.71), edge prints mostly missed;
+    - left: close print boxed correctly, but scores swing between frames (0.2-0.3 or 0.65-0.74); found in 16 of 54 frames at 0.35 and 40 of 54 at 0.10;
+    - right: the two large prints beside the QR codes are missed even at 0.10;
+    - false survivors: real people outside the arena (up to 0.9), and the legs and feet of people next to the robot.
+  - flake8 and pep257 clean.
+- Open:
+  - These results support P8. Threshold tuning would not recover the right camera's misses.
+  - P2 to test whether the height check rejects legs and feet next to the robot, whose boxes are cut off at the top of the image.
+  - Score threshold and persistence settings to revisit in P6 and P9.
