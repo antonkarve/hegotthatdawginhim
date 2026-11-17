@@ -16,6 +16,7 @@ import time
 from typing import Dict, List
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import (HistoryPolicy, QoSProfile, ReliabilityPolicy)
 from rosidl_runtime_py.utilities import get_message
@@ -113,7 +114,7 @@ def main() -> None:
         end = time.monotonic() + args.duration
         while time.monotonic() < end:
             rclpy.spin_once(node, timeout_sec=0.1)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.report()

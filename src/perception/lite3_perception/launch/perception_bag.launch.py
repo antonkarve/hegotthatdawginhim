@@ -19,6 +19,12 @@ def generate_launch_description() -> LaunchDescription:
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
         DeclareLaunchArgument(
+            'perception_path',
+            default_value=os.path.join(
+                get_package_share_directory('lite3_perception'),
+                'config', 'perception.yaml'),
+            description='Node parameters'),
+        DeclareLaunchArgument(
             'cameras_path',
             default_value=os.path.join(
                 get_package_share_directory('lite3_perception'),
@@ -44,6 +50,7 @@ def generate_launch_description() -> LaunchDescription:
                 'publish_debug_image':
                     LaunchConfiguration('publish_debug_image'),
                 'cameras_path': LaunchConfiguration('cameras_path'),
+                'perception_path': LaunchConfiguration('perception_path'),
             }.items(),
         ),
     ])

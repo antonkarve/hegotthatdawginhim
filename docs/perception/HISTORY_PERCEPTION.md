@@ -320,3 +320,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Robot `pip` and internet access are still UNVERIFIED.
   - Exported models must be copied to the robot before the detector starts there.
   - OpenVINO telemetry left a client ID in `~/intel` during export; opting out is Anton's choice.
+
+## 2026-11-17 | P1 | HUMAN procedures with copy-paste commands
+- By: Claude Code (agent), at Anton's request
+- Changed:
+  - `PLAN_P1_PERCEPTION.md`: full H1-H3 procedures and robot setup (model `rsync`, checksum check, `rosdep`, `pip`, build). Results are saved in `~/p1_logs/` on the robot.
+  - `perception.launch.py` and `perception_bag.launch.py` gain a `perception_path` argument. H2 uses it to compare 1, 2 and 4 inference threads and the INT8 model from copies of `perception.yaml`, without editing the tracked file.
+  - New `tools/side_check.py` prints per-camera brightness for the H1 side check. It replaces an inline heredoc that would break if copied from the raw `.md`.
+  - `topic_rate.py` and `side_check.py` treat `ExternalShutdownException` like Ctrl-C, so they report and exit cleanly.
+- Why: Anton asked for H1-H3 procedures that can be copied into a terminal as they are.
+- Tests:
+  - On the dev machine: the checksum script from the plan reports OK for all four model files.
+  - `side_check.py` and `topic_rate.py` work against a fake camera topic and exit cleanly on SIGINT.
+  - `ros2 topic echo --once --field header` and `ros2 param get /cam_left/v4l2_camera ...` were checked against stand-in nodes.
+  - `perception.launch.py perception_path:=<copy with INT8 and 4 threads>` started the detector with that model and thread count.
+  - flake8 and pep257 are clean.
+- Open:
+  - The H2 SLAM and Nav2 health topics come from Luke (the `NAV_TOPICS` placeholder).
+  - The robot's workspace path and SSH address are placeholders in the robot-setup block.

@@ -29,7 +29,7 @@ def generate_launch_description() -> LaunchDescription:
         LaunchConfiguration('competition_path'), value_type=str)}
 
     common = [
-        os.path.join(config, 'perception.yaml'),
+        LaunchConfiguration('perception_path'),
         LaunchConfiguration('cameras_path'),
         {'use_sim_time': use_sim_time},
     ]
@@ -50,6 +50,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'publish_fake_report', default_value='false',
             description='Reporter publishes one fake report (P0 test only)'),
+        DeclareLaunchArgument(
+            'perception_path',
+            default_value=os.path.join(config, 'perception.yaml'),
+            description='Node parameters (e.g. a copy with other detector '
+                        'threads or model)'),
         DeclareLaunchArgument(
             'cameras_path',
             default_value=os.path.join(config, 'cameras.yaml'),

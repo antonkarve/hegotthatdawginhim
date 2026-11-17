@@ -124,10 +124,10 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
 
 - `src/perception/lite3_perception/package.xml`, `setup.py`, `requirements.txt`
 - `src/perception/lite3_perception/config/{side_cameras.yaml (new), perception.yaml, calibration/.gitkeep (new)}`
-- `src/perception/lite3_perception/launch/side_cameras.launch.py` (new); `perception{,_bag}.launch.py` (`publish_debug_image` and `cameras_path` arguments)
+- `src/perception/lite3_perception/launch/side_cameras.launch.py` (new); `perception{,_bag}.launch.py` (`publish_debug_image`, `cameras_path` and `perception_path` arguments)
 - `src/perception/lite3_perception/lite3_perception/core/{side_cameras,images,detection,openvino_model,rate_stats,proc_stats}.py` (new)
 - `src/perception/lite3_perception/lite3_perception/nodes/detector_node.py`
-- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py}` (new)
+- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py}` (new)
 - `src/perception/lite3_perception/test/{test_side_cameras_launch, test_images, test_detection, test_rate_stats, test_detector_node, test_bag_rates, test_model_fixture}.py` (new)
 - `src/perception/lite3_perception/test/fixtures/`: two or three JPEGs from `bags/depth_rgb_snapshots/` with printed survivors and background people
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`
@@ -154,35 +154,278 @@ G1-G3 and H1-H3 are copied from spec section 15 P1. G4-G8 are added.
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
-### HUMAN procedures (outline; finalised with the commit hash at gate time)
+### HUMAN procedures
 
-- **H1 (after tasks 1-2).**
-  - Setup: robot, branch pulled and built, `rosdep install` for `v4l2_camera` already done, `ROS_DOMAIN_ID=9`.
-  - Steps:
-    1. Run `ros2 launch lite3_perception side_cameras.launch.py`.
-    2. Check the side mapping by covering one lens and viewing each topic. Swap the devices with the launch arguments if the sides are wrong.
-    3. Check the frame IDs: `ros2 topic echo --once /cam_left/image_raw --field header`.
-    4. Run `tools/topic_rate.py` on each topic for 60 s.
-    5. Run `tools/proc_monitor.py v4l2_camera_node` with both cameras running.
-    6. Repeat steps 4 and 5 with `output_encoding: yuv422_yuy2`.
-    7. If time allows, try `pixel_format: MJPG` once.
-  - Record:
-    - which port is on which side;
-    - rates and maximum gaps;
-    - CPU per encoding;
-    - whether MJPG works;
-    - whether `/cam_*/image_raw/compressed` exists;
-    - the driver's log line about the missing calibration file.
-- **H2 (after task 8).**
-  - Setup: Luke's SLAM and Nav2 running on the NUC; `perception.launch.py` with the detector and the side cameras running.
-  - Steps:
-    1. Run `topic_rate.py` on `/perception/detections/{front,left,right}` for 120 s.
-    2. In parallel, run `proc_monitor.py` on all perception processes and on the SLAM and Nav2 processes.
-  - Record: the rates, perception RSS (total and per node), CPU, and whether SLAM or Nav2 rates dropped. Repeat with `num_threads` 1, 2 and 4, and with INT8 if it was exported.
-- **H3 (after task 8).**
-  - Setup: `publish_debug_image:=true`; printed survivors placed at 0.5-3 m, and people standing behind a low wall.
-  - Steps: view `/perception/debug/<camera>/image/compressed` in `rqt_image_view` on the laptop.
-  - Record: screenshots, missed survivors and false detections per camera. People behind the wall are expected to be detected; they are filtered in P2.
+Branch `perception/p1-detector`. The commit hash to test is filled in at gate time; record the hash you tested (`git rev-parse --short HEAD`) with your results.
+
+Commands are for bash. Each code block runs in its own terminal unless it says otherwise. `<...>` marks the only values to fill in.
+
+Let the `topic_rate.py` and `proc_monitor.py` commands finish by themselves (`--duration`). Ctrl-C also stops `tee`, which can cut off their summary.
+
+#### Robot setup (once, before H1)
+
+On the dev machine, copy the exported models to the robot. They are not in git.
+
+```bash
+ROBOT=<user>@<robot address>
+ROBOT_WS=<workspace root on the robot>          # e.g. ~/hegotthatdawginhim
+cd ~/hegotthatdawginhim/src/perception/lite3_perception
+rsync -av models/yolo11n_coco_416_openvino models/yolo11n_coco_416_int8_openvino \
+  "$ROBOT:$ROBOT_WS/src/perception/lite3_perception/models/"
+```
+
+On the robot, from the workspace root:
+
+```bash
+export ROS_DOMAIN_ID=9
+git fetch origin && git checkout perception/p1-detector && git pull --ff-only
+git rev-parse --short HEAD                       # record this
+rosdep install --from-paths src --ignore-src -y  # installs v4l2_camera
+python3 -m pip install --user -r src/perception/lite3_perception/requirements.txt
+python3 -c "import openvino, numpy; print(openvino.__version__, numpy.__version__)"
+# expect 2026.4.1... and 1.21.5
+```
+
+Check the model files against `tools/models.yaml` (every line must say OK):
+
+```bash
+python3 - <<'EOF'
+import hashlib, os, yaml
+root = 'src/perception/lite3_perception'
+models = yaml.safe_load(open(f'{root}/tools/models.yaml'))
+for name, entry in models.items():
+    for fname, digest in entry['files'].items():
+        path = f'{root}/models/{name}/{fname}'
+        ok = (os.path.exists(path) and
+              hashlib.sha256(open(path, 'rb').read()).hexdigest() == digest)
+        print('OK ' if ok else 'BAD', path)
+EOF
+```
+
+Build (after the models are in place, so the build installs them):
+
+```bash
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-up-to lite3_perception
+source install/setup.bash
+mkdir -p ~/p1_logs
+```
+
+Every new terminal on the robot below starts with:
+
+```bash
+export ROS_DOMAIN_ID=9 && cd <workspace root on the robot> && source /opt/ros/humble/setup.bash && source install/setup.bash
+```
+
+#### H1: side cameras on the robot
+
+Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` and `cam_right_optical_frame`; each camera is on its own side; rates and CPU recorded.
+
+1. Terminal 1, start both drivers and keep their log:
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee ~/p1_logs/h1_launch_rgb8.log
+   ```
+
+2. Terminal 2, topics, frame IDs, image size and the driver parameters:
+
+   ```bash
+   ros2 topic list | grep -E '^/cam_(left|right)' | tee ~/p1_logs/h1_topics.txt
+   for s in left right; do
+     ros2 topic echo --once --field header /cam_$s/image_raw
+     ros2 topic echo --once --no-arr /cam_$s/image_raw | grep -E 'height|width|encoding'
+   done 2>&1 | tee ~/p1_logs/h1_headers.txt
+   for s in left right; do
+     for p in video_device pixel_format image_size output_encoding camera_frame_id \
+              camera_info_url auto_exposure exposure_time_absolute gain exposure_dynamic_framerate; do
+       echo -n "$s $p: "; ros2 param get /cam_$s/v4l2_camera $p
+     done
+   done 2>&1 | tee ~/p1_logs/h1_params.txt
+   ```
+
+   If `exposure_dynamic_framerate` failed to set, terminal 1 shows a parameter type error. Record it.
+
+3. Terminal 2, side check: this prints the mean brightness of each camera once a second. Cover the **left** lens with your hand; the `left` value must drop sharply and `right` must not. Stop it with Ctrl-C.
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/side_check.py
+   ```
+
+   If the sides are swapped, stop terminal 1 (Ctrl-C) and restart it with the devices exchanged, then repeat this step:
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py left_device:=/dev/camera2 right_device:=/dev/camera1 2>&1 | tee ~/p1_logs/h1_launch_rgb8.log
+   ```
+
+   Record which `/dev/cameraN` is left. The agent then updates `side_cameras.yaml`.
+
+4. Rate and CPU with both cameras, `rgb8`. Run these two at the same time, in terminals 2 and 3:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 60 2>&1 | tee ~/p1_logs/h1_rate_rgb8.txt
+   ```
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/proc_monitor.py v4l2_camera_node --duration 60 | tee ~/p1_logs/h1_cpu_rgb8.txt
+   ```
+
+5. Repeat with `output_encoding: yuv422_yuy2`. Stop terminal 1, then in terminal 1:
+
+   ```bash
+   CFG=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml
+   sed 's/output_encoding: rgb8/output_encoding: yuv422_yuy2/' "$CFG" > ~/p1_logs/side_yuy2.yaml
+   grep output_encoding ~/p1_logs/side_yuy2.yaml
+   ros2 launch lite3_perception side_cameras.launch.py config:=$HOME/p1_logs/side_yuy2.yaml 2>&1 | tee ~/p1_logs/h1_launch_yuy2.log
+   ```
+
+   Add `left_device:=... right_device:=...` if you swapped the sides in step 3. Then, in terminals 2 and 3 at the same time:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 60 2>&1 | tee ~/p1_logs/h1_rate_yuy2.txt
+   ```
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/proc_monitor.py v4l2_camera_node --duration 60 | tee ~/p1_logs/h1_cpu_yuy2.txt
+   ```
+
+6. Optional, MJPG. Stop terminal 1, then:
+
+   ```bash
+   CFG=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml
+   sed 's/pixel_format: YUYV/pixel_format: MJPG/' "$CFG" > ~/p1_logs/side_mjpg.yaml
+   ros2 launch lite3_perception side_cameras.launch.py config:=$HOME/p1_logs/side_mjpg.yaml 2>&1 | tee ~/p1_logs/h1_launch_mjpg.log
+   ```
+
+   Then, in terminal 2:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 30 2>&1 | tee ~/p1_logs/h1_rate_mjpg.txt
+   ```
+
+7. Calibration-file messages from the driver:
+
+   ```bash
+   grep -i -E 'calib|camera_info' ~/p1_logs/h1_launch_*.log | tee ~/p1_logs/h1_calib.txt
+   ```
+
+**Report back** the contents of `~/p1_logs/h1_*` (or copy the folder to the dev machine). Include:
+
+- which device is left;
+- whether `/cam_*/image_raw/compressed` is listed in `h1_topics.txt`;
+- whether MJPG published.
+
+#### H2: detector load on the NUC with SLAM and Nav2
+
+Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PSS of the perception processes); CPU and RAM recorded; and whether SLAM or Nav2 slowed down.
+
+1. Setup:
+   - Ask Luke to start SLAM and Nav2 as he runs them for a mission, with the Orbbec and Livox drivers running.
+   - Ask Luke for two or three topics whose rate shows SLAM and Nav2 health, for example the map and controller outputs. Put them in `NAV_TOPICS` below.
+2. Baseline, perception off. Terminal 2:
+
+   ```bash
+   NAV_TOPICS="<topic1> <topic2>"
+   python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 60 2>&1 | tee ~/p1_logs/h2_nav_baseline.txt
+   ```
+
+3. Make the parameter variants (2 threads FP32 is the shipped default):
+
+   ```bash
+   P=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/perception.yaml
+   for t in 1 2 4; do
+     sed "s/^    num_threads: 2 /    num_threads: $t /" "$P" > ~/p1_logs/perception_t$t.yaml
+   done
+   sed 's/model_path: yolo11n_coco_416_openvino /model_path: yolo11n_coco_416_int8_openvino /' "$P" > ~/p1_logs/perception_int8_t2.yaml
+   grep -H -E 'num_threads|model_path' ~/p1_logs/perception_*.yaml
+   ```
+
+4. Terminal 1, side cameras (with the device order found in H1, and the `output_encoding` chosen there via `config:=`):
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py
+   ```
+
+5. For each variant `V` in `t2`, `t1`, `t4`, `int8_t2`, in this order:
+   1. Terminal 4, start perception, then wait 20 s:
+
+      ```bash
+      V=t2   # then t1, t4, int8_t2
+      ros2 launch lite3_perception perception.launch.py perception_path:=$HOME/p1_logs/perception_$V.yaml 2>&1 | tee ~/p1_logs/h2_launch_$V.log
+      ```
+
+   2. Run these three at the same time, in terminals 2, 3 and 5. Set `V` in each terminal to the same value as in terminal 4:
+
+      ```bash
+      V=t2
+      python3 src/perception/lite3_perception/tools/topic_rate.py /perception/detections/front /perception/detections/left /perception/detections/right --reliable --duration 120 2>&1 | tee ~/p1_logs/h2_rates_$V.txt
+      ```
+
+      ```bash
+      V=t2
+      python3 src/perception/lite3_perception/tools/proc_monitor.py detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node --duration 120 | tee ~/p1_logs/h2_cpu_perception_$V.txt
+      ```
+
+      ```bash
+      V=t2; NAV_TOPICS="<topic1> <topic2>"
+      python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 120 2>&1 | tee ~/p1_logs/h2_nav_$V.txt
+      ```
+
+   3. Stop terminal 4 (Ctrl-C) before the next variant.
+6. While the `t2` variant runs, also measure SLAM and Nav2 CPU and RAM in another terminal:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/proc_monitor.py slam_toolbox nav2_ orbbec livox --duration 120 | tee ~/p1_logs/h2_cpu_stack_t2.txt
+   ```
+
+7. Detector's own figures (inference time per camera, frames replaced) from the log:
+
+   ```bash
+   grep -h 'detector:' ~/p1_logs/h2_launch_*.log | tail -n 40 | tee ~/p1_logs/h2_detector_stats.txt
+   ```
+
+**Report back** `~/p1_logs/h2_*`. Read the `stamp` lines of `h2_rates_*` and the `TOTAL` `pss_peak` of `h2_cpu_perception_*`.
+
+#### H3: debug images with printed survivors
+
+Pass: Anton judges the detections usable on each camera; misses and false detections recorded.
+
+1. Setup: put printed survivors at about 0.5, 1, 2 and 3 m from the robot, on walls seen by the front, left and right cameras. Ask one or two people to stand behind a low wall in view.
+2. On the robot, terminal 1:
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py
+   ```
+
+3. On the robot, terminal 2:
+
+   ```bash
+   ros2 launch lite3_perception perception.launch.py publish_debug_image:=true
+   ```
+
+4. On the laptop (on RI_network; only standard ROS 2 packages needed):
+
+   ```bash
+   export ROS_DOMAIN_ID=9
+   source /opt/ros/humble/setup.bash
+   ros2 topic list | grep /perception/debug
+   ros2 run rqt_image_view rqt_image_view
+   ```
+
+   In the window's topic list, pick `/perception/debug/front/image/compressed`, then `/perception/debug/left/image/compressed` and `/perception/debug/right/image/compressed`. Take a screenshot of each.
+5. Laptop, second terminal: record what you see for later review (stop with Ctrl-C after about 60 s):
+
+   ```bash
+   export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash
+   ros2 bag record -o ~/p1_h3_debug /perception/debug/front/image/compressed /perception/debug/left/image/compressed /perception/debug/right/image/compressed /perception/detections/front /perception/detections/left /perception/detections/right
+   ```
+
+**Report back**, per camera:
+
+- which survivors at which distance were boxed, and their scores;
+- which were missed;
+- false detections other than the real people (who are expected; P2 removes them);
+- the screenshots;
+- the bag `~/p1_h3_debug`.
 
 ## Facts to verify
 
