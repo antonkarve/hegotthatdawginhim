@@ -8,6 +8,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 import yaml
 
 # (package, executable, config file in that package's config/)
@@ -42,14 +43,22 @@ def generate_launch_description() -> LaunchDescription:
             'use_sim_time', default_value='false',
             description='Use /clock (true for bag replay)'),
         DeclareLaunchArgument(
+            'robot_output', default_value='false',
+            description='Let locomotion_manager command the real robot '
+                        '(owner only, HUMAN tests; P2-D1)'),
+        DeclareLaunchArgument(
             'slam', default_value='true',
             description='Start the height slice and slam_toolbox'),
     ]
+    robot_output = {'robot_output_enabled': ParameterValue(
+        LaunchConfiguration('robot_output'), value_type=bool)}
     for package, executable, config in NODES:
+        extra = [robot_output] if executable == 'locomotion_manager_node' \
+            else []
         actions.append(Node(
             package=package,
             executable=executable,
-            parameters=[_config(package, config), sim_time],
+            parameters=[_config(package, config), sim_time] + extra,
             output='screen',
         ))
     actions.append(Node(

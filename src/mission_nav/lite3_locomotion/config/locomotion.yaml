@@ -7,13 +7,49 @@ locomotion_manager:
     cmd_vel_topic: /cmd_vel/mux
     tof_topic: /mission_nav/tof
     imu_topic: /imu/data
+    odom_topic: /mission_nav/odom   # measured speed for the stop check (C4)
     mission_state_topic: /mission/state
     set_gait_service: /mission_nav/set_gait
-    max_linear_mps: 0.3             # TODO(mission_nav): tune in P2
-    max_angular_rps: 0.5            # TODO(mission_nav): tune in P2
+    # Robot output (P2-D1): off unless the launch argument robot_output is true.
+    robot_cmd_topic: /cmd_vel       # transfer bridge velocity input
+    gait_cmd_topic: /simple_cmd     # transfer bridge motion-host code input
+    robot_output_enabled: false
+    output_rate_hz: 20.0            # continuous stream, zero when stale (P2-D2)
+    # Limits (C5, P2-D5): starting values, tune on the robot.
+    max_linear_mps: 0.3
+    max_lateral_mps: 0.15
+    max_angular_rps: 0.5
     terrain_max_speed_mps: 0.15     # TODO(mission_nav): tune in P5
-    watchdog_timeout_s: 0.3
+    watchdog_timeout_s: 0.3         # zero output after this long without input (P2-D6)
+    # Gait switches only from a stop (C4, P2-D7).
+    cmd_zero_tolerance: 0.001       # |command| below this counts as zero
+    stopped_speed_mps: 0.03
+    stopped_hold_s: 0.5
+    # Motion-host codes (manual section 1.2; decimal, hex in comments).
+    normal_gait_code: 553714432     # 0x21010300 REG flat-ground low speed
+    terrain_gait_code: 553714689    # 0x21010401 RUG general obstacle (choice: P5)
+    allowed_codes:                  # C6 allow-list; core/gait.py also denies stunts
+      - 553714432                   # 0x21010300 REG low speed
+      - 553714439                   # 0x21010307 REG medium speed
+      - 553714435                   # 0x21010303 REG high speed
+      - 553714689                   # 0x21010401 RUG general obstacle
+      - 553714690                   # 0x21010402 RUG grip obstacle
+      - 553714695                   # 0x21010407 RUG high step
+      - 553716998                   # 0x21010D06 moving mode
+      - 553782286                   # 0x21020C0E soft emergency stop (manual)
+      - 553716750                   # 0x21010C0E soft emergency stop (sdk_deploy)
+      - 553910273                   # 0x21040001 heartbeat
+    # Switchable until the lifted test decides (P2-D12).
+    send_moving_mode: false
+    moving_mode_code: 553716998     # 0x21010D06
+    heartbeat_enabled: false
+    heartbeat_rate_hz: 2.0
+    heartbeat_code: 553910273       # 0x21040001
+    # ToF stop check (P2-D8): off until P4.
+    tof_stop_enabled: false
     tof_stop_distance_m: 0.15       # TODO(mission_nav): tune in P4
+    tof_max_age_s: 0.2
+    tof_rows: [6, 7]                # TODO(mission_nav): set from the mount in P4
 
 stairs_behaviour:
   ros__parameters:
