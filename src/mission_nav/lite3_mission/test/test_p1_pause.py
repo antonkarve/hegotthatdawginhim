@@ -42,6 +42,7 @@ WALL_TIMEOUT_S = 200.0
 SERVICE_TIMEOUT_S = 5.0
 
 
+@pytest.mark.skipif(not BAG_PRESENT, reason=BAG_SKIP_REASON)
 @pytest.mark.rostest
 def generate_test_description():
     """Launch mission_nav with sim time and play the bag after a delay."""
