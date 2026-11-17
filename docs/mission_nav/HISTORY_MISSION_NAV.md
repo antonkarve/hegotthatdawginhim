@@ -256,3 +256,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: documentation of the organiser rule and command codes; no phase gate applies
 - Tests: none (documentation only; no code changed)
 - Open: `docs/SPEC.md` proposal for the same rule (shared, needs Anton); P2-D7 decision
+
+## 2026-11-17 | P2 | Plan revised: option B for gait commands (owner decision)
+- By: Luke (decision in session); plan revised by Claude Code (agent)
+- Changed: `plans/PLAN_P2_MISSION_NAV.md`: P2-D7 rewritten (`GAIT_NORMAL` sends the configured REG code, `GAIT_TERRAIN` the configured RUG code on `/simple_cmd`; `GAIT_STAIRS` refused until P4); new P2-D10 (C6 allow-list plus fixed deny-list in `core/gait.py`), P2-D11 (verbatim copy of DEEP Robotics' MIT-licensed `transfer_interfaces` in the section so the message type builds and is tested on the dev machine), P2-D12 (heartbeat and moving mode switchable, off until the lifted test); tasks 0-1 added; G3/G4 procedures extended (gait codes, stop code, heartbeat, moving mode); G5 and G7 extended; G8 criterion changed from "`not_supported` once stopped" to "the configured code is published"; G9 added
+- Why: Luke chose option B over keeping the stub (option A): the allow-list belongs in the locomotion manager built in P2, the lifted test is the cheapest place to confirm the gait and stop codes, P5 terrain needs the RUG gait, and the AI state stays with the stairs logic in P4. The G8 change follows from the decision (the old criterion tested the stub) and is owner-approved (AGENTS.md 4.4).
+- Tests: none (plan only)
+- Open: owner approval of the whole P2 plan (P2-D1 to P2-D12); spec P4 AUTO row to be narrowed to the AI codes and the cell rule in P2 task 7; default RUG gait for terrain (general obstacle) until P5
