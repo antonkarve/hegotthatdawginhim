@@ -282,3 +282,41 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Installs approved: the export venv with `ultralytics` and `torch`, `pip install --user` of `openvino` on the dev machine and the robot, `rosdep install` for `v4l2_camera`.
 - Tests: none
 - Open: OpenVINO compatibility with the system numpy 1.21.5 (plan task 4).
+
+## 2026-11-17 | P1 | Tasks 1-10: side-camera bringup and detector
+- By: Claude Code (agent)
+- Changed: `lite3_perception`: `side_cameras.launch.py`, `side_cameras.yaml`, `config/calibration/`, `v4l2_camera` exec dependency; `core/{side_cameras,images,detection,openvino_model,rate_stats,proc_stats}.py`; detector node; `perception.yaml` detector block; launch arguments `publish_debug_image` and `cameras_path`; `setup.py` installs model directories from `models/`; `requirements.txt` (`openvino==2026.4.1`); `tools/{export_detector,check_parity,topic_rate,proc_monitor}.py`, `tools/models.yaml`, `tools/requirements-export.txt`; tests; three fixture JPEGs from `depth_rgb_snapshots`. Spec sections 3, 4, 6.1, 7, 16; plan file list.
+- Why:
+  - Side-camera settings are plain YAML turned into node parameters by `core/side_cameras.py`. It rejects `/dev/videoN` and `/dev/v4l/` paths, and left and right sharing a device, frame or calibration URL. Launch arguments `left_device` and `right_device` swap the sides without an edit.
+  - No calibration placeholder is committed; the driver warns until P2 adds the files.
+  - `exposure_dynamic_framerate` is set as a bool: the driver's type for it is UNVERIFIED, checked in H1.
+  - Detector frames are gated on image stamps with a phase-locked schedule, so live runs and replay match and 23.5 Hz input gives 10 Hz output.
+  - One worker thread runs inference; the executor only gates frames into a one-slot-per-camera store, newest wins.
+  - NMS runs per our class, not per model class, so P8 classes mapped together suppress each other.
+  - `topic_rate.py` reads only the header stamp from serialized messages, so large images do not slow it down.
+  - Ultralytics needs a directory named `*_openvino_model`; `check_parity.py` points it at a symlink.
+  - `python3-venv` is not installed, so the export venv was made with `--without-pip` and pip bootstrapped from the system pip.
+- Verified facts:
+  - Ultralytics 8.4.215 requires `torch`, and installs numpy 2.2.6 and `opencv-python` 5.0.
+  - `openvino` 2026.4.1 requires numpy >=1.16.6,<2.6. It runs with the system numpy 1.21.5 and `cv2` 4.5.4, and installing it with `--user` upgraded nothing.
+  - The YOLO11n export at 416 has input (1, 3, 416, 416) and output (1, 84, 3549).
+  - Re-exporting gives identical `.xml` and `.bin` files; only `metadata.yaml` (export date) changes.
+  - Inference on the dev machine (not the NUC), per frame:
+
+    | Model | 1 thread | 2 threads | 4 threads |
+    |---|---|---|---|
+    | FP32 | 38 ms | 23 ms | 13 ms |
+    | INT8 | 25 ms | 15 ms | 9 ms |
+
+  - The COCO model misses the small or partly visible printed survivors in snapshots 0002, 0011, 0014, 0015 and 0017, and fires on real people in 0007, 0012, 0020 and 0024. Input for H3 and P8.
+- Tests: on `perception/p1-detector` at `11a462c`, `ROS_DOMAIN_ID` 86-89 with `ROS_LOCALHOST_ONLY=1`:
+  - `colcon test`: 162 tests, 0 failures, 1 skipped. The skip is G3 (`test_bag_rates.py`), waiting for the `walk_cells` bag.
+  - G7 `tools/check_parity.py` on the 3 fixtures and all 25 snapshots: PASS, identical detections, IoU 1.000, same scores.
+  - G3 developer check on `lite3_20261111_113754`, front camera only, all six nodes running: 9.77 Hz (98%). Not a gate result.
+  - Manual: a missing model and an `imgsz` mismatch each give one FATAL line and exit 1.
+- Open:
+  - G3 on `walk_cells_provisional_20261117`, and H1-H3 on the robot.
+  - Anton to run `rosdep install --from-paths src --ignore-src -y` (installs `v4l2_camera`) on the dev machine and robot, and `pip install --user -r requirements.txt` on the robot.
+  - Robot `pip` and internet access are still UNVERIFIED.
+  - Exported models must be copied to the robot before the detector starts there.
+  - OpenVINO telemetry left a client ID in `~/intel` during export; opting out is Anton's choice.

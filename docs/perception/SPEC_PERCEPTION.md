@@ -72,6 +72,12 @@ src/perception/
         projection.py               lidar-to-image projection, ray casting, floor rays
         geometry.py                 height check, ranges
         cells.py                    cell indices, margin bias, boundary snapping
+        side_cameras.py             side-camera driver settings (side_cameras.yaml)
+        images.py                   image decoding to BGR (raw encodings, JPEG)
+        detection.py                class map, letterbox, YOLO post-processing, rate gate, frame slots
+        openvino_model.py           OpenVINO model directory loading and inference
+        rate_stats.py               rate statistics, header stamps from serialized messages
+        proc_stats.py               CPU and memory of processes (/proc)
         tracking.py                 detection persistence and association
         frames.py                   ring buffers, sharpness, mosaics, open-view check
         cell_map.py                 per-cell votes and scene resolution
@@ -85,13 +91,18 @@ src/perception/
       competition.yaml              group ID, servers, vocabularies, task targets
       perception.yaml               node parameters
       cameras.yaml                  camera names, topics, rates, FOVs
+      side_cameras.yaml             side-camera driver settings (v4l2_camera)
+      calibration/                  cam_left.yaml, cam_right.yaml (P2)
       classes.yaml                  model class -> our class mapping
       prompts.yaml                  VLM prompt templates
     launch/
       perception.launch.py          all perception nodes
+      side_cameras.launch.py        both side-camera drivers
       perception_bag.launch.py      same, with use_sim_time for bag replay
     models/                         weights; gitignored
-    tools/                          dataset, labelling and training scripts (workstation)
+    tools/                          export, measurement, dataset and training scripts
+                                    (export_detector.py, check_parity.py, models.yaml,
+                                    topic_rate.py, proc_monitor.py)
     test/
   lite3_perception_interfaces/      ament_cmake; perception-internal types
     msg/LocatedDetection.msg
@@ -108,7 +119,7 @@ Rules:
 - **Logic goes in `core/`, not in nodes.** `core/` imports nothing from `rclpy` or ROS message packages, so it is testable with plain `pytest`. Nodes convert messages to plain Python types, call `core/`, and convert back.
 - **Every number is a parameter** in `config/`. Defaults below are starting values to tune.
 - **Competition data is configuration.** Vocabularies, task targets, server addresses and the group ID live only in `competition.yaml`; code never hard-codes a scene, label or task ID.
-- **Weights are not committed.** `models/` is gitignored; the model path is a parameter. TODO(perception): decide where weights are stored and how they reach the robot.
+- **Weights are not committed.** `models/` is gitignored; the model path is a parameter. Exported model directories are regenerated with `tools/export_detector.py`; `tools/models.yaml` (committed) records each one's export command and sha256 sums. They reach the robot by `rsync` into the same path, followed by a checksum check, and `colcon build` installs every directory in `models/` with the package. Weights that cannot be regenerated (P8) also get a team-drive copy.
 - **Secrets are not committed.** The cloud API key is read from the environment variable named in `competition.yaml` and never logged.
 
 ---
@@ -206,7 +217,8 @@ Topics inside the section:
 | `/perception/task_submissions` | `TaskSubmission` | reporter | scoring_client |
 | `/perception/task_status` | `TaskStatus` | scoring_client | reporter |
 | `/perception/debug/rejected` | `LocatedDetectionArray` | lidar_fusion | debugging only |
-| `/perception/debug/<camera>/image` | `sensor_msgs/Image` | detector (if enabled) | debugging only |
+| `/perception/debug/<camera>/image` | `sensor_msgs/Image` (bgr8, downscaled) | detector (if enabled) | debugging only |
+| `/perception/debug/<camera>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | detector (if enabled) | debugging over Wi-Fi |
 | `/perception/debug/cell_map` | `visualization_msgs/MarkerArray` | reporter | debugging only |
 
 Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20.
@@ -269,10 +281,14 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 - **Purpose:** closed-set object detection on all three cameras.
 - **Subscribes:** camera images per `cameras.yaml`; `/mission/state`.
-- **Publishes:** `/perception/detections/<camera>` (`vision_msgs/Detection2DArray`, class ids are our class names).
-- **Behaviour:** each camera is processed at its own rate (drop frames, never queue them). Detections below `score_threshold` are dropped. Model classes are mapped to our classes via `classes.yaml`; unmapped classes are dropped.
-- **Mission state:** on `ON_STAIRS` and `ON_TERRAIN`, side cameras drop to `side_rate_reduced_hz` (default 1 Hz) to free CPU for navigation.
-- **Parameters:** `model_path`, `device` (`CPU`), `imgsz` (416), `score_threshold` (0.35), per-camera rates, `side_rate_reduced_hz`, `publish_debug_image` (false).
+- **Publishes:** `/perception/detections/<camera>` (`vision_msgs/Detection2DArray`, class ids are our class names), one message per processed frame, empty ones included. `header` is the image header; boxes are in source-image pixels; `id` is empty.
+- **Behaviour:**
+  - Each camera is processed at its own rate, gated on image stamps (`RateGate`, phase-locked, so live and bag replay behave the same). Frames are dropped, never queued: each camera has one pending-frame slot, newest wins.
+  - One worker thread decodes, runs inference and publishes, taking the oldest pending frame first; the executor thread only gates frames.
+  - Detections below `score_threshold` are dropped. Each anchor takes its best model class; unmapped classes (`classes.yaml`) are dropped; NMS runs per our class.
+  - A missing or unusable model, a class map that does not fit the model, or an `imgsz` mismatch gives one FATAL line and exit code 1.
+- **Mission state:** on `ON_STAIRS` and `ON_TERRAIN`, the cameras in `reduced_rate_cameras` drop to `side_rate_reduced_hz` (default 1 Hz) to free CPU for navigation.
+- **Parameters:** `model_path` (a model directory; relative paths are under the package's `models/`), `class_map`, `device` (`CPU`), `num_threads` (2), `imgsz` (416), `score_threshold` (0.35), `nms_iou` (0.5), `max_detections` (50), per-camera rates, `reduced_rate_cameras` (`[left, right]`), `side_rate_reduced_hz`, `publish_debug_image` (false; also a launch argument), `debug_image_max_width` (640), `debug_jpeg_quality` (80), `stats_log_period_s` (30).
 
 ### 6.2 lidar_fusion
 
@@ -350,8 +366,8 @@ Scenes, objects and hazards are not detector classes; they come from the VLMs.
 
 ### Runtime
 
-- Export to OpenVINO at the input size used (`yolo export model=... format=openvino imgsz=416`); try INT8 export.
-- Start with the Ultralytics Python API loading the OpenVINO export. It likely pulls in PyTorch even for OpenVINO inference (UNVERIFIED); if RAM is tight, switch to the OpenVINO runtime directly with our own letterbox and NMS in `core/`.
+- Export to OpenVINO at the input size used with `tools/export_detector.py` (Ultralytics export, static 1 x 3 x 416 x 416 input, output 1 x 84 x 3549 for COCO); INT8 export is available with `--int8`.
+- **Runtime: the OpenVINO Python runtime directly** (`openvino` in `requirements.txt`), with our own letterbox, post-processing and NMS in `core/` (decided 2026-11-17). Ultralytics is not installed on the robot: it requires PyTorch (verified: `torch` is a hard dependency), and its pip install pulls numpy 2 and `opencv-python`, which would replace the system numpy and `cv2` for every ROS Python process if installed with `--user`. Ultralytics lives only in a dev-machine venv for export and for `tools/check_parity.py`, which checks our pipeline against Ultralytics `predict` on the same model.
 - Benchmark on the NUC **with SLAM and Nav2 running**. Targets: front camera 10 Hz; side cameras at least 2 Hz; perception total RAM under about 1.5 GB (target, to be measured).
 - Emergency fallback: run the detector on the workstation (same node, `device` and topics unchanged). Depends on RI_network.
 
@@ -865,7 +881,7 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Side cameras: which port is on which side; mounting poses; `/cam_right` tested with `v4l2_camera`; final resolution, `output_encoding` and rate with both running (CPU); exposure and gain under site lighting; MJPG decoding in `v4l2_camera`; intrinsic calibration. (Models, driver and device paths: verified 2026-11-17.)
 - `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
-- Whether the Ultralytics OpenVINO path imports PyTorch, and its RAM use on the NUC.
+- RAM and CPU of the detector on the NUC (OpenVINO runtime, FP32 and INT8; P1 H2). (Ultralytics requires PyTorch: verified 2026-11-17; not used on the robot.)
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
 - Cloud VLM latency and rate limits from RI_network and over the hotspot.

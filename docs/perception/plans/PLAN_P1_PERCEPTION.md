@@ -124,10 +124,10 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
 
 - `src/perception/lite3_perception/package.xml`, `setup.py`, `requirements.txt`
 - `src/perception/lite3_perception/config/{side_cameras.yaml (new), perception.yaml, calibration/.gitkeep (new)}`
-- `src/perception/lite3_perception/launch/side_cameras.launch.py` (new)
-- `src/perception/lite3_perception/lite3_perception/core/{images,detection,openvino_model,rate_stats}.py` (new)
+- `src/perception/lite3_perception/launch/side_cameras.launch.py` (new); `perception{,_bag}.launch.py` (`publish_debug_image` and `cameras_path` arguments)
+- `src/perception/lite3_perception/lite3_perception/core/{side_cameras,images,detection,openvino_model,rate_stats,proc_stats}.py` (new)
 - `src/perception/lite3_perception/lite3_perception/nodes/detector_node.py`
-- `src/perception/lite3_perception/tools/{export_detector.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py}` (new)
+- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py}` (new)
 - `src/perception/lite3_perception/test/{test_side_cameras_launch, test_images, test_detection, test_rate_stats, test_detector_node, test_bag_rates, test_model_fixture}.py` (new)
 - `src/perception/lite3_perception/test/fixtures/`: two or three JPEGs from `bags/depth_rgb_snapshots/` with printed survivors and background people
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`
