@@ -127,7 +127,7 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
 - `src/perception/lite3_perception/launch/side_cameras.launch.py` (new); `perception{,_bag}.launch.py` (`publish_debug_image`, `cameras_path` and `perception_path` arguments)
 - `src/perception/lite3_perception/lite3_perception/core/{side_cameras,images,detection,openvino_model,rate_stats,proc_stats}.py` (new)
 - `src/perception/lite3_perception/lite3_perception/nodes/detector_node.py`
-- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py}` (new)
+- `src/perception/lite3_perception/tools/{export_detector.py, check_parity.py, requirements-export.txt, models.yaml, topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py}` (new)
 - `src/perception/lite3_perception/test/{test_side_cameras_launch, test_images, test_detection, test_rate_stats, test_detector_node, test_bag_rates, test_model_fixture}.py` (new)
 - `src/perception/lite3_perception/models/{yolo11n_coco_416_openvino,yolo11n_coco_416_int8_openvino}/` (committed exports)
 - `src/perception/lite3_perception/test/fixtures/`: two or three JPEGs from `bags/depth_rgb_snapshots/` with printed survivors and background people
@@ -449,52 +449,65 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 
 ### Recording `walk_cells_provisional_20261117`
 
-Needs the robot setup from "HUMAN procedures" below (branch checked out and built; `v4l2_camera` installed). The left camera must physically face left and the right camera right; exact mounts do not matter for P1. Walk past the printed survivors, QR codes and props, so the bag also serves H3 and the P3 fixtures.
+The same topics are recorded twice at the same time:
 
-Every terminal on the robot starts with:
+- **On the NUC:** the copy G3 runs on. A local recording loses no frames to the network. It is deleted from the NUC after G3, since the NUC has little free disk.
+- **On the workstation** (same network as the NUC, about 100 GB free): the copy that is kept. Files can be downloaded from the workstation to your own computer, but not from the NUC. It is named `walk_cells_provisional_20261117_ws` so the two copies are never confused. It may drop some frames over the network; that is acceptable for an archive copy, and G3 does not use it.
+
+The left camera must physically face left and the right camera right; exact mounts do not matter for P1. Walk past the printed survivors, QR codes and props, so the bag also serves H3 and the P3 fixtures.
+
+#### Before the session (once)
+
+- **NUC:** the robot setup in "HUMAN procedures" below is done, and the branch is up to date: `cd ~/hegotthatdawginhim && git pull --ff-only`, then build.
+- **Workstation:** run the same robot-setup commands on the workstation. Clone, check out the branch, then build. That builds the message types the workstation needs to record `/mission/state` (`lite3_interfaces`), and the tools used below. The OpenVINO install and the model checksum check are not needed there.
+
+#### Terminals
+
+Five terminals: three on the NUC (N1-N3, each opened from your computer with `ssh user@192.168.1.79`) and two on the workstation (W1, W2). Start each one with its line below.
+
+N1, N2, N3 (NUC):
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && mkdir -p ~/p1_logs ~/bags
 ```
 
-1. Start the robot's usual drivers (Orbbec, Livox, robot bridge) as you normally do. Then check that the front camera, lidar and IMU publish (about 23, 10 and 26 Hz):
+W1, W2 (workstation). `ROS_LOCALHOST_ONLY` must be unset there, or the workstation cannot see the NUC's topics:
+
+```bash
+export ROS_DOMAIN_ID=9 && unset ROS_LOCALHOST_ONLY && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && mkdir -p ~/p1_logs ~/bags
+```
+
+#### Steps
+
+1. Start the robot's usual drivers (Orbbec, Livox, robot bridge) as you normally do. Then, in **N2**, check that the front camera, lidar and IMU publish (about 23, 10 and 26 Hz):
 
    ```bash
    python3 src/perception/lite3_perception/tools/topic_rate.py /camera/color/image_raw/compressed /livox/points /imu/data --duration 10
    ```
 
-2. Terminal 1, start the side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2` output), so no arguments are needed.
+2. **N1**, start the side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2` output), so no arguments are needed. Leave it running.
 
    ```bash
    ros2 launch lite3_perception side_cameras.launch.py
    ```
 
-3. Terminal 2, find out whether compressed side images actually arrive. H1 showed that the topics exist, but whether `image_transport` can compress `yuv422_yuy2` output is UNVERIFIED. If it cannot, terminal 1 shows conversion errors and no messages arrive.
+3. **N2**, find out whether compressed side images actually arrive. H1 showed that the topics exist, but whether `image_transport` can compress `yuv422_yuy2` output is UNVERIFIED. If it cannot, N1 shows conversion errors and no messages arrive.
 
    ```bash
-   mkdir -p ~/p1_logs
    python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw/compressed /cam_right/image_raw/compressed --duration 5 2>&1 | tee ~/p1_logs/rec_compressed_check.txt
    [ "$(grep -c 'receive: n=[1-9]' ~/p1_logs/rec_compressed_check.txt)" = 2 ] && echo "USE VARIANT A" || echo "USE VARIANT B"
    ```
 
-4. **Variant B only** (no compressed images). Raw 1280 x 720 `yuv422_yuy2` side images are about 110 MB/s for both cameras, which fills the robot's disk in under 3 minutes. Restart the side cameras at 640 x 480 instead, about 37 MB/s. Stop terminal 1 (Ctrl-C), then in terminal 1:
+4. **Variant B only** (no compressed images). Raw 1280 x 720 side images are about 110 MB/s for both cameras, which would fill the NUC's disk in under 3 minutes. Restart the side cameras at 640 x 480, about 37 MB/s. Stop N1 (Ctrl-C), then in **N1**:
 
    ```bash
-   mkdir -p ~/p1_logs
    CFG=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml
    sed 's/image_size: \[1280, 720\]/image_size: [640, 480]/' "$CFG" > ~/p1_logs/side_record.yaml
    grep -E 'output_encoding|image_size' ~/p1_logs/side_record.yaml
    ros2 launch lite3_perception side_cameras.launch.py config:=$HOME/p1_logs/side_record.yaml
    ```
 
-5. Terminal 2, check the side cameras' rates (both must be well above 3 Hz) and the free disk:
-
-   ```bash
-   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 10
-   df -h ~
-   ```
-
-6. Terminal 2, set the topic list for your variant. Run **one** of these two blocks.
+5. Set the side-camera topics for your variant, **in both N2 and W1** (the same block in each). Run **one** of these two blocks.
 
    Variant A (compressed side images):
 
@@ -508,35 +521,76 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
    SIDE_TOPICS="/cam_left/image_raw /cam_right/image_raw"
    ```
 
-7. Terminal 2, record. Start walking once it prints that it is recording; stop with Ctrl-C after 2-3 minutes. Variant B uses about 2.2 GB per minute, so watch the disk.
+6. **N2**, check the side cameras on the NUC (both well above 3 Hz) and the NUC's free disk. Variant A needs a few GB; variant B about 2.2 GB per minute.
 
    ```bash
-   mkdir -p ~/bags
+   python3 src/perception/lite3_perception/tools/topic_rate.py $SIDE_TOPICS --duration 10
+   df -h ~
+   ```
+
+7. **W1**, check what reaches the workstation over the network, and its free disk:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py $SIDE_TOPICS /camera/color/image_raw/compressed /livox/points --duration 10
+   df -h ~
+   ```
+
+   Lower rates than in step 6 mean the workstation copy will drop frames. That is acceptable, since G3 uses the NUC copy.
+
+8. **W1**, make the workstation's recorder subscribe to the side cameras best-effort. With reliable delivery, a slow network link could make the camera drivers wait, which would also cost frames in the NUC's copy.
+
+   ```bash
+   for t in $SIDE_TOPICS; do printf '%s:\n  history: keep_last\n  depth: 10\n  reliability: best_effort\n  durability: volatile\n' "$t"; done > ~/p1_logs/ws_qos_overrides.yaml
+   cat ~/p1_logs/ws_qos_overrides.yaml
+   ```
+
+9. Start both recordings, the workstation first. Wait until **both** print `Recording...`, then start **N3** and walk. Stop after 2-3 minutes, first N2, then W1 (Ctrl-C in each).
+
+   **W1** (workstation copy):
+
+   ```bash
+   ros2 bag record -o ~/bags/walk_cells_provisional_20261117_ws --qos-profile-overrides-path ~/p1_logs/ws_qos_overrides.yaml \
+     /camera/color/image_raw/compressed /camera/color/camera_info \
+     $SIDE_TOPICS /cam_left/camera_info /cam_right/camera_info \
+     /livox/points /imu/data /tf /tf_static /mission/state
+   ```
+
+   **N2** (NUC copy, for G3):
+
+   ```bash
    ros2 bag record -o ~/bags/walk_cells_provisional_20261117 \
      /camera/color/image_raw/compressed /camera/color/camera_info \
      $SIDE_TOPICS /cam_left/camera_info /cam_right/camera_info \
      /livox/points /imu/data /tf /tf_static /mission/state
    ```
 
-   Terminal 3, optional, to watch the size grow:
+   **N3**, during the walk: the robot's own rates, to show whether recording slowed anything on the NUC. It stops by itself after 150 s.
 
    ```bash
-   watch -n 5 du -sh ~/bags/walk_cells_provisional_20261117
+   python3 src/perception/lite3_perception/tools/topic_rate.py /imu/data /livox/points /camera/color/image_raw/compressed --duration 150 2>&1 | tee ~/p1_logs/rec_nuc_rates_during_recording.txt
    ```
 
-8. Check the message counts. Each image topic needs about (rate x duration) messages; `/mission/state` may be 0 if mission_nav was not running.
+10. Check both copies for dropped messages. Expected rates on the NUC: front about 23 Hz; sides about 30 Hz or more; `/livox/points` about 10 Hz; `/imu/data` about 26 Hz. `/mission/state` may be 0 if mission_nav was not running.
 
-   ```bash
-   ros2 bag info ~/bags/walk_cells_provisional_20261117
-   ```
-
-9. **Run G3 on the robot**, where the bag already is. The dev machine cannot reach the robot's network, and bags are never committed. First stop the side cameras (terminal 1) and anything else that publishes camera or perception topics. The replay runs on its own ROS domain, localhost only, so it does not mix with the robot's live topics on domain 9. If you need the bag on another machine (for H3 review or P3 fixtures), copy it to a USB drive.
-
-10. On the robot, run G3. For **variant A**, first make a cameras file that reads the side cameras' compressed topics:
+    **N2**:
 
     ```bash
-    cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-    mkdir -p ~/p1_logs
+    python3 src/perception/lite3_perception/tools/bag_rates.py ~/bags/walk_cells_provisional_20261117 | tee ~/p1_logs/rec_bag_rates_nuc.txt
+    ```
+
+    **W1**:
+
+    ```bash
+    python3 src/perception/lite3_perception/tools/bag_rates.py ~/bags/walk_cells_provisional_20261117_ws | tee ~/p1_logs/rec_bag_rates_ws.txt
+    ```
+
+    If the NUC copy's camera rates are well below the expected values, re-record before running G3. The workstation copy may be lower; note it, no need to re-record.
+
+11. Stop the side cameras (**N1**, Ctrl-C) and anything else that publishes camera or perception topics. Then run G3 in **N2**, on the NUC copy. The replay runs on its own ROS domain, localhost only, so it does not mix with the robot's live topics on domain 9.
+
+    For **variant A**, the replay needs a cameras file that reads the compressed side topics:
+
+    ```bash
     sed 's/transport: raw/transport: compressed/' install/lite3_perception/share/lite3_perception/config/cameras.yaml > ~/p1_logs/cameras_walk_cells_provisional.yaml
     grep -n transport ~/p1_logs/cameras_walk_cells_provisional.yaml
     ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
@@ -548,14 +602,37 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
     For **variant B**:
 
     ```bash
-    cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-    mkdir -p ~/p1_logs
     ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
       LITE3_BAG_WALK_CELLS=$HOME/bags/walk_cells_provisional_20261117 \
       python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py 2>&1 | tee ~/p1_logs/g3_bag_rates.txt
     ```
 
-    The test prints one line per camera with the achieved rate and the percentage of its target; every camera needs at least 90%. Report back `~/p1_logs/g3_bag_rates.txt`. Run on the robot, G3 also shows whether the NUC keeps up without SLAM and Nav2; H2 measures it with them.
+    The test prints one line per camera with the achieved rate and the percentage of its target; every camera needs at least 90%. Run on the NUC, G3 also shows whether it keeps up without SLAM and Nav2; H2 measures it with them.
+
+12. **W2**, copy the NUC's logs to the workstation, so you can download them from there. They land in `~/p1_logs_nuc/` next to the workstation's own `~/p1_logs/`.
+
+    ```bash
+    scp -r user@192.168.1.79:p1_logs ~/p1_logs_nuc
+    ls ~/p1_logs_nuc ~/p1_logs
+    ```
+
+13. Delete the NUC copy, but only once all three hold:
+    - `g3_bag_rates.txt` is in `~/p1_logs_nuc/` on the workstation (step 12);
+    - the workstation copy's table in step 10 shows data on every topic;
+    - G3 does not need re-running.
+
+    **N2**:
+
+    ```bash
+    rm -rf ~/bags/walk_cells_provisional_20261117
+    df -h ~
+    ```
+
+**Report back**, downloaded from the workstation:
+
+- `~/p1_logs_nuc/g3_bag_rates.txt`, `rec_bag_rates_nuc.txt`, `rec_nuc_rates_during_recording.txt` and `rec_compressed_check.txt`;
+- `~/p1_logs/rec_bag_rates_ws.txt`;
+- which variant you used.
 
 ## Risks and open questions
 

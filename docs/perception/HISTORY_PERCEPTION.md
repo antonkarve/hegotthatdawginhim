@@ -406,3 +406,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Whether `image_transport` compresses `yuv422_yuy2` output (UNVERIFIED; recording step 3 tests it).
   - H2, H3 and G3.
+
+## 2026-11-17 | P1 | Recording on both the NUC and the workstation
+- By: Anton (decision); Claude Code (agent)
+- Changed:
+  - `PLAN_P1_PERCEPTION.md`, recording section rewritten. The same topics are recorded on the NUC, for G3, and on the workstation, as `..._ws`, the copy that is kept. Terminals N1-N3 on the NUC and W1-W2 on the workstation.
+    - The workstation's recorder subscribes to the side-camera topics best-effort, through a `--qos-profile-overrides-path` file, so a slow network link cannot make the camera drivers wait.
+    - Both copies are checked for drops with the new tool. N3 watches the robot's own rates during the walk.
+    - G3 runs on the NUC copy, the NUC logs are copied to the workstation with `scp`, and the NUC copy is deleted once three conditions hold.
+  - New `tools/bag_rates.py`: per-topic count and mean rate from a bag's metadata.
+  - Spec section 3 tools list; plan file list.
+- Why:
+  - Anton can download files from the workstation (about 100 GB free) but not from the NUC (about 18 GB free).
+  - A local NUC recording loses no frames to the network. G3 divides outputs by the input span, so gaps from network drops would count against it.
+  - The workstation copy may drop frames; it is an archive, not the G3 input.
+- Tests:
+  - On the dev machine, `ros2 bag record` with the generated override file subscribed and recorded at the full publish rate. Topics not yet published are waited for.
+  - `bag_rates.py` gives the expected table on `lite3_20261111_113754` (front camera 23.4 Hz, recorded on the workstation over the network), and exits 1 on a missing bag.
+  - flake8 and pep257 clean.
+- Open: the workstation's username and paths are assumed to match the robot's procedure (`~/hegotthatdawginhim`); the workstation's setup has not been checked.
