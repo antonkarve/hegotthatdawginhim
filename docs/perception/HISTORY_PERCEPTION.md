@@ -270,3 +270,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Mission_nav implements "nearest free point in the cell".
   - `perception/p1-detector` is to be rebased onto this `main`.
+## 2026-11-17 | P1 | Plan written; open questions decided
+- By: Anton (decisions); Claude Code (agent)
+- Changed: `docs/perception/plans/PLAN_P1_PERCEPTION.md`
+- Why: P1 plan for side-camera bringup and the detector. Anton's decisions:
+  - The detector uses the OpenVINO runtime directly, with our own letterbox and NMS in `core/` (spec 7's fallback). Ultralytics needs PyTorch, and its pip install may upgrade numpy in `~/.local`, which every ROS Python process would then load. Ultralytics is kept to a dev-machine venv for export and a parity check.
+  - Weights stay in the gitignored `models/`, with export commands and sha256 sums in `tools/models.yaml`; they are copied to the robot with `rsync`.
+  - The detector exits with FATAL if the model is missing.
+  - G3 may run on `walk_cells_provisional_20261117`, a walking bag recorded with the cameras not yet in their confirmed positions. G3 measures rates only, so mount positions do not affect it. P2 and P6 need a `walk_cells` bag recorded after the mounts are fixed.
+  - The debug image is also published as JPEG on `<topic>/compressed`.
+  - Installs approved: the export venv with `ultralytics` and `torch`, `pip install --user` of `openvino` on the dev machine and the robot, `rosdep install` for `v4l2_camera`.
+- Tests: none
+- Open: OpenVINO compatibility with the system numpy 1.21.5 (plan task 4).
