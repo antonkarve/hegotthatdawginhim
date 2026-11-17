@@ -52,7 +52,7 @@ During the run the robot fell over on uneven terrain, then was picked up and set
 - `/tf` has 0 messages in the bag, as in `lite3_20261111_113754`. Expected: `/tf` is published only in `lite3_auto` mode with a Nav2-based package running (Anton, 2026-11-17), and this recording used neither. G3 does not use `/tf`; P2 bags need it.
 - `/imu/data` has 105.4 Hz in the bag, against about 26 Hz in `lite3_20261111_113754`. Spec and `docs/SPEC.md` list about 26 Hz. To check before P2.
 - `/mission/state` was not published, as expected without mission_nav.
-- **The left camera's image is upside down** (rotated 180 deg). For example, at 145 s the survivor print appears head-down in the left image and upright in the right one. The camera was probably mounted the other way up; mounts were not final for this bag (Q4). G3 is not affected, but the detector will find far fewer people in upside-down images, so it matters for H3 and later.
+- **The left camera's image is upside down** (rotated 180 deg). For example, at 145 s the survivor print appears head-down in the left image and upright in the right one. The camera was probably mounted the other way up; mounts were not final for this bag (Q4). G3 is not affected, but the detector will find far fewer people in upside-down images, so it matters for H3 and later. **Decision (Anton, 2026-11-17):** the mount is fixed before any further bag is recorded. When this bag's left images are used (detection trials, fixtures), they are flipped by hand (`cv2.rotate(img, cv2.ROTATE_180)`); the detector gets no rotation setting.
 - NUC addresses: `192.168.1.79` (hotspot) and `192.168.10.79`, which looks like its RI_network address. Which of them the workstation used to copy the bag was not recorded.
 
 ## Files

@@ -397,7 +397,7 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 
 **Logs.** One folder per machine for this run (see `docs/perception/logs/README.md`): on the NUC for the launch logs, on your laptop for screenshots and notes. The laptop's bag is not committed and goes to `~/bags/`.
 
-1. Setup: put printed survivors at about 0.5, 1, 2 and 3 m from the robot, on walls seen by the front, left and right cameras. Ask one or two people to stand behind a low wall in view.
+1. Setup: put printed survivors at about 0.5, 1, 2 and 3 m from the robot, on walls seen by the front, left and right cameras. Ask one or two people to stand behind a low wall in view. **The left camera must be mounted the right way up:** in `walk_cells_provisional_20261117` its image was upside down. Check in the left debug image (step 4) that the survivors stand upright, before recording results.
 2. On the robot, terminal 1 (started with the robot terminal line above):
 
    ```bash

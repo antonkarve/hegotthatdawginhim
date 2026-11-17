@@ -519,3 +519,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Left camera orientation: mount it the right way up, or add a per-camera rotation to the detector's input (and later `camera_info`). Decision for Anton.
   - IMU clock: P2 matches frames to IMU and TF by stamp, so the clock domains must be understood first. `/imu/data` at 105 Hz against about 26 Hz in the first bag is also still open.
+
+## 2026-11-17 | P1 | Left camera: remount, no detector rotation
+- By: Anton (decision); Claude Code (agent)
+- Changed:
+  - `SPEC_PERCEPTION.md` section 5: the mounts note.
+  - `logs/2026-11-17_P1_G3/README.md`: the decision.
+  - `PLAN_P1_PERCEPTION.md` H3: a setup check that the left image is upright.
+- Why: Anton confirmed that the upside-down left image comes from the provisional mount, which is fixed before any further bag is recorded. The detector keeps assuming upright images; no per-camera rotation parameter is added. When `walk_cells_provisional_20261117` is used, its left images are rotated 180 deg by hand.
+- Tests: none
+- Open: none
