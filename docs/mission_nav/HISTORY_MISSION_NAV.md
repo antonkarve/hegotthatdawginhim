@@ -225,6 +225,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: as in the previous entry
 - Open: G3 must run before any P2 HUMAN test on the robot (it also checks live that nothing publishes `odom -> base_link`, topic rates and the slam_toolbox version on the NUC); tape-measure the lidar height; then log G4 and `GATE P1 PASSED`
 
+## 2026-11-17 | P1 | Merged to main (G3/G4 deferred)
+- By: Claude Code (agent), on Luke's instruction
+- Changed: `main` fast-forwarded from `07b97f1` to `cabc6ed` (`mission_nav/p1-slam`); branch deleted locally and on origin. `mission_nav/p2-locomotion` and `mission_nav/navsim-research` rebased onto the new `main` and force-pushed (Luke approved after an explanation of rebasing and force-pushing).
+- Why: AUTO gate passed on `07b97f1` base; G3/G4 deferred by owner override (previous entries)
+- Tests: AUTO tests not re-run at merge: `main` had not moved since the gate run
+- Open: G3, G4 and `GATE P1 PASSED` after the robot session
+
 ## 2026-11-17 | P4 prep | Organiser rule: AI gait only for the stairs; motion host command codes recorded
 - By: Claude Code (agent), on Luke's request (organiser announcement and command table forwarded by Luke)
 - Changed: spec 2.3 (new rule C6: allow-list of motion-host codes, no stunts), 2.7 (organiser rule; AI-state facts from the motion host manual; crossing steps 1, 3, 5 use the AI state within the allowed cells; built-in stair gait assumption superseded; open abort and cell-judgement questions), 2.9 (terrain uses normal gaits only; candidates), D3 reason, 4 (`SetGait.srv` comments), 5.8 (command path read in the `transfer` source; command codes; allow-list), 7 P4 (one AUTO test added; two HUMAN criteria extended, none loosened), 8 (hardware checks)
