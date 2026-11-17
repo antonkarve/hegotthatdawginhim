@@ -425,3 +425,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `bag_rates.py` gives the expected table on `lite3_20261111_113754` (front camera 23.4 Hz, recorded on the workstation over the network), and exits 1 on a missing bag.
   - flake8 and pep257 clean.
 - Open: the workstation's username and paths are assumed to match the robot's procedure (`~/hegotthatdawginhim`); the workstation's setup has not been checked.
+
+## 2026-11-17 | P1 | Recording split into NUC and workstation sessions
+- By: Anton (decision); Claude Code (agent)
+- Changed:
+  - `PLAN_P1_PERCEPTION.md`: the recording section is rewritten as four sessions, and the H3 laptop now connects to the NUC's hotspot.
+    1. NUC: side cameras started detached; checks; the NUC's addresses noted.
+    2. Workstation: record over the network, check drops and gaps, copy the bag to the NUC with `scp`.
+    3. NUC: stop the side cameras, run G3, delete the NUC copy.
+    4. Workstation: copy the NUC logs over with `scp`.
+  - `tools/bag_rates.py --stamps`: rate and longest gap from the header stamps of the named topics.
+- Why:
+  - Anton's computer reaches the NUC only through the NUC's hotspot, and the workstation only through RI_network, so the two machines cannot be driven at the same time. The bag is recorded only on the workstation, which keeps it, and copied to the NUC for G3. This replaces the plan from the previous entry, which recorded on both at once.
+  - Programs on the NUC must survive the SSH disconnect between sessions. The side cameras are started with `nohup ... &` and stopped with SIGTERM.
+  - G3 now runs on a bag recorded over the network. Gaps in the input count against G3 (outputs divided by input span), so the bag is checked for gaps before it is copied.
+- Tests: on the dev machine,
+  - a `nohup ros2 launch` in the background ignores SIGINT but stops on SIGTERM, and takes its child nodes with it;
+  - `bag_rates.py --stamps` on `lite3_20261111_113754` reads 2364 front images in about 6 s.
+
+  That bag, recorded on the workstation over the network, has front-camera gaps up to 2.37 s, with the IMU and lidar gapping at the same moment. Network stalls of this size cost about 2% of a 100 s bag.
+- Open:
+  - The NUC address the workstation can reach is found in session 2 (UNVERIFIED).
+  - Whether the robot's usual drivers survive the disconnect depends on how Anton starts them.
