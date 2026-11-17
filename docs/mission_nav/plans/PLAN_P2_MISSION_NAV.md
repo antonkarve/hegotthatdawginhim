@@ -1,6 +1,6 @@
 # Plan P2: Locomotion manager, twist_mux and safety
 
-Branch: `mission_nav/p2-locomotion`, stacked on `mission_nav/p1-slam` at `56ecf29` (P1 not yet merged; owner override 2026-11-15 allows AUTO-only P2 work before the P1 merge). Rebased onto `main` once P1 merges.
+Branch: `mission_nav/p2-locomotion`, rebased onto `main` at `cabc6ed` (P1 merged 2026-11-17 with G3/G4 deferred; G3 must run before the P2 HUMAN tests).
 
 Status: draft, awaiting owner approval (decisions P2-D1 to P2-D9).
 
