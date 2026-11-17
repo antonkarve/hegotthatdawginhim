@@ -130,7 +130,7 @@ Gate entries use the title `GATE P<n> PASSED` and list every gate test with its 
 - Work on a short-lived branch named `<section>/<topic>` (e.g. `perception/qr-linking`), created from the latest `main`.
 - Small commits, each building and passing its tests. Message format: `<section>: <imperative summary>` (e.g. `perception: add covering-view counter`).
 - No AI attribution in commit messages or PR descriptions: no `Co-Authored-By` trailer naming an AI, no "Generated with" line. The `commit-msg` hook strips these, but do not add them.
-- Never commit bags, model weights, `build/`, `install/` or `log/`.
+- Never commit bags, `build/`, `install/` or `log/`. Model weights are committed only as the exported perception models in `src/perception/lite3_perception/models/*_openvino/`, each listed with checksums in `src/perception/lite3_perception/tools/models.yaml`; source weights (`.pt`) and training outputs are never committed.
 
 ### 8.2 Before running gate tests: update from main
 

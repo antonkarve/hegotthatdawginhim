@@ -13,9 +13,10 @@ __pycache__/
 *.mcap
 /bags/
 
-# Model weights (keep the directory)
+# Model weights: only exported perception models (listed in tools/models.yaml) are committed
 src/perception/lite3_perception/models/*
 !src/perception/lite3_perception/models/.gitkeep
+!src/perception/lite3_perception/models/*_openvino/
 
 # Local agent settings
 .claude/settings.local.json
