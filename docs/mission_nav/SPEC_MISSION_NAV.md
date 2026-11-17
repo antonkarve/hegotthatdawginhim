@@ -87,7 +87,7 @@ D1 assumptions (UNVERIFIED): the tops of the walls are always in view of the lid
 
 ### 2.4 Stopping and teleoperation (O1)
 
-- **Software stop:** the `twist_mux` pause lock (`/mission_nav/pause`, `std_msgs/Bool`). While locked, no source reaches the robot; mission control reports PAUSED. Used before the start signal, for the marshal stop (rules 11-12) and on safety stops.
+- **Software stop:** the `twist_mux` pause lock (`/mission_nav/pause`, `std_msgs/Bool`, true = locked). While locked, no source reaches the robot. The lock has a 3 s timeout: mission control re-publishes it at 1 Hz, and if that stops (mission control crashed) the lock engages by itself (P2-D3); mission control reports PAUSED. Used before the start signal, for the marshal stop (rules 11-12) and on safety stops.
 - **Hardware backup and teleoperation:** the Lite 3 vendor remote. How it takes over from ROS commands, and whether the onboard software can detect the takeover: UNVERIFIED (section 8).
 - Whether teleoperation also passes through ROS (as `/cmd_vel/teleop` at the highest mux priority): TODO(mission_nav), after the vendor-remote check.
 - How mission control detects manual control to publish MANUAL: TODO(mission_nav), depends on the two items above.
@@ -232,7 +232,8 @@ src/mission_nav/
         stairs_behaviour_node.py
         curtain_behaviour_node.py
       core/
-        limits.py                   clamping and watchdog logic
+        limits.py                   clamping, watchdog, stop detection, ToF stop check
+        gait.py                     gait request to code, C6 allow-list and deny-list
         stairs.py                   line-up, exit and abort checks from ToF/IMU
         curtain.py
     config/
@@ -249,6 +250,8 @@ src/mission_nav/
   lite3_mission_nav_interfaces/     ament_cmake; section-internal types (section 4)
   lite3_mission_nav_common/         ament_python; contract QoS, typed parameters, node entry point
                                     (shared by the three Python packages; added in P0, decision P0-D1)
+  transfer_interfaces/              ament_cmake; verbatim copy of DEEP Robotics' Lite3_ROS message types
+                                    (MotionSimpleCMD, MotionComplexCMD; MIT) for /simple_cmd (P2-D11)
   firmware/
     esp32_tof/                      Arduino sketch for the ESP32 (not a ROS package; COLCON_IGNORE)
   tools/                            scripts run by hand, not a ROS package (colcon finds no package.xml)
@@ -370,16 +373,18 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 ### 5.7 twist_mux (existing package)
 
-- Inputs: `/cmd_vel/teleop` (priority 100, if used), `/cmd_vel/behaviour` (50), `/cmd_vel/nav` (10); timeout 0.5 s each (starting values).
-- Lock: `/mission_nav/pause`, priority above all inputs.
-- Output: `/cmd_vel/mux`.
+- Config: `lite3_locomotion/config/twist_mux.yaml`; launched from `mission_nav.launch.py` (twist_mux 4.3.0).
+- Inputs: `/cmd_vel/teleop` (priority 100, if used), `/cmd_vel/behaviour` (50), `/cmd_vel/nav` (10); timeout 0.5 s each (starting values). The highest-priority source that has sent within its timeout wins.
+- Lock: `/mission_nav/pause`, priority 255 (above all inputs), timeout 3.0 s (engages when its publisher goes silent).
+- Output: `cmd_vel_out` remapped to `/cmd_vel/mux` (`lite3_mission/config/remappings.yaml`).
 
 ### 5.8 locomotion_manager
 
 - **Purpose:** the only node commanding the Lite 3 (C1).
-- **Subscribes:** `/cmd_vel/mux`, `/mission_nav/tof`, `/imu/data`, `/mission/state`.
+- **Subscribes:** `/cmd_vel/mux`, `/mission_nav/tof`, `/imu/data`, `/mission_nav/odom` (measured speed for C4), `/mission/state`.
+- **Publishes (only when `robot_output_enabled`, launch argument `robot_output`, default false; P2-D1):** `/cmd_vel` (`geometry_msgs/Twist`, continuous at `output_rate_hz` 20, zero when stale; P2-D2) and `/simple_cmd` (`transfer_interfaces/MotionSimpleCMD`, allow-listed codes only; C6). With output off these publishers do not exist.
 - **Serves:** `/mission_nav/set_gait`.
-- **Behaviour:** clamps velocity to `max_linear_mps`, `max_angular_rps` (and `terrain_max_speed_mps` in ON_TERRAIN); sends zero if no command for `watchdog_timeout_s` (0.3); stops on a ToF drop-off or obstacle under `tof_stop_distance_m` unless a behaviour has disabled that check (stairs); accepts gait switches only when stopped (C4).
+- **Behaviour (`core/limits.py`, `core/gait.py`):** clamps `linear.x` to `max_linear_mps` (0.3), `linear.y` to `max_lateral_mps` (0.15), `angular.z` to `max_angular_rps` (0.5), and the planar speed to `terrain_max_speed_mps` (0.15) in ON_TERRAIN, keeping direction; non-finite commands become zero; sends zero if no command for `watchdog_timeout_s` (0.3); with `tof_stop_enabled` (false until P4) stops on a ToF range under `tof_stop_distance_m` in `tof_rows` or on ToF data older than `tof_max_age_s`. `set_gait` (P2-D7): `output_disabled` with output off; `not_stopped` unless the command is zero (within `cmd_zero_tolerance`) and the measured planar speed has stayed under `stopped_speed_mps` (0.03) for `stopped_hold_s` (0.5) (C4); then `GAIT_NORMAL` sends `normal_gait_code` (REG low speed `0x21010300`), `GAIT_TERRAIN` sends `terrain_gait_code` (RUG general obstacle `0x21010401`, P5 choice), `GAIT_STAIRS` answers `not_supported` until P4. `send_moving_mode` and `heartbeat_enabled` (both false until the lifted test, P2-D12) add moving mode before a gait code and a 2 Hz heartbeat. Every code passes the `allowed_codes` list and a fixed deny-list in `core/gait.py` (stunts, AI jump/stand/extreme-speed, AI actions, stand/sit, reset, save data, voice); `code_not_allowed` otherwise.
 - **Robot interface:** per DEEP Robotics' `Lite3_ROS` README (branch `ros2-foxy`, read 2026-11-15), the `transfer` package bridges ROS 2 and the motion host over UDP. It subscribes to `/cmd_vel` (`geometry_msgs/Twist`: `linear.x` forward m/s, `linear.y` left m/s, `angular.z` rad/s; other fields ignored) and publishes `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states` (matching the bag, section 2.11). Velocity commands take effect only after the robot is switched to auto mode in the vendor App; switching back to manual mode stops autonomous motion. The `jetson2app` node publishes App button and joystick status as ROS topics (names not documented; candidate source for MANUAL detection, section 2.4). It also defines `MotionSimpleCMD`/`MotionComplexCMD` (`/simple_cmd`, `/complex_cmd`).
 - **Command path (read in the `transfer` source, `src/transfer/src/Jetson2Motion.cpp`, branch `ros2-foxy`, 2026-11-17):** `/simple_cmd` (`transfer_interfaces/MotionSimpleCMD`: `int32 cmd_code`, `int32 size`, `int32 type`) is forwarded unchanged over UDP to the motion host, port 43893. `/cmd_vel` becomes the complex velocity commands `0x140` (forward m/s), `0x145` (lateral m/s) and `0x141` (turn rad/s). The bridge sends no heartbeat.
 - **Command codes (motion host manual, section 1.2; see 2.7 for its provenance):** heartbeat `0x21040001` at 2 Hz or more for UDP clients (whether simple commands through `transfer` need it: UNVERIFIED); soft emergency stop `0x21020C0E` per the manual and the organisers, but DEEP Robotics' newer `sdk_deploy` repository sends `0x21010C0E` for its emergency stop (firmware-dependent; UNVERIFIED which our robot obeys, lifted test); autonomous mode `0x21010C03`, manual mode `0x21010C02`; moving mode `0x21010D06`; normal gaits (outside AI only) `0x21010300` low speed, `0x21010307` medium, `0x21010303` high, `0x21010401` general obstacle, `0x21010402` grip obstacle, `0x21010407` high step; AI codes in 2.7. Velocity command limits: forward -1.0 to 1.0 m/s, lateral -0.5 to 0.5 m/s, turn -1.5 to 1.5 rad/s; velocity commands only in autonomous mode.
@@ -481,6 +486,11 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | `launch_testing` with fake velocity sources | Priority order respected; lock blocks all sources; zero command within `watchdog_timeout_s` of input loss |
 | HUMAN | Robot lifted (legs off the ground) | Commands reach the robot; pause lock stops it; watchdog stops it when the source is killed; vendor remote takes over (records how, for O1) |
 | HUMAN | Robot on the floor, owner present | Slow forward, turn, stop on lock; record latency |
+| AUTO (added in P2 plan) | `colcon build` and `colcon test`, all six packages incl. P0 and P1 tests | Exit 0, no warnings, all pass, 0 skipped |
+| AUTO (added in P2 plan) | `test_p2_mux.py`: lock timeout | Output zero within lock timeout + watchdog after the lock publisher stops |
+| AUTO (added in P2 plan) | `test_p2_output_off.py` | No `/cmd_vel` or `/simple_cmd` publisher and no message on either with defaults; `set_gait` answers `output_disabled` |
+| AUTO (added in P2 plan) | `test_p2_mux.py`: C4 and gait output | `not_stopped` while moving; once stopped, `GAIT_NORMAL` and `GAIT_TERRAIN` each publish exactly their configured code; `GAIT_STAIRS` answers `not_supported` and publishes nothing |
+| AUTO (added in P2 plan) | `test_gait.py`: C6 allow-list | No deny-listed code is ever allowed, even if put in `allowed_codes`; AI codes refused in P2; unknown codes refused |
 
 ### P3. Nav2, exploration and cell coverage (18-20 Nov)
 
@@ -499,7 +509,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | tof_node against a fake serial port (pty) | Publishes 8 x 8 `32FC1` at the configured rate; recovers after disconnect |
 | HUMAN | ToF on the robot, objects at known distances | Distance error < 5 cm at 0.2-1.5 m (target); mount angle recorded for the URDF |
 | HUMAN | ToF versus Orbbec depth, on and off | No visible depth degradation, or recorded |
-| AUTO (added 2026-11-17) | `pytest` for the C6 allow-list and the AI-state cell rule in `core/` | Codes outside the allow-list are never published; `GAIT_STAIRS` is refused outside the cell before, the stairs cell and the cell after; `GAIT_NORMAL` from the AI state sends exit AI before any normal gait code |
+| AUTO (added 2026-11-17) | `pytest` for the AI-state codes and the cell rule in `core/` (the base allow-list test is P2 `test_gait.py`) | AI enter/exit and AI basic gait are allowed only via `GAIT_STAIRS`/`GAIT_NORMAL`; codes outside the allow-list are never published; `GAIT_STAIRS` is refused outside the cell before, the stairs cell and the cell after; `GAIT_NORMAL` from the AI state sends exit AI before any normal gait code |
 | HUMAN | Stair gait selection, robot lifted then on a single step | Gait switch works from a stop; enter AI, AI basic gait and exit AI work by command (never from the controller); `/cmd_vel` at low speed is obeyed in the AI state; records the codes and the state report |
 | HUMAN | Full stairs crossing, at least three attempts, spotter present | Three consecutive successful crossings; aborts stop safely; logs show the AI state entered no earlier than the cell before the stairs and exited by the cell after, in every attempt |
 
