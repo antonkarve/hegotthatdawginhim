@@ -1,0 +1,7 @@
+# Topic remappings applied by mission_nav.launch.py to nodes from other
+# packages, which take their topic names from fixed default names. Keyed by
+# node name, then internal name: topic.
+
+pointcloud_to_laserscan:
+  cloud_in: /livox/points           # Livox cloud, livox_frame (spec 2.11)
+  scan: /mission_nav/scan           # height slice output; slam.yaml scan_topic must match

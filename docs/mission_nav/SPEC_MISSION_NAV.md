@@ -204,6 +204,7 @@ src/mission_nav/
       slam.yaml                     SLAM parameters (section 9 choice)
       nav2.yaml                     Nav2 parameters incl. keepout filter
       slice.yaml                    pointcloud_to_laserscan parameters
+      remappings.yaml               topic remaps for nodes from other packages, read by the launch file
     launch/
       mission_nav.launch.py         all mission_nav nodes
       mission_nav_bag.launch.py     same, with use_sim_time for bag replay
@@ -234,6 +235,8 @@ src/mission_nav/
                                     (shared by the three Python packages; added in P0, decision P0-D1)
   firmware/
     esp32_tof/                      Arduino sketch for the ESP32 (not a ROS package; COLCON_IGNORE)
+  tools/                            scripts run by hand, not a ROS package (colcon finds no package.xml)
+    g3_compute.py                   P1 G3: live topic checks and compute budget on the NUC
 ```
 
 Rules:
@@ -397,6 +400,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 |---|---|
 | `lite3_mission/config/mission_nav.yaml` | mission control, exploration, stairs registry parameters |
 | `lite3_mission/config/slice.yaml` | `pointcloud_to_laserscan` parameters |
+| `lite3_mission/config/remappings.yaml` | topic remaps for `pointcloud_to_laserscan` (`cloud_in`, `scan`) |
 | `lite3_mission/config/slam.yaml` | SLAM parameters (section 9 choice) |
 | `lite3_mission/config/nav2.yaml` | Nav2 parameters, including the keepout filter |
 | `lite3_locomotion/config/locomotion.yaml` | locomotion manager, stairs and curtain behaviour parameters |

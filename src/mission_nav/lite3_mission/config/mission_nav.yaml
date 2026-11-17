@@ -39,6 +39,9 @@ odom_bridge:
     offset_reset_s: 1.0             # offset change treated as a clock jump
     use_imu_tilt: true              # roll/pitch from /imu/data (checked on the bag, P1 task 1)
     imu_max_age_s: 0.2              # max stamp gap between leg odometry and IMU sample
+    imu_buffer_s: 1.0               # IMU history kept for matching (robot-clock seconds)
+    warn_throttle_s: 5.0            # min interval between repeated warnings
+    odom_queue_depth: 10            # /mission_nav/odom publisher depth
 
 stairs_registry:
   ros__parameters:

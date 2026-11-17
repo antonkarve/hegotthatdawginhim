@@ -12,7 +12,7 @@ from typing import Optional, Tuple
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Quaternion, TransformStamped
 from lite3_mission_nav_common.ros_params import (
-    BOOL, DOUBLE, STRING, declare_typed)
+    BOOL, DOUBLE, INTEGER, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -23,10 +23,6 @@ from tf2_ros import TransformBroadcaster
 from lite3_mission.core.clock_sync import OffsetEstimator
 from lite3_mission.core.frames import rpy_from_quat, split_pose
 from lite3_mission.core.tilt_buffer import TiltBuffer
-
-ODOM_QOS_DEPTH = 10
-IMU_BUFFER_S = 1.0
-WARN_THROTTLE_S = 5.0
 
 
 def _seconds(stamp: Time) -> float:
@@ -58,15 +54,18 @@ class OdomBridgeNode(Node):
             'offset_reset_s': DOUBLE,
             'use_imu_tilt': BOOL,
             'imu_max_age_s': DOUBLE,
+            'imu_buffer_s': DOUBLE,
+            'warn_throttle_s': DOUBLE,
+            'odom_queue_depth': INTEGER,
         })
         p = self._params
         self._offset = OffsetEstimator(p['offset_window_s'],
                                        p['offset_reset_s'])
-        self._imu = TiltBuffer(IMU_BUFFER_S)
+        self._imu = TiltBuffer(p['imu_buffer_s'])
         self._last_stamp: Optional[float] = None
         self._tf = TransformBroadcaster(self)
         self._odom_pub = self.create_publisher(
-            Odometry, p['odom_topic'], ODOM_QOS_DEPTH)
+            Odometry, p['odom_topic'], p['odom_queue_depth'])
         self._odom_sub = self.create_subscription(
             Odometry, p['leg_odom_topic'], self._on_leg_odom,
             qos_profile_sensor_data)
@@ -98,7 +97,7 @@ class OdomBridgeNode(Node):
             if tilt is None:
                 self.get_logger().warn(
                     'no IMU sample near leg odometry stamp; tilt set to 0',
-                    throttle_duration_sec=WARN_THROTTLE_S)
+                    throttle_duration_sec=self._params['warn_throttle_s'])
             else:
                 roll, pitch = tilt
 

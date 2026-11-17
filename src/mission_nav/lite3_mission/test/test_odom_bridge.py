@@ -6,14 +6,11 @@ local clock, as on the real robot (SPEC_MISSION_NAV.md section 2.11).
 """
 
 import math
-import os
 import time
 import unittest
 
-from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Time
-import launch
-import launch_ros.actions
+from helpers import OdomBridgeProbe, ROBOT_CLOCK_BEHIND_S, odom_bridge_description
 import launch_testing
 import launch_testing.actions
 import launch_testing.asserts
@@ -24,9 +21,7 @@ import rclpy
 from rclpy.duration import Duration
 from rclpy.time import Time as RclTime
 from sensor_msgs.msg import Imu
-from tf2_ros import Buffer, TransformListener
 
-ROBOT_CLOCK_BEHIND_S = 1794393761.66
 RATE_HZ = 26.0
 RUN_S = 4.0
 ROLL, PITCH, YAW = 0.1, -0.2, 0.5
@@ -37,13 +32,7 @@ MAX_STAMP_ERROR_S = 0.2
 @pytest.mark.rostest
 def generate_test_description():
     """Launch only the odom_bridge node with its package config."""
-    config = os.path.join(get_package_share_directory('lite3_mission'),
-                          'config', 'mission_nav.yaml')
-    node = launch_ros.actions.Node(
-        package='lite3_mission', executable='odom_bridge_node',
-        parameters=[config], output='screen')
-    return launch.LaunchDescription([
-        node, launch_testing.actions.ReadyToTest()])
+    return odom_bridge_description()
 
 
 def _robot_stamp(now_s: float) -> Time:
@@ -51,27 +40,10 @@ def _robot_stamp(now_s: float) -> Time:
     return Time(sec=int(s), nanosec=int((s % 1) * 1e9))
 
 
-class TestOdomBridge(unittest.TestCase):
+class TestOdomBridge(OdomBridgeProbe, unittest.TestCase):
     """Feed fake robot data and check the outputs."""
 
-    @classmethod
-    def setUpClass(cls):
-        """Create the probe node, publishers and TF listener."""
-        rclpy.init()
-        cls.node = rclpy.create_node('p1_odom_bridge_probe')
-        cls.odom_pub = cls.node.create_publisher(Odometry, '/leg_odom2', 10)
-        cls.imu_pub = cls.node.create_publisher(Imu, '/imu/data', 10)
-        cls.received = []
-        cls.node.create_subscription(
-            Odometry, '/mission_nav/odom', cls.received.append, 10)
-        cls.buffer = Buffer()
-        cls.listener = TransformListener(cls.buffer, cls.node)
-
-    @classmethod
-    def tearDownClass(cls):
-        """Shut the probe down."""
-        cls.node.destroy_node()
-        rclpy.shutdown()
+    PROBE_NAME = 'p1_odom_bridge_probe'
 
     def _feed(self, duration_s):
         q_full = quat_from_rpy(ROLL, PITCH, YAW)

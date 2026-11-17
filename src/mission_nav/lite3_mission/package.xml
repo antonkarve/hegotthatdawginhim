@@ -24,6 +24,7 @@
   <exec_depend>lite3_locomotion</exec_depend>
   <exec_depend>lite3_tof</exec_depend>
   <exec_depend>pointcloud_to_laserscan</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
 
   <test_depend>ament_flake8</test_depend>

@@ -8,6 +8,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+import yaml
 
 # (package, executable, config file in that package's config/)
 NODES = [
@@ -24,6 +25,11 @@ NODES = [
 
 def _config(package: str, name: str) -> str:
     return os.path.join(get_package_share_directory(package), 'config', name)
+
+
+def _remappings(node: str) -> list:
+    with open(_config('lite3_mission', 'remappings.yaml')) as f:
+        return list(yaml.safe_load(f)[node].items())
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -51,8 +57,7 @@ def generate_launch_description() -> LaunchDescription:
         executable='pointcloud_to_laserscan_node',
         name='pointcloud_to_laserscan',
         parameters=[_config('lite3_mission', 'slice.yaml'), sim_time],
-        remappings=[('cloud_in', '/livox/points'),
-                    ('scan', '/mission_nav/scan')],
+        remappings=_remappings('pointcloud_to_laserscan'),
         condition=with_slam,
         output='screen',
     ))

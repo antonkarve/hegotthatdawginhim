@@ -14,32 +14,22 @@ which does not pass.
 """
 
 import hashlib
-import os
 import time
 import unittest
 
-from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseWithCovarianceStamped
-import launch
-from launch.actions import ExecuteProcess, IncludeLaunchDescription, TimerAction
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-import launch_testing
-import launch_testing.actions
+from helpers import BAG_PRESENT, BAG_SKIP_REASON, bag_replay_description
+from helpers import sim_time_probe
 from nav_msgs.msg import OccupancyGrid
 import pytest
 from rcl_interfaces.srv import GetParameters
 import rclpy
 from rclpy.duration import Duration
-from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from slam_toolbox.srv import Pause
 from tf2_ros import Buffer, TransformException, TransformListener
 
-BAG = os.path.expanduser(os.environ.get(
-    'LITE3_LAB_WALK_BAG', '~/bags/lite3_20261111_113315'))
-BAG_TOPICS = ['/livox/points', '/leg_odom2', '/imu/data', '/tf_static']
-BAG_START_DELAY_S = 4.0
 PAUSE_AT_S = 60.0          # bag time; the robot walks and turns throughout
 SETTLE_S = 5.0             # let an in-flight scan and map update finish
 EDGE_S = 0.5               # scan period plus delivery latency at each edge
@@ -50,27 +40,12 @@ MAX_TF_AGE_S = 0.5
 TF_PASS_FRACTION = 0.95
 WALL_TIMEOUT_S = 200.0
 SERVICE_TIMEOUT_S = 5.0
-BAG_PRESENT = os.path.isfile(os.path.join(BAG, 'metadata.yaml'))
 
 
 @pytest.mark.rostest
 def generate_test_description():
     """Launch mission_nav with sim time and play the bag after a delay."""
-    actions = []
-    if BAG_PRESENT:
-        launch_file = os.path.join(
-            get_package_share_directory('lite3_mission'),
-            'launch', 'mission_nav_bag.launch.py')
-        actions = [
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(launch_file)),
-            TimerAction(period=BAG_START_DELAY_S, actions=[ExecuteProcess(
-                cmd=['ros2', 'bag', 'play', BAG, '--clock', '--topics',
-                     *BAG_TOPICS],
-                output='log')]),
-        ]
-    actions.append(launch_testing.actions.ReadyToTest())
-    return launch.LaunchDescription(actions)
+    return bag_replay_description()[0]
 
 
 def _digest(grid: OccupancyGrid) -> str:
@@ -86,17 +61,9 @@ class TestPause(unittest.TestCase):
     def test_pause_toggle(self):
         """Pause stops mapping but not TF; second call resumes mapping."""
         if not BAG_PRESENT:
-            self.skipTest(f'lab_walk bag not found at {BAG} '
-                          '(set LITE3_LAB_WALK_BAG); a skip is not a pass')
-        rclpy.init()
-        node = rclpy.create_node(
-            'p1_pause_probe',
-            parameter_overrides=[Parameter('use_sim_time', value=True)])
-        try:
+            self.skipTest(BAG_SKIP_REASON)
+        with sim_time_probe('p1_pause_probe') as node:
             self._run(node)
-        finally:
-            node.destroy_node()
-            rclpy.shutdown()
 
     def _call(self, node, client, request):
         self.assertTrue(client.wait_for_service(timeout_sec=SERVICE_TIMEOUT_S),

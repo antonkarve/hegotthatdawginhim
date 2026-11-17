@@ -42,7 +42,6 @@ class LocomotionManagerNode(Node):
             Twist, p['cmd_vel_topic'], self._on_cmd, CMD_QOS_DEPTH)
         self._tof_sub = self.create_subscription(
             Image, p['tof_topic'], self._on_tof, qos_profile_sensor_data)
-        # /imu/data type assumed sensor_msgs/Imu (UNVERIFIED, SPEC section 3).
         self._imu_sub = self.create_subscription(
             Imu, p['imu_topic'], self._on_imu, qos_profile_sensor_data)
         self._state_sub = self.create_subscription(
