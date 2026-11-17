@@ -53,6 +53,14 @@ def generate_launch_description() -> LaunchDescription:
             output='screen',
         ))
     actions.append(Node(
+        package='twist_mux',
+        executable='twist_mux',
+        name='twist_mux',
+        parameters=[_config('lite3_locomotion', 'twist_mux.yaml'), sim_time],
+        remappings=_remappings('twist_mux'),
+        output='screen',
+    ))
+    actions.append(Node(
         package='pointcloud_to_laserscan',
         executable='pointcloud_to_laserscan_node',
         name='pointcloud_to_laserscan',
