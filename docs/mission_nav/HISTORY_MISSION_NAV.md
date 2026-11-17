@@ -192,3 +192,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Environment: `lab_walk` bag copied by Luke and extracted to `~/bags/lite3_20261111_113315/` (`ros2 bag info`: 250.1 s, 69 195 messages; `/livox/points`, `/leg_odom2`, `/imu/data`, `/tf_static` present)
 - Tests: `colcon test` for the five mission_nav packages: 55 tests, 0 errors, 0 failures, 0 skipped. Includes G1 bag replay (`test_p1_bag_replay`, 256 s) and G9 pause (`test_p1_pause`, 126 s), G6, G7, the bridge robustness tests and the contract QoS test at `/reports` depth 20.
 - Open: P1 gate still needs G3 (NUC compute) and G4 (odometry choice) on the robot; owner confirmation of the P3/P6 gate wording changed in the previous entry; bag tests should skip rather than fail when the bag is missing (TODO(mission_nav))
+
+## 2026-11-17 | P3 prep | Owner assumption: arena of under 20 cells
+- By: Luke (stated in session; recorded by Claude Code)
+- Changed: spec 2.6 (arena-size assumption and its consequence for coverage)
+- Why: on an arena of under 20 cells the simulator (`navsim-research` `cdc9ba8`) passes every reachable cell centre in about 150-175 s of the 360 s run, so SPEC 7.3 cell coverage and the P3 HUMAN gate wording changed earlier today stand. Planned P3 exploration: lidar frontiers plus explicit cell-centre goals, no centre turn.
+- Tests: none (documentation)
+- Open: confirm the arena size in the practice arena (23-26 Nov); revisit SPEC 7.3 with perception only if the arena has more than about 40 open cells
