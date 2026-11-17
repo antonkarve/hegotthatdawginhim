@@ -1,0 +1,36 @@
+--- a/docs/SPEC.md	2026-11-17 15:27:18.256142415 +0800
++++ b/docs/SPEC.md	2026-11-17 15:27:18.267914372 +0800
+@@ -22,6 +22,8 @@
+ ### Arena
+ 
+ - A grid of cells. Adjacent cell centres are about 1.02 m apart (1.00 m wall sections plus 0.02 m posts) (p. 13).
++- The layout need not fill a rectangle of the grid. Some grid positions may be left out; they are not part of the arena and cannot be entered (team, Anton, 17 Nov).
++- Props in a scene cell (for example furniture) may leave no room for the robot at the cell centre (team, Anton, 17 Nov).
+ - One scene per cell, and each scene occupies exactly one cell. There are no multi-cell rooms **(coord., written, 15 Nov: "max one scene per cell / 1 cell per scene")**. The booklet still says "room" (pp. 3, 13; M03); we read a room as one cell.
+ - Props may be miniature or toy objects, printed graphics or simulated features, to be interpreted as the real-world object (p. 3).
+ - Curtains hang from about 1 m (p. 5) and sit on the interface between two cells **(coord.)**.
+@@ -291,6 +293,7 @@
+ - Shared constants in `src/lite3_bringup/config/arena.yaml`: `cell_pitch_m: 1.02`.
+ - Cell (i, j) has its centre at (i · 1.02, j · 1.02) in `arena`. The start cell is (0, 0).
+ - A point's cell is (round(x / 1.02), round(y / 1.02)). Boundaries lie at (k + 0.5) · 1.02.
++- The grid is a coordinate system. A cell index says where a cell would be, not that it is part of the layout or that its centre is free (section 1).
+ 
+ ### 6.3 Other
+ 
+@@ -407,7 +410,7 @@
+ 
+ | Item | Agreement |
+ |---|---|
+-| Cell coverage | Exploration passes within about 0.25 m of the centre of every cell in the arena, not only the cells needed for the route. All cells are reachable, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs. No turn on the spot at the centre by default: the front (about 70 deg) and side cameras (110 deg each) cover about 290 deg, and perception sends SECOND_VIEW for a cell it cannot resolve. Perception queries each cell from near its centre. Mission_nav finds cells itself from its 2D map and the cell grid (section 6.2); perception sends no cell or room boundaries |
++| Cell coverage | Exploration visits every cell of the arena that the robot can enter, not only the cells needed for the route, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs. In each cell it gets as close to the centre as free space allows: within about 0.25 m where the centre is free; otherwise the free point nearest the centre inside the cell, since props may block the centre (section 1). Not every grid position is a cell: mission_nav decides from its 2D map and the cell grid (section 6.2) which cells exist and can be entered, and never requires reaching a grid position outside the layout or a blocked centre. No turn on the spot by default: the front (about 70 deg) and side cameras (110 deg each) cover about 290 deg, and perception sends SECOND_VIEW for a cell it cannot resolve. Perception queries each cell at the robot's closest approach to its centre on a pass through the cell. Perception sends no cell or room boundaries |
+ | Request priority | APPROACH above SECOND_VIEW. Mission_nav may decline either |
+ | Request lifetime | Requests expire 30-60 s after issue; perception cancels requests it no longer needs |
+ | Detour budget | About 20 s per detour, total about a quarter of the expected run time; no detours on stairs or terrain. The run is about 6 minutes |
+@@ -476,6 +479,7 @@
+ 
+ | Date | Change | Agreed by |
+ |---|---|---|
++| 2026-11-17 | Cell coverage: not every grid position is a cell, and props may block a cell centre. Exploration gets as close to each centre as free space allows; perception queries at the closest approach. Arena (section 1) and cells (6.2) notes added | Anton; Luke (pending) |
+ | 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
+ | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
+ | YYYY-MM-DD | Initial contract | Anton; Luke |
