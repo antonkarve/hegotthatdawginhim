@@ -116,6 +116,10 @@ def main() -> None:
             rclpy.spin_once(node, timeout_sec=0.1)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # Ctrl-C can interrupt a take while the context shuts down.
+        if rclpy.ok():
+            raise
     finally:
         node.report()
         node.destroy_node()

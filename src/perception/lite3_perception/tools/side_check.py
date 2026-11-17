@@ -48,6 +48,10 @@ def main() -> None:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # Ctrl-C can interrupt a take while the context shuts down.
+        if rclpy.ok():
+            raise
     finally:
         del subs
         node.destroy_node()
