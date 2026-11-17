@@ -38,7 +38,7 @@ FLOOR_BAG_TOPICS = ['/livox/points', '/livox/imu', '/imu/data', '/leg_odom2',
 GROUPS = {
     'mission_nav': re.compile(
         r'lite3_mission/|lite3_locomotion/|lite3_tof/|slam_toolbox|'
-        r'pointcloud_to_laserscan'),
+        r'pointcloud_to_laserscan|twist_mux'),
     'perception': re.compile(r'lite3_perception'),
     'ros2 launch': re.compile(r'ros2 launch'),
 }
