@@ -479,3 +479,20 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `/tf` is empty again.
   - NUC addresses: `192.168.1.79` (hotspot) and `192.168.10.79` (likely RI_network).
   - The H1 commit stays inferred (`9065e88`).
+
+## 2026-11-17 | P1 | /tf needs lite3_auto mode and Nav2
+- By: Anton (fact); Claude Code (agent)
+- Changed:
+  - `SPEC_PERCEPTION.md` section 15: the `walk_cells` bag must be recorded in `lite3_auto` with a Nav2-based package running, and must contain `/tf` messages.
+  - Section 16: the fact, with the parts still to check.
+  - `logs/2026-11-17_P1_G3/README.md`: the empty `/tf` explained.
+- Why:
+  - Anton: the robot has `lite3_manual` and `lite3_auto` modes. `/tf`, and control topics such as `cmd_vel`, appear only in `lite3_auto` with a Nav2-based package running.
+  - This explains the empty `/tf` in `lite3_20261111_113754` and in `walk_cells_provisional_20261117`.
+  - P2 places detections in `arena` through TF at the image stamp, so bags recorded without `/tf` cannot test it. The `walk_cells` requirement is made explicit so the P2 bag is not recorded in the wrong mode.
+  - Starting `lite3_auto` and Nav2 can command motion, so it stays with the owner (`AGENTS.md` 5).
+- Tests: none
+- Open:
+  - Which node publishes `/tf`, its frames and rate (UNVERIFIED; check with `ros2 run tf2_tools view_frames` in `lite3_auto` with Nav2).
+  - Whether `/leg_odom` moves without it.
+  - The shared `docs/SPEC.md` section 3 still attributes the empty `/tf` only to hand-carrying. A wording change is proposed to Anton (shared file, mission_nav's area).

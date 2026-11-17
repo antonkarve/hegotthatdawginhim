@@ -30,7 +30,7 @@ The recording over the network was clean. From the camera header stamps:
 - **The side cameras ran with `rgb8` output during this recording, not `yuv422_yuy2`.** `side_cameras.log` shows the driver's "yuv422_yuy2 => rgb8" conversion warning, which H1 showed only in `rgb8` mode. The NUC's installed config follows the source through `--symlink-install`, so its checkout most likely did not yet have `836a277` (the switch to `yuv422_yuy2`) when the cameras started.
   - G3 is not affected: the bag holds JPEG-compressed side images either way, and the replay decoded those.
   - The compressed-image check (`rec_compressed_check.txt`, 60 Hz on both cameras) shows that `image_transport` compresses `rgb8` output. It does not show that `yuv422_yuy2` output can be compressed; that is still UNVERIFIED.
-- `/tf` has 0 messages in the bag, as in `lite3_20261111_113754`.
+- `/tf` has 0 messages in the bag, as in `lite3_20261111_113754`. Expected: `/tf` is published only in `lite3_auto` mode with a Nav2-based package running (Anton, 2026-11-17), and this recording used neither. G3 does not use `/tf`; P2 bags need it.
 - `/imu/data` has 105.4 Hz in the bag, against about 26 Hz in `lite3_20261111_113754`. Spec and `docs/SPEC.md` list about 26 Hz. To check before P2.
 - `/mission/state` was not published, as expected without mission_nav.
 - NUC addresses: `192.168.1.79` (hotspot) and `192.168.10.79`, which looks like its RI_network address. Which of them the workstation used to copy the bag was not recorded.

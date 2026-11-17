@@ -758,7 +758,7 @@ Rules:
 
 | Bag | Contents |
 |---|---|
-| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow |
+| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow. Recorded in `lite3_auto` mode with a Nav2-based package running, so that `/tf` is published (section 16); `/tf` must have messages in the bag |
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
@@ -887,6 +887,7 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
 - Side cameras: mounting poses; exposure and gain under site lighting; intrinsic calibration; whether `image_transport` compresses `yuv422_yuy2` output. (Models, driver, device paths, port-to-side mapping, both cameras under `v4l2_camera`, encoding and rates with both running, MJPG unsupported: verified 2026-11-17.)
+- `/tf` is published only with the robot in `lite3_auto` mode and a Nav2-based package running; in `lite3_manual`, or without Nav2, it is empty. Control topics such as `cmd_vel` appear the same way (Anton, 2026-11-17). Which node publishes `/tf`, and which frames, is UNVERIFIED, and so is whether `/leg_odom` moves without it. Both bags so far (`lite3_20261111_113754`, `walk_cells_provisional_20261117`) have no `/tf` messages. Bags for P2 onwards need this mode; starting it can command motion, so only the owner does it.
 - `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - RAM and CPU of the detector on the NUC (OpenVINO runtime, FP32 and INT8; P1 H2). (Ultralytics requires PyTorch: verified 2026-11-17; not used on the robot.)
