@@ -170,7 +170,7 @@ On the robot, in the container user's home directory, clone the repository if it
 cd ~ && [ -d hegotthatdawginhim ] || git clone https://github.com/antonkarve/hegotthatdawginhim.git
 ```
 
-On the dev machine, copy the exported models to the robot. They are not in git. The remote path is relative to the robot user's home directory.
+**Run this on the dev machine (WSL, `/home/anton`), not on the robot.** The models exist only on the dev machine (they are not in git), and this pushes them to the robot. Run on the robot, it fails with `link_stat ... No such file or directory`. The robot's clone must already exist (previous step). The remote path is relative to the robot user's home directory.
 
 ```bash
 ROBOT=user@192.168.1.79
@@ -534,7 +534,7 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
    ros2 bag info ~/bags/walk_cells_provisional_20261117
    ```
 
-9. On the dev machine, copy the bag into the workspace's (gitignored) `bags/` folder:
+9. **On the dev machine (WSL), not on the robot**, pull the bag into the workspace's (gitignored) `bags/` folder:
 
    ```bash
    ROBOT=user@192.168.1.79
