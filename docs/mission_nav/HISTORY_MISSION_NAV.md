@@ -263,3 +263,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Luke chose option B over keeping the stub (option A): the allow-list belongs in the locomotion manager built in P2, the lifted test is the cheapest place to confirm the gait and stop codes, P5 terrain needs the RUG gait, and the AI state stays with the stairs logic in P4. The G8 change follows from the decision (the old criterion tested the stub) and is owner-approved (AGENTS.md 4.4).
 - Tests: none (plan only)
 - Open: owner approval of the whole P2 plan (P2-D1 to P2-D12); spec P4 AUTO row to be narrowed to the AI codes and the cell rule in P2 task 7; default RUG gait for terrain (general obstacle) until P5
+
+## 2026-11-17 | P2 | Plan approved
+- By: Luke (in session, after explanations of the twist_mux priorities, the heartbeat and moving-mode commands, and the copied `transfer_interfaces` package); recorded by Claude Code (agent)
+- Changed: `plans/PLAN_P2_MISSION_NAV.md` status; the "before HUMAN tests" line now names P1 G3 as the prerequisite (P1 is merged)
+- Why: P2-D1 to P2-D12 approved as written
+- Tests: none
+- Open: P1 G3 before the P2 HUMAN tests; robot's `transfer_interfaces` to be compared with the copy before G3
