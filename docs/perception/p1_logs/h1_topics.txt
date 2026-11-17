@@ -1,0 +1,10 @@
+/cam_left/camera_info
+/cam_left/image_raw
+/cam_left/image_raw/compressed
+/cam_left/image_raw/compressedDepth
+/cam_left/image_raw/theora
+/cam_right/camera_info
+/cam_right/image_raw
+/cam_right/image_raw/compressed
+/cam_right/image_raw/compressedDepth
+/cam_right/image_raw/theora

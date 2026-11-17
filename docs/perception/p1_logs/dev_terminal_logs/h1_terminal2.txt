@@ -1,0 +1,125 @@
+Phase 1 H1 Terminal 2
+
+user@group9:~$ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+user@group9:~/hegotthatdawginhim$ ros2 topic list | grep -E '^/cam_(left|right)' | tee ~/p1_logs/h1_topics.txt
+for s in left right; do
+  ros2 topic echo --once --field header /cam_$s/image_raw
+  ros2 topic echo --once --no-arr /cam_$s/image_raw | grep -E 'height|width|encoding'
+done 2>&1 | tee ~/p1_logs/h1_headers.txt
+for s in left right; do
+  for p in video_device pixel_format image_size output_encoding camera_frame_id \
+           camera_info_url auto_exposure exposure_time_absolute gain exposure_dynamic_framerate; do
+    echo -n "$s $p: "; ros2 param get /cam_$s/v4l2_camera $p
+  done
+done 2>&1 | tee ~/p1_logs/h1_params.txt
+/cam_left/camera_info
+/cam_left/image_raw
+/cam_left/image_raw/compressed
+/cam_left/image_raw/compressedDepth
+/cam_left/image_raw/theora
+/cam_right/camera_info
+/cam_right/image_raw
+/cam_right/image_raw/compressed
+/cam_right/image_raw/compressedDepth
+/cam_right/image_raw/theora
+stamp:
+  sec: 1794920103
+  nanosec: 168731109
+frame_id: cam_left_optical_frame
+---
+height: 720
+width: 1280
+encoding: rgb8
+stamp:
+  sec: 1794920105
+  nanosec: 478449074
+frame_id: cam_right_optical_frame
+---
+height: 720
+width: 1280
+encoding: rgb8
+left video_device: String value is: /dev/camera1
+left pixel_format: String value is: YUYV
+left image_size: Integer values are: array('q', [1280, 720])
+left output_encoding: String value is: rgb8
+left camera_frame_id: String value is: cam_left_optical_frame
+left camera_info_url: String value is: package://lite3_perception/config/calibration/cam_left.yaml
+left auto_exposure: Integer value is: 1
+left exposure_time_absolute: Integer value is: 100
+left gain: Integer value is: 32
+left exposure_dynamic_framerate: Boolean value is: False
+right video_device: String value is: /dev/camera2
+right pixel_format: String value is: YUYV
+right image_size: Integer values are: array('q', [1280, 720])
+right output_encoding: String value is: rgb8
+right camera_frame_id: String value is: cam_right_optical_frame
+right camera_info_url: String value is: package://lite3_perception/config/calibration/cam_right.yaml
+right auto_exposure: Integer value is: 1
+right exposure_time_absolute: Integer value is: 100
+right gain: Integer value is: 32
+right exposure_dynamic_framerate: Boolean value is: False
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/side_check.py
+/cam_right/image_raw     mean brightness  151.4
+/cam_left/image_raw      mean brightness  147.9
+/cam_right/image_raw     mean brightness  150.2
+/cam_left/image_raw      mean brightness  147.9
+/cam_left/image_raw      mean brightness  147.5
+/cam_right/image_raw     mean brightness  152.3
+/cam_right/image_raw     mean brightness  151.5
+/cam_left/image_raw      mean brightness   51.6
+/cam_right/image_raw     mean brightness  149.9
+/cam_left/image_raw      mean brightness  148.9
+/cam_right/image_raw     mean brightness  150.0
+/cam_left/image_raw      mean brightness  147.9
+/cam_right/image_raw     mean brightness  151.1
+/cam_left/image_raw      mean brightness   23.0
+/cam_right/image_raw     mean brightness  151.1
+/cam_left/image_raw      mean brightness   23.8
+/cam_right/image_raw     mean brightness  152.1
+/cam_left/image_raw      mean brightness  147.9
+/cam_right/image_raw     mean brightness  156.6
+/cam_left/image_raw      mean brightness  148.1
+^CTraceback (most recent call last):
+  File "/home/user/hegotthatdawginhim/src/perception/lite3_perception/tools/side_check.py", line 58, in <module>
+    main()
+  File "/home/user/hegotthatdawginhim/src/perception/lite3_perception/tools/side_check.py", line 48, in main
+    rclpy.spin(node)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/__init__.py", line 229, in spin
+    executor.spin_once()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 808, in spin_once
+    self._spin_once_impl(timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 805, in _spin_once_impl
+    raise handler.exception()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/task.py", line 272, in _execute_coroutine_step
+    result = coro.send(None)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 478, in handler
+    arg = take_from_wait_list(entity)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 400, in _take_subscription
+    msg_info = sub.handle.take_message(sub.msg_type, sub.raw)
+RuntimeError: Unable to convert call argument to Python object (compile in debug mode for details)
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 60 2>&1 | tee ~/p1_logs/h1_rate_rgb8.txt
+[INFO] [1794920251.734881838] [topic_rate_probe]: /cam_left/image_raw: sensor_msgs/msg/Image
+[INFO] [1794920251.735739176] [topic_rate_probe]: /cam_right/image_raw: sensor_msgs/msg/Image
+/cam_left/image_raw
+  stamp  : n=1538 span=59.91s mean=25.66Hz median_dt=19.8ms max_gap=519.4ms backwards=0
+  receive: n=1538 span=59.91s mean=25.66Hz median_dt=20.6ms max_gap=517.2ms backwards=0
+/cam_right/image_raw
+  stamp  : n=2152 span=59.89s mean=35.91Hz median_dt=17.0ms max_gap=301.6ms backwards=0
+  receive: n=2152 span=59.90s mean=35.91Hz median_dt=18.5ms max_gap=312.6ms backwards=0
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 60 2>&1 | tee ~/p1_logs/h1_rate_yuy2.txt
+[INFO] [1794920341.226855633] [topic_rate_probe]: /cam_left/image_raw: sensor_msgs/msg/Image
+[INFO] [1794920341.227870451] [topic_rate_probe]: /cam_right/image_raw: sensor_msgs/msg/Image
+/cam_left/image_raw
+  stamp  : n=3114 span=59.99s mean=51.89Hz median_dt=16.2ms max_gap=132.5ms backwards=0
+  receive: n=3114 span=59.99s mean=51.90Hz median_dt=16.9ms max_gap=135.4ms backwards=0
+/cam_right/image_raw
+  stamp  : n=1987 span=59.90s mean=33.15Hz median_dt=16.3ms max_gap=519.9ms backwards=0
+  receive: n=1987 span=59.91s mean=33.15Hz median_dt=17.3ms max_gap=519.4ms backwards=0
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 30 2>&1 | tee ~/p1_logs/h1_rate_mjpg.txt
+not found: /cam_left/image_raw, /cam_right/image_raw
+/cam_left/image_raw
+  stamp  : n=0
+  receive: n=0
+/cam_right/image_raw
+  stamp  : n=0
+  receive: n=0

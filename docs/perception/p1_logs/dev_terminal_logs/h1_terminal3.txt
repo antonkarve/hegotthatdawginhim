@@ -1,0 +1,11 @@
+Phase 1 H1 Terminal 3
+
+user@group9:~$ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/proc_monitor.py v4l2_camera_node --duration 60 | tee ~/p1_logs/h1_cpu_rgb8.txt
+v4l2_camera_node                 pid=1007    cpu_mean=  50.8% cpu_peak=  63.2% rss_peak=   84.2MB pss_peak=   53.9MB
+v4l2_camera_node                 pid=1009    cpu_mean=  64.1% cpu_peak=  82.1% rss_peak=   84.1MB pss_peak=   53.8MB
+TOTAL                                        cpu_mean= 114.9%                   rss_peak=  168.2MB pss_peak=  107.7MB
+user@group9:~/hegotthatdawginhim$ python3 src/perception/lite3_perception/tools/proc_monitor.py v4l2_camera_node --duration 60 | tee ~/p1_logs/h1_cpu_yuy2.txt
+v4l2_camera_node                 pid=6049    cpu_mean=  11.3% cpu_peak=  15.9% rss_peak=   73.1MB pss_peak=   44.8MB
+v4l2_camera_node                 pid=6051    cpu_mean=  10.3% cpu_peak=  14.9% rss_peak=   73.7MB pss_peak=   45.0MB
+TOTAL                                        cpu_mean=  21.6%                   rss_peak=  146.8MB pss_peak=   89.8MB

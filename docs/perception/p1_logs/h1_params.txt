@@ -1,0 +1,20 @@
+left video_device: String value is: /dev/camera1
+left pixel_format: String value is: YUYV
+left image_size: Integer values are: array('q', [1280, 720])
+left output_encoding: String value is: rgb8
+left camera_frame_id: String value is: cam_left_optical_frame
+left camera_info_url: String value is: package://lite3_perception/config/calibration/cam_left.yaml
+left auto_exposure: Integer value is: 1
+left exposure_time_absolute: Integer value is: 100
+left gain: Integer value is: 32
+left exposure_dynamic_framerate: Boolean value is: False
+right video_device: String value is: /dev/camera2
+right pixel_format: String value is: YUYV
+right image_size: Integer values are: array('q', [1280, 720])
+right output_encoding: String value is: rgb8
+right camera_frame_id: String value is: cam_right_optical_frame
+right camera_info_url: String value is: package://lite3_perception/config/calibration/cam_right.yaml
+right auto_exposure: Integer value is: 1
+right exposure_time_absolute: Integer value is: 100
+right gain: Integer value is: 32
+right exposure_dynamic_framerate: Boolean value is: False

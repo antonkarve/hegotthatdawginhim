@@ -1,0 +1,16 @@
+stamp:
+  sec: 1794920103
+  nanosec: 168731109
+frame_id: cam_left_optical_frame
+---
+height: 720
+width: 1280
+encoding: rgb8
+stamp:
+  sec: 1794920105
+  nanosec: 478449074
+frame_id: cam_right_optical_frame
+---
+height: 720
+width: 1280
+encoding: rgb8

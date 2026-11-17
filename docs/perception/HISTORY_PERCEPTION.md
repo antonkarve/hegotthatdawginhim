@@ -373,3 +373,36 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - For the same reason the bag cannot reach the dev machine, and bags are never committed, so G3 runs on the robot. The replay uses `ROS_DOMAIN_ID` 86 and localhost only.
 - Tests: see the commit; perception `colcon test` re-run after the rebase onto `07b97f1`.
 - Open: Anton to tell Luke about the `AGENTS.md` change.
+
+## 2026-11-17 | P1 | H1 passed: side cameras on the robot; yuv422_yuy2 chosen
+- By: Anton (ran H1 on the robot; decisions); Claude Code (agent, analysis)
+- Changed:
+  - `config/side_cameras.yaml`: `output_encoding: yuv422_yuy2`; comments record the port-to-side mapping, MJPG unsupported, and `exposure_dynamic_framerate` as a boolean.
+  - `SPEC_PERCEPTION.md` sections 5 and 16: verified facts and the encoding decision.
+  - `PLAN_P1_PERCEPTION.md`:
+    - H1 marked run;
+    - H2 step 4 and recording step 2 use the new defaults;
+    - recording step 3 checks that compressed images actually arrive, not only that the topics exist; the variant B text matches the new default.
+  - `tools/side_check.py` and `tools/topic_rate.py`: a `RuntimeError` raised while rclpy shuts down on Ctrl-C is now ignored. It ended `side_check.py` with a traceback during H1; the results were not affected.
+  - Logs committed as evidence in `docs/perception/p1_logs/`: the `~/p1_logs` files, plus terminal transcripts in `dev_terminal_logs/`.
+- Why: results of H1, run by Anton on the robot on 2026-11-17.
+  - Commit tested: `9065e88`, inferred. The setup's checksum check found the committed models, which exist only from `a7a776a`, and `9065e88` was the branch head; Anton to confirm with `git rev-parse`.
+  - Robot setup: OpenVINO 2026.4.1 with numpy 1.21.5 (unchanged); model checksums all OK; build of 4 packages OK.
+  - Both topics publish at 1280 x 720 in both modes tried. Frame IDs are `cam_left_optical_frame` and `cam_right_optical_frame`.
+  - Sides: covering the left lens dropped only the left brightness (148 to 23-52), so `/dev/camera1` (port 1) is left and `/dev/camera2` (port 3) is right. This matches the config, so no swap.
+  - All driver parameters were applied as set; `exposure_dynamic_framerate` is a boolean.
+  - Rates and CPU for both cameras over 60 s, measured with `tools/topic_rate.py` and `tools/proc_monitor.py`:
+    - `rgb8`: left 25.7 Hz, right 35.9 Hz, max gaps 0.52 and 0.30 s; driver CPU 115% of one core, PSS 108 MB.
+    - `yuv422_yuy2`: left 51.9 Hz, right 33.2 Hz, max gaps 0.13 and 0.52 s; driver CPU 22%, PSS 90 MB.
+
+    The single Python probe receiving about 150 MB/s may itself drop frames, so the gaps are not attributed to the cameras.
+  - `image_transport` topics `compressed`, `compressedDepth` and `theora` exist for both cameras.
+  - MJPG is not supported: "Current pixel format is not supported yet: MJPG", then a `cv_bridge` exception and exit -6. The cameras work again on the next YUYV start.
+  - A missing calibration file gives an error and a warning, and the driver runs uncalibrated.
+  - Decision (Anton): `yuv422_yuy2`, for about a fifth of the CPU. The detector decodes it (`core/images.py`, covered by G1 and G8).
+- Tests:
+  - H1 HUMAN: pass (Anton, 2026-11-17).
+  - On the dev machine: the recording step 3 check prints B with no compressed images and A when both arrive; the step 4 `sed` gives a valid 640 x 480 config; both tools exit cleanly on SIGINT; flake8 and pep257 clean.
+- Open:
+  - Whether `image_transport` compresses `yuv422_yuy2` output (UNVERIFIED; recording step 3 tests it).
+  - H2, H3 and G3.

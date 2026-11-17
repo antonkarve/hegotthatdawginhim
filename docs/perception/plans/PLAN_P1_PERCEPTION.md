@@ -38,7 +38,7 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
    - `config/side_cameras.yaml` holds one parameter block per side, starting from the values verified on 2026-11-17:
      - `video_device`: `/dev/camera1` for left, `/dev/camera2` for right. This is provisional; H1 confirms the sides, and swapping them is a YAML edit.
      - `pixel_format: YUYV`, `image_size: [1280, 720]`.
-     - `output_encoding: rgb8`. The choice against `yuv422_yuy2` is made after the H1 CPU measurement.
+     - `output_encoding: rgb8`. The choice against `yuv422_yuy2` is made after the H1 CPU measurement. **H1 result: `yuv422_yuy2`** (22% CPU for both drivers, against 115% for `rgb8`).
      - `camera_frame_id`: `cam_<side>_optical_frame`.
      - `camera_info_url`: `package://lite3_perception/config/calibration/cam_<side>.yaml`.
      - Exposure: `auto_exposure: 1`, `exposure_time_absolute: 100`, `gain: 32`, `exposure_dynamic_framerate: 0`.
@@ -219,6 +219,8 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
 
 Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` and `cam_right_optical_frame`; each camera is on its own side; rates and CPU recorded.
 
+**Run by Anton on 2026-11-17; all criteria met.** Logs in `docs/perception/p1_logs/`; results in the history. `side_cameras.yaml` now defaults to `yuv422_yuy2`, so steps 4 and 5 below (rgb8 first, then yuv422_yuy2) describe the run as it was done. Repeating them today would measure yuv422_yuy2 twice.
+
 1. Terminal 1, start both drivers and keep their log:
 
    ```bash
@@ -337,7 +339,7 @@ Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PS
    grep -H -E 'num_threads|model_path' ~/p1_logs/perception_*.yaml
    ```
 
-4. Terminal 1, side cameras (with the device order found in H1, and the `output_encoding` chosen there via `config:=`):
+4. Terminal 1, side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2`), so no arguments are needed:
 
    ```bash
    ros2 launch lite3_perception side_cameras.launch.py
@@ -461,24 +463,26 @@ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setu
    python3 src/perception/lite3_perception/tools/topic_rate.py /camera/color/image_raw/compressed /livox/points /imu/data --duration 10
    ```
 
-2. Terminal 1, start the side cameras. Add `left_device:=/dev/camera2 right_device:=/dev/camera1` if H1 found the sides swapped.
+2. Terminal 1, start the side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2` output), so no arguments are needed.
 
    ```bash
    ros2 launch lite3_perception side_cameras.launch.py
    ```
 
-3. Terminal 2, find out whether the driver also publishes compressed images:
+3. Terminal 2, find out whether compressed side images actually arrive. H1 showed that the topics exist, but whether `image_transport` can compress `yuv422_yuy2` output is UNVERIFIED. If it cannot, terminal 1 shows conversion errors and no messages arrive.
 
    ```bash
-   ros2 topic list | grep -E '^/cam_(left|right)/image_raw/compressed$' && echo "USE VARIANT A" || echo "USE VARIANT B"
+   mkdir -p ~/p1_logs
+   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw/compressed /cam_right/image_raw/compressed --duration 5 2>&1 | tee ~/p1_logs/rec_compressed_check.txt
+   [ "$(grep -c 'receive: n=[1-9]' ~/p1_logs/rec_compressed_check.txt)" = 2 ] && echo "USE VARIANT A" || echo "USE VARIANT B"
    ```
 
-4. **Variant B only** (no compressed topics). Raw 1280 x 720 rgb8 side images are about 166 MB/s for both cameras, which fills the robot's disk in under 2 minutes. Restart the side cameras at 640 x 480 with `yuv422_yuy2` output instead, about 37 MB/s. Stop terminal 1 (Ctrl-C), then in terminal 1:
+4. **Variant B only** (no compressed images). Raw 1280 x 720 `yuv422_yuy2` side images are about 110 MB/s for both cameras, which fills the robot's disk in under 3 minutes. Restart the side cameras at 640 x 480 instead, about 37 MB/s. Stop terminal 1 (Ctrl-C), then in terminal 1:
 
    ```bash
    mkdir -p ~/p1_logs
    CFG=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml
-   sed -e 's/output_encoding: rgb8/output_encoding: yuv422_yuy2/' -e 's/image_size: \[1280, 720\]/image_size: [640, 480]/' "$CFG" > ~/p1_logs/side_record.yaml
+   sed 's/image_size: \[1280, 720\]/image_size: [640, 480]/' "$CFG" > ~/p1_logs/side_record.yaml
    grep -E 'output_encoding|image_size' ~/p1_logs/side_record.yaml
    ros2 launch lite3_perception side_cameras.launch.py config:=$HOME/p1_logs/side_record.yaml
    ```

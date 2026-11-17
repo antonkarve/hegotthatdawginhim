@@ -246,7 +246,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
     - re-plugging a camera while the container runs leaves stale nodes, and only a container restart by staff fixes it;
     - a cold boot with both cameras plugged in works without manual steps.
   - **Driver:** `v4l2_camera` (`ros-humble-v4l2-camera`), which opens the given path directly. `usb_cam` was rejected: it builds its device list from `/dev/videoN`, so it rejects `/dev/camera1` in the container. `v4l2_camera` is an exec dependency of `lite3_perception` from P1.
-  - **Names:** namespaces `/cam_left` and `/cam_right`. Mount frames `cam_left` and `cam_right`; images are stamped with the optical frames `cam_left_optical_frame` and `cam_right_optical_frame` (`camera_frame_id`), which lidar projection and the height check (section 9) need. Code says left and right, never camera1 or camera2. Which port is on which side: TODO(perception).
+  - **Names:** namespaces `/cam_left` and `/cam_right`. Mount frames `cam_left` and `cam_right`; images are stamped with the optical frames `cam_left_optical_frame` and `cam_right_optical_frame` (`camera_frame_id`), which lidar projection and the height check (section 9) need. Code says left and right, never camera1 or camera2. Port 1 (`/dev/camera1`) is left and port 3 (`/dev/camera2`) is right (verified P1 H1, 2026-11-17).
   - **Modes:** identical on both cameras:
 
     | Format | Resolutions | Max fps |
@@ -260,11 +260,19 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
     Measured:
     - `v4l2-ctl` at MJPG 2592x1944, requesting 30 fps: about 28.7 fps per camera.
     - `v4l2_camera` at YUYV 1280x720, one camera: 33-47 Hz, with gaps up to 0.435 s. `ros2 topic hz` under-reads large images, so this is a lower bound.
+    - Both cameras at YUYV 1280x720 through `side_cameras.launch.py`, measured with `tools/topic_rate.py` for 60 s (P1 H1, 2026-11-17):
 
-    The installed `v4l2_camera` has no frame-rate parameter, so the mode's default rate is used. MJPG decoding in `v4l2_camera` is untested. Bandwidth: MJPG at any size, or YUYV up to 1280x720, fits on both cameras alongside the Orbbec; full-resolution YUYV on both does not (estimate).
-  - **Exposure:** must be node parameters, because the node resets `gain` to 16 and `auto_exposure` to 3 (auto) at start-up, overriding `v4l2-ctl`. `auto_exposure` 1 = manual, 3 = auto. `exposure_time_absolute` is in units of 100 us. Provisional values (validate under site lighting): `auto_exposure: 1`, `exposure_time_absolute: 100` (10 ms), `gain: 32`, `exposure_dynamic_framerate: 0` (so exposure cannot lower the frame rate). The "Permission denied" warning for control 10092545 (`0x9A0001`) is a control-class header and is harmless.
-  - **Encoding:** `output_encoding` `rgb8` (the default) costs a YUYV conversion on every frame; `yuv422_yuy2` leaves conversion to the frames our nodes actually process. Choose after measuring CPU with both cameras running: TODO(perception).
-  - **Calibration:** one `camera_info_url` per camera, pointing at `package://lite3_perception/config/calibration/cam_<side>.yaml`. The driver's default URL is the same for both cameras, so it must be overridden. Checkerboard calibration (section 9.1) is not yet done.
+      | `output_encoding` | Left | Right | Driver CPU (both) | Driver PSS (both) |
+      |---|---|---|---|---|
+      | `rgb8` | 25.7 Hz, max gap 0.52 s | 35.9 Hz, max gap 0.30 s | 115% of one core | 108 MB |
+      | `yuv422_yuy2` | 51.9 Hz, max gap 0.13 s | 33.2 Hz, max gap 0.52 s | 22% | 90 MB |
+
+      The single Python probe receiving about 150 MB/s of raw images may itself drop frames, so the left/right difference and the gaps are not attributed to the cameras.
+
+    The installed `v4l2_camera` has no frame-rate parameter, so the mode's default rate is used. **MJPG is not supported** by the installed `v4l2_camera`: it logs "Current pixel format is not supported yet: MJPG" and crashes with a `cv_bridge` exception (verified P1 H1); the cameras work again on the next YUYV start. Bandwidth: MJPG at any size, or YUYV up to 1280x720, fits on both cameras alongside the Orbbec; full-resolution YUYV on both does not (estimate).
+  - **Exposure:** must be node parameters, because the node resets `gain` to 16 and `auto_exposure` to 3 (auto) at start-up, overriding `v4l2-ctl`. `auto_exposure` 1 = manual, 3 = auto. `exposure_time_absolute` is in units of 100 us. Provisional values (validate under site lighting): `auto_exposure: 1`, `exposure_time_absolute: 100` (10 ms), `gain: 32`, `exposure_dynamic_framerate: false` (a boolean parameter, verified P1 H1; so exposure cannot lower the frame rate). The "Permission denied" warning for control 10092545 (`0x9A0001`) is a control-class header and is harmless.
+  - **Encoding:** `output_encoding: yuv422_yuy2` (decided 2026-11-17 after P1 H1). `rgb8`, the driver default, converts every frame and cost 115% of one core for both drivers, against 22%; with `yuv422_yuy2` our nodes convert only the frames they process (`core/images.py`). `image_transport` publishes `/cam_<side>/image_raw/compressed` (also `compressedDepth` and `theora`); whether it can compress `yuv422_yuy2` output is UNVERIFIED.
+  - **Calibration:** one `camera_info_url` per camera, pointing at `package://lite3_perception/config/calibration/cam_<side>.yaml`. The driver's default URL is the same for both cameras, so it must be overridden. Checkerboard calibration (section 9.1) is not yet done; until then the driver logs an error and a warning that the file is missing and runs uncalibrated (verified P1 H1).
   - **Mounts:** `base_link -> cam_left` and `base_link -> cam_right` go in the shared URDF (`docs/SPEC.md` 6.3) once measured: TODO(perception).
 - Front camera facts from bag `lite3_20261111_113754` (verified 2026-11-16):
   - **Colour:** 640 x 480 at about 23.5 Hz, plumb_bob, fx 460.08, fy 460.24, cx 317.83, cy 237.43.
@@ -878,7 +886,7 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
-- Side cameras: which port is on which side; mounting poses; `/cam_right` tested with `v4l2_camera`; final resolution, `output_encoding` and rate with both running (CPU); exposure and gain under site lighting; MJPG decoding in `v4l2_camera`; intrinsic calibration. (Models, driver and device paths: verified 2026-11-17.)
+- Side cameras: mounting poses; exposure and gain under site lighting; intrinsic calibration; whether `image_transport` compresses `yuv422_yuy2` output. (Models, driver, device paths, port-to-side mapping, both cameras under `v4l2_camera`, encoding and rates with both running, MJPG unsupported: verified 2026-11-17.)
 - `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - RAM and CPU of the detector on the NUC (OpenVINO runtime, FP32 and INT8; P1 H2). (Ultralytics requires PyTorch: verified 2026-11-17; not used on the robot.)

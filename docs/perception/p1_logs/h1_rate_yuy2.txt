@@ -1,0 +1,8 @@
+[INFO] [1794920341.226855633] [topic_rate_probe]: /cam_left/image_raw: sensor_msgs/msg/Image
+[INFO] [1794920341.227870451] [topic_rate_probe]: /cam_right/image_raw: sensor_msgs/msg/Image
+/cam_left/image_raw
+  stamp  : n=3114 span=59.99s mean=51.89Hz median_dt=16.2ms max_gap=132.5ms backwards=0
+  receive: n=3114 span=59.99s mean=51.90Hz median_dt=16.9ms max_gap=135.4ms backwards=0
+/cam_right/image_raw
+  stamp  : n=1987 span=59.90s mean=33.15Hz median_dt=16.3ms max_gap=519.9ms backwards=0
+  receive: n=1987 span=59.91s mean=33.15Hz median_dt=17.3ms max_gap=519.4ms backwards=0

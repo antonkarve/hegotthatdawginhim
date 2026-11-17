@@ -1,0 +1,3 @@
+v4l2_camera_node                 pid=6049    cpu_mean=  11.3% cpu_peak=  15.9% rss_peak=   73.1MB pss_peak=   44.8MB
+v4l2_camera_node                 pid=6051    cpu_mean=  10.3% cpu_peak=  14.9% rss_peak=   73.7MB pss_peak=   45.0MB
+TOTAL                                        cpu_mean=  21.6%                   rss_peak=  146.8MB pss_peak=   89.8MB
