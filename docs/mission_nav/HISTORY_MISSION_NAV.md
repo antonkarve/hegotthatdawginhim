@@ -228,3 +228,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Verified in DEEP Robotics' `Lite3_ROS` source (`ros2-foxy`, `Jetson2Motion.cpp`): `/simple_cmd` is forwarded unchanged to UDP port 43893; `/cmd_vel` maps to `0x140`/`0x145`/`0x141`; no heartbeat is sent by the bridge. This gives the locomotion manager a documented path for gait commands (was "not documented").
 - Tests: none (documentation)
 - Open: AI unlock on our robot (organisers); which gaits "REG/RUG" means; soft emergency stop code; `/cmd_vel` in the AI state; AI state in ROS status; P4 plan decisions on abort behaviour and judging the cell after the stairs; `docs/SPEC.md` section 3 motion-interface row and section 1 rules need the same update (shared; proposed in the session, not edited); P2 plan P2-D7 can now use documented gait codes (owner decision)
+
+## 2026-11-17 | P4 prep | REG/RUG gait names resolved
+- By: Luke (stated in session); recorded by Claude Code (agent)
+- Changed: spec 2.7, 2.9, 8
+- Why: the organisers' "REG" means all flat-ground gaits (low, medium, high speed) and "RUG" the rugged-mode gaits (general obstacle, grip obstacle, high step), so terrain cells use a RUG gait and the AI state stays for the stairs only
+- Tests: none (documentation)
+- Open: choice among the RUG gaits for terrain (P5)
