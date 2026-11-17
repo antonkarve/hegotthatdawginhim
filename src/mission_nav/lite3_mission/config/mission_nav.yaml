@@ -16,7 +16,7 @@ mission_control:
     pause_publish_rate_hz: 1.0      # lock heartbeat for twist_mux (P2)
     detour_max_s: 20.0              # SPEC 7.3
     detour_budget_fraction: 0.25    # SPEC 7.3
-    expected_run_s: 600.0           # TODO(mission_nav): attempt length TBC by organisers
+    expected_run_s: 360.0           # booklet p. 4: about 6 min incl. drone launch (tentative)
     curtain_hint_max_age_s: 1.0     # SPEC 7.3
     # hint_confirm_* thresholds: added with the hint handling in P4/P5
 
@@ -24,7 +24,8 @@ exploration:
   ros__parameters:
     map_topic: /map
     min_frontier_size_m: 0.3        # TODO(mission_nav): tune in P3
-    room_turn_rad: 6.283185307      # one full turn (SPEC 7.3 room coverage)
+    cell_turn_rad: 0.0              # no turn at cell centres by default (SPEC 7.3 cell coverage)
+    cell_reach_m: 0.25              # pass within this distance of each cell centre (SPEC 7.3)
     goal_timeout_s: 60.0            # TODO(mission_nav): tune in P3
 
 odom_bridge:

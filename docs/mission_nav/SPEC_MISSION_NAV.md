@@ -8,7 +8,7 @@ Markers: `TODO(mission_nav)` is an open item in this section. `TODO(both)` is a 
 
 Status: draft of 2026-11-14, written from the owner's design notes (decisions D1-D7) and the owner's answers to open items O1-O6. The design notes and the SPEC change proposals were folded into this file and then removed from the tree; they remain in git history (proposals: commit `1feca04`; design notes: commit `c11de45`).
 
-This file assumes SPEC change proposals 1-9 (agreed by Anton, unchanged, on 2026-11-14) are in `docs/SPEC.md` and `lite3_interfaces`. Until the shared-only commit that applies them is merged, take their exact text from `docs/mission_nav/proposals/` at commit `1feca04`. Summary: (1) `MissionState` PAUSED=7 and MANUAL=8; (2) lidar model and field of view; (3) ToF sensor row; (4) motion command path and stair gait assumption; (5) `tof_link` frame row; (6) mission_nav finds rooms from its own map; (7) stairs-hints rule; (8) confirmation of `AttentionRequest`, `MissionState` and the SPEC 7.3 rows; (9) open question on finding the Drone Launch Area.
+This file follows the contract on `main` as of the booklet v5.1 shared commit `df780c7` (2026-11-17): the `arena` frame and 1.02 m cells (SPEC 6), per-task `Report`, cell-based `Hint` and `AttentionRequest`, and the 7.3 rows agreed in mission_nav's review of 2026-11-16. SPEC change proposals 1-9 (2026-11-14) are on `main` too; their room-coverage item (6) was replaced by cell coverage.
 
 Owner context for agents: the owner is new to robotics programming and implements through coding agents. Prefer existing ROS 2 Humble packages and plain Python over custom or C++ work, and explain choices in plain terms.
 
@@ -20,7 +20,8 @@ In scope:
 
 - Localisation and mapping (SLAM) on a 2D map built from a lidar height slice; publishing `map` -> `odom` TF.
 - Odometry source for `odom` (choice in section 9, decided at the P1 gate).
-- Exploration: choosing where to go next, entering and covering every room.
+- Exploration: choosing where to go next and passing near the centre of every arena cell (SPEC 7.3 cell coverage).
+- The `arena` frame: publishing the static `map -> arena` transform at start-up (SPEC 6.1).
 - Path planning and motion with Nav2.
 - The single path from velocity sources to the robot: `twist_mux` and the locomotion manager, which is the only node that commands the Lite 3.
 - Behaviours for stairs, curtains and uneven terrain.
@@ -29,9 +30,9 @@ In scope:
 - Publishing `/mission/state` (`docs/SPEC.md` section 7).
 - Safety: software stop (pause lock), command watchdog, speed limits.
 - Non-camera mounts in the shared URDF (`docs/SPEC.md` section 6), and recording the robot's existing TF tree.
-- Ending the mission: reaching the Drone Launch Area. How it is found and who launches the drone: TODO(both) (`docs/SPEC.md` section 10).
+- Ending the mission: finding the final cell (the Drone Launch Area), stopping in it without passing through its opening, and repositioning for the launch (SPEC 7.3 final-cell row, section 10). Who launches the drone: TODO(both).
 
-Out of scope (perception): object detection, locating detections, VLM queries, QR codes, room types, all reports on `/reports`, camera calibration and camera mounts.
+Out of scope (perception): object detection, locating detections, VLM queries, QR codes, scene types, all submissions to the scoring server and reports on `/reports`, camera calibration and camera mounts.
 
 ---
 
@@ -50,7 +51,7 @@ Out of scope (perception): object detection, locating detections, VLM queries, Q
            │  ^      ^                                                 │
            │  │      └── /perception/hints, /perception/attention      v
            │  │                                                    twist_mux ──> /cmd_vel/mux ──> locomotion manager ──> Lite 3
-           │  └── stairs registry, rooms                               ^   ^                         (only commander, C1)
+           │  └── stairs registry, cells                               ^   ^                         (only commander, C1)
            │                                                           │   │
            └──(start/abort)──> behaviours (stairs, curtain) ── /cmd_vel/behaviour
                                     ^                                  │
@@ -66,11 +67,11 @@ Topic names under `/mission_nav/` and `/cmd_vel/` are this section's choices, se
 
 | # | Decision | Reason | Rejected |
 |---|---|---|---|
-| D1 | **2D map from a lidar height slice.** The 3D cloud is cut to a band between `min_height` and `max_height` and converted to a laser scan (`pointcloud_to_laserscan`) for SLAM and Nav2 | Arena is a grid of rooms with walls about 0.5 m tall; 2D costs far less CPU and RAM on the shared 6 GB VM | Global 2.5D / elevation map (too heavy; stairs handled locally, D3) |
+| D1 | **2D map from a lidar height slice.** The 3D cloud is cut to a band between `min_height` and `max_height` and converted to a laser scan (`pointcloud_to_laserscan`) for SLAM and Nav2 | Arena is a grid of 1.02 m cells with walls about 0.5 m tall; 2D costs far less CPU and RAM on the shared 6 GB VM | Global 2.5D / elevation map (too heavy; stairs handled locally, D3) |
 | D2 | **One velocity switch, one commander.** Nav2, behaviours and teleop each publish on their own topic; `twist_mux` passes one by priority; a Bool lock pauses all. The locomotion manager after the mux is the only node commanding the robot | Behaviours stay plain Python; `twist_mux` is YAML only; teleop fits without breaking C1 | Stairs and curtain behaviours as Nav2 behaviour-tree plugins (C++, against the Python rule) |
 | D3 | **Stairs crossed by a scripted behaviour**, not Nav2. Confirmed stairs become a Nav2 keepout zone | Nav2 cannot plan on a 2D map across steps; a script with the built-in stair gait is simpler | |
 | D4 | **ToF sensor (VL53L7CX) via ESP32 over USB serial** for the near floor | The lidar (Livox Mid-360 per the team architecture deck, UNVERIFIED on the robot; published field of view 360 degrees horizontal, -7 to +52 degrees vertical) sees only 7 degrees below horizontal, so low objects close to the robot get few or no points. The ToF and front depth camera cover that gap | micro-ROS on the ESP32 (deferred, section 9) |
-| D5 | **Rooms found from mission_nav's own map** (agreed SPEC 7.3 room-coverage row) | Grid layout makes splitting practical; no new message between sections | Perception sending room boundaries |
+| D5 | **Cells from the arena grid** (SPEC 6.2 and the 7.3 cell-coverage row; revised 2026-11-17). Cell centres come from the `arena` frame plus `cell_pitch_m`; mission_nav's 2D map says which cells are open and which have been visited | One scene per cell (coordinators, recorded in SPEC 1), so no map splitting is needed; no new message between sections | Splitting the map into rooms along the wall grid (the original D5; superseded); perception sending boundaries |
 | D6 | **Mission state**: internal sub-states are reported as the contract state the robot was already in | Perception only adapts to the contract states | |
 
 D1 assumptions (UNVERIFIED): the tops of the walls are always in view of the lidar; the floor after the stairs is at the same level as the start, so a start-referenced height band stays valid except during the stair crossing, when mapping is paused. Nav2 costmap point-cloud sources have equivalent height limits if the costmaps use the cloud directly.
@@ -102,26 +103,29 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 | ON_STAIRS | Stairs behaviour starts at the line-up pose | behaviour |
 | ON_TERRAIN | Robot enters a confirmed uneven-terrain cell | Nav2 at reduced speed |
 | PUSHING_CURTAIN | Curtain behaviour starts | behaviour |
-| FINISHING | Exploration complete and the Drone Launch Area is the goal (TODO(both)) | Nav2 |
+| FINISHING | Exploration complete and the final cell is the goal; entered before arrival when the final cell is known, otherwise on arrival (SPEC 7.3) | Nav2 |
 | MANUAL | Manual control detected (section 2.4, TODO) | teleop |
 
 - Published on every state change (SPEC 7.3), with transient-local QoS per SPEC 7.1.
 - Start signal source: TODO(mission_nav) (e.g. a service call or a topic from the laptop).
 
-### 2.6 Exploration and rooms (O4: open)
+### 2.6 Exploration and cells (O4: open)
 
+- **Arena frame (SPEC 6.1, owner mission_nav):** the robot is placed on the organiser-marked start pose. At start-up, with the robot stationary, a node looks up `map -> base_footprint` once and publishes it as the static `map -> arena`, yaw only (roll, pitch and z zero). Hints and attention requests arrive in `arena` and are transformed to `map` with it; nothing that uses them works until it is published. Node and its tests: P3.
+- **Cells (D5):** cell (i, j) has its centre at (1.02 i, 1.02 j) in `arena`; a point's cell is (round(x / 1.02), round(y / 1.02)) (SPEC 6.2; `cell_pitch_m` read from `lite3_bringup/config/arena.yaml`). Not to be confused with the 0.05 m cells of the occupancy grid.
+- **Coverage (SPEC 7.3):** exploration passes within about 0.25 m of the centre of every cell in the arena. All cells count, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs, so exploration cannot finish without crossing the curtain and the stairs. No turn on the spot by default (`cell_turn_rad` 0): the cameras cover about 290 degrees, and perception sends SECOND_VIEW for a cell it cannot resolve.
 - Method: TODO(mission_nav). Two candidates:
-  1. A custom Python frontier node that finds frontiers on the 2D map, combines them with the room list and sends Nav2 goals; also handles "stairs as a door" and attention detours.
-  2. An existing frontier package (e.g. `explore_lite` from m-explore-ros2; Humble support UNVERIFIED) plus a separate Python node for room coverage and detours.
-- Either way: rooms are found by splitting the 2D map along the grid of walls (D5); each room is entered and the robot turns on the spot so the cameras cover it (SPEC 7.3). Splitting method: TODO(mission_nav).
-- Stairs as a door (D3): when the remaining frontiers lie beyond confirmed stairs, mission control starts the crossing.
-- End of exploration and the Drone Launch Area: TODO(both) (SPEC section 10, proposal 9). Options: (a) perception recognises the area and sends a new hint kind (a later contract change); (b) the organisers give its location and it goes in `mission.yaml`; (c) mission_nav detects it itself. Waiting on organiser detail. Exploration has no defined end until this is chosen; the completion bonus (up to +20) and the drone points (20, TBC) depend on it.
-- Who launches the drone and how it is triggered: TODO(both). It decides what FINISHING does, so it should be settled before first integration on 21 Nov.
+  1. A custom Python frontier node that finds frontiers on the 2D map, combines them with the cell list and sends Nav2 goals; also handles "stairs as a door" and attention detours.
+  2. An existing frontier package (e.g. `explore_lite` from m-explore-ros2; Humble support UNVERIFIED) plus a separate Python node for cell coverage and detours.
+  Research results for both, on simulated grid courses, are on branch `mission_nav/navsim-research` (`docs/mission_nav/research/NAVSIM_FINDINGS.md`).
+- Stairs as a door (D3): when the remaining frontiers or uncovered cells lie beyond confirmed stairs, mission control starts the crossing.
+- **Final cell (SPEC 7.3, section 10; owner mission_nav).** The final cell is the Drone Launch Area; its wall facing the drone target is not installed (booklet p. 8), and the two arenas are mirrored (p. 13). Preferred: detect it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell `[i, j]` in mission_nav's own config. Exploration ends at the final cell and never passes through its opening (rule 9): the opening must not be treated as a frontier. Detection method: TODO(mission_nav).
+- **Arrival and launch.** Reaching the final cell ends the ground run and records the time (p. 8); stopping inside it autonomously scores 10 (p. 16). After the organisers' "reached this last cell" message (form TBC, SPEC section 10), the robot may reposition and face the target (+10). The launch itself is triggered manually. Who launches the drone: TODO(both). Whether mission_nav must wait for perception's submissions before entering the final cell depends on a coordinator answer (SPEC section 10, proposed `/perception/ready_to_finish`).
 
 ### 2.7 Stairs (D3)
 
 - Geometry (team observation): three steps up, a narrow platform, three steps down. Dimensions UNVERIFIED.
-- Detection: perception's `KIND_STAIRS` hint (position near the bottom step where possible) is stored as a candidate whatever its age, since stairs do not move; mission_nav approaches and confirms with the ToF and front depth camera before acting (SPEC 7.3 stairs-hints row). The 2D map alone cannot identify stairs: depending on the height band they appear as a wall or as free floor.
+- Detection: perception's `KIND_STAIRS` hint is stored as a candidate whatever its age, since stairs do not move; repeated hints are merged by `hint_id` (SPEC 7.3 hint-identity row). Its `position` is the nearest observed point where the stairs meet the floor (approximate), in `arena`, and is the starting point for the line-up pose; near and far cells are both the stairs cell (stairs never span two cells, SPEC 1). Mission_nav approaches and confirms with the ToF and front depth camera before acting (SPEC 7.3 stairs-hints row). The 2D map alone cannot identify stairs: depending on the height band they appear as a wall or as free floor.
 - Stairs registry: stores confirmed stairs (position, crossing direction, line-up pose); publishes RViz markers and the keepout mask (`nav_msgs/OccupancyGrid` plus `nav2_msgs/CostmapFilterInfo`), so Nav2 never plans across them. Nav2 is inactive during the crossing, so the zone never needs disabling.
 - Crossing behaviour:
   1. Nav2 drives to the line-up pose.
@@ -138,8 +142,9 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 
 ### 2.8 Curtains (O3)
 
-- Trigger: a curtain hint under about 1 s old (SPEC 7.3) plus mission_nav's own check with lidar and ToF.
-- Behaviour: line up facing the curtain, push straight through at `push_speed_mps`, stop once past (`clear_distance_m` beyond the hint position), hand back to Nav2. State PUSHING_CURTAIN.
+- Trigger: a curtain hint under about 1 s old, judged from its `header.stamp` (the camera frame time) (SPEC 7.3), plus mission_nav's own check with lidar and ToF.
+- Geometry from the hint: `position` is the midpoint of the boundary shared by the near cell (robot's side) and the far cell; the push direction is from the near cell centre to the far cell centre.
+- Behaviour: line up facing the curtain, push straight through at `push_speed_mps`, stop once past (`clear_distance_m` beyond the boundary midpoint along the push direction), hand back to Nav2. State PUSHING_CURTAIN.
 - The curtain stays in the SLAM map (perception rejected removing curtain points). How Nav2 plans a route through the curtain gap: TODO(mission_nav) (e.g. mission control sends the goal beyond the curtain only to the behaviour, not to Nav2).
 - Curtain material, stiffness and lidar visibility: UNVERIFIED.
 
@@ -152,7 +157,7 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 ### 2.10 Attention requests
 
 - Accept or decline by priority (APPROACH above SECOND_VIEW), expiry, the detour budget (about 20 s each, about a quarter of the run in total) and state (never on stairs or terrain) (SPEC 7.3).
-- Accepted: state APPROACHING, Nav2 goal near `target` facing it; return to exploration when reached, expired or cancelled.
+- Accepted: state APPROACHING. The goal is in the target cell (`cell_x`, `cell_y`); when `has_point` is set (e.g. a QR code on a side wall), the goal pose faces `point` at decoding distance instead of the cell centre. Return to exploration when reached, expired or cancelled.
 - How perception learns the outcome: not in the contract today; TODO(both) if needed.
 
 ---
@@ -188,7 +193,8 @@ src/mission_nav/
     lite3_mission/
       nodes/                        thin ROS 2 wrappers, one file per node
         mission_control_node.py     state machine, /mission/state, attention handling
-        exploration_node.py         frontiers and room coverage (O4)
+        exploration_node.py         frontiers and cell coverage (O4)
+        arena_frame_node.py         static map -> arena at start-up (SPEC 6.1; P3)
         stairs_registry_node.py     confirmed stairs, markers, keepout mask
         odom_bridge_node.py         leg odometry + IMU tilt -> odom TF (section 5.5)
       core/                         ROS-free logic, unit-tested with pytest
@@ -196,7 +202,7 @@ src/mission_nav/
         frames.py                   quaternions, footprint / base_link split
         state_machine.py
         frontiers.py
-        rooms.py                    map splitting along the wall grid
+        cells.py                    arena cell grid (SPEC 6.2), cell coverage bookkeeping
         attention.py                accept/decline rules, detour budget
         keepout.py                  keepout mask generation
     config/
@@ -317,14 +323,14 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Publishes:** `/mission/state` (contract QoS), `/mission_nav/pause`.
 - **Clients:** Nav2 `NavigateToPose` action, `/mission_nav/cross_stairs`, `/mission_nav/push_curtain`, `/mission_nav/set_gait`.
 - **Behaviour:** starts PAUSED with the lock set; on the start signal (TODO) releases the lock and explores. Handles attention requests per 2.10, stairs per 2.7, curtains per 2.8, terrain per 2.9. Internal sub-states (recovering, waiting for Nav2) are reported as the current contract state (D6).
-- **Parameters:** `detour_max_s` (20), `detour_budget_fraction` (0.25), `expected_run_s` (TODO), `curtain_hint_max_age_s` (1.0), `hint_confirm_*` thresholds, topic names.
+- **Parameters:** `detour_max_s` (20), `detour_budget_fraction` (0.25), `expected_run_s` (360; booklet p. 4, about 6 min, tentative), `curtain_hint_max_age_s` (1.0), `hint_confirm_*` thresholds, topic names.
 
 ### 5.2 exploration (O4: method open)
 
-- **Purpose:** choose the next goal: frontiers, room entry and turn on the spot, stairs as a door.
+- **Purpose:** choose the next goal: frontiers, uncovered cell centres (optional turn `cell_turn_rad`), stairs as a door; never the final cell's opening.
 - **Subscribes:** `/map`, stairs registry output.
 - **Interface to mission control:** TODO(mission_nav), depends on O4.
-- **Parameters:** `min_frontier_size_m`, `room_turn_rad` (2 pi), `goal_timeout_s`, wall-grid splitting parameters (TODO).
+- **Parameters:** `min_frontier_size_m`, `cell_turn_rad` (0; SPEC 7.3), `cell_reach_m` (0.25; SPEC 7.3), `goal_timeout_s`.
 
 ### 5.3 stairs_registry
 
@@ -406,7 +412,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 | `lite3_locomotion/config/locomotion.yaml` | locomotion manager, stairs and curtain behaviour parameters |
 | `lite3_locomotion/config/twist_mux.yaml` | velocity sources, priorities, timeouts, lock |
 | `lite3_tof/config/tof.yaml` | serial port, baud, frame id |
-| `lite3_bringup/config/mission.yaml` | Shared; tasks, room types, hazard symbols (`docs/SPEC.md` 7.4); read by file path, not as ROS parameters |
+| `lite3_bringup/config/arena.yaml` | Shared; `cell_pitch_m` (`docs/SPEC.md` 6.2); read by file path, not as ROS parameters. Mission_nav reads no task data |
 
 ---
 
@@ -462,13 +468,14 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | HUMAN | Robot lifted (legs off the ground) | Commands reach the robot; pause lock stops it; watchdog stops it when the source is killed; vendor remote takes over (records how, for O1) |
 | HUMAN | Robot on the floor, owner present | Slow forward, turn, stop on lock; record latency |
 
-### P3. Nav2, exploration and room coverage (18-20 Nov)
+### P3. Nav2, exploration and cell coverage (18-20 Nov)
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for frontiers, room splitting and attention rules on synthetic maps | All pass |
+| AUTO | `pytest` for frontiers, cell indexing (SPEC 6.2), cell coverage and attention rules on synthetic maps | All pass |
+| AUTO | `pytest` for the `map -> arena` transform from a start pose (SPEC 6.1) | Yaw-only transform; a point at the start pose maps to `arena` (0, 0, 0) |
 | AUTO | `launch_testing` with scripted hints and attention requests | Accept/decline per SPEC 7.3; state changes published |
-| HUMAN | Lab mock arena, at least two runs | Explores to completion without manual help; enters and turns in every room; zero major collisions |
+| HUMAN | Lab mock arena, at least two runs | Explores to completion without manual help; passes within about 0.25 m of every cell centre in the mock arena (SPEC 7.3); does not leave through an opening in the outer wall; zero major collisions |
 
 ### P4. ToF and stairs (ToF part from 15 Nov; stairs 19-22 Nov)
 
@@ -494,7 +501,7 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | Mission_nav plus perception launched together on bags | Contract topics connected (`ros2 topic info -v`); state changes received by perception |
-| HUMAN | Lab run on the real robot with perception | Requests accepted or declined per SPEC 7.3; detours within budget; robot reaches the finish area (method TODO(both)) |
+| HUMAN | Lab run on the real robot with perception | Requests accepted or declined per SPEC 7.3; detours within budget; robot finds and stops in the final cell without passing through its opening (SPEC 7.3) |
 
 ### P7. Arena tuning (23-26 Nov)
 
@@ -525,9 +532,9 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 
 | Item | Waiting on |
 |---|---|
-| How mission_nav learns the Drone Launch Area location (SPEC 10) | Organisers, then both owners |
+| Organisers' "reached this last cell" message: form and delivery (SPEC 10) | Anton (coordinators) |
+| Whether submissions close on arrival in the final cell; if so, the `/perception/ready_to_finish` mechanism (SPEC 10) | Anton (coordinators), then both owners |
 | Drone launch owner and trigger | Both owners |
-| `ROS_DOMAIN_ID` | Both owners |
 | Attempt length, restarts, allowed intervention (booklet p. 9, TBC) | Organisers |
 
 ---
@@ -540,7 +547,8 @@ Do not reintroduce rejected designs without a reason recorded in `docs/mission_n
 |---|---|---|
 | Global 2.5D / elevation map | Rejected | Too heavy for the shared 6 GB VM; stairs handled locally (D3) |
 | Stairs and curtain behaviours as Nav2 behaviour-tree plugins | Rejected | C++ BehaviorTree.CPP plugins; conflicts with the Python rule; harder to build |
-| Perception sending room boundaries | Rejected | Mission_nav splits its own map (proposal 6); no new message needed |
+| Perception sending room boundaries | Rejected | Cells come from the arena grid (D5); no new message needed |
+| Splitting the map into rooms along the wall grid (original D5) | Superseded 2026-11-17 | One scene per cell (booklet v5.1 contract); cells come from the `arena` frame and `cell_pitch_m` |
 | Removing the curtain from the costmap | Rejected (perception spec) | A false detection would erase a real wall |
 | micro-ROS on the ESP32 | Deferred | More setup than plain serial |
 | SLAM and odometry | Undecided, chosen at the P1 gate | Candidates: (a) slam_toolbox on the 2D slice with leg odometry; (b) `fast_lio` for `odom` plus slam_toolbox for `map`; (c) `fast_lio` alone with a 2D projection. Criteria: CPU and RAM with perception running; odometry quality while SLAM is paused on the stairs; robustness when the robot pitches |

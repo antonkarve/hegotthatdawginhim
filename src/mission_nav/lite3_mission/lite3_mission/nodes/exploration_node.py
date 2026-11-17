@@ -20,7 +20,8 @@ class ExplorationNode(Node):
         self._params = declare_typed(self, {
             'map_topic': STRING,
             'min_frontier_size_m': DOUBLE,
-            'room_turn_rad': DOUBLE,
+            'cell_turn_rad': DOUBLE,
+            'cell_reach_m': DOUBLE,
             'goal_timeout_s': DOUBLE,
         })
         self._map_sub = self.create_subscription(
