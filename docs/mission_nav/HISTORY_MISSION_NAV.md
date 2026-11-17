@@ -270,3 +270,20 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: P2-D1 to P2-D12 approved as written
 - Tests: none
 - Open: P1 G3 before the P2 HUMAN tests; robot's `transfer_interfaces` to be compared with the copy before G3
+
+## 2026-11-17 | P2 | Tasks 0-7: locomotion manager, twist_mux, gait codes, tests, spec
+- By: Claude Code (agent)
+- Changed:
+  - `src/mission_nav/transfer_interfaces/` (task 0, P2-D11): `msg/` files byte-identical to DEEP Robotics' `Lite3_ROS` `ros2-foxy` commit `5c8a1f8`; minimal own `CMakeLists.txt`/`package.xml` (vendor's pulled in `rclcpp`, `tf2` and lint for no use); MIT `LICENSE`; `README.md` with provenance. `ros2 interface show` matches the vendor files.
+  - `lite3_locomotion/core/gait.py`, `test/test_gait.py` (task 1, P2-D7, P2-D10); `core/limits.py`, `test/test_limits.py` (task 2, P2-D5, P2-D6, P2-D8).
+  - `lite3_locomotion/config/twist_mux.yaml`, twist_mux in `mission_nav.launch.py`, `cmd_vel_out` remap in `remappings.yaml`, launch node list 11 (task 3, P2-D3, P2-D4).
+  - `locomotion_manager_node.py` rewritten and `locomotion.yaml` extended (task 4); launch argument `robot_output` (default false) passed only to the locomotion manager. Gait codes are decimal integers in YAML with hex comments (hex parsing by the ROS parameter parser not relied on).
+  - `test/test_p2_mux.py` (task 5, G2, G6, G8); `lite3_mission/test/test_p2_output_off.py` (task 6, G7).
+  - Spec 2.4, 3, 5.7, 5.8; P2 gate table gains the plan's added tests; P4 AUTO row narrowed to the AI codes and cell rule, as approved in the plan (task 7).
+- Deviations from the plan (small; for owner review):
+  - Heartbeat code `0x21040001` is on `allowed_codes`: every `/simple_cmd` message passes the allow-list, so without it P2-D12's heartbeat switch could never send. It is not a motion command and is only sent when `heartbeat_enabled` is true.
+  - `test_p2_output_off.py` lives in `lite3_mission/test`, not `lite3_locomotion/test`: it launches `lite3_mission`'s launch file, and a test dependency from `lite3_locomotion` on `lite3_mission` would make a build cycle.
+  - `set_gait` with output off answers `output_disabled` before the stop check (the plan lists both; with output off there is nothing to send, and the output-off test runs without odometry).
+- Found by the tests: `set_gait` crashed the node on the first success (rclpy refuses to change log severity at one call site); fixed in `898ad08`.
+- Tests: `colcon test` `lite3_locomotion`: 59 tests, 0 failures, 0 skipped (`test_p2_mux` passed three runs in a row); `lite3_mission` without the two bag replays: 39 tests, 0 failures; `test_p2_output_off`: pass. Reverse check: `mission_nav.launch.py robot_output:=true slam:=false` on an isolated domain shows one publisher each on `/cmd_vel` and `/simple_cmd`, so the output-off test can fail.
+- Open: gate run (task 8) with the bag tests; HUMAN G3/G4 after P1 G3
