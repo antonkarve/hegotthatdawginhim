@@ -258,3 +258,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Luke approved the proposal. Next, Anton applies `shared.patch` to `docs/SPEC.md` in a shared-only commit, then this branch is merged.
 - Tests: `git apply --check` against `origin/main` `d70c814` passes.
 - Open: mission_nav implements "nearest free point in the cell" for blocked centres.
+
+## 2026-11-17 | P1 | Merge perception/cell-reachability
+- By: Anton (shared commit, merge instruction); Claude Code (agent)
+- Changed: none beyond the branch; merge record
+- Why:
+  - Anton applied the agreed `shared.patch` as `8faf1a8` (`shared: cell coverage for missing cells and blocked centres`). Its `docs/SPEC.md` is identical to the agreed proposal (checked with `diff`).
+  - `perception/cell-reachability` was rebased onto it with no conflicts, then fast-forwarded into `main` at the commit that adds this entry.
+  - The branch changes specs, config and the reporter's parameter list, not a phase, so it has no phase gate.
+- Tests: AUTO re-run on the rebased branch at `27dd1f0` on `main` `8faf1a8`, incremental build (the incoming change touched only `docs/SPEC.md`): `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 78 tests, 0 failures, 0 skipped.
+- Open:
+  - Mission_nav implements "nearest free point in the cell".
+  - `perception/p1-detector` is to be rebased onto this `main`.
