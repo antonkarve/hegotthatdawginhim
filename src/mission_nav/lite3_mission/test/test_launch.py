@@ -17,8 +17,8 @@ import rclpy
 
 NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
               'odom_bridge', 'locomotion_manager', 'stairs_behaviour',
-              'curtain_behaviour', 'tof_node', 'pointcloud_to_laserscan',
-              'slam_toolbox'}
+              'curtain_behaviour', 'tof_node', 'twist_mux',
+              'pointcloud_to_laserscan', 'slam_toolbox'}
 ALIVE_AFTER_S = 10.0
 DISCOVERY_TIMEOUT_S = 10.0
 

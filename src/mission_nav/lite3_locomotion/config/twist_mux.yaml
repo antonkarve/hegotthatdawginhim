@@ -1,0 +1,25 @@
+# twist_mux sources, priorities, timeouts and the pause lock
+# (SPEC_MISSION_NAV.md 5.7; PLAN_P2_MISSION_NAV.md P2-D3, P2-D4).
+# Highest priority wins; a source silent for longer than its timeout is
+# dropped. The output topic is remapped in lite3_mission/config/remappings.yaml.
+
+twist_mux:
+  ros__parameters:
+    topics:
+      teleop:
+        topic: /cmd_vel/teleop
+        timeout: 0.5
+        priority: 100
+      behaviour:
+        topic: /cmd_vel/behaviour
+        timeout: 0.5
+        priority: 50
+      nav:
+        topic: /cmd_vel/nav
+        timeout: 0.5
+        priority: 10
+    locks:
+      pause:
+        topic: /mission_nav/pause   # std_msgs/Bool, true = paused
+        timeout: 3.0                # lock engages if mission control goes silent
+        priority: 255               # above every source
