@@ -338,3 +338,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - The H2 SLAM and Nav2 health topics come from Luke (the `NAV_TOPICS` placeholder).
   - The robot's workspace path and SSH address are placeholders in the robot-setup block.
+
+## 2026-11-17 | P1 | Bag recording procedure with copy-paste commands
+- By: Claude Code (agent), at Anton's request
+- Changed: `PLAN_P1_PERCEPTION.md`, recording of `walk_cells_provisional_20261117`: drivers and rate check, the variant check, `ros2 bag record`, `ros2 bag info`, `rsync` to the dev machine, and the G3 command per variant.
+- Why:
+  - The side-camera topics in the bag depend on whether `v4l2_camera` publishes compressed images (UNVERIFIED). The procedure checks this and branches:
+    - A: the compressed topics exist; they are recorded, and a cameras file in `bags/config/` makes the replay read them;
+    - B: they do not; the side cameras are recorded raw at 640 x 480 `yuv422_yuy2`, about 37 MB/s.
+  - The storage plugin is the default (sqlite3), because `rosbag2_storage_mcap` on the robot is UNVERIFIED.
+- Tests: on the dev machine,
+  - the variant B `sed` gives a config that `core/side_cameras.py` accepts (640 x 480, `yuv422_yuy2`);
+  - the variant A `sed` sets only the two side cameras to compressed;
+  - the variant check prints B when no compressed topics exist.
+- Open: none

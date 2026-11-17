@@ -449,20 +449,115 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 
 ### Recording `walk_cells_provisional_20261117`
 
-- **Cameras:** the left camera must physically face left and the right camera right. Exact mounts do not matter for P1.
-- **Topics:**
-  - `/camera/color/image_raw/compressed`, `/camera/color/camera_info`;
-  - the side images and their `camera_info`;
-  - `/livox/points`, `/imu/data`, `/tf`, `/tf_static`;
-  - `/mission/state` if it is published.
-- **Disk:** raw side images at 1280 x 720 rgb8 and about 30 Hz come to about 166 MB/s for both cameras, which would fill the robot's roughly 18 GB of free disk in under 2 minutes. In order of preference:
-  1. Record `/cam_*/image_raw/compressed` if `v4l2_camera` publishes it. For replay, set the side `transport: compressed` in a bag-only override.
-  2. Otherwise use `output_encoding: yuv422_yuy2` (2 bytes per pixel) and keep the bag short (about 60-90 s).
-  3. Or use `image_size: [640, 480]` for the recording.
+Needs the robot setup from "HUMAN procedures" below (branch checked out and built; `v4l2_camera` installed). The left camera must physically face left and the right camera right; exact mounts do not matter for P1. Walk past the printed survivors, QR codes and props, so the bag also serves H3 and the P3 fixtures.
 
-  G3 only needs each source to run well above its detector rate: 10 Hz front, 3 Hz sides.
-- **Record:** `ros2 bag record -s mcap -o walk_cells_provisional_20261117 <topics>`, then `ros2 bag info` to check the message counts per camera.
-- **Content:** walk past the printed survivors, QR codes and props, so the bag also serves H3 and the P3 fixtures.
+Every terminal on the robot starts with:
+
+```bash
+export ROS_DOMAIN_ID=9 && cd <workspace root on the robot> && source /opt/ros/humble/setup.bash && source install/setup.bash
+```
+
+1. Start the robot's usual drivers (Orbbec, Livox, robot bridge) as you normally do. Then check that the front camera, lidar and IMU publish (about 23, 10 and 26 Hz):
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /camera/color/image_raw/compressed /livox/points /imu/data --duration 10
+   ```
+
+2. Terminal 1, start the side cameras. Add `left_device:=/dev/camera2 right_device:=/dev/camera1` if H1 found the sides swapped.
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py
+   ```
+
+3. Terminal 2, find out whether the driver also publishes compressed images:
+
+   ```bash
+   ros2 topic list | grep -E '^/cam_(left|right)/image_raw/compressed$' && echo "USE VARIANT A" || echo "USE VARIANT B"
+   ```
+
+4. **Variant B only** (no compressed topics). Raw 1280 x 720 rgb8 side images are about 166 MB/s for both cameras, which fills the robot's disk in under 2 minutes. Restart the side cameras at 640 x 480 with `yuv422_yuy2` output instead, about 37 MB/s. Stop terminal 1 (Ctrl-C), then in terminal 1:
+
+   ```bash
+   mkdir -p ~/p1_logs
+   CFG=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml
+   sed -e 's/output_encoding: rgb8/output_encoding: yuv422_yuy2/' -e 's/image_size: \[1280, 720\]/image_size: [640, 480]/' "$CFG" > ~/p1_logs/side_record.yaml
+   grep -E 'output_encoding|image_size' ~/p1_logs/side_record.yaml
+   ros2 launch lite3_perception side_cameras.launch.py config:=$HOME/p1_logs/side_record.yaml
+   ```
+
+5. Terminal 2, check the side cameras' rates (both must be well above 3 Hz) and the free disk:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 10
+   df -h ~
+   ```
+
+6. Terminal 2, set the topic list for your variant. Run **one** of these two blocks.
+
+   Variant A (compressed side images):
+
+   ```bash
+   SIDE_TOPICS="/cam_left/image_raw/compressed /cam_right/image_raw/compressed"
+   ```
+
+   Variant B (raw side images):
+
+   ```bash
+   SIDE_TOPICS="/cam_left/image_raw /cam_right/image_raw"
+   ```
+
+7. Terminal 2, record. Start walking once it prints that it is recording; stop with Ctrl-C after 2-3 minutes. Variant B uses about 2.2 GB per minute, so watch the disk.
+
+   ```bash
+   mkdir -p ~/bags
+   ros2 bag record -o ~/bags/walk_cells_provisional_20261117 \
+     /camera/color/image_raw/compressed /camera/color/camera_info \
+     $SIDE_TOPICS /cam_left/camera_info /cam_right/camera_info \
+     /livox/points /imu/data /tf /tf_static /mission/state
+   ```
+
+   Terminal 3, optional, to watch the size grow:
+
+   ```bash
+   watch -n 5 du -sh ~/bags/walk_cells_provisional_20261117
+   ```
+
+8. Check the message counts. Each image topic needs about (rate x duration) messages; `/mission/state` may be 0 if mission_nav was not running.
+
+   ```bash
+   ros2 bag info ~/bags/walk_cells_provisional_20261117
+   ```
+
+9. On the dev machine, copy the bag into the workspace's (gitignored) `bags/` folder:
+
+   ```bash
+   ROBOT=<user>@<robot address>
+   rsync -av --progress "$ROBOT:bags/walk_cells_provisional_20261117" ~/hegotthatdawginhim/bags/
+   ```
+
+10. On the dev machine, run G3. For **variant A**, first make a cameras file that reads the side cameras' compressed topics:
+
+    ```bash
+    cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+    mkdir -p bags/config
+    sed 's/transport: raw/transport: compressed/' install/lite3_perception/share/lite3_perception/config/cameras.yaml > bags/config/cameras_walk_cells_provisional.yaml
+    grep -n transport bags/config/cameras_walk_cells_provisional.yaml
+    ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
+      LITE3_BAG_WALK_CELLS=bags/walk_cells_provisional_20261117 \
+      LITE3_BAG_CAMERAS_YAML=$PWD/bags/config/cameras_walk_cells_provisional.yaml \
+      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py
+    ```
+
+    For **variant B**:
+
+    ```bash
+    cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+    ROS_DOMAIN_ID=86 ROS_LOCALHOST_ONLY=1 \
+      LITE3_BAG_WALK_CELLS=bags/walk_cells_provisional_20261117 \
+      python3 -m pytest -s src/perception/lite3_perception/test/test_bag_rates.py
+    ```
+
+    The test prints one line per camera with the achieved rate and the percentage of its target; every camera needs at least 90%.
 
 ## Risks and open questions
 
