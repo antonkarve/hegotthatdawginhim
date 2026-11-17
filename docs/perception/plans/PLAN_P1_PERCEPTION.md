@@ -164,19 +164,25 @@ Let the `topic_rate.py` and `proc_monitor.py` commands finish by themselves (`--
 
 #### Robot setup (once, before H1)
 
-On the dev machine, copy the exported models to the robot. They are not in git.
+On the robot, in the container user's home directory, clone the repository if it is not there yet. The repository root is the workspace, `~/hegotthatdawginhim`.
+
+```bash
+cd ~ && [ -d hegotthatdawginhim ] || git clone https://github.com/antonkarve/hegotthatdawginhim.git
+```
+
+On the dev machine, copy the exported models to the robot. They are not in git. The remote path is relative to the robot user's home directory.
 
 ```bash
 ROBOT=<user>@<robot address>
-ROBOT_WS=<workspace root on the robot>          # e.g. ~/hegotthatdawginhim
 cd ~/hegotthatdawginhim/src/perception/lite3_perception
 rsync -av models/yolo11n_coco_416_openvino models/yolo11n_coco_416_int8_openvino \
-  "$ROBOT:$ROBOT_WS/src/perception/lite3_perception/models/"
+  "$ROBOT:hegotthatdawginhim/src/perception/lite3_perception/models/"
 ```
 
-On the robot, from the workspace root:
+On the robot:
 
 ```bash
+cd ~/hegotthatdawginhim
 export ROS_DOMAIN_ID=9
 git fetch origin && git checkout perception/p1-detector && git pull --ff-only
 git rev-parse --short HEAD                       # record this
@@ -214,7 +220,7 @@ mkdir -p ~/p1_logs
 Every new terminal on the robot below starts with:
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd <workspace root on the robot> && source /opt/ros/humble/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
 ```
 
 #### H1: side cameras on the robot
@@ -454,7 +460,7 @@ Needs the robot setup from "HUMAN procedures" below (branch checked out and buil
 Every terminal on the robot starts with:
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd <workspace root on the robot> && source /opt/ros/humble/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
 ```
 
 1. Start the robot's usual drivers (Orbbec, Livox, robot bridge) as you normally do. Then check that the front camera, lidar and IMU publish (about 23, 10 and 26 Hz):
