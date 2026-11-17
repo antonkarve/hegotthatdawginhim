@@ -2,7 +2,7 @@
 
 Branch: `mission_nav/p2-locomotion`, rebased onto `main` at `cabc6ed` (P1 merged 2026-11-17 with G3/G4 deferred; G3 must run before the P2 HUMAN tests).
 
-Status: draft, awaiting owner approval (decisions P2-D1 to P2-D12). Revised 2026-11-17: Luke chose option B for P2-D7 (P2 sends the REG and RUG gait codes; the AI state stays in P4).
+Status: approved as written by Luke on 2026-11-17 (decisions P2-D1 to P2-D12). Revised 2026-11-17: Luke chose option B for P2-D7 (P2 sends the REG and RUG gait codes; the AI state stays in P4).
 
 ## Goal and scope
 
@@ -16,7 +16,7 @@ In scope: `twist_mux` configuration and launch, the locomotion manager's limits,
 
 Out of scope: Nav2 and the velocity smoother (P3), the ToF hardware (P4; the stop check is written and tested now but switched off), the AI state and `GAIT_STAIRS` (P4: AI enter/exit codes, the cell rule, and the stairs behaviour; refused in P2), the choice among the RUG gaits for terrain (P5; P2 uses a configured default), MANUAL detection (needs the App topic names from the first HUMAN test).
 
-Before HUMAN tests: P1 must be merged (override covers AUTO work only).
+Before HUMAN tests: P1 is merged (2026-11-17), but P1 G3 (NUC compute and live checks) must run first, per the owner override that deferred it.
 
 ## What we know about the robot interface
 
