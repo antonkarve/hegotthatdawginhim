@@ -551,3 +551,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - These results support P8. Threshold tuning would not recover the right camera's misses.
   - P2 to test whether the height check rejects legs and feet next to the robot, whose boxes are cut off at the top of the image.
   - Score threshold and persistence settings to revisit in P6 and P9.
+
+## 2026-11-18 | P1 | H2 against lite3_launcher as a proxy stack
+- By: Anton (decisions); Claude Code (agent)
+- Changed:
+  - `PLAN_P1_PERCEPTION.md`: H2 procedure rewritten. Part A starts `lite3_launcher` and checks drivers, the Livox mount transform, the launch log, nodes, lifecycle states, health topics, `map -> base_link`, and that no velocity commands are published. Part B gives baselines standing and walking, the four variants standing, `t2` walking, the TF tree and a summary. Also updated: the H2 row in the gate table, facts to verify, risks.
+  - `SPEC_PERCEPTION.md` section 16: the `/tf` note, with what `lite3_launcher` publishes.
+- Why:
+  - Mission_nav's stack is not ready. Anton chose the course package `lite3_launcher` (`ros2 launch lite3_launcher lite3.launch.py slam:=True`) as the SLAM and Nav2 load for H2. The agent read Anton's copy of the package (`~/ref/lite3_launcher`, outside the repository).
+  - The package runs Fast-LIO, `odom_relay` (`odom -> base_link`), `pointcloud_to_laserscan` (`/scan`), slam_toolbox `online_async` (`map -> odom`, `base_frame: base_link`), Nav2 composed in `nav2_container` (MPPI controller) and `twist_mux`. It does not start the sensor drivers.
+  - Its load differs from mission_nav's planned stack: slam_toolbox runs without scan matching, Fast-LIO is extra, and no Nav2 goal is sent, so the controller is idle. H2 is to be re-run on mission_nav's stack.
+  - Robot motion (Anton): the robot stays in `lite3_manual`, which ignores `/cmd_vel`; it is walked only with the handheld remote. A Nav2 goal to load the controller was rejected: with the robot not moving, the goal aborts within seconds, and the recovery behaviours publish velocity commands. That is only safe if manual mode really ignores them, which is unverified.
+  - Stationary runs for all variants, plus one walking run with `t2` (Anton). A walking baseline was added so that the walking run has a comparison.
+  - Pass criterion made explicit and stricter: judged on the shipped default `t2`, in both the standing and the walking run. The other variants are for comparison only.
+  - Health topics replace the `NAV_TOPICS` placeholder: `/fastlio/odometry`, `/odom`, `/scan`, both costmaps, `/map`. They are measured best-effort, so that best-effort publishers (`/scan`) are also received.
+- Tests: none (procedure only).
+- Open:
+  - UNVERIFIED, all checked in H2 Part A: driver topics and `base_link -> livox_frame`; `/tf` in `lite3_manual`; `/cmd_vel` silent; `/map` rate while standing; Fast-LIO's node name.
+  - If H2 confirms `/tf` in `lite3_manual`, update the `walk_cells` bag requirement in section 15 (currently `lite3_auto`).

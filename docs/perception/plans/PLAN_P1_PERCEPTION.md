@@ -150,7 +150,7 @@ G1-G3 and H1-H3 are copied from spec section 15 P1. G4-G8 are added.
 | G7 | AUTO (added) | Parity check in the export venv: our pre/post-processing plus OpenVINO against Ultralytics `predict` on the same `.xml`, on the fixtures | Same set of mapped detections; matched boxes IoU >= 0.9 and scores within 0.02 |
 | G8 | AUTO (added) | `test_detector_node.py` | Headers copied; ON_STAIRS lowers the side rates; debug topics only when enabled |
 | H1 | HUMAN | `side_cameras.launch.py` on the robot, both cameras | `/cam_left/image_raw` and `/cam_right/image_raw` publish in the chosen mode; frame IDs are the optical frames; each camera on the correct side; rate (with `topic_rate.py`) and CPU with both running recorded |
-| H2 | HUMAN | On the NUC with SLAM and Nav2 running | Front >= 8 Hz, sides >= 2 Hz, perception RAM < 1.5 GB (target); CPU and RAM recorded |
+| H2 | HUMAN | On the NUC with SLAM and Nav2 running (proxy: `lite3_launcher`, see the H2 procedure) | With `t2`, standing and walking: front >= 8 Hz, sides >= 2 Hz, perception RAM < 1.5 GB (target); CPU and RAM recorded |
 | H3 | HUMAN | Debug images in `rqt_image_view` with printed survivors | Owner judges detections usable; misses recorded |
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
@@ -316,90 +316,252 @@ Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` 
 
 #### H2: detector load on the NUC with SLAM and Nav2
 
-Pass: front >= 8 Hz and sides >= 2 Hz; perception RAM < 1.5 GB (target, total PSS of the perception processes); CPU and RAM recorded; and whether SLAM or Nav2 slowed down.
+**Pass**, with the shipped default `t2` (FP32, 2 threads), in both the stationary run and the walking run:
 
-**Logs.** All files of this run go into one folder on the NUC (see `docs/perception/logs/README.md`). Every H2 terminal starts with the robot terminal line above, then this line. Open all terminals on the same day, or set the date by hand.
+- `/perception/detections/front` at least 8 Hz, `/perception/detections/left` and `/right` at least 2 Hz (the `stamp` line of `rates_t2.txt` and `rates_walk_t2.txt`);
+- perception RAM under 1.5 GB (target): the `TOTAL` `pss_peak` of `cpu_perception_t2.txt` and `cpu_perception_walk_t2.txt`;
+- CPU and RAM of perception and of the navigation stack recorded, and any slowdown of the stack against its baseline recorded.
+
+The other variants (`t1`, `t4`, `int8_t2`) are measured for comparison and are not judged. If `t2` fails and another variant passes, report it: changing the default is Anton's decision.
+
+**Stack under test.** Mission_nav's stack is not ready, so the course package `lite3_launcher` stands in for it (Anton, 2026-11-18). `ros2 launch lite3_launcher lite3.launch.py slam:=True` starts:
+
+| Part | Process | Topics and TF |
+|---|---|---|
+| Lidar odometry | `fastlio_mapping` | `/livox/lidar`, `/livox/imu` in; `/fastlio/odometry`, `/cloud_registered_body` out |
+| Odometry relay | `odom_relay.py` | `/odom`, TF `odom -> base_link` |
+| 2D scan | `pointcloud_to_laserscan_node` | `/cloud_registered_body` in, `/scan` out |
+| SLAM | `async_slam_toolbox_node`, `map_saver_server`, `lifecycle_manager_slam` | `/map`, TF `map -> odom` |
+| Nav2 | one process, `nav2_container`: controller (MPPI), planner, smoother, behaviours, BT navigator, waypoint follower, velocity smoother, both costmaps, `lifecycle_manager_navigation` | `nav_cmd_vel` out |
+| Velocity mux | `twist_mux` | `nav_cmd_vel`, `joy_cmd_vel` in; `/cmd_vel` out |
+| Joystick | `joy_node`, `teleop_twist_joy_node` | `joy_cmd_vel` only while LB is held |
+
+It does **not** start the sensor drivers: Orbbec, Livox and the robot bridge must already run, with `base_link -> livox_frame` in `/tf_static`.
+
+Its load differs from mission_nav's final stack, so H2 is re-run on that stack once it runs:
+
+- slam_toolbox runs with `use_scan_matching: False` and adds a scan only after 0.3 m of travel, so it is light, and almost idle while standing. Fast-LIO runs all the time; mission_nav does not plan to use it.
+- No Nav2 goal is sent, so the MPPI controller, the heaviest part of Nav2, stays idle. The costmaps run.
+
+**Safety.** The robot stays in `lite3_manual` throughout; the robot ignores `/cmd_vel` in that mode (Anton). Walk it only with the DEEP Robotics handheld remote. Do not send Nav2 goals (no RViz "2D Goal Pose"), and do not touch the gamepad's LB button. Step A5 checks that nothing publishes velocity commands.
+
+**Logs.** All files of this run go into one folder on the NUC (see `docs/perception/logs/README.md`). Open all terminals on the same day, or set the date by hand.
+
+**Terminals**, all on the NUC. Each one starts with the robot terminal line above, then this line:
 
 ```bash
 LOG=~/perception_logs/$(date +%F)_P1_H2 && mkdir -p $LOG && echo $LOG
 ```
 
-1. Setup:
-   - Ask Luke to start SLAM and Nav2 as he runs them for a mission, with the Orbbec and Livox drivers running.
-   - Ask Luke for two or three topics whose rate shows SLAM and Nav2 health, for example the map and controller outputs. Put them in `NAV_TOPICS` below.
-2. Baseline, perception off. Terminal 2:
+| Terminal | Runs |
+|---|---|
+| T1 | `lite3_launcher` (from A2 to the end) |
+| T2 | side cameras (from B4) |
+| T3 | perception (B5 and B6) |
+| T4 | checks and measurements |
+
+In T4, also set these once. If you open T4 again later, repeat them:
+
+```bash
+TOOLS=src/perception/lite3_perception/tools
+NAV="/fastlio/odometry /odom /scan /local_costmap/costmap /global_costmap/costmap /map"
+STACK="fastlio_mapping odom_relay pointcloud_to_laserscan slam_toolbox map_saver_server lifecycle_manager nav2_container twist_mux teleop_node joy_node"
+DET="/perception/detections/front /perception/detections/left /perception/detections/right"
+PERC="detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node"
+```
+
+`NAV` is the navigation stack's health topics. `STACK` and `PERC` are the command-line patterns of its processes and of perception's. The rates are measured best-effort, which receives from reliable and best-effort publishers alike.
+
+##### Part A: start `lite3_launcher` and check it
+
+Do not start Part B unless every check in Part A passes. If one fails, stop T1 (Ctrl-C), keep `$LOG`, and report which check failed and what it printed.
+
+**A1. Drivers.** Start the robot's drivers (Orbbec, Livox, robot bridge) as you usually do, with the robot in `lite3_manual`, standing. Then, in T4:
+
+```bash
+git rev-parse --short HEAD | tee $LOG/commit.txt
+python3 $TOOLS/topic_rate.py /livox/lidar /livox/imu /camera/color/image_raw/compressed --duration 10 2>&1 | tee $LOG/check_drivers.txt
+timeout 5 stdbuf -oL ros2 run tf2_ros tf2_echo base_link livox_frame 2>&1 | tee $LOG/check_livox_mount.txt
+```
+
+Look for:
+
+- `check_drivers.txt`: no `not found` line. `/livox/lidar` about 10 Hz, the front camera about 23 Hz, `/livox/imu` at a steady rate (record it).
+- `check_livox_mount.txt`: a `Translation` of about `[0.187, 0.000, 0.125]` (`docs/SPEC.md` section 6). If it says the frame does not exist, `odom_relay` cannot work: stop and report.
+
+**A2. Start the stack.** T1:
+
+```bash
+ros2 pkg prefix lite3_launcher | tee $LOG/lite3_launcher_prefix.txt
+ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher.log
+```
+
+Wait 30 s, then in T4:
+
+```bash
+grep -E 'Got base_link|Managed nodes are active|process has died|ERROR|FATAL' $LOG/lite3_launcher.log | tee $LOG/check_launcher_log.txt
+```
+
+Look for:
+
+- `Got base_link -> livox_frame; relaying /fastlio/odometry -> /odom` once (from `odom_relay`).
+- `Managed nodes are active` twice: Nav2 and SLAM lifecycle managers.
+- No `process has died`. Any `ERROR` lines are recorded; report them even if the checks below pass.
+- A few `Waiting for base_link -> livox_frame` lines at startup are normal. If they keep coming, the mount transform is missing.
+- `joy_node` warnings about a missing gamepad are harmless.
+
+**A3. Nodes and lifecycle states.** T4:
+
+```bash
+ros2 node list | sort | tee $LOG/nodes.txt
+for n in /odom_relay /pointcloud_to_laserscan /slam_toolbox /map_saver /lifecycle_manager_slam \
+         /nav2_container /controller_server /smoother_server /planner_server /behavior_server \
+         /bt_navigator /waypoint_follower /velocity_smoother /lifecycle_manager_navigation \
+         /local_costmap/local_costmap /global_costmap/global_costmap \
+         /twist_mux /joy_node /teleop_twist_joy_node; do
+  grep -qx "$n" $LOG/nodes.txt && echo "OK      $n" || echo "MISSING $n"
+done | tee $LOG/check_nodes.txt
+pgrep -af fastlio_mapping | tee -a $LOG/check_nodes.txt
+for n in map_saver controller_server smoother_server planner_server behavior_server \
+         bt_navigator waypoint_follower velocity_smoother; do
+  echo -n "$n: "; ros2 lifecycle get /$n
+done 2>&1 | tee $LOG/check_lifecycle.txt
+```
+
+Look for:
+
+- Every line in `check_nodes.txt` says `OK`, and the last line shows a `fastlio_mapping` process. Fast-LIO is checked by process because the launch file does not set its node name.
+- Every line in `check_lifecycle.txt` says `active [3]`.
+
+**A4. Health topics and TF.** T4, with the robot still standing:
+
+```bash
+python3 $TOOLS/topic_rate.py $NAV --duration 30 2>&1 | tee $LOG/check_stack_rates.txt
+timeout 5 stdbuf -oL ros2 run tf2_ros tf2_echo map base_link 2>&1 | tee $LOG/check_tf_map_base.txt
+```
+
+Look for:
+
+- `check_stack_rates.txt`: no `not found` line. `/fastlio/odometry`, `/odom` and `/scan` about 10 Hz (the lidar rate). `/local_costmap/costmap` about 2 Hz and `/global_costmap/costmap` about 1 Hz (`publish_frequency` in `nav2_params.yaml`). `/map` may publish rarely or not at all while the robot stands still; record what it shows.
+- `check_tf_map_base.txt`: `Translation` and `Rotation` lines, with no frame error. This shows the full chain `map -> odom -> base_link`, and that `/tf` is published in `lite3_manual` (spec section 16).
+
+**A5. Nothing commands motion.** T4:
+
+```bash
+python3 $TOOLS/topic_rate.py /cmd_vel /nav_cmd_vel /joy_cmd_vel --duration 10 2>&1 | tee $LOG/check_cmd_vel.txt
+```
+
+`Twist` has no header, so only the `receive` lines count. Each must show `receive: n=0`, or the topic must be `not found`. If any shows messages, run `ros2 topic echo --once /cmd_vel` (or whichever topic it is): all zeros is harmless, but record it. **Anything non-zero: stop T1 at once (Ctrl-C) and report.**
+
+##### Part B: measurements
+
+**B1. Parameter variants.** T4 (`t2`, 2 threads FP32, is the shipped default):
+
+```bash
+P=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/perception.yaml
+for t in 1 2 4; do
+  sed "s/^    num_threads: 2 /    num_threads: $t /" "$P" > $LOG/perception_t$t.yaml
+done
+sed 's/model_path: yolo11n_coco_416_openvino /model_path: yolo11n_coco_416_int8_openvino /' "$P" > $LOG/perception_int8_t2.yaml
+grep -H -E 'num_threads|model_path' $LOG/perception_*.yaml
+```
+
+Look for: `num_threads` 1, 2 and 4 in the three `perception_t*.yaml`, and `yolo11n_coco_416_int8_openvino` in `perception_int8_t2.yaml`.
+
+There are two measurement blocks, both run in T4. Each takes 120 s and prints its files at the end; let it finish by itself. Set `RUN` first, as each step says.
+
+*Stack block* (perception off):
+
+```bash
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+```
+
+*Full block* (perception on):
+
+```bash
+python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+```
+
+**B2. Baseline, standing.** No side cameras, no perception, robot standing still. T4:
+
+```bash
+RUN=base_still
+```
+
+Run the stack block, then:
+
+```bash
+ps -eo pid,pcpu,rss,args --sort=-pcpu | cut -c1-200 | head -n 30 | tee $LOG/top_processes.txt
+```
+
+Look for: in `cpu_stack_base_still.txt`, a line for each `STACK` process (`no matching processes` means the patterns are wrong: report it with `top_processes.txt`). `top_processes.txt` shows the drivers' and other processes' CPU and RSS (KB) for the record.
+
+**B3. Baseline, walking.** Set `RUN=base_walk` in T4 and start the stack block. Walk the robot with the handheld remote at normal pace for the whole 120 s, including turns. Use a route you can repeat in B6. Then stand the robot still.
+
+Look for: `/map` now publishing in `nav_base_walk.txt`. The `fastlio_mapping` RSS in `cpu_stack_base_walk.txt` may be higher than standing, since its map grows as the robot moves.
+
+**B4. Side cameras.** T2. The defaults are the H1 results (port 1 left, `yuv422_yuy2`):
+
+```bash
+ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
+```
+
+**B5. Variants, standing.** For each `V` in `t2`, `t1`, `t4`, `int8_t2`, in this order, with the robot standing still:
+
+1. T3, start perception, then wait 20 s:
 
    ```bash
-   NAV_TOPICS="<topic1> <topic2>"
-   python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 60 2>&1 | tee $LOG/nav_baseline.txt
+   V=t2   # then t1, t4, int8_t2
+   ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
    ```
 
-3. Make the parameter variants (2 threads FP32 is the shipped default):
+2. T4, set `RUN=t2` (the same value as `V`), then run the full block.
+3. Stop T3 (Ctrl-C) before the next variant.
 
-   ```bash
-   P=$(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/perception.yaml
-   for t in 1 2 4; do
-     sed "s/^    num_threads: 2 /    num_threads: $t /" "$P" > $LOG/perception_t$t.yaml
-   done
-   sed 's/model_path: yolo11n_coco_416_openvino /model_path: yolo11n_coco_416_int8_openvino /' "$P" > $LOG/perception_int8_t2.yaml
-   grep -H -E 'num_threads|model_path' $LOG/perception_*.yaml
-   ```
+Look for, per variant, as soon as its block ends:
 
-4. Terminal 1, side cameras. The defaults are the H1 results (port 1 left, `yuv422_yuy2`), so no arguments are needed:
+- `rates_$RUN.txt`: the `stamp` mean of front, left and right (the pass figures for `t2`).
+- `cpu_perception_$RUN.txt`: the `TOTAL` line, `pss_peak` and `cpu_mean`.
+- `nav_$RUN.txt` against `nav_base_still.txt`: `/odom` and `/scan` means and `max_gap`. A mean more than about 10% lower than the baseline, or `max_gap` well above about 200 ms, means perception is slowing the stack; record it.
 
-   ```bash
-   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
-   ```
+**B6. Walking, `t2`.** T3, start perception with `V=t2` as in B5 step 1, and wait 20 s. Then set `RUN=walk_t2` in T4, start the full block, and walk the same route as in B3 for the whole 120 s. Stand the robot still afterwards and leave T3 running for B7.
 
-5. For each variant `V` in `t2`, `t1`, `t4`, `int8_t2`, in this order:
-   1. Terminal 4, start perception, then wait 20 s:
+Look for: the same figures as in B5, with `nav_walk_t2.txt` compared against `nav_base_walk.txt`.
 
-      ```bash
-      V=t2   # then t1, t4, int8_t2
-      ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
-      ```
+**B7. TF tree.** T4, with everything still running. `view_frames` listens for 10 s and writes `tf_frames.pdf` and `tf_frames.gv` into `$LOG`.
 
-   2. Run these three at the same time, in terminals 2, 3 and 5. Set `V` in each terminal to the same value as in terminal 4:
+```bash
+cd $LOG && ros2 run tf2_tools view_frames -t 10 -o tf_frames && cd ~/hegotthatdawginhim
+python3 $TOOLS/topic_rate.py /tf /tf_static --duration 20 2>&1 | tee $LOG/tf_rates.txt
+ros2 topic info -v /tf 2>&1 | tee $LOG/tf_publishers.txt
+```
 
-      ```bash
-      V=t2
-      python3 src/perception/lite3_perception/tools/topic_rate.py /perception/detections/front /perception/detections/left /perception/detections/right --reliable --duration 120 2>&1 | tee $LOG/rates_$V.txt
-      ```
+Look for: `map -> odom -> base_link`, with the sensor frames under `base_link`, in `tf_frames.pdf`. `tf_publishers.txt` should name `slam_toolbox` and `odom_relay`, and any other publisher (record it). `/tf` messages have no single header, so `topic_rate.py` reports only receive times for them.
 
-      ```bash
-      V=t2
-      python3 src/perception/lite3_perception/tools/proc_monitor.py detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node --duration 120 | tee $LOG/cpu_perception_$V.txt
-      ```
+**B8. Detector figures and summary.** T4:
 
-      ```bash
-      V=t2; NAV_TOPICS="<topic1> <topic2>"
-      python3 src/perception/lite3_perception/tools/topic_rate.py $NAV_TOPICS --reliable --duration 120 2>&1 | tee $LOG/nav_$V.txt
-      ```
+```bash
+grep -H 'detector:' $LOG/launch_*.log | tail -n 60 | tee $LOG/detector_stats.txt
+(cd $LOG && awk '/^\/(perception\/detections\/.*|odom|scan)$/ {t = $0} /stamp/ && t {print FILENAME ": " t " " $0; t = ""}' rates_*.txt nav_*.txt && grep -H TOTAL cpu_*.txt) | tee $LOG/summary.txt
+```
 
-   3. Stop terminal 4 (Ctrl-C) before the next variant.
-6. While the `t2` variant runs, also measure SLAM and Nav2 CPU and RAM in another terminal:
+Look for:
 
-   ```bash
-   python3 src/perception/lite3_perception/tools/proc_monitor.py slam_toolbox nav2_ orbbec livox --duration 120 | tee $LOG/cpu_stack_t2.txt
-   ```
+- `detector_stats.txt`: per camera, processed rate and inference time in ms; `replaced` counts frames the worker was too busy to take.
+- `summary.txt`: all the key figures in one place.
 
-7. While SLAM and Nav2 run (any variant), record the TF tree and the TF topic rates, in another terminal. `view_frames` listens for 10 s and writes `tf_frames.pdf` and `tf_frames.gv` into `$LOG`. This answers which node publishes `/tf` in `lite3_auto` with Nav2, and which frames it carries (spec section 16).
+**B9. Stop.** Ctrl-C in T3, T2 and T1, in that order.
 
-   ```bash
-   cd $LOG && ros2 run tf2_tools view_frames -t 10 -o tf_frames && cd ~/hegotthatdawginhim
-   python3 src/perception/lite3_perception/tools/topic_rate.py /tf /tf_static --reliable --duration 20 2>&1 | tee $LOG/tf_rates.txt
-   ros2 topic info -v /tf 2>&1 | tee $LOG/tf_publishers.txt
-   ```
+**Report back:**
 
-   `/tf` messages have no single header, so `topic_rate.py` reports only receive times for them. `tf_publishers.txt` names the nodes publishing `/tf`.
-
-8. Detector's own figures (inference time per camera, frames replaced) from the log:
-
-   ```bash
-   grep -h 'detector:' $LOG/launch_*.log | tail -n 40 | tee $LOG/detector_stats.txt
-   ```
-
-**Report back:** copy `$LOG` from the NUC into `docs/perception/logs/<date>_P1_H2/nuc/`, the same way as the H1 logs (small files only). Add your terminal transcripts in `terminals/` if you keep them. The key figures are the `stamp` lines of `rates_*.txt` and the `TOTAL` `pss_peak` of `cpu_perception_*.txt`.
+- Copy `$LOG` from the NUC into `docs/perception/logs/<date>_P1_H2/nuc/`, the same way as the H1 logs (small files only). Add terminal transcripts in `terminals/` if you keep them.
+- Tell me anything the procedure did not foresee: failed checks, `ERROR` lines, a robot that fell or was stopped during a walking run.
 
 #### H3: debug images with printed survivors
 
@@ -458,6 +620,12 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 - `v4l2_camera` behaviour with a missing `camera_info_url` file; MJPG decoding; whether a `compressed` transport is published (H1).
 - The robot publishes `/camera/color/image_raw/compressed` live, not only in the bag. This needs the `image_transport` compressed plugin on the robot (UNVERIFIED). If it is missing, the front camera uses `transport: raw` on the robot.
 - OpenVINO releases the GIL during inference, so image callbacks keep running (H2).
+- `lite3_launcher` (read from Anton's copy, 2026-11-18), all checked in H2 Part A:
+  - the drivers publish `/livox/lidar`, `/livox/imu` and `base_link -> livox_frame`, which Fast-LIO and `odom_relay` need;
+  - `/tf` (`map -> odom -> base_link`) is published with the robot in `lite3_manual`;
+  - nothing publishes on `/cmd_vel` without a Nav2 goal or the gamepad's LB button;
+  - how often `/map` publishes while the robot stands still;
+  - Fast-LIO's node name (not set by the launch file; checked by process).
 - Integrated GPU from the VM (`device: GPU`): out of scope, still UNVERIFIED.
 
 ## Decisions (Anton, 2026-11-17)
@@ -717,7 +885,7 @@ Q1-Q6 are resolved (see Decisions above); the original text is kept for the reco
   - `rosdep install` for `v4l2_camera` on the robot (and on the dev machine, for G5 to resolve the package; G5 itself does not run it).
 - **Q6. Debug image transport.** Spec 4 defines `/perception/debug/<camera>/image` as `sensor_msgs/Image`. The plan keeps that topic and adds a JPEG `<topic>/compressed` next to it, since raw 1280 x 720 frames over Wi-Fi are too heavy for H3. Is that acceptable? It is a section-internal debug topic.
 - **Risks:**
-  - H2 depends on Luke's SLAM and Nav2 being runnable on the NUC.
+  - H2 runs against the course package `lite3_launcher` instead of mission_nav's stack (Anton, 2026-11-18). Its SLAM is lighter (no scan matching), it adds Fast-LIO, and no Nav2 goal is sent, so the controller is idle. H2 is re-run on mission_nav's stack once it runs.
   - Front-camera JPEG decoding costs about 5 ms per frame (estimate).
   - Detection quality on 110 deg side images at 416 may be low for distant survivors. This is recorded in H3 and addressed in P8.
   - `side_cameras.launch.py` is not yet included in `lite3_bringup`, so for H2 it is started separately.
