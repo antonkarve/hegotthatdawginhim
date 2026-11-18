@@ -6,6 +6,18 @@ Everything except two things is recorded automatically into one session folder o
 
 Time needed: about 1 h 15 min (transfer and build 15 min, P1 G3 15 min, P2 G3 30 min, copy back 10 min).
 
+**Status 2026-11-18:** steps 1-3 done (P1 G3 passed); P2 G3 postponed because there was no stand. For the P2 G3 session, see "Next session: P2 G3 only" at the end.
+
+**Bring:** the vendor remote, a tape measure, a phone for video, and a **stand** that holds the robot with all four legs off the ground (Step 4 cannot run without it).
+
+## Facts about the Group 9 computer (2026-11-18)
+
+- Ubuntu 22.04, ROS 2 Humble, 10 cores, 6 GB RAM, about 16 GB free disk. `slam_toolbox` 2.6.10, `pointcloud_to_laserscan` and `twist_mux` are installed.
+- **No internet** (`apt` cannot resolve `archive.ubuntu.com`), and **no `tmux` or `screen`**. Use plain SSH shells and keep the laptop awake; open a second SSH shell for `lite3_auto`/`lite3_manual`.
+- `~/.bashrc` sources `/opt/ros/humble`, `~/lite3_ws/install` and `~/ros2_ws/install` and sets `ROS_DOMAIN_ID=9`. **`~/lite3_ws` is the lab's workspace** (Livox driver and DEEP Robotics' `transfer_interfaces`): do not unpack into it. Our workspace is **`~/mn_ws`**.
+- The lab's `transfer_interfaces/msg` is byte-identical to our copy, so colcon's warning that our build overrides `transfer_interfaces` is expected.
+- The robot side is reached through a domain bridge (`lite3_domain_bridge_9`). `/cmd_vel` and `/simple_cmd` appear on domain 9 only once something here publishes them.
+
 ## The machines
 
 | Machine | Address | Role today |
@@ -59,24 +71,25 @@ scp ~/lite3_session_<commit>.tar.gz user@192.168.10.79:~/
 
 ```bash
 ssh user@192.168.10.79
-tmux new -s session                 # keeps running if SSH drops; Ctrl+B C opens a new window
-mkdir -p ~/lite3_ws && cd ~/lite3_ws
+mkdir -p ~/mn_ws && cd ~/mn_ws        # not ~/lite3_ws: that is the lab's workspace
 tar xzf ~/lite3_session_<commit>.tar.gz
-export S=~/robot_session_$(date +%Y%m%d)    # one folder for all results; set it in every window
+cat SESSION_COMMIT                    # must print <commit>
+export S=~/robot_session_$(date +%Y%m%d)    # one folder for all results; set it in every shell
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces lite3_mission_nav_common transfer_interfaces
 source install/setup.bash
 python3 src/mission_nav/tools/session_checks.py --out $S/checks
 ```
 
-- The build takes about 2-5 min. If it fails, send me the first error and do not install anything.
+- The build takes about 15 s. If it fails, send me the first error and do not install anything.
 - `session_checks.py` prints PASS/FAIL per check and ends with `ALL PASS` or the list of failures. Stop on any FAIL:
   - `ROS_DISTRO` not `humble`: our code and the P1 results are for Humble (the handout said the robot side was Jazzy in Lab 3).
   - A package missing: installing it needs `sudo apt` on the Group 9 computer, which needs your go-ahead first.
   - Message type mismatch: our `transfer_interfaces` copy differs from the robot's.
 - A `WARN` on `/joint_states` is not a stop: the P2 G3 delays then come from your phone video instead.
+- `/cmd_vel` and `/simple_cmd` are `INFO` lines: they are normally absent here (see the facts above). `p2_g3_session.py` checks for a robot-side subscriber on both after its launch and stops before any motion if there is none.
 
-Every new tmux window needs `cd ~/lite3_ws && source install/setup.bash && export S=~/robot_session_$(date +%Y%m%d)`.
+Every new shell needs `cd ~/mn_ws && source /opt/ros/humble/setup.bash && source install/setup.bash && export S=~/robot_session_$(date +%Y%m%d)`.
 
 ## Step 3. P1 G3: compute and live checks (robot standing on the floor, no motion)
 
@@ -106,7 +119,7 @@ The script asks three safety questions, then the robot's state from the App, and
 
 | Step | Script does | You do |
 |---|---|---|
-| 1 | Starts the bag and the launch with robot output, waits for `robot output ENABLED` | — |
+| 1 | Starts the bag and the launch with robot output, waits for `robot output ENABLED`, then checks that the robot side subscribes to `/cmd_vel` and `/simple_cmd`; stops if not | If it stops here, send me the last lines |
 | 2 | Waits | Run `lite3_auto` in another window, press Enter |
 | 3-4 | Releases the lock, streams 0.1 m/s forward | Answer: did the legs step? |
 | 5 | Sets the lock while moving | Answer: did they stop? |
@@ -128,7 +141,7 @@ The script only ever sends forward 0.1 m/s, the lock, `set_gait` and the two sof
 
 ## Step 5. Copy the results back (VC 9A, then laptop)
 
-On VC 9A:
+Two hops, in this order: first `.79` to VC 9A, then VC 9A to the laptop. On VC 9A:
 
 ```bash
 mkdir -p ~/robot_results
@@ -152,7 +165,28 @@ Just tell me the session folder is on the laptop (`~/bags/robot_session_<date>`)
 | Problem | Do |
 |---|---|
 | Legs keep moving | E-stop on the remote; Ctrl-C the session script; `lite3_manual` |
+| SSH drops during a script (no tmux) | Stop the robot with the remote or `lite3_manual`; log back in; `pkill -INT -f mission_nav.launch; pkill -INT -f "ros2 bag record"`; start the step again |
+| `no robot-side subscriber` at P2 G3 step 1 | Nothing was sent. Send me the last lines; ask the instructor whether the bridge to the System Computer is running (do not touch `.65` yourself) |
 | No robot topics on the Group 9 computer | `echo $ROS_DOMAIN_ID` is 9; ask the instructor or Group 10 before anyone restarts the System Computer (`lite3.service`) |
 | `launch not ready` | Send me `$S/p2_g3/launch_1.log` |
 | `set_gait` answers `not_stopped` with the legs still | The robot's leg odometry is not reaching `/mission_nav/odom`; finish the session, I will read the logs |
 | Build fails | Send me the first error; do not install anything |
+
+## Next session: P2 G3 only
+
+P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The script has changed since (robot-link check), so bring the new archive.
+
+1. Laptop: `scp ~/robot_transfer/lite3_session_<commit>.tar.gz user@192.168.10.109:~/`; then on VC 9A: `scp ~/lite3_session_<commit>.tar.gz user@192.168.10.79:~/`.
+2. On `.79` (shell 1):
+
+   ```bash
+   cd ~/mn_ws && tar xzf ~/lite3_session_<commit>.tar.gz && cat SESSION_COMMIT
+   source /opt/ros/humble/setup.bash
+   colcon build --symlink-install --packages-up-to lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces lite3_mission_nav_common transfer_interfaces
+   source install/setup.bash && export S=~/robot_session_$(date +%Y%m%d)
+   python3 src/mission_nav/tools/session_checks.py --out $S/checks
+   ```
+
+3. Shell 2 (laptop → VC 9A → `.79`): `cd ~/mn_ws && source /opt/ros/humble/setup.bash && source install/setup.bash`.
+4. Robot on the stand, legs free, remote in hand, phone video running: Step 4 above.
+5. Step 5 (copy back), then tell me.

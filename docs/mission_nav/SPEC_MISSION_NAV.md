@@ -190,8 +190,8 @@ Recorded 2026-11-11 on the robot, 250 s, 18.8 m walked, about 1836 degrees of to
 - **Static TF** (`/tf_static`): `base_link -> livox_frame` at (0.187, 0.000, 0.125) m, pitched down about 15 degrees (quaternion y = 0.131); `base_link -> camera_link -> camera_depth_frame -> camera_color_frame -> camera_color_optical_frame` (camera pitched down about 20 degrees).
 - **Two clocks.** `/imu/data`, `/leg_odom` and `/leg_odom2` are stamped with a robot clock about 1 794 393 761.7 s behind wall time (stamps around 3000 s); the offset drifted 0.05 s over 250 s. `/livox/*` are stamped in wall time. TF lookups that mix the two fail, so leg odometry must be restamped before use (P1).
 - **Leg odometry is planar:** roll and pitch are always 0; z ranged 0.18-0.34 m (about 0.32 m standing, so `odom` z = 0 is near floor level). Body roll and pitch come only from `/imu/data` (ranges in this bag: roll -44 to +29 degrees, pitch -41 to +40 degrees; cause not checked).
-- **Lidar view:** with the 15 degree downward pitch, the Mid-360's lower limit of -7 degrees becomes about -22 degrees ahead of the robot and about +8 degrees behind it (UNVERIFIED that the Mid-360 limits apply unchanged). Lidar height about 0.45 m above the floor (0.32 + 0.125).
-- IMU rates of 26 Hz may be a recording limit rather than the sensor rate (UNVERIFIED).
+- **Lidar view:** with the 15 degree downward pitch, the Mid-360's lower limit of -7 degrees becomes about -22 degrees ahead of the robot and about +8 degrees behind it (UNVERIFIED that the Mid-360 limits apply unchanged). Lidar height about 0.45 m above the floor (0.32 + 0.125). Verified 2026-11-18 on the robot standing: tape 0.43 m; leg odometry z 0.322 m + 0.125 m = 0.447 m; the floor in the P1 G3 floor bag lies at `base_link` z -0.345 to -0.355 m, i.e. 0.47-0.48 m below the lidar. `tf_static` `base_link -> livox_frame` (0.187, 0, 0.125) m, pitch 15.06 degrees.
+- IMU rates of 26 Hz were a recording limit. Live on the Group 9 computer (2026-11-18, P1 G3): `/livox/imu`, `/imu/data` and `/leg_odom2` arrive at about 169 Hz on average, with a median spacing of 5.05 ms (about 198 Hz) and gaps of up to 1.25 s that hit all three topics at the same moment (24 gaps over 50 ms in 30 s), so the gaps come from the domain bridge or network, not the sensors. `/livox/points` 10 Hz. `/imu/data` and `/leg_odom2` stamps are robot-clock time (about 2800 s), `/livox/*` stamps are wall-clock time, as in the bag.
 
 ## 3. Packages and code layout
 
@@ -357,7 +357,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Subscribes:** the Livox cloud (`/livox/points`, `sensor_msgs/PointCloud2`, frame `livox_frame`; verified, section 2.11).
 - **Publishes:** `/mission_nav/scan`.
 - **Parameters** (`config/slice.yaml`, starting values, P1-D4): `target_frame` `base_footprint` (gravity-aligned, z = 0 at floor level, from `odom_bridge`; slicing in `base_link` would tilt the band with the body), `min_height` 0.10 m, `max_height` 0.30 m (below the lowest wall top, 0.35 m), `range_min` 0.45 m (drops the robot's own legs), `range_max` 12 m, `angle_increment` 0.5 degrees.
-- `odom` z = 0 at floor level relies on leg odometry z being body height above the floor (about 0.32 m standing): UNVERIFIED, judged by the P1 map check (floor points in the scan would show it is wrong).
+- `odom` z = 0 at floor level relies on leg odometry z being body height above the floor (about 0.32 m standing). Checked standing still on 2026-11-18 (P1 G3 floor bag): the floor lies about 0.03 m below `base_footprint` z = 0, well clear of the 0.10 m `min_height`. While walking: UNVERIFIED.
 
 ### 5.5 SLAM and odometry
 

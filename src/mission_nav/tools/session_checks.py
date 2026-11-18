@@ -18,7 +18,11 @@ from typing import List, Tuple
 
 REQUIRED_PACKAGES = ['slam_toolbox', 'pointcloud_to_laserscan', 'twist_mux']
 ROBOT_TOPICS = ['/livox/points', '/livox/imu', '/imu/data', '/leg_odom2',
-                '/cmd_vel', '/simple_cmd', '/tf_static']
+                '/tf_static']
+# The command topics appear on domain 9 only once something here publishes
+# them (the domain bridge to the System Computer subscribes lazily, seen
+# 2026-11-18); p2_g3_session.py checks their robot-side subscribers.
+INFO_TOPICS = ['/cmd_vel', '/simple_cmd']
 # Needed only for the automatic P2 G3 delay figures; video is the fallback.
 WARN_TOPICS = ['/joint_states']
 EXPECTED_SIMPLE_CMD = ['int32 cmd_code', 'int32 size', 'int32 type']
@@ -77,6 +81,9 @@ def main() -> int:
     for t in ROBOT_TOPICS:
         check(f'topic {t}', t in topics, 'present' if t in topics else
               'missing')
+    for t in INFO_TOPICS:
+        note(f'[INFO] topic {t}: '
+             f'{"present" if t in topics else "absent (normal until we publish it)"}')
     for t in WARN_TOPICS:
         note(f'[{"PASS" if t in topics else "WARN"}] topic {t}: '
              f'{"present" if t in topics else "missing: P2 G3 delays need the video"}')

@@ -115,10 +115,10 @@ Spec P1 tests (G1-G4) plus added tests (G5-G8).
 
 ## Facts to verify
 
-- slam_toolbox 2.6.10 on Humble: node `slam_toolbox`, subscribes `/scan` (remappable via `scan_topic`), publishes `/map` and TF; pause service `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`, toggle). Verified on the dev machine 2026-11-15. Same version on the robot: UNVERIFIED (checked in G3).
+- slam_toolbox 2.6.10 on Humble: node `slam_toolbox`, subscribes `/scan` (remappable via `scan_topic`), publishes `/map` and TF; pause service `/slam_toolbox/pause_new_measurements` (`slam_toolbox/srv/Pause`, toggle). Verified on the dev machine 2026-11-15. Same version on the robot: verified 2026-11-18 (2.6.10-1jammy, Group 9 computer).
 - `pointcloud_to_laserscan` 2.0.1: subscribes `cloud_in`, publishes `scan`; parameters `target_frame`, `transform_tolerance`, `min_height`, `max_height`, `angle_min`, `angle_max`, `angle_increment`, `scan_time`, `range_min`, `range_max`, `use_inf`, `inf_epsilon`, `queue_size`. Verified 2026-11-15.
 - `odom` z = 0 at floor level (leg odometry z about 0.32 m standing): UNVERIFIED, judged in G2 (floor points in the scan would show it is wrong).
-- The robot clock offset seen in the bag also exists on the live robot: UNVERIFIED; the bridge handles either case.
+- The robot clock offset seen in the bag also exists on the live robot: verified 2026-11-18 (`/leg_odom2` and `/imu/data` stamps about 2800 s, `/livox/*` wall-clock).
 - `/leg_odom2` twist frame (body or odom): checked in task 1.
 
 ## Risks and open questions
