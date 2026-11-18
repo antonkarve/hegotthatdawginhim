@@ -352,3 +352,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The three deviations from the 2026-11-17 tasks 0-7 entry are approved: heartbeat code `0x21040001` on `allowed_codes`; `test_p2_output_off.py` in `lite3_mission/test`; `set_gait` answers `output_disabled` before the stop check.
 - Tests: none
 - Open: P2 G3 (needs a stand), then G4; shared-file proposals (SPEC 6 frames, AI stairs rule, SPEC 4 packages line, AGENTS.md 9 conventions) held by Luke
+
+## 2026-11-19 | P2 | Off-robot analyses of the P1 G3 floor bag (items 1-6)
+- By: Claude Code (agent), approved by Luke in session ("proceed with all six")
+- Data: `~/bags/robot_session_20261118/p1_g3/floor_bag` (30 s, robot standing, commit `6cb29d9`); replay through `mission_nav_bag.launch.py` on `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=79`. Analysis scripts were throwaway (not committed).
+- Results:
+  1. Tilt fallback: 4 of 5059 leg odometry messages (0.08 %) got tilt 0, each the first message after a link stall (0.27-1.25 s), arriving about 0.1 ms before its matching IMU sample. Standing still this is harmless (true tilt about 0); while walking, a cloud stamped next to that one TF sample can be sliced with the wrong tilt. Fix proposed below.
+  2. IMU tilt: `/imu/data` orientation (roll 0.04, pitch 0.02 degrees) agrees with its accelerometer and with the floor-plane fit (pitch -0.31, roll -0.03 degrees) within 0.33 degrees at standstill; P1-D5 holds standing. While walking: not covered.
+  3. Slice: floor 0.019 m below `base_footprint` z = 0 (corrects "about 0.03 m" in the 2026-11-18 entry, which came from a histogram); no scan return nearer than 1.21 m.
+  4. Blind zone: lowest beams -21.8 / -7.6 / +8.8 degrees ahead / side / behind (Mid-360 -7 degree limit verified with the 15 degree mount); floor first seen 1.35 m ahead and never behind; obstacles lower than the lidar are never seen behind the robot. Spec 3 updated.
+  5. Latency: clouds arrive 131 ms after their stamp (median; max 1.38 s). In the replay, 270 of 296 clouds became scans; all 26 missing are the first 2.5 s (TF not yet available at startup); none dropped during the stalls, including the 1.29 s one. `transform_tolerance` 0.1 s is not a problem because TF is newer than the clouds. No config change needed.
+  6. Standstill: `/leg_odom2` no drift in 30 s, roll and pitch 0; `/imu/data` gyro bias < 0.09 deg/s; `/livox/imu` acceleration in g; robot clock offset steady within 0.2 ms over 30 s.
+- Proposed (needs owner approval, P1 code on `main`): when no IMU sample lies within `imu_max_age_s` of a leg odometry stamp, `odom_bridge` skips that message instead of publishing tilt 0 (the next one follows about 6 ms later); only if no IMU match is found for longer than a new `imu_fallback_s` (e.g. 0.5 s) does it fall back to tilt 0 with the warning. Alternative rejected: holding the last tilt, which is stale after a 1.25 s stall while walking. Would come with an AUTO test feeding odometry ahead of IMU after a gap.
+- Tests: none (analysis only)
+- Open: approval of the `odom_bridge` proposal; the walking values of items 2, 3 and 5 from the P2 G4 floor bag
