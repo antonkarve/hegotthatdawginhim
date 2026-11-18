@@ -1,5 +1,5 @@
 """
-odom_bridge robustness: robot clock jump, IMU dropout, out-of-order odometry.
+odom_bridge robustness: clock jump, IMU dropout, odometry ahead of IMU, stale odometry.
 
 Fake /leg_odom2 and /imu/data are stamped with a robot clock far behind the
 local clock (SPEC_MISSION_NAV.md section 2.11). One node runs through the
@@ -27,6 +27,8 @@ RATE_HZ = 26.0
 ROLL, PITCH, YAW = 0.1, -0.2, 0.5
 POSITION = (1.0, 2.0, 0.32)
 STALE_X = 99.0
+AHEAD_X = 55.0
+STALL_S = 0.5               # link stall: both streams silent (seen up to 1.25 s)
 STALE_AGE_S = 0.5              # below offset_reset_s, so not taken as a jump
 MAX_STAMP_ERROR_S = 0.2
 
@@ -101,13 +103,27 @@ class TestOdomBridgeRobustness(OdomBridgeProbe, unittest.TestCase):
         self._feed(3.0, shift_s=REBOOT_SHIFT_S)
         self._check_fresh_tf(tilt=True, label='after clock jump')
 
-        # IMU stops: position keeps flowing, tilt falls back to level.
+        # IMU stops: position keeps flowing, tilt falls back to level
+        # after imu_fallback_s.
         self._feed(1.5, shift_s=REBOOT_SHIFT_S, imu=False)
         self._check_fresh_tf(tilt=False, label='during IMU dropout')
 
         # IMU resumes: tilt comes back.
         self._feed(1.5, shift_s=REBOOT_SHIFT_S)
         self._check_fresh_tf(tilt=True, label='after IMU recovery')
+
+        # Link stall, then one odometry message ahead of its IMU sample: it
+        # must be skipped, not published with a level tilt.
+        self._spin(STALL_S)
+        self.received.clear()
+        ahead_s = self._now_s() - ROBOT_CLOCK_BEHIND_S - REBOOT_SHIFT_S
+        self.odom_pub.publish(self._odom(ahead_s, AHEAD_X))
+        self._spin(0.1)
+        self._feed(0.5, shift_s=REBOOT_SHIFT_S)
+        xs = [m.pose.pose.position.x for m in self.received]
+        self.assertTrue(xs, 'no odometry after the stall')
+        self.assertNotIn(AHEAD_X, xs, 'odometry ahead of IMU was published')
+        self._check_fresh_tf(tilt=True, label='after stall')
 
         # A stale, out-of-order odometry message must not be published.
         stale_s = (self._now_s() - ROBOT_CLOCK_BEHIND_S - REBOOT_SHIFT_S
