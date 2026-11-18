@@ -569,3 +569,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - UNVERIFIED, all checked in H2 Part A: driver topics and `base_link -> livox_frame`; `/tf` in `lite3_manual`; `/cmd_vel` silent; `/map` rate while standing; Fast-LIO's node name.
   - If H2 confirms `/tf` in `lite3_manual`, update the `walk_cells` bag requirement in section 15 (currently `lite3_auto`).
+
+## 2026-11-18 | P1 | Rebased onto main; AUTO tests re-run
+- By: Claude Code (agent), at Anton's request
+- Changed:
+  - `perception/p1-detector` rebased onto `origin/main` `2816817` (27 mission_nav commits; no shared paths, so an incremental build) and force-pushed with lease.
+  - `PLAN_P1_PERCEPTION.md` H2 step A0: update the NUC with `git reset --hard origin/perception/p1-detector`, since `--ff-only` fails after the force-push.
+- Why: gate tests run on the branch rebased onto the latest `main` (`AGENTS.md` 4.3), before H2.
+- Tests, at `39ea4d0` (docs-only commits follow), `ROS_DOMAIN_ID` 73, `ROS_LOCALHOST_ONLY=1`:
+  - G4: `colcon build --packages-up-to lite3_perception`, exit 0, no warnings. `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 162 tests, 0 errors, 0 failures, 1 skipped (lint, and `test_launch.py` with six nodes alive).
+  - G1, G2 (`test_model_fixture.py`), G5, G6, G8: pass, within the run above.
+  - G7: `tools/check_parity.py` on the three fixtures in the export venv: PASS, IoU 1.000, scores identical.
+  - G3: skipped here, because the bag is not on the dev machine. It passed on the NUC at `c70a9df` (2026-11-17), and the rebase brought no perception or shared changes, so it is not re-run.
+- Open: none

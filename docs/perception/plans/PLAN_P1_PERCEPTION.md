@@ -376,6 +376,16 @@ PERC="detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_n
 
 Do not start Part B unless every check in Part A passes. If one fails, stop T1 (Ctrl-C), keep `$LOG`, and report which check failed and what it printed.
 
+**A0. Update the NUC.** The branch was rebased onto `main` on 2026-11-18 and force-pushed, so `git pull --ff-only` fails on the NUC's old copy. In T4 (this discards any local changes in the NUC's copy of the repository):
+
+```bash
+git fetch origin && git checkout perception/p1-detector && git reset --hard origin/perception/p1-detector
+git log --oneline -1
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+```
+
+Look for: the commit shown is the one I name when I hand over H2. The build ends with no failed packages. Run `source install/setup.bash` again in T1-T3 if they were open before the build.
+
 **A1. Drivers.** Start the robot's drivers (Orbbec, Livox, robot bridge) as you usually do, with the robot in `lite3_manual`, standing. Then, in T4:
 
 ```bash
