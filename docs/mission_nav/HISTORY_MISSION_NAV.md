@@ -325,3 +325,30 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Verified facts: lab `transfer_interfaces/msg` (in `~/lite3_ws/src`) byte-identical to our copy (`diff -r`); `MotionSimpleCMD` fields match; `/joint_states` is published (P2 G3 delays can come from the bag).
 - Tests: `ament_flake8 src/mission_nav/tools/`: clean. `p2_g3_session.py --auto-test` on `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=78`: without a robot-side subscriber it stops at step 1 with "no robot-side subscriber on /cmd_vel, /simple_cmd" and leaves no processes; with a fake `lite3_domain_bridge_9` subscriber all 14 steps run and `results.md` is written.
 - Open: P2 G3 (needs a stand) with the new archive; `transfer` on the System Computer still UNVERIFIED (the bridge is seen, the node behind it is not)
+
+## 2026-11-19 | P1 | G4 odometry choice: candidate (a)
+- By: Luke (confirmed in session); recorded by Claude Code (agent)
+- Changed: none (record of the decision)
+- Why: G4 procedure: G2 passed with candidate (a), so (a) is chosen: `odom_bridge` (leg odometry `/leg_odom2` plus IMU tilt) publishes `odom -> base_footprint -> base_link`. Measurements: G1 TF `map -> odom -> base_link` available for 98.7 % of the `lab_walk` replay (stand-alone run, gate run > 95 %); G2 maps judged usable by Luke on 2026-11-15; G3 on the robot 2026-11-18: mission_nav 577 MB RSS, 35-42 % of one core, robot publishes no `odom -> base_link`. fast_lio (candidates b, c) not needed; a `fast_lio` build exists in the lab's `~/ros2_ws` on the Group 9 computer should it be needed later.
+- Tests: G4 HUMAN PASS (Luke, 2026-11-19)
+- Open: none
+
+## 2026-11-19 | P1 | GATE P1 PASSED
+- By: Luke (confirmed in session); recorded by Claude Code (agent)
+- Gate tests:
+  - G1 AUTO bag replay (`test_p1_bag_replay.py`): PASS (`08bfee2`, 2026-11-17; re-run on `e15c4bc` in the P2 AUTO gate, 2026-11-17)
+  - G2 HUMAN map from `lab_walk`: PASS (Luke, 2026-11-15)
+  - G3 HUMAN compute on the robot: PASS (Luke, 2026-11-18, commit `6cb29d9`), on mission_nav's own numbers as approved on 2026-11-17
+  - G4 HUMAN odometry choice: PASS, candidate (a) (Luke, 2026-11-19)
+  - G5-G9 AUTO: PASS (`08bfee2`, 2026-11-17; re-run on `e15c4bc`, 2026-11-17)
+- Why: P1 was merged to `main` on 2026-11-17 before G3/G4 under the owner's override; this entry closes the gate. No merge needed.
+- Open: G3 re-check with perception running once it is on the robot (P6 / perception NUC benchmark); `docs/SPEC.md` section 6 frames proposal can now name `odom_bridge` (held by Luke, 2026-11-19)
+
+## 2026-11-19 | P2 | Owner approvals: post-gate tool change, task deviations
+- By: Luke (in session); recorded by Claude Code (agent)
+- Changed: none (record of decisions)
+- Why:
+  - P2 G3 runs on `57898ef`: the `session_checks.py` change (`/cmd_vel`, `/simple_cmd` from FAIL to INFO) is approved, replaced by the stricter robot-subscriber check in `p2_g3_session.py` (AGENTS.md 4.3, 4.4). All AUTO gate tests are re-run on the final commit before the P2 merge.
+  - The three deviations from the 2026-11-17 tasks 0-7 entry are approved: heartbeat code `0x21040001` on `allowed_codes`; `test_p2_output_off.py` in `lite3_mission/test`; `set_gait` answers `output_disabled` before the stop check.
+- Tests: none
+- Open: P2 G3 (needs a stand), then G4; shared-file proposals (SPEC 6 frames, AI stairs rule, SPEC 4 packages line, AGENTS.md 9 conventions) held by Luke
