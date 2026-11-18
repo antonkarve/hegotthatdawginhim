@@ -23,6 +23,7 @@ from tf2_ros import TransformBroadcaster
 from lite3_mission.core.clock_sync import OffsetEstimator
 from lite3_mission.core.frames import rpy_from_quat, split_pose
 from lite3_mission.core.tilt_buffer import TiltBuffer
+from lite3_mission.core.tilt_fallback import TiltFallback
 
 
 def _seconds(stamp: Time) -> float:
@@ -55,6 +56,7 @@ class OdomBridgeNode(Node):
             'use_imu_tilt': BOOL,
             'imu_max_age_s': DOUBLE,
             'imu_buffer_s': DOUBLE,
+            'imu_fallback_s': DOUBLE,
             'warn_throttle_s': DOUBLE,
             'odom_queue_depth': INTEGER,
         })
@@ -62,6 +64,7 @@ class OdomBridgeNode(Node):
         self._offset = OffsetEstimator(p['offset_window_s'],
                                        p['offset_reset_s'])
         self._imu = TiltBuffer(p['imu_buffer_s'])
+        self._fallback = TiltFallback(p['imu_fallback_s'])
         self._last_stamp: Optional[float] = None
         self._tf = TransformBroadcaster(self)
         self._odom_pub = self.create_publisher(
@@ -88,18 +91,24 @@ class OdomBridgeNode(Node):
         if self._last_stamp is not None and corrected_s <= self._last_stamp:
             # Out-of-order or repeated message: TF would reject it as old.
             return
+        previous_stamp = self._last_stamp
         self._last_stamp = corrected_s
         corrected = _stamp(corrected_s)
 
         roll = pitch = 0.0
         if self._params['use_imu_tilt']:
-            tilt = self._imu.tilt_at(stamp, self._params['imu_max_age_s'])
+            match = self._imu.tilt_at(stamp, self._params['imu_max_age_s'])
+            tilt = self._fallback.decide(stamp, match)
             if tilt is None:
+                # Not stored as the last stamp, so the next sample is used.
+                self._last_stamp = previous_stamp
+                return
+            if match is None:
                 self.get_logger().warn(
-                    'no IMU sample near leg odometry stamp; tilt set to 0',
+                    'no IMU sample near leg odometry stamp for over '
+                    f'{self._params["imu_fallback_s"]} s; tilt set to 0',
                     throttle_duration_sec=self._params['warn_throttle_s'])
-            else:
-                roll, pitch = tilt
+            roll, pitch = tilt
 
         pos = msg.pose.pose.position
         q = msg.pose.pose.orientation
