@@ -49,6 +49,13 @@ ENABLED_LINE = 'robot output ENABLED'
 LAUNCH_READY_TIMEOUT_S = 60.0
 SHUTDOWN_WAIT_S = 15.0
 SERVICE_TIMEOUT_S = 5.0
+# The robot side (System Computer, domain 65) is reached through a domain
+# bridge that subscribes on domain 9 only once a publisher exists here, so
+# this is checked after the launch, not in session_checks.py.
+ROBOT_CMD_TOPICS = ['/cmd_vel', '/simple_cmd']
+OWN_NODES = {'rosbag2_recorder', 'p2_g3_session', 'locomotion_manager',
+             'twist_mux', 'mission_control'}
+BRIDGE_WAIT_S = 15.0
 
 
 class Driver(Node):
@@ -82,6 +89,12 @@ class Driver(Node):
         """Publish one soft emergency stop code (only the two in STOP_CODES)."""
         assert code in [c for _, c in STOP_CODES]
         self._code.publish(MotionSimpleCMD(cmd_code=code, size=0, type=0))
+
+    def robot_subscribers(self, topic: str) -> list:
+        """Names of subscribers on topic that are not ours or the bag."""
+        return sorted({i.node_name for i in
+                       self.get_subscriptions_info_by_topic(topic)
+                       if i.node_name not in OWN_NODES})
 
     def set_gait(self, gait: int) -> str:
         """Call set_gait and return 'success' or the error string."""
@@ -176,6 +189,25 @@ class Session:
             time.sleep(0.5)
         raise RuntimeError(f'launch not ready; see {log_path}')
 
+    def check_robot_link(self) -> None:
+        """Stop unless the robot side subscribes to both command topics."""
+        end = time.monotonic() + BRIDGE_WAIT_S * self.scale
+        found: dict = {}
+        while time.monotonic() < end:
+            found = {t: self.driver.robot_subscribers(t)
+                     for t in ROBOT_CMD_TOPICS}
+            if all(found.values()):
+                break
+            time.sleep(0.5)
+        for topic, names in found.items():
+            self.event('1', 'robot_subscribers',
+                       f'{topic}: {", ".join(names) or "none"}')
+        missing = [t for t, names in found.items() if not names]
+        if missing:
+            raise RuntimeError('no robot-side subscriber on '
+                               f'{", ".join(missing)}: commands would not '
+                               'reach the robot')
+
     @staticmethod
     def _stop(proc: Optional[subprocess.Popen]) -> None:
         if proc is None or proc.poll() is not None:
@@ -258,6 +290,7 @@ class Session:
         self.wait(3.0)
         self.event('1', 'step', 'launch with robot output')
         self.start_launch()
+        self.check_robot_link()
 
         self.event('2', 'step', 'autonomous mode')
         self.pause_for('2', 'In another window run lite3_auto.')
