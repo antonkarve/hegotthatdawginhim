@@ -174,7 +174,7 @@ Just tell me the session folder is on the laptop (`~/bags/robot_session_<date>`)
 
 ## Next session: P2 G3 only
 
-P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The script has changed since (robot-link check), so bring the new archive.
+P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The code has changed since (robot-link check, `odom_bridge` tilt fix), so bring the new archive: **`lite3_session_ba748b4.tar.gz`** (commit `ba748b4`, owner-approved for P2 G3 on 2026-11-19); in the commands below, `<commit>` is `ba748b4`.
 
 1. Laptop: `scp ~/robot_transfer/lite3_session_<commit>.tar.gz user@192.168.10.109:~/`; then on VC 9A: `scp ~/lite3_session_<commit>.tar.gz user@192.168.10.79:~/`.
 2. On `.79` (shell 1):

@@ -372,4 +372,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `lite3_mission/core/tilt_fallback.py` (new, ROS-free): a leg odometry sample without an IMU match within `imu_max_age_s` is skipped; tilt 0 is used only after a run of misses longer than `imu_fallback_s`; a backwards clock jump restarts the run. `odom_bridge_node.py` uses it (the warning now means "IMU missing for over `imu_fallback_s`"). `mission_nav.yaml`: `imu_fallback_s: 0.5`. Spec 5.4 odometry chain updated. Tests: `test/test_tilt_fallback.py` (7 cases); `test_odom_bridge_robustness.py` gains a stall scenario (both streams silent 0.5 s, then one odometry message ahead of its IMU sample: must not be published; TF afterwards carries the tilt). The existing IMU-dropout scenario keeps its criterion (tilt 0 after a 1.5 s dropout).
 - Why: P1 G3 floor-bag analysis item 1 (previous entry). Holding the last tilt was rejected (stale after a 1.25 s stall while walking).
 - Tests: reverse check: the new stall scenario fails on the old node ("odometry ahead of IMU was published"). Floor bag replayed through the new node: 0 "tilt set to 0" warnings (3 before). Full sequential run of the six packages (`ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`, bag at `~/bags/lite3_20261111_113315/`): 120 tests, 0 errors, 0 failures, 0 skipped.
-- Open: P2 G3 should run on this commit (node code changed after `57898ef`), pending owner confirmation
+- Open: P2 G3 (needs a stand), then G4
+
+## 2026-11-19 | P2 | P2 G3 to run on `ba748b4`
+- By: Luke (in session); recorded by Claude Code (agent)
+- Changed: none (record of decision)
+- Why: node code changed after `57898ef` (previous entry); the lifted test must exercise the code that will be merged. Archive `lite3_session_ba748b4.tar.gz`. Supersedes the `57898ef` line of the 2026-11-19 approvals entry.
+- Tests: none
+- Open: P2 G3 (needs a stand), then G4
