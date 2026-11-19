@@ -705,3 +705,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - `yuv422_yuy2` compression check before the next recording;
     - OpenVINO GIL release (UNVERIFIED);
     - NUC `nproc` and container type.
+
+## 2026-11-19 | P1 | Merge perception/p1-detector
+- By: Anton (merge instruction); Claude Code (agent)
+- Changed: none beyond the branch; merge record
+- Why: P1 gate passed (`GATE P1 PASSED`). `perception/p1-detector` was fast-forwarded into `main`, from `2816817` to `4e96b5b`. The merge includes the shared commit `7aa4716` (`docs/SPEC.md`, live `/livox/imu` rate, agreed by Anton and Luke). The branch was then deleted locally and on `origin`.
+- Tests: not re-run. `main` had not moved since the branch was rebased onto `2816817`, where the AUTO tests passed at `39ea4d0`, and every later commit changes only docs.
+- Open: next phase P2, after a P2 plan is approved. P1 follow-ups are listed in the gate entry.
