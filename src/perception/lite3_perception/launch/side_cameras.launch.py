@@ -1,4 +1,4 @@
-"""Launch both side-camera drivers (SPEC_PERCEPTION.md section 5)."""
+"""Launch both side-camera drivers and their static frames (spec 5; SPEC 6.3)."""
 
 import os
 
@@ -32,9 +32,10 @@ def _nodes(context: LaunchContext):
 
 def generate_launch_description() -> LaunchDescription:
     """Build the launch description."""
-    default_config = os.path.join(
-        get_package_share_directory('lite3_perception'),
-        'config', 'side_cameras.yaml')
+    share = get_package_share_directory('lite3_perception')
+    default_config = os.path.join(share, 'config', 'side_cameras.yaml')
+    default_extrinsics = os.path.join(share, 'config', 'calibration',
+                                      'extrinsics.yaml')
     return LaunchDescription([
         DeclareLaunchArgument(
             'config', default_value=default_config,
@@ -45,5 +46,15 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'right_device', default_value='',
             description='Override the right device (e.g. /dev/camera1)'),
+        DeclareLaunchArgument(
+            'extrinsics', default_value=default_extrinsics,
+            description='Side-camera mounts (docs/SPEC.md 6.3)'),
         OpaqueFunction(function=_nodes),
+        Node(
+            package='lite3_perception',
+            executable='static_frames_node',
+            name='static_frames',
+            output='screen',
+            parameters=[{'extrinsics_path': LaunchConfiguration('extrinsics')}],
+        ),
     ])
