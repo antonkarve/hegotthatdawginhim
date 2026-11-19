@@ -137,7 +137,7 @@ G1-G3 and H1-H3 are copied from spec section 15, P2. G4-G7 are added.
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
-H1-H3 procedures are written once the plan is approved, in the P1 style: one log folder per run and machine, `ROS_DOMAIN_ID` 9, the robot in `lite3_manual` with `lite3_launcher` running. H3 also covers the 2-3 m prints left open by P1 H3.
+H1-H3 are run in "Session 2" under Procedures: they are recorded in one walk through the practice arena and evaluated by the agent from the bag, then judged by Anton. H3 also covers the 2-3 m prints left open by P1 H3.
 
 ## Procedures
 
@@ -289,6 +289,124 @@ du -sh ~/bags/p2_*_$(date +%F) | tee -a $LOG/bag_info.txt
 - Tell me the variant you used (C or R) and the true square size.
 
 `walk_cells` and the H1-H3 gate tests come in a later session. They need `tools/arena_frame.py` and `lidar_fusion`, which are not written yet, and cells marked on the floor.
+
+### Session 2: walk_cells bag and gate tests H1-H3 (practice arena)
+
+This session comes after the agent has processed the task 5 bags:
+- side-camera calibrations in `config/calibration/cam_<side>.yaml`;
+- mounts in `extrinsics.yaml` (`measured: true`);
+- the standing base height `<H>`.
+
+The branch is pushed for this session, and the agent names the commit to test.
+
+No step commands motion. The robot stays in `lite3_manual` throughout and is walked only with the handheld remote. Send no Nav2 goals and do not touch the gamepad's LB button.
+
+**Setup in the arena:**
+
+1. **Mark the cell grid.** Cell centres are 1.02 m apart (`docs/SPEC.md` 6.2). Choose the start cell (0, 0) and the forward direction +x; +y is to the robot's left. Tape a small cross on each cell centre you will use, and a line or arrow for +x at the start cell.
+2. **Place printed survivors** on walls, for H2 and H3:
+   - at least 6 prints, on walls of different cells, some low on 0.35 m walls and some on taller panels;
+   - for H3, also prints at about 0.5, 1, 2 and 3 m from where the robot will stand.
+
+   Write each print's cell, or its distance for H3, in `notes.md`, as a table: print, wall, cell (i, j), distance. This table is the ground truth.
+3. **For H3,** one or two people stand outside the arena, behind a low wall, at 1-8 m from the robot, and stay in view of the cameras for a minute at each robot pose.
+
+**Logs:** one folder on the NUC.
+
+```bash
+LOG=~/perception_logs/$(date +%F)_P2_gate && mkdir -p $LOG ~/bags && echo $LOG
+```
+
+Every NUC terminal starts with:
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+LOG=~/perception_logs/$(date +%F)_P2_gate && mkdir -p $LOG ~/bags
+```
+
+**Setup on the NUC**, once:
+
+```bash
+git fetch --prune origin && git checkout perception/p2-fusion && git pull --ff-only
+git rev-parse --short HEAD | tee $LOG/commit.txt     # must be the commit the agent named
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+```
+
+**Start**, with the robot **standing still on the start cell (0, 0), facing +x**. The SLAM origin and the arena frame are both taken from this pose, so do not move the robot until step 4.
+
+1. Start the robot's drivers as usual.
+2. T1, the navigation stack (this publishes `/tf`):
+
+   ```bash
+   ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher.log
+   ```
+
+3. T2, the side cameras and their frames:
+
+   ```bash
+   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
+   ```
+
+   Look for: `static_frames: 4 transforms ... measured: left, right`.
+4. T3, the stand-in arena frame. Wait 20 s after T1 first, then run, with `<H>` from the agent:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/arena_frame.py --base-height <H> 2>&1 | tee $LOG/arena_frame.log
+   ```
+
+   Look for: `published map -> arena`. Keep it running.
+5. T4, perception:
+
+   ```bash
+   ros2 launch lite3_perception perception.launch.py 2>&1 | tee $LOG/perception.log
+   ```
+
+6. T5, check that positions come through. Wait 30 s, then:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/topic_rate.py /perception/located /tf /cam_left/image_raw/compressed /cam_right/image_raw/compressed --duration 10 2>&1 | tee $LOG/check_rates.txt
+   grep 'lidar_fusion:' $LOG/perception.log | tail -n 3
+   ```
+
+   Look for:
+   - `/perception/located` at about 16 Hz in total;
+   - `/tf` at about 60 Hz;
+   - after about 30 s, a `lidar_fusion:` stats line with `no_arena_tf 0` and `no_camera_info 0`.
+
+**Record**, in T5, from the NUC (variant C topics; with variant R, use `/cam_left/image_raw` and `/cam_right/image_raw`). Stop with Ctrl-C at the end of the walk:
+
+```bash
+ros2 bag record -o ~/bags/walk_cells_$(date +%F) \
+  /camera/color/image_raw/compressed /camera/color/camera_info \
+  /cam_left/image_raw/compressed /cam_left/camera_info \
+  /cam_right/image_raw/compressed /cam_right/camera_info \
+  /livox/points /tf /tf_static \
+  /perception/detections/front /perception/detections/left /perception/detections/right \
+  /perception/located /perception/debug/rejected
+```
+
+**The walk**, about 4 minutes, with the remote. Note in `notes.md` the bag time (from the recording's start) of each stop:
+
+1. **H1 stops:** stand still for 10 s at 3 places where walls and props with clear edges are 1-3 m away on the front and both sides.
+2. **H2:** visit at least 4 different cells with prints on their walls. At each, stand still near the cell's centre for 5 s, turned so that the prints are in view of a camera. Note the cell you stood in.
+3. **H3:** stand still for 60 s at 2 poses where the people outside the arena and the 0.5-3 m prints are in view. Note which camera sees what.
+4. Walk the rest normally between cells, passing near each cell centre. This is the G3 data.
+
+**Wrap up:** stop T5 (the recording), then T4 to T1, in that order. Then:
+
+```bash
+ros2 bag info ~/bags/walk_cells_$(date +%F) | tee $LOG/bag_info.txt
+```
+
+**Report back:**
+- Copy the bag to the dev machine's `bags/` folder.
+- Copy `$LOG` into `docs/perception/logs/<date>_P2_gate/nuc/`, and `notes.md` (ground-truth table and stop times) and any photos into `.../laptop/`.
+
+The agent then evaluates, and reports each result for your judgement:
+- **G3:** `test_bag_located.py` on the bag.
+- **H1:** overlays from the H1 stops.
+- **H2:** the cells of the persistent survivor detections at the H2 stops, against the ground-truth table.
+- **H3:** whether the people's detections were rejected and every print at 0.5-3 m accepted.
 
 ## Bags needed
 
