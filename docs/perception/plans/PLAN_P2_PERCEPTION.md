@@ -108,12 +108,12 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
 
 ## Files
 
-- `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking}.py` (new), `core/cells.py`
+- `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking,fusion,intrinsics,tf_tree,overlay}.py` (new), `core/cells.py`
 - `src/perception/lite3_perception/lite3_perception/nodes/lidar_fusion_node.py`
 - `src/perception/lite3_perception/config/{perception.yaml, calibration/cam_left.yaml, calibration/cam_right.yaml, calibration/extrinsics.yaml}`
 - `src/perception/lite3_perception/launch/side_cameras.launch.py`, `nodes/static_frames_node.py` (new), `core/extrinsics.py` (new), `setup.py` (entry point)
-- `src/perception/lite3_perception/tools/{calibrate_intrinsics,overlay,arena_frame}.py` (new)
-- `src/perception/lite3_perception/test/{test_projection,test_geometry,test_cells,test_cloud,test_tracking,test_calibrate_intrinsics,test_lidar_fusion_node,test_bag_located}.py`
+- `src/perception/lite3_perception/tools/{calibrate_intrinsics,overlay,arena_frame,floor_height,located_report}.py` (new)
+- `src/perception/lite3_perception/test/{test_projection,test_geometry,test_cells,test_cloud,test_tracking,test_fusion,test_intrinsics,test_extrinsics,test_tf_tree,test_lidar_fusion_node,test_bag_located}.py`
 - `src/perception/lite3_perception_interfaces/msg/LocatedDetection.msg`
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`, this plan
 - Shared, committed by Anton: `docs/SPEC.md` section 6 (frames table and 6.3, static TF sources)
@@ -130,7 +130,7 @@ G1-G3 and H1-H3 are copied from spec section 15, P2. G4-G7 are added.
 | G4 | AUTO (added) | P1 regression: `colcon build --packages-up-to lite3_perception`, then `colcon test --packages-select lite3_perception lite3_perception_interfaces` | Build exit 0 with no warnings; all tests pass, lint included |
 | G5 | AUTO (added) | `test_lidar_fusion_node.py` | Position within 2 cm of the synthetic answer; person above the wall rejected; no position after `tf_wait_s` without TF |
 | G6 | AUTO (added) | `test_cloud.py`, `test_tracking.py` | All pass |
-| G7 | AUTO (added) | `test_calibrate_intrinsics.py` | Focal length within 1% on synthetic boards |
+| G7 | AUTO (added) | `test_intrinsics.py` | Focal length within 1% on synthetic boards |
 | H1 | HUMAN | Overlay of projected lidar points on each camera | Points line up with edges of props and walls |
 | H2 | HUMAN | Printed survivors on the walls of marked cells in the lab, robot at several cells | Every survivor assigned to the correct cell (target) |
 | H3 | HUMAN | `people_outside` bag or live | All real people rejected; all printed survivors at 0.5-3 m accepted |

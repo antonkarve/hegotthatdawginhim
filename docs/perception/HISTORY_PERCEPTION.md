@@ -886,3 +886,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - Left and right: 0 positioned, as expected, because the side cameras are uncalibrated (zero K in the bag) and their mounts are unmeasured.
     - `lidar_fusion` through the whole 158 s bag: about 470 frames per 30 s, no dropped scans, no TF misses.
 - Open: G3 on a real `walk_cells` bag.
+
+## 2026-11-19 | P2 | Session 2 procedure and located report
+- By: Claude Code (agent)
+- Changed:
+  - `PLAN_P2_PERCEPTION.md`: the "Session 2" procedure (`walk_cells` recording and H1-H3), and an updated file list.
+  - New `tools/located_report.py`.
+  - Spec section 3: the new core modules and tools.
+- Why:
+  - **One walk:** the `walk_cells` bag and the H1-H3 gate tests are recorded in one walk through the practice arena. The bag includes `/perception/located` and `/perception/debug/rejected`, with Anton's notes holding the ground truth (each print's cell or distance) and the stop times. The agent evaluates G3 and H1-H3 from the bag, and Anton judges the results. This keeps robot time short and the evidence re-checkable.
+  - **Located report:** `located_report.py` lists the persistent tracks of a class, using the reporter's persistence settings. For each track it prints the time span, its cell (margin bias and snap), mean position, range, box-top height and valid share. It is used for H2 (cells against ground truth) and H3 (people rejected, prints accepted).
+    - If the message stamps are not on the bag's clock, as in a replay recorded on wall time, times count from the first message.
+- Tests: on the developer replay of `walk_cells_provisional_20261117` (first 42 s; `base_link` frame, not arena), the front camera's tracks all land in cell (1, 0) at 1.2 m. The side cameras have no positions, as expected. Lint passes.
+- Open: run session 2 after task 5's data is processed.

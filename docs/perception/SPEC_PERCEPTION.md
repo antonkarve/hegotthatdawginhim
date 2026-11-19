@@ -72,6 +72,9 @@ src/perception/
         competition.py              load and validate competition.yaml
         projection.py               camera models (pinhole, fisheye), transforms, pixel and floor rays
         extrinsics.py               side-camera mounts from calibration/extrinsics.yaml
+        intrinsics.py               checkerboard calibration and model choice
+        tf_tree.py                  static TF tree for tools reading bags
+        overlay.py                  lidar points drawn on images by depth
         cloud.py                    recent lidar scans in the fixed frame
         fusion.py                   locating one frame's detections (spec 9)
         geometry.py                 points in boxes, clustering, height check
@@ -107,7 +110,8 @@ src/perception/
     tools/                          export, measurement, dataset and training scripts
                                     (export_detector.py, check_parity.py, models.yaml,
                                     topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py,
-                                    detect_bag.py)
+                                    detect_bag.py; P2: calibrate_intrinsics.py, overlay.py,
+                                    arena_frame.py, floor_height.py, located_report.py)
     test/
   lite3_perception_interfaces/      ament_cmake; perception-internal types
     msg/LocatedDetection.msg
