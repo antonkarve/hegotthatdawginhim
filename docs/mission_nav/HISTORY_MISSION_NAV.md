@@ -394,3 +394,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: floor mode added after `ba748b4` (previous entry); the owner-approved P2 G3 runs on the code that will be merged. Archive `lite3_session_8f1aaa0.tar.gz`. Code identical to `ba748b4` apart from `tools/` and docs, so no package test re-run was needed (tools have no package tests; self-tested above).
 - Tests: none
 - Open: P2 G3
+
+## 2026-11-19 | P3 | Owner override: P3 AUTO work before P2 merge; P3 plan drafted
+- By: Luke (override in session); plan by Claude Code (agent)
+- Changed: added `docs/mission_nav/plans/PLAN_P3_MISSION_NAV.md` on new branch `mission_nav/p3-exploration`, stacked on `mission_nav/p2-locomotion` `c78322f`
+- Why: P2 waits on G3/G4 on the robot; the owner approved an override of `AGENTS.md` 4.3.5 so P3 AUTO-only work can start before the P2 gate passes and P2 merges (as for P2 on 2026-11-15). P3 still needs its plan approved before implementation (4.1); no P3 HUMAN test runs before P2 is merged. The plan settles P3-D1 to P3-D9 for one approval:
+  - own frontier plus cell-goal exploration node;
+  - mission control as the only Nav2 client via a new `NextGoal.srv`;
+  - cell existence and blocked-centre goal points;
+  - outer-opening detection by a single-side cut of the cell-side wall model, with the `final_cell` config fallback;
+  - Nav2 with NavFn and Regulated Pure Pursuit;
+  - Nav2 nodes in `mission_nav.launch.py`;
+  - start and stop Trigger services, and the attention rules in `core/`;
+  - a closed-loop fake-robot simulation for two added AUTO gate tests (G5, G6), plus G7 and G8;
+  - a `slice` launch argument.
+
+  Verified for the plan: Nav2 1.1.20 packages installed (`dpkg -l`), including RPP, MPPI, NavFn, Smac, velocity smoother and behaviours; default parameters read from the installed `nav2_params.yaml`.
+- Tests: none (planning)
+- Open: owner approval of the P3 plan, including the three open choices in its last section; Lite 3 footprint UNVERIFIED (tape measurement before Nav2 config); P2 G3/G4 still pending
