@@ -72,10 +72,13 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
    - `Tracker`, per camera: associates detections of the same class across frames by IoU (`track_iou` 0.3). A track is persistent after `persist_frames` (3) within `persist_window_s` (2). Each track has a stable ID, which the reporter will use for `hint_id` in P6.
    - pytest for both.
 5. **Robot-side preparation** (HUMAN, Anton; procedures in this plan once approved):
-   1. Tape-measure both side-camera mounts relative to `base_link`: position in cm, and the yaw and pitch of the lens axis. `base_link` is the body origin used by the robot's `/tf_static`; the Livox at [0.187, 0, 0.125] m is a reference point to measure from.
-   2. Measure the height of `base_link` above the floor with the robot **standing** (Q1).
+   1. Tape-measure both side-camera mounts relative to the Livox, whose mount on `base_link` is known from `/tf_static`.
+   2. Record a floor bag with the robot standing. The standing `base_link` height comes from a floor-plane fit in the Livox frame (Q1), cross-checked by tape.
    3. Check that `/cam_<side>/image_raw/compressed` publishes with `yuv422_yuy2` (spec 15, Bags).
-   4. Record `calib_sides_<date>`: a checkerboard moved through each side camera's whole field of view, near and far, tilted. Images only.
+   4. Record the checkerboard bags `p2_calib_<side>_<date>`: a checkerboard moved through each side camera's whole field of view, near and far, tilted.
+   5. Record a static overlay bag `p2_overlay_<date>`, for tuning the mounts offline (task 7).
+
+   The procedure is in "Procedures" below.
 6. **Intrinsics** (Q3).
    - `tools/calibrate_intrinsics.py <bag> --camera left|right --board 7x9 --square 0.020` runs on the dev machine. It picks sharp, well-spread checkerboard views, then fits `plumb_bob`, `rational_polynomial` and `equidistant`, and prints the reprojection error of each. It writes `config/calibration/cam_<side>.yaml` in `camera_info` format with the chosen model.
    - The choice of model is recorded in the history.
@@ -135,6 +138,157 @@ G1-G3 and H1-H3 are copied from spec section 15, P2. G4-G7 are added.
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
 H1-H3 procedures are written once the plan is approved, in the P1 style: one log folder per run and machine, `ROS_DOMAIN_ID` 9, the robot in `lite3_manual` with `lite3_launcher` running. H3 also covers the 2-3 m prints left open by P1 H3.
+
+## Procedures
+
+### Task 5: robot-side preparation (practice arena)
+
+This session needs only what is already on `main`: the side-camera launch and the measurement tools. No P2 code runs on the robot yet, and nothing commands motion. The robot stays in `lite3_manual`, standing or sitting as each step says, and is moved by hand or with the handheld remote.
+
+Bring:
+
+- the printed checkerboard (7 x 9 inner corners), fixed flat to cardboard or a clipboard;
+- a tape measure and a ruler;
+- a phone for photos.
+
+First, measure the printed squares with the ruler: 8 squares along the short side should be 160 mm. Write down the true square size if it differs.
+
+**Logs.** Everything on the NUC goes into one folder:
+
+```bash
+LOG=~/perception_logs/$(date +%F)_P2_prep && mkdir -p $LOG ~/bags && echo $LOG
+```
+
+Your notes and photos go into a folder of the same name on your laptop.
+
+Every NUC terminal starts with:
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+LOG=~/perception_logs/$(date +%F)_P2_prep && mkdir -p $LOG ~/bags
+```
+
+**Setup**, once, in a NUC terminal. P1 is merged and the branch is deleted, so the NUC moves to `main`:
+
+```bash
+git fetch --prune origin && git checkout main && git pull --ff-only
+git rev-parse --short HEAD | tee $LOG/commit.txt
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+```
+
+Start the robot's drivers (Orbbec, Livox, robot bridge) as usual.
+
+#### 5.1 Side-camera mounts (tape)
+
+For **each** side camera, measure the centre of the lens **relative to the Livox**, along the robot's body axes. The robot must be level, standing on a flat floor.
+
+- `x`: forward, in cm (positive if the lens is in front of the Livox's centre);
+- `y`: left, in cm (positive to the robot's left);
+- `z`: up, in cm (positive if the lens is above the Livox's centre);
+- `yaw`: where the lens points, in degrees from straight ahead, positive to the left (the left camera should be near +90, the right near -90);
+- `pitch`: degrees below horizontal, positive pointing down;
+- `roll`: degrees, if the camera is visibly tilted, else 0.
+
+For the Livox's centre, use the middle of its round body, at the height of the middle of its window band. Take one photo of each camera from the side and one from the front, with the tape visible.
+
+The robot's `/tf_static` gives the Livox's position from `base_link`, so I convert these to `base_link` values. Exact to 1-2 cm and a few degrees is enough; the overlay (task 7) refines them.
+
+Write the numbers in `notes.md` on your laptop.
+
+#### 5.2 Floor bag for the base height
+
+Robot **standing**, still, on flat floor, with nothing within 1 m of it. In a NUC terminal:
+
+```bash
+ros2 bag record -o ~/bags/p2_floor_$(date +%F) --duration 15 /livox/points /tf_static
+```
+
+Also tape-measure, for a cross-check, the height of the Livox's centre above the floor, and the height of the top of the robot's body. Note them in `notes.md`.
+
+From this bag I fit the floor plane in the Livox's frame. With `base_link -> livox_frame`, that gives the standing `base_link` height that `tools/arena_frame.py` needs (Q1).
+
+#### 5.3 Compressed side images
+
+Terminal 1:
+
+```bash
+ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
+```
+
+Terminal 2:
+
+```bash
+python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw/compressed /cam_right/image_raw/compressed --duration 10 2>&1 | tee $LOG/check_compressed.txt
+grep -c 'receive: n=[1-9]' $LOG/check_compressed.txt
+```
+
+- If the count is `2`, both compressed streams work: use **variant C** (compressed) below.
+- If it is `0` or `1`, check `$LOG/side_cameras.log` for conversion errors and use **variant R** (raw) below.
+
+Leave terminal 1 running for 5.4 and 5.5.
+
+#### 5.4 Checkerboard bag (intrinsics)
+
+Robot sitting or standing still. One camera at a time: first left, then right. Each recording lasts about 90 s.
+
+How to move the board:
+
+- hold it **0.3-1.0 m** from the lens, with all corners in the image;
+- sweep it across the **whole image**, including all four corners and edges: a 110 deg lens distorts most there;
+- tilt it up to about 45 deg in different directions, and turn it;
+- **stop for about 1 s** at each pose; the tool picks still, sharp frames;
+- avoid glare on the paper, and keep your fingers off the squares.
+
+Variant C, in terminal 2 (repeat with `right`):
+
+```bash
+SIDE=left
+ros2 bag record -o ~/bags/p2_calib_${SIDE}_$(date +%F) /cam_${SIDE}/image_raw/compressed /cam_${SIDE}/camera_info
+```
+
+Variant R (raw, about 55 MB/s, so about 5 GB per camera; check `df -h ~` first):
+
+```bash
+SIDE=left
+ros2 bag record -o ~/bags/p2_calib_${SIDE}_$(date +%F) /cam_${SIDE}/image_raw /cam_${SIDE}/camera_info
+```
+
+Stop each recording with Ctrl-C.
+
+#### 5.5 Static overlay bag (extrinsics)
+
+Robot **standing** still, at 4 poses, about 15 s each. At each pose, each side camera and the front camera should see walls, boxes or props with sharp vertical edges, 1-3 m away. Arena corners and props at different distances are best. Move the robot between poses with the remote, and wait until it is still before the next pose's 15 s starts.
+
+Record the whole sequence in one bag, in terminal 2. Variant C:
+
+```bash
+ros2 bag record -o ~/bags/p2_overlay_$(date +%F) \
+  /camera/color/image_raw/compressed /camera/color/camera_info \
+  /cam_left/image_raw/compressed /cam_left/camera_info \
+  /cam_right/image_raw/compressed /cam_right/camera_info \
+  /livox/points /tf_static
+```
+
+Variant R: the same command with `/cam_left/image_raw` and `/cam_right/image_raw` in place of the compressed side topics (about 110 MB/s, so keep the whole recording under about 90 s).
+
+Note the time (or the bag time from `ros2 bag info`) of each pose in `notes.md`, with what each camera sees.
+
+#### 5.6 Wrap up
+
+Stop terminal 1. In a NUC terminal:
+
+```bash
+for b in ~/bags/p2_*_$(date +%F); do ros2 bag info $b | grep -E 'Duration|Messages|Topic' ; done 2>&1 | tee $LOG/bag_info.txt
+du -sh ~/bags/p2_*_$(date +%F) | tee -a $LOG/bag_info.txt
+```
+
+**Report back:**
+
+- Copy the bags to the dev machine's workspace `bags/` folder, the same way as before (through the workstation).
+- Copy `$LOG` into `docs/perception/logs/<date>_P2_prep/nuc/`, and your `notes.md` and photos into `.../laptop/`.
+- Tell me the variant you used (C or R) and the true square size.
+
+`walk_cells` and the H1-H3 gate tests come in a later session. They need `tools/arena_frame.py` and `lidar_fusion`, which are not written yet, and cells marked on the floor.
 
 ## Bags needed
 
