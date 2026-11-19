@@ -2,7 +2,7 @@
 
 Branch: `perception/p2-fusion`, from `origin/main` `8f58297` (P1 merged).
 
-Status: **draft.** Q1 and Q3-Q6 answered by Anton (2026-11-19, see Decisions); Q2 waiting for Anton's choice and Luke's agreement; plan waiting for approval.
+Status: **approved by Anton, 2026-11-19** (decisions below).
 
 ## Goal and scope
 
@@ -77,11 +77,12 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
    3. Check that `/cam_<side>/image_raw/compressed` publishes with `yuv422_yuy2` (spec 15, Bags).
    4. Record `calib_sides_<date>`: a checkerboard moved through each side camera's whole field of view, near and far, tilted. Images only.
 6. **Intrinsics** (Q3).
-   - `tools/calibrate_intrinsics.py <bag> --camera left|right --board <cols>x<rows> --square <m>` runs on the dev machine. It picks sharp, well-spread checkerboard views, then fits `plumb_bob`, `rational_polynomial` and `equidistant`, and prints the reprojection error of each. It writes `config/calibration/cam_<side>.yaml` in `camera_info` format with the chosen model.
+   - `tools/calibrate_intrinsics.py <bag> --camera left|right --board 7x9 --square 0.020` runs on the dev machine. It picks sharp, well-spread checkerboard views, then fits `plumb_bob`, `rational_polynomial` and `equidistant`, and prints the reprojection error of each. It writes `config/calibration/cam_<side>.yaml` in `camera_info` format with the chosen model.
    - The choice of model is recorded in the history.
    - pytest on synthetic checkerboard images rendered from a known camera: the recovered focal length is within 1% of the true one.
 7. **Side-camera mount transforms** (Q2, Q4).
-   - The tape measurements from task 5 go into `config/calibration/extrinsics.yaml` (Q2 decides where they are published from).
+   - The tape measurements from task 5 go into `config/calibration/extrinsics.yaml`.
+   - `nodes/static_frames_node.py` publishes `base_link -> cam_<side>` and `cam_<side> -> cam_<side>_optical_frame` from that file with one `StaticTransformBroadcaster`, and is started by `side_cameras.launch.py` (Q2). The YAML parsing is in `core/` with pytest, and `test_side_cameras_launch.py` gains the new node.
    - `tools/overlay.py <bag> --camera <name> [--extrinsics <yaml>]` draws accumulated lidar points, coloured by range, on camera frames from a bag. Its interactive mode adjusts the six mount values with keys and writes them back. It runs on the dev machine.
    - The same overlay is a debug topic of `lidar_fusion` (`publish_overlay`, off by default), for the check before each session (spec 9.1, step 3).
 8. **Stand-in `map -> arena`** (Q1).
@@ -107,12 +108,12 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
 - `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking}.py` (new), `core/cells.py`
 - `src/perception/lite3_perception/lite3_perception/nodes/lidar_fusion_node.py`
 - `src/perception/lite3_perception/config/{perception.yaml, calibration/cam_left.yaml, calibration/cam_right.yaml, calibration/extrinsics.yaml}`
-- `src/perception/lite3_perception/launch/side_cameras.launch.py` (only if Q2 is b)
+- `src/perception/lite3_perception/launch/side_cameras.launch.py`, `nodes/static_frames_node.py` (new), `core/extrinsics.py` (new), `setup.py` (entry point)
 - `src/perception/lite3_perception/tools/{calibrate_intrinsics,overlay,arena_frame}.py` (new)
 - `src/perception/lite3_perception/test/{test_projection,test_geometry,test_cells,test_cloud,test_tracking,test_calibrate_intrinsics,test_lidar_fusion_node,test_bag_located}.py`
 - `src/perception/lite3_perception_interfaces/msg/LocatedDetection.msg`
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`, this plan
-- Shared, only if Q2 is a and Luke agrees: `src/lite3_bringup/urdf/lite3_sensors.urdf.xacro`, `src/lite3_bringup/launch/robot_description.launch.py`, `src/lite3_bringup/package.xml`
+- Shared, committed by Anton: `docs/SPEC.md` section 6 (frames table and 6.3, static TF sources)
 
 ## Gate tests
 
@@ -163,8 +164,8 @@ All recorded on the NUC, with the camera image topics (spec 15, Bags):
 ## Decisions (Anton, 2026-11-19)
 
 - Q1: agreed. Anton measures the standing `base_link` height.
-- Q2: Anton leans to the simplest option, (b). The agent's revised proposal: one small perception node (`static_frames`, in `side_cameras.launch.py`) publishes all four side-camera transforms from `config/calibration/extrinsics.yaml`. A one-sentence change to `docs/SPEC.md` 6.3 says so, and says that no other source may publish those frames. Waiting for Anton's confirmation, Luke's agreement and a shared commit.
-- Q3: agreed. Checkerboard: 7 x 9 squares, so 6 x 8 inner corners (to confirm), 20 mm squares printed 1:1 on A4. The squares are measured after printing, and the sheet is fixed to a rigid flat backing.
+- Q2: option (b), agreed by Anton and Luke. One perception node, `static_frames`, started by `side_cameras.launch.py`, publishes the four side-camera transforms from `config/calibration/extrinsics.yaml`. `docs/SPEC.md` 6.3 now says so, and that no other source may publish those frames (shared commit by Anton).
+- Q3: agreed. Checkerboard: 8 x 10 squares, so **7 x 9 inner corners** (from Anton's PDF), 20 mm squares printed 1:1 on A4 (160 x 200 mm). The squares are measured after printing, and the sheet is fixed to a rigid flat backing.
 - Q4: agreed.
 - Q5: agreed.
 - Q6: the practice arena is available for the lab session.
