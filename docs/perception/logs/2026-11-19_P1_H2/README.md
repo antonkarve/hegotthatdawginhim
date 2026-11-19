@@ -10,7 +10,7 @@
 ## Deviations from the procedure
 
 - **Sitting, not standing.** In every "standing" run (`base_still`, `t2`, `t1`, `t4`, `int8_t2`) the robot was **sitting** still, to save battery (Anton). Sensors and software run the same in both postures; only the robot's height differs. So the CPU and rates should be the same.
-- **`base_still` ran on an earlier boot.** The launcher PIDs fall from 34xx (`base_still`, about 01:51) to 18xx (from `base_walk` on, launcher started 01:58:52), so the NUC was restarted between B2 and B3. `check_launcher_log.txt` is from the first boot. `lite3_launcher.log` is from the second, and it has the same three start lines and no `ERROR` or `process has died`.
+- **`base_still` ran on an earlier boot.** The launcher PIDs fall from 34xx (`base_still`, about 01:51) to 18xx (from `base_walk` on, launcher started 01:58:52), so the NUC was restarted between B2 and B3. Likely cause (Anton, unconfirmed): low battery and a current surge when the robot stood up. `check_launcher_log.txt` is from the first boot. `lite3_launcher.log` is from the second, and it has the same three start lines and no `ERROR` or `process has died`.
 - **`base_still` overlapped an earlier stack block.** That block was started before the launcher was up and was still running. Its output is the first half of `nav_base_still.txt`, where every topic is `not found`. Its `proc_monitor.py` (pid 3206) is counted in `cpu_stack_base_still.txt`: 0.7% CPU and 7.1 MB PSS of the `TOTAL`. Without it, the baseline is 61.2% and 385.6 MB.
 - **`launch_t2.log` belongs to the last `t2` launch.** B6 reused `V=t2`, so the walking run and a later relaunch overwrote the standing run's launch log. The standing and walking detector lines are in `terminals/T3_transcript.txt`.
 - **Part A was not repeated** on 2026-11-19. Every health topic ran at its usual rate in every run.
@@ -54,7 +54,11 @@ Navigation stack health (`nav_*.txt`):
   - the Nav2 container from 15-16% to 32-36%;
   - Fast-LIO from 33-35% to 43-47%.
 
-  The same work seems to cost more CPU time when the cores are busy: shared cores, or scheduling on the hypervisor, since the NUC runs a Proxmox `-pve` kernel. This explanation is UNVERIFIED. The number of vCPUs was not recorded, so the headroom is unknown: perception plus the stack measure about 410% of one core, and the sensor drivers do not appear in the NUC's process list.
+  The same work seems to cost more CPU time when the cores are busy: shared cores, or scheduling on the hypervisor, since the NUC runs a Proxmox `-pve` kernel. This explanation is UNVERIFIED. Perception plus the stack measure about 410% of one core.
+- **CPUs** (from an earlier `lscpu` on the NUC, supplied by Anton on 2026-11-19, not taken during this run):
+  - an i5-13420H (4 hyperthreaded P-cores and 4 E-cores, 12 logical CPUs), of which 10 are online (2-11);
+  - so the load is about 40% of the online CPUs, but hyperthread siblings and E-cores are slower, so the real headroom is smaller;
+  - there is no hypervisor line, and the kernel is Proxmox's, so the NUC is probably a Proxmox LXC container given 10 CPUs (UNVERIFIED). That would also explain why the sensor drivers are absent from its process list.
 - **Memory:** Fast-LIO's RSS grows steadily, with the robot sitting as well as walking: 169 MB at `base_still`, 177 MB at `base_walk`, then 203, 225, 247, 267 and 283 MB through `walk_t2`. That is about 7 MB/min over the 15 min of the second boot, so it would add about 300 MB over a 45-minute run.
 
 TF (B7):
