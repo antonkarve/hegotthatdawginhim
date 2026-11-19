@@ -155,6 +155,8 @@ G1-G3 and H1-H3 are copied from spec section 15 P1. G4-G8 are added.
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
+**Gate passed 2026-11-19** (history: `GATE P1 PASSED`). H3 was accepted with prints at 0.5-1 m only (Anton).
+
 ### HUMAN procedures
 
 Branch `perception/p1-detector`. The commit hash to test is filled in at gate time; record the hash you tested (`git rev-parse --short HEAD`) with your results.

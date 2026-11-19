@@ -674,3 +674,34 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - **Deviation from the H3 setup, for Anton's approval:** the procedure placed prints at about 0.5, 1, 2 and 3 m. The prints in this run were at 0.5-1 m only, so detection at 2-3 m was not judged.
   - Whether `image_transport` compresses the side cameras' `yuv422_yuy2` output is UNVERIFIED. Check it before the next recording.
   - Oblique and crouching prints, and edge-of-frame misses: for P8 (fine-tuning) and the P9 thresholds.
+
+## 2026-11-19 | P1 | GATE P1 PASSED
+- By: Anton (HUMAN tests, approvals); Claude Code (agent, AUTO tests)
+- Changed: none (gate record)
+- Why: every P1 gate test has passed on `perception/p1-detector`, rebased onto `origin/main` `2816817`. `main` has not moved since. The last code change is in `23d8e53`; later commits are docs and the shared `docs/SPEC.md` IMU-rate line (`7aa4716`).
+- Tests:
+  - G1 AUTO, `test_detection.py` and `test_images.py`: pass. Agent, 2026-11-18, at `39ea4d0`.
+  - G2 AUTO, the export model loads and runs on a fixture (`test_model_fixture.py`): pass. Agent, 2026-11-18, at `39ea4d0`.
+  - G3 AUTO, bag replay (`test_bag_rates.py`) on `walk_cells_provisional_20261117`: pass, front 96%, left 98%, right 98% of target. Run by Anton on the NUC on 2026-11-17, at `c70a9df`. Not re-run after the rebase, which brought only mission_nav commits.
+  - G4 AUTO, build and `colcon test --packages-select lite3_perception lite3_perception_interfaces`: pass. Build exit 0 with no warnings; 162 tests, 0 failures, 1 skipped (G3, needs the bag); six nodes alive. Agent, 2026-11-18, at `39ea4d0`.
+  - G5 AUTO, `test_side_cameras_launch.py`: pass. Agent, 2026-11-18, at `39ea4d0`.
+  - G6 AUTO, `RateGate` and `rate_stats` tests: pass. Agent, 2026-11-18, at `39ea4d0`.
+  - G7 AUTO, parity against Ultralytics (`tools/check_parity.py`, export venv): pass, IoU 1.000, identical scores. Agent, 2026-11-18, at `39ea4d0`.
+  - G8 AUTO, `test_detector_node.py`: pass. Agent, 2026-11-18, at `39ea4d0`.
+  - H1 HUMAN, side cameras on the robot: pass. Run by Anton on 2026-11-17, at `9065e88` (inferred). `logs/2026-11-17_P1_H1/`.
+  - H2 HUMAN, detector load with SLAM and Nav2, `t2` standing and walking: pass. Front 9.82 and 9.99 Hz, sides 3.00 Hz, perception PSS 530 and 531 MB. Run by Anton on 2026-11-18 (Part A) and 2026-11-19 (Part B), at `23d8e53`. `logs/2026-11-18_P1_H2/`, `logs/2026-11-19_P1_H2/`.
+  - H3 HUMAN, debug images with printed survivors: pass; Anton judged all three cameras usable. Run by Anton on 2026-11-19, at `23d8e53` (inferred). `logs/2026-11-19_P1_H3/`.
+- Owner approvals and deviations (Anton):
+  - G3 on the provisional walking bag instead of `walk_cells` (Q4, 2026-11-17).
+  - H2 against the course package `lite3_launcher` instead of mission_nav's stack (2026-11-18), with H2 to be re-run on mission_nav's stack. The robot was sitting, not standing, in the "standing" runs (2026-11-19). The agent made H2's pass criterion stricter: `t2` must pass both standing and walking.
+  - H3 accepted with prints at 0.5-1 m only, against the procedure's 0.5-3 m (2026-11-19). Detection at 2-3 m moves to P8 and P9.
+- Open:
+  - Merge to `main` when Anton says so.
+  - Carried forward:
+    - H2 re-run on mission_nav's stack;
+    - detection at 2-3 m, and oblique, crouching and edge-of-frame prints (P8, P9);
+    - perception stub CPU (P2, P3);
+    - INT8 accuracy;
+    - `yuv422_yuy2` compression check before the next recording;
+    - OpenVINO GIL release (UNVERIFIED);
+    - NUC `nproc` and container type.
