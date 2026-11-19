@@ -779,3 +779,20 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `Tracker`: one per camera. It associates detections greedily by IoU within a class (`track_iou`). A detection is persistent when its track has at least `persist_frames` hits within `persist_window_s`, per the Q5 decision. Tracks expire after `max_age_s` unseen, and a backwards stamp resets them. IDs are unique and stable within a tracker; the reporter will use them for `hint_id` (P6).
 - Tests: `pytest test/test_cloud.py test/test_tracking.py`: 12 passed; lint passes.
 - Open: none
+
+## 2026-11-19 | P2 | Task 7 (part): side-camera static frames
+- By: Claude Code (agent)
+- Changed:
+  - New `core/extrinsics.py`, `nodes/static_frames_node.py` (entry point `static_frames_node`), `config/calibration/extrinsics.yaml` and `test/test_extrinsics.py`.
+  - `launch/side_cameras.launch.py` starts `static_frames`, with a new launch argument `extrinsics`.
+  - `core/projection.py` gains `matrix_quaternion`.
+  - `test/test_side_cameras_launch.py` gains a test for the new node.
+- Why:
+  - Implements the agreed `docs/SPEC.md` 6.3 (shared commit `05ab5ff` by Anton): perception publishes `base_link -> cam_<side>` and `cam_<side> -> cam_<side>_optical_frame`.
+  - Mounts are given as xyz and REP 103 fixed-axis roll, pitch and yaw of a body-style mount frame: x along the lens, positive pitch down, positive yaw left. The optical rotation is fixed relative to it.
+  - The shipped file has both cameras `measured: false`, and nothing is published for an unmeasured camera, with one warning each. Lidar fusion then gives no position rather than a wrong one, the same rule as for placeholder calibration files in P1.
+  - An unreadable or invalid file gives one FATAL line and exit code 1, as for the detector.
+- Tests:
+  - `pytest test/test_extrinsics.py test/test_side_cameras_launch.py test/test_projection.py`: 54 passed; lint passes.
+  - Live, on an isolated domain: with a measured left mount (yaw 90, pitch 10 deg), `tf2_echo base_link cam_left_optical_frame` gives an optical z axis of (0, 0.985, -0.174), left and 10 deg down, and an optical x axis pointing forward. With the shipped file, 0 transforms and two warnings. With a missing file, FATAL and exit 1.
+- Open: real mount values from task 5.

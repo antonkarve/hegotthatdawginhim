@@ -122,3 +122,15 @@ def test_launch_file_creates_two_v4l2_camera_nodes():
         assert isinstance(node, Node)
         assert node.node_package == 'v4l2_camera'
         assert node.node_executable == 'v4l2_camera_node'
+
+
+def test_launch_file_starts_static_frames_node():
+    """The side-camera frames come from perception's node (SPEC 6.3)."""
+    spec = importlib.util.spec_from_file_location('side_launch', LAUNCH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ld = module.generate_launch_description()
+    nodes = [e for e in ld.entities if isinstance(e, Node)]
+    assert len(nodes) == 1
+    assert nodes[0].node_package == 'lite3_perception'
+    assert nodes[0].node_executable == 'static_frames_node'

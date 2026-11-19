@@ -1,0 +1,27 @@
+# Side-camera mounts (docs/SPEC.md section 6.3), published by static_frames.
+# Perception is the only source of these frames.
+#
+# xyz: mount origin (lens centre) in parent_frame, metres.
+# rpy_deg: fixed-axis roll, pitch, yaw of the mount frame (x along the lens
+#   axis, y left, z up), REP 103: positive pitch points the lens down,
+#   positive yaw turns it left. The optical frame is fixed relative to it.
+# measured: false means not yet measured; nothing is published for that
+#   camera, so lidar fusion gives no position rather than a wrong one.
+# source: how the values were obtained (tape, overlay).
+
+parent_frame: base_link
+cameras:
+  left:
+    frame: cam_left
+    optical_frame: cam_left_optical_frame
+    measured: false
+    source: none
+    xyz: [0.0, 0.0, 0.0]
+    rpy_deg: [0.0, 0.0, 0.0]
+  right:
+    frame: cam_right
+    optical_frame: cam_right_optical_frame
+    measured: false
+    source: none
+    xyz: [0.0, 0.0, 0.0]
+    rpy_deg: [0.0, 0.0, 0.0]
