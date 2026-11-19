@@ -877,3 +877,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - If the message stamps are not on the bag's clock, as in a replay recorded on wall time, times count from the first message.
 - Tests: on the developer replay of `walk_cells_provisional_20261117` (first 42 s; `base_link` frame, not arena), the front camera's tracks all land in cell (1, 0) at 1.2 m. The side cameras have no positions, as expected. Lint passes.
 - Open: run session 2 after task 5's data is processed.
+
+## 2026-11-19 | P2 | Tentative side-camera mounts and base height from tape
+- By: Anton (measurements); Claude Code (agent)
+- Changed:
+  - `config/calibration/extrinsics.yaml`: both cameras `measured: true`, source "tape, tentative". Left xyz [-0.038, 0.090, 0.080] m, rpy [0, 0, 90] deg; right [-0.038, -0.090, 0.080] m, rpy [0, 0, -90] deg.
+  - `test/test_extrinsics.py`: the shipped-file test no longer assumes unmeasured cameras. It checks that only measured cameras are published and that each lens points to its own side.
+- Why:
+  - Anton's tape measurements, tentative because the mounts may change. Relative to the Livox at [0.187, 0, 0.125] m in `base_link` (robot `/tf_static`):
+    - the lens tip is 22.5 cm behind the Livox centre, 9 cm off the midplane, and 2.5 cm above the body top;
+    - the Livox centre is 7 cm above the body top, so the body top is at z = 0.055 m in `base_link`;
+    - the lens axes are parallel to the body top, pointing straight out to the sides.
+  - Base height: the body spans 30.0-40.5 cm above the floor, standing. With the body top at 0.055 m in `base_link`, `base_link` is 0.35 m above the floor, the middle of the body (35.25 cm). So 0.35 m is the standing base height for `arena_frame.py`, to be confirmed with `floor_height.py` on the floor bag.
+- Tests: `test_extrinsics.py` 7 passed; lint passes. Live: `static_frames` publishes 4 transforms. `tf2_echo base_link cam_<side>_optical_frame` gives the translations above, an optical z along +y (left) and -y (right), and image-down along -z.
+- Open:
+  - UNVERIFIED: that the robot's `livox_frame` origin is the physical "Livox centre" measured from. The lens tip stands in for the optical centre, a few mm away.
+  - Refine both mounts on the overlay bag.

@@ -29,12 +29,19 @@ MEASURED = {
 }
 
 
-def test_shipped_file_publishes_nothing_until_measured():
+def test_shipped_file_publishes_only_measured_cameras():
     parent, mounts = load(SHIPPED)
     assert parent == 'base_link'
     assert {m.name for m in mounts} == {'left', 'right'}
     assert {m.frame for m in mounts} == {'cam_left', 'cam_right'}
-    assert static_frames(parent, mounts) == []
+    frames = static_frames(parent, mounts)
+    measured = [m for m in mounts if m.measured]
+    assert len(frames) == 2 * len(measured)
+    # Each measured side camera's lens points to its own side.
+    by_child = {f.child: f for f in frames}
+    for m in measured:
+        lens = quaternion_matrix(*by_child[m.frame].quaternion) @ [1.0, 0, 0]
+        assert lens[1] * (1 if m.name == 'left' else -1) > 0.9
 
 
 def test_measured_camera_gives_mount_and_optical_frames():
