@@ -833,3 +833,24 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Lint passes.
   - A bug found while testing: `np.linalg.svd` with full matrices tried to allocate 9.8 GB for 36 000 points. Fixed with `full_matrices=False` and a 50 000-point subsample.
 - Open: the standing base height from the practice-arena floor bag, with the tape cross-check.
+
+## 2026-11-19 | P2 | Task 6: intrinsic calibration tool
+- By: Claude Code (agent)
+- Changed: new `core/intrinsics.py`, `tools/calibrate_intrinsics.py` and `test/test_intrinsics.py`.
+- Why (Q3):
+  - **Views:** the tool reads the camera's images from a bag, compressed or raw (`core/images.py`), sampled at 5 Hz. It finds the 7 x 9 board with `cv2.findChessboardCornersSB` (accuracy mode) and keeps a view only if the board moved under 1.5 px since the previous sample, so blurred frames from moving the board are left out. It then picks the sharpest view per bucket of board position, size and tilt, up to 40.
+  - **Models:** it fits `plumb_bob`, `rational_polynomial` and `equidistant`. Every 5th view is held out, and the models are compared on that held-out RMS. The simplest model wins unless a richer one is at least 10% better.
+  - **Output:** it prints an 8 x 6 image-coverage map and warns below 70% coverage, because the edges decide the distortion model. It writes `camera_info` YAML in the `camera_calibration_parsers` format.
+  - **Fisheye start:** `cv2.fisheye.calibrate` diverged once from an identity K (127 px RMS), so it now starts from the pinhole fit of the same views.
+- Tests:
+  - `test_intrinsics.py` (G7): 5 passed, 33 s. Synthetic boards are rendered by casting every pixel's ray through a known camera onto the board.
+    - Pinhole with distortion: fx 519.46 (true 520.0).
+    - Fisheye: fx 331.74 (true 330.0).
+    - Both within 1%, with held-out RMS under 0.1 px.
+    - On the synthetic fisheye images all three models fit equally, because the poses stay within about 25 deg of the centre. Real data must cover the edges.
+  - The tool end to end on a synthetic bag (24 poses held for 1 s each, JPEG 90): 97 frames sampled, 73 still, 16 views, 90% coverage, fx 522.05 against 520 (0.4%).
+  - The written YAML loads in `camera_calibration_parsers` (`convert`): `plumb_bob` as YAML and INI, `equidistant` as YAML. Its INI writer has no fisheye support, which `v4l2_camera` does not use.
+  - Lint passes.
+- Open:
+  - Run on `p2_calib_left_<date>` and `p2_calib_right_<date>` with the measured square size.
+  - UNVERIFIED: whether `v4l2_camera` publishes `equidistant` unchanged in `camera_info`. It loads the file through `camera_info_manager`, which uses the same parser.
