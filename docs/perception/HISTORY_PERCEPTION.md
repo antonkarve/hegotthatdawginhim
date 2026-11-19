@@ -648,3 +648,29 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Confirm `nproc` and the container type on the NUC during the next robot session.
   - Battery and power draw during stand-up, as a risk to runs. Note for Luke.
+
+## 2026-11-19 | P1 | H3 passed; bags record camera images
+- By: Anton (ran H3, annotations, verdict, recording rule); Claude Code (agent: collages, analysis, docs)
+- Changed:
+  - New log run `logs/2026-11-19_P1_H3/`:
+    - `nuc/` and `laptop/` as Anton supplied them;
+    - `dev/` with three 2-second collages and Anton's `collage_annotations.csv`. The agent converted the CSV to UTF-8 with LF, renamed `qr` to `qr_code`, added the `use`, `distance_m`, `result` and `note` columns, and filled in box counts from the bag. Anton set the distances and results and added the `false_positive` rows.
+  - `logs/README.md` table.
+  - `SPEC_PERCEPTION.md` section 15, Bags: every bag records the camera images and `camera_info`.
+  - `PLAN_P1_PERCEPTION.md` H3: marked as run, and the camera topics added to the record command.
+- Why:
+  - The H3 bag held only debug images, which are downscaled and have boxes drawn on them, so its obstacle frames cannot serve as training or test data. Anton decided that every bag from now on records the image topics.
+  - Off-course frames of real people were not logged as data (Anton): this bag has no lidar or TF for P2 and no clean images for P8.
+- Tests:
+  - H3 HUMAN, run by Anton on 2026-11-19 on the NUC, at `23d8e53` (inferred): **pass**. Anton judged all three cameras usable.
+  - Detector during the run: front 9.7-10.0 Hz, sides 2.8-3.0 Hz, 28-34 ms.
+  - Prints at 0.5-1 m:
+    - front: standing man hit (62 of 63 frames, 0.61-0.90);
+    - left: woman hit (0.92), standing man hit (0.81-0.88), crouching man with QR partial (17 of 22 frames);
+    - right: woman hit (0.87-0.89), standing man hit (0.79-0.88), crouching man with QR partial (26 of 34 frames, 0.36-0.82);
+    - right 28.3-30.7 s: woman at a steep angle missed in all 8 frames, and the crouching man at the image edge boxed in 2 of 8.
+  - Real people are boxed as survivors on all cameras. No boxes on props were seen.
+- Open:
+  - **Deviation from the H3 setup, for Anton's approval:** the procedure placed prints at about 0.5, 1, 2 and 3 m. The prints in this run were at 0.5-1 m only, so detection at 2-3 m was not judged.
+  - Whether `image_transport` compresses the side cameras' `yuv422_yuy2` output is UNVERIFIED. Check it before the next recording.
+  - Oblique and crouching prints, and edge-of-frame misses: for P8 (fine-tuning) and the P9 thresholds.

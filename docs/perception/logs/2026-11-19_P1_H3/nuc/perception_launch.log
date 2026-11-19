@@ -1,0 +1,46 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-56-36-405128-group9-5887
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [5889]
+[INFO] [lidar_fusion_node-2]: process started with pid [5891]
+[INFO] [qr_reader_node-3]: process started with pid [5893]
+[INFO] [scene_query_node-4]: process started with pid [5895]
+[INFO] [reporter_node-5]: process started with pid [5897]
+[INFO] [scoring_client_node-6]: process started with pid [5899]
+[scene_query_node-4] [INFO] [1795056996.802994832] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795056996.900938494] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795056996.908513927] [scoring_client]: scoring_client stub started; nothing is sent
+[lidar_fusion_node-2] [INFO] [1795056996.913713654] [lidar_fusion]: lidar_fusion stub started
+[scene_query_node-4] [INFO] [1795056996.913967527] [scene_query]: scene_query stub started
+[reporter_node-5] [INFO] [1795056996.922146084] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795056996.923558487] [reporter]: cell pitch 1.02 m
+[qr_reader_node-3] [INFO] [1795056996.938091328] [qr_reader]: qr_reader stub started
+[reporter_node-5] [INFO] [1795056996.977412277] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795056997.875680247] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795057027.857649732] [detector]: detector: front 10.0 Hz 31 ms, left 2.8 Hz 29 ms, right 2.8 Hz 30 ms; replaced 0
+[detector_node-1] [INFO] [1795057057.857367230] [detector]: detector: front 9.8 Hz 31 ms, left 3.0 Hz 28 ms, right 3.0 Hz 29 ms; replaced 5
+[detector_node-1] [INFO] [1795057087.857269603] [detector]: detector: front 10.0 Hz 31 ms, left 3.0 Hz 30 ms, right 3.0 Hz 29 ms; replaced 5
+[detector_node-1] [INFO] [1795057117.857669527] [detector]: detector: front 10.0 Hz 31 ms, left 3.0 Hz 29 ms, right 3.0 Hz 29 ms; replaced 6
+[detector_node-1] [INFO] [1795057147.860783284] [detector]: detector: front 9.9 Hz 31 ms, left 3.0 Hz 29 ms, right 3.0 Hz 28 ms; replaced 8
+[detector_node-1] [INFO] [1795057177.857349967] [detector]: detector: front 9.9 Hz 31 ms, left 3.0 Hz 30 ms, right 3.0 Hz 30 ms; replaced 10
+[detector_node-1] [INFO] [1795057207.857351681] [detector]: detector: front 9.9 Hz 31 ms, left 3.0 Hz 30 ms, right 3.0 Hz 30 ms; replaced 12
+[detector_node-1] [INFO] [1795057237.857419360] [detector]: detector: front 10.0 Hz 32 ms, left 3.0 Hz 30 ms, right 3.0 Hz 30 ms; replaced 13
+[detector_node-1] [INFO] [1795057267.857488377] [detector]: detector: front 9.9 Hz 32 ms, left 3.0 Hz 31 ms, right 3.0 Hz 31 ms; replaced 16
+[detector_node-1] [INFO] [1795057297.857689566] [detector]: detector: front 10.0 Hz 31 ms, left 3.0 Hz 31 ms, right 3.0 Hz 31 ms; replaced 16
+[detector_node-1] [INFO] [1795057327.859351858] [detector]: detector: front 9.9 Hz 33 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 19
+[detector_node-1] [INFO] [1795057357.861787823] [detector]: detector: front 9.9 Hz 32 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 20
+[detector_node-1] [INFO] [1795057387.859255550] [detector]: detector: front 9.8 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 27
+[detector_node-1] [INFO] [1795057417.858433816] [detector]: detector: front 9.8 Hz 33 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 31
+[detector_node-1] [INFO] [1795057447.859049625] [detector]: detector: front 9.8 Hz 34 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 38
+[detector_node-1] [INFO] [1795057477.857472443] [detector]: detector: front 10.0 Hz 34 ms, left 3.0 Hz 33 ms, right 3.0 Hz 32 ms; replaced 39
+[detector_node-1] [INFO] [1795057507.857679733] [detector]: detector: front 10.0 Hz 34 ms, left 3.0 Hz 31 ms, right 3.0 Hz 33 ms; replaced 40
+[detector_node-1] [INFO] [1795057537.857305601] [detector]: detector: front 10.0 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 40
+[detector_node-1] [INFO] [1795057567.857938162] [detector]: detector: front 9.8 Hz 34 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 47
+[detector_node-1] [INFO] [1795057597.857601404] [detector]: detector: front 10.0 Hz 32 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 47
+[detector_node-1] [INFO] [1795057627.859619775] [detector]: detector: front 9.8 Hz 32 ms, left 3.0 Hz 31 ms, right 3.0 Hz 31 ms; replaced 54
+[detector_node-1] [INFO] [1795057657.864779798] [detector]: detector: front 10.0 Hz 33 ms, left 3.0 Hz 31 ms, right 3.0 Hz 32 ms; replaced 54
+[detector_node-1] [INFO] [1795057687.858004347] [detector]: detector: front 9.7 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 30 ms; replaced 62
+[detector_node-1] [INFO] [1795057717.858914380] [detector]: detector: front 10.0 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 62
+[detector_node-1] [INFO] [1795057747.858517436] [detector]: detector: front 9.7 Hz 33 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 71
+[detector_node-1] [INFO] [1795057777.857546571] [detector]: detector: front 9.9 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 32 ms; replaced 73
+[detector_node-1] [INFO] [1795057807.857268495] [detector]: detector: front 10.0 Hz 32 ms, left 3.0 Hz 31 ms, right 3.0 Hz 30 ms; replaced 73
+[detector_node-1] [INFO] [1795057837.858577321] [detector]: detector: front 9.8 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 30 ms; replaced 77

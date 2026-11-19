@@ -762,6 +762,8 @@ Rules:
 
 ### Bags (store outside git)
 
+Every bag records the camera images and their `camera_info` as well as what it is made for, so its frames can be reused later (Anton, 2026-11-19): `/camera/color/image_raw/compressed`, `/camera/color/camera_info`, `/cam_left/image_raw/compressed`, `/cam_left/camera_info`, `/cam_right/image_raw/compressed`, `/cam_right/camera_info`. The debug images (`/perception/debug/*`) do not replace them: they are downscaled and carry the detector's boxes. Over Wi-Fi the camera images may drop frames; record on the NUC when a bag must be complete. Whether `image_transport` can compress the side cameras' `yuv422_yuy2` output is UNVERIFIED: the compressed side images in `walk_cells_provisional_20261117` came from `rgb8`. Before each recording, check that `/cam_left/image_raw/compressed` and `/cam_right/image_raw/compressed` publish (`tools/topic_rate.py`). If they do not, record the raw side topics on the NUC instead.
+
 | Bag | Contents |
 |---|---|
 | `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow. Recorded with a navigation package running (`lite3_launcher`, or mission_nav's stack once it runs), so that `/tf` is published; `lite3_manual` is enough (section 16). `/tf` must have messages in the bag |

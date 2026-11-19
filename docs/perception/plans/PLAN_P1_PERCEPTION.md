@@ -591,6 +591,8 @@ Look for:
 
 #### H3: debug images with printed survivors
 
+**Run by Anton on 2026-11-19; pass** (all three cameras judged usable). Logs in `docs/perception/logs/2026-11-19_P1_H3/`; results in the history. That run's bag held only the debug images and detections. The camera image topics were added to step 5 afterwards (spec section 15, Bags).
+
 Pass: Anton judges the detections usable on each camera; misses and false detections recorded.
 
 **Logs.** One folder per machine for this run (see `docs/perception/logs/README.md`): on the NUC for the launch logs, on your laptop for screenshots and notes. The laptop's bag is not committed and goes to `~/bags/`.
@@ -625,7 +627,8 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 
    ```bash
    export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash && mkdir -p ~/bags
-   ros2 bag record -o ~/bags/p1_h3_debug_$(date +%F) /perception/debug/front/image/compressed /perception/debug/left/image/compressed /perception/debug/right/image/compressed /perception/detections/front /perception/detections/left /perception/detections/right
+   ros2 bag record -o ~/bags/p1_h3_debug_$(date +%F) /perception/debug/front/image/compressed /perception/debug/left/image/compressed /perception/debug/right/image/compressed /perception/detections/front /perception/detections/left /perception/detections/right \
+     /camera/color/image_raw/compressed /camera/color/camera_info /cam_left/image_raw/compressed /cam_left/camera_info /cam_right/image_raw/compressed /cam_right/camera_info
    ```
 
 **Report back:**

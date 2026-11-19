@@ -1,0 +1,33 @@
+camera,start,end,type1,label1,type2,label2,type3,label3,use,distance_m,result,note
+front,0.1,6.1,survivor,survivor,,,,,h3,0.5,hit,"from bag: boxed in 62 of 63 frames, 0.61-0.90"
+front,8.1,8.1,obstacle,uneven_terrain,,,,,later,,,
+front,10.1,26.2,scene,workshop,,,,,later,,,
+front,28.2,30.2,obstacle,curtain,,,,,later,,,
+front,72.3,90.4,obstacle,stairs,,,,,later,,,
+front,96.4,96.4,obstacle,stairs,,,,,later,,,
+front,98.4,112.5,obstacle,curtain,,,,,later,,,
+left,0.1,7,survivor,survivor,qr_code,qr_code,obstacle,uneven_terrain,h3;later,0.5-1,partial,"from bag: boxed in 17 of 22 frames, up to 0.84; the 0.45 box is a real person's head"
+left,9.4,22.4,obstacle,curtain,,,,,later,,,
+left,24.4,24.4,obstacle,curtain,survivor,survivor,,,h3;later,0.5,hit,"from bag: one frame, 0.92"
+left,26.7,26.7,obstacle,curtain,,,,,later,,,
+left,28.7,31,survivor,survivor,,,,,h3,0.5,hit,"from bag: boxed in 8 of 8 frames, 0.81-0.88"
+left,55.1,70.4,obstacle,stairs,,,,,later,,,
+left,72.7,90.4,obstacle,curtain,,,,,later,,,
+left,92.7,95.1,obstacle,stairs,,,,,later,,,
+left,115.4,119.7,obstacle,curtain,,,,,later,,,
+left,128.1,132.7,obstacle,stairs,,,,,later,,,
+right,0,4.3,survivor,survivor,,,,,h3,0.5,hit,"from bag: boxed in 14 of 14 frames, 0.87-0.89"
+right,6.4,6.4,obstacle,curtain,,,,,later,,,
+right,8.7,8.7,survivor,survivor,obstacle,uneven_terrain,,,h3,0.5,hit,"from bag: boxed 8.0-8.7 s, 0.79-0.88"
+right,10.7,10.7,obstacle,uneven_terrain,,,,,later,,,
+right,13,24,survivor,survivor,obstacle,uneven_terrain,qr_code,qr_code,h3;later,0.5,partial,"from bag: boxed in 26 of 34 frames, 0.36-0.82"
+right,26.3,26.3,obstacle,uneven_terrain,,,,,later,,,
+right,28.3,30.7,survivor,survivor,scene,workshop,,,h3;later,0.5-1,partial,"from bag: woman print at an angle (left of frame) never boxed in 8 frames; crouching man with QR (right edge) boxed in 2 of 8 frames, 0.37-0.44; the other boxes are real people"
+right,39.3,39.3,obstacle,curtain,,,,,later,,,
+right,97.4,102,obstacle,stairs,,,,,later,,,
+right,122.3,124.3,obstacle,curtain,,,,,later,,,
+right,13.0,15.0,false_positive,real_person,,,,,later,,,"real people, false survivor"
+right,28.3,30.7,false_positive,real_person,,,,,later,,,"real people, false survivor"
+left,0.1,2.4,false_positive,real_person,,,,,later,,,"real people, false survivor"
+left,7.0,7.0,false_positive,real_person,,,,,later,,,"real people, false survivor"
+left,119.7,119.7,false_positive,real_person,,,,,later,,,"real people, false survivor"
