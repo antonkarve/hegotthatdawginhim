@@ -747,3 +747,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - **Q6:** the practice arena is available for the robot session.
 - Tests: none
 - Open: Anton's shared commit of the `docs/SPEC.md` edit; the task 5 procedure before the practice-arena session.
+
+## 2026-11-19 | P2 | Tasks 1-2: projection and geometry
+- By: Claude Code (agent)
+- Changed: new `core/projection.py`, `core/geometry.py`, `test/test_projection.py`, `test/test_geometry.py`.
+- Why:
+  - `projection.py`: camera models from `camera_info` fields (`plumb_bob`, `rational_polynomial`, `equidistant`), pixel rays, rigid transforms, the floor ray (spec 8.4) and the height at a given range (spec 9.3).
+    - The equidistant (fisheye) model is inverted by Newton's method on the off-axis angle. `cv2.fisheye.undistortPoints` in OpenCV 4.5.4 uses 10 fixed iterations and was 0.21 px off in the corners of a 1280 x 720 wide-angle image.
+    - `image_geometry` is not used: it would tie `core/` to ROS, and it has no fisheye model.
+  - `geometry.py`: points in a shrunk box, Euclidean clustering (`scipy` KD-tree and connected components), the nearest cluster by median distance, and the survivor height check.
+    - Spec 9.3 is followed literally: only a measured top height above the limit rejects. A survivor with no range keeps `valid` true; it has no position, so it gives no vote either.
+    - `box_shrink` scales the box's width and height by (1 - `box_shrink`).
+- Tests: `pytest test/test_projection.py test/test_geometry.py`: 24 passed. They cover pixel-ray round trips for all three models within 0.05 px, points behind the camera, the floor ray, the height at range, a print on a 0.45 m wall accepted, and a person 2 m behind the wall placed on the wall and rejected at 1.05 m. `test_flake8.py` and `test_pep257.py` pass.
+- Open: none
