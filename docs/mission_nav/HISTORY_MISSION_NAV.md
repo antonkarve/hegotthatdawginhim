@@ -387,3 +387,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: no stand is available; the lifted script was unsafe on the floor (it asked step 4's question while walking, used 4 s motions and never repositioned). G3's steps and pass criteria are unchanged (AGENTS.md 4.4: setup change approved by the owner; nothing loosened).
 - Tests: `ament_flake8 src/mission_nav/tools/`: clean. `--auto-test` with a fake robot-side subscriber on `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=78`: lifted and floor modes both run steps 1-14 and write `results.md`; floor mode asked for clear space 8 times; no question was asked while teleop was streaming; longest teleop stream per step in floor mode (real-time): 2 s (steps 4, 6, 11), 5 s (5, 10, with the lock or stop code acting after 2 s), 8 s (7, lock expected to re-engage after 1-2 s), 6.5 s (13, launch stopped after 2 s).
 - Open: P2 G3 on the floor with the new commit; G4 still required on the floor afterwards (turns, stopping distance)
+
+## 2026-11-19 | P2 | P2 G3 test commit: `8f1aaa0`
+- By: Claude Code (agent)
+- Changed: none (record)
+- Why: floor mode added after `ba748b4` (previous entry); the owner-approved P2 G3 runs on the code that will be merged. Archive `lite3_session_8f1aaa0.tar.gz`. Code identical to `ba748b4` apart from `tools/` and docs, so no package test re-run was needed (tools have no package tests; self-tested above).
+- Tests: none
+- Open: P2 G3
