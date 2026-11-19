@@ -11,10 +11,16 @@ timestamp in events.csv, together with the owner's typed observations.
 p2_g3_analyse.py then computes the delays from /joint_states.
 
 Never sends AI, jump, stunt or action codes. Ctrl-C at any point stops
-teleop, sets the lock and shuts everything down.
+teleop, sets the lock and shuts everything down. The robot is always stopped
+before a question is asked.
+
+--floor (owner-approved 2026-11-19, no stand available): robot on open
+floor; every motion lasts MOVE_FLOOR_S, the owner confirms clear space
+before each motion, and observation windows with the command still
+streaming are shortened.
 
     source install/setup.bash
-    python3 src/mission_nav/tools/p2_g3_session.py --out ~/robot_session/p2_g3
+    python3 src/mission_nav/tools/p2_g3_session.py --floor --out ~/robot_session/p2_g3
 """
 
 import argparse
@@ -38,8 +44,11 @@ from transfer_interfaces.msg import MotionSimpleCMD
 
 TELEOP_MPS = 0.1
 PUBLISH_HZ = 10.0
-MOVE_S = 4.0                     # teleop time before a stop test
-OBSERVE_S = 4.0                  # time to watch after a stop event
+MOVE_S = 4.0                     # teleop time before a stop test (lifted)
+OBSERVE_S = 4.0                  # time to watch after a stop event (lifted)
+MOVE_FLOOR_S = 2.0               # floor: 0.2 m per motion at TELEOP_MPS
+OBSERVE_FLOOR_S = 3.0            # floor: watch time while teleop may still stream
+CLEAR_AHEAD_M = 1.5              # floor: free space asked for before each motion
 LOCK_SILENCE_S = 6.0             # covers mission control's 1 Hz lock and the 3 s timeout
 STILL_S = 2.0                    # legs still before set_gait (stopped_hold_s 0.5 + margin)
 BUTTONS_S = 10.0
@@ -113,10 +122,14 @@ class Driver(Node):
 class Session:
     """One guided G3 run."""
 
-    def __init__(self, out: str, auto: bool, time_scale: float) -> None:
+    def __init__(self, out: str, auto: bool, time_scale: float,
+                 floor: bool = False) -> None:
         self.out = out
         self.auto = auto
         self.scale = time_scale
+        self.floor = floor
+        self.move_s = MOVE_FLOOR_S if floor else MOVE_S
+        self.observe_s = OBSERVE_FLOOR_S if floor else OBSERVE_S
         self.launch: Optional[subprocess.Popen] = None
         self.bag: Optional[subprocess.Popen] = None
         self.launch_count = 0
@@ -247,6 +260,10 @@ class Session:
     # --- helpers for the steps ------------------------------------------
     def move(self, step: str) -> None:
         """Release the lock and stream teleop; logged as an expected start."""
+        if self.floor:
+            self.pause_for(step, f'Floor: at least {CLEAR_AHEAD_M} m clear in '
+                                 'front of the robot? Reposition it with the '
+                                 'remote if needed.')
         self.driver.lock_release_on = True
         self.driver.teleop_on = True
         self.event(step, 'cmd_start', f'teleop {TELEOP_MPS} m/s')
@@ -274,10 +291,24 @@ class Session:
         return changed
 
     # --- the procedure --------------------------------------------------
+    def halt(self, step: str) -> None:
+        """Stop streaming teleop, so the robot is still before a question."""
+        self.driver.teleop_on = False
+        self.event(step, 'cmd_stop', 'teleop off')
+        self.wait(STILL_S)
+
     def run(self) -> None:
         """Steps 1-14 of the G3 procedure."""
-        print('\nP2 G3 lifted test. Robot on its stand, legs free, remote in hand.')
-        for q in ['Robot on its stand with all legs off the ground? (y/n)',
+        if self.floor:
+            print('\nP2 G3 on the floor (no stand). Open flat floor, '
+                  'remote in hand.')
+            setup = (f'Robot standing on open flat floor, at least '
+                     f'{CLEAR_AHEAD_M} m clear in front and nobody within 1 m? (y/n)')
+        else:
+            print('\nP2 G3 lifted test. Robot on its stand, legs free, '
+                  'remote in hand.')
+            setup = 'Robot on its stand with all legs off the ground? (y/n)'
+        for q in [setup,
                   'You hold the vendor remote, ready to E-stop? (y/n)',
                   'Group 10 told and not controlling the robot? (y/n)']:
             if not self.ask('0', q, 'y').lower().startswith('y'):
@@ -297,32 +328,36 @@ class Session:
 
         self.event('3-4', 'step', 'lock released, slow forward')
         self.move('4')
-        self.wait(MOVE_S)
+        self.wait(self.move_s)
+        self.halt('4')
         self.ask('4', 'Did the legs step? (y/n)', 'y')
 
         self.event('5', 'step', 'lock set while moving')
+        self.move('5')
+        self.wait(self.move_s)
         self.driver.set_lock()
         self.event('5', 'expect_stop', 'lock set')
-        self.wait(OBSERVE_S)
+        self.wait(self.observe_s)
+        self.halt('5')
         self.ask('5', 'Did the legs stop? (y/n)', 'y')
 
         self.event('6', 'step', 'source stopped while moving')
         self.move('6')
-        self.wait(MOVE_S)
+        self.wait(self.move_s)
         self.driver.teleop_on = False
         self.event('6', 'expect_stop', 'teleop source stopped')
-        self.wait(OBSERVE_S)
+        self.wait(self.observe_s)
         self.ask('6', 'Did the legs stop? (y/n)', 'y')
 
         self.event('7', 'step', 'lock publisher silent while moving')
         self.move('7')
-        self.wait(MOVE_S)
+        self.wait(self.move_s)
         self.driver.lock_release_on = False
         self.event('7', 'expect_stop',
                    'lock release stopped (mission control re-locks at 1 Hz; '
                    'timeout 3 s)')
         self.wait(LOCK_SILENCE_S)
-        self.driver.teleop_on = False
+        self.halt('7')
         self.ask('7', 'Did the legs stop? (y/n)', 'y')
 
         self.event('8', 'step', 'gait switches from a stop')
@@ -350,11 +385,11 @@ class Session:
         for name, code in STOP_CODES:
             self.event('10', 'step', f'soft emergency stop {name}')
             self.move('10')
-            self.wait(MOVE_S)
+            self.wait(self.move_s)
             self.driver.send_stop_code(code)
             self.event('10', 'expect_stop', f'stop code {name}')
-            self.wait(OBSERVE_S)
-            self.driver.teleop_on = False
+            self.wait(self.observe_s)
+            self.halt('10')
             self.ask('10', f'Did {name} stop the robot? (y/n)', 'n')
             self.ask('10', 'What did the robot do, and how did you recover it?',
                      '')
@@ -364,8 +399,8 @@ class Session:
         self.event('11', 'step', 'manual mode')
         self.pause_for('11', 'Run lite3_manual.')
         self.move('11')
-        self.wait(MOVE_S)
-        self.driver.teleop_on = False
+        self.wait(self.move_s)
+        self.halt('11')
         self.ask('11', 'Did the legs move from our commands in manual mode? (y/n)',
                  'n')
         self.ask('11', 'What happened when you moved the remote sticks?', '')
@@ -382,13 +417,17 @@ class Session:
         self.event('12', 'buttons_end')
 
         self.event('13', 'step', 'our stream stops while moving')
+        if self.floor:
+            print('  Step 13 stops our whole launch while the robot walks. If '
+                  'it keeps walking afterwards, stop it at once with the '
+                  'remote (or lite3_manual).', flush=True)
         self.pause_for('13', 'Run lite3_auto.')
         self.move('13')
-        self.wait(MOVE_S)
+        self.wait(self.move_s)
         self.stop_launch()
         self.event('13', 'expect_stop', 'mission_nav launch stopped')
-        self.wait(OBSERVE_S)
-        self.driver.teleop_on = False
+        self.wait(self.observe_s)
+        self.halt('13')
         self.ask('13', 'Did the robot keep moving after our launch stopped? (y/n)',
                  'n')
 
@@ -400,6 +439,9 @@ def main() -> int:
     """Run the guided session and the analysis."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument('--out', default=None)
+    ap.add_argument('--floor', action='store_true',
+                    help='robot on the floor, no stand: short motions, '
+                         'clear-space check before each')
     ap.add_argument('--auto-test', action='store_true',
                     help='agent self-test only: default answers, short waits; '
                          'refused unless ROS_LOCALHOST_ONLY=1')
@@ -410,7 +452,9 @@ def main() -> int:
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
     out = os.path.expanduser(args.out or f'~/p2_g3_{stamp}')
     os.makedirs(out, exist_ok=True)
-    session = Session(out, args.auto_test, 0.25 if args.auto_test else 1.0)
+    session = Session(out, args.auto_test, 0.25 if args.auto_test else 1.0,
+                      floor=args.floor)
+    session.event('setup', 'mode', 'floor' if args.floor else 'lifted')
     try:
         session.run()
     except KeyboardInterrupt:
