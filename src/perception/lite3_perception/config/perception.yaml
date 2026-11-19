@@ -30,11 +30,20 @@ lidar_fusion:
     rejected_topic: /perception/debug/rejected
     cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
     arena_frame: arena
-    cloud_accumulation_s: 0.3
-    box_shrink: 0.1
+    fixed_frame: odom                                 # scans are accumulated here; base_link for a still robot without odometry
+    cloud_accumulation_s: 0.3                         # scans stamped up to this long before the image
+    cloud_lookahead_s: 0.1                            # and up to this long after (Livox stamps mark the scan start)
+    cloud_max_age_s: 1.0                              # scans kept in the buffer
+    tf_wait_s: 0.3                                    # wait this long for TF and scans, then publish without a position
+    process_period_s: 0.05
+    box_shrink: 0.1                                   # box width and height scaled by (1 - box_shrink)
     cluster_tolerance_m: 0.1
     min_cluster_points: 5
     survivor_max_top_height_m: 0.6
+    height_check_classes: [survivor]                  # spec 9.3
+    floor_ray_classes: [uneven_terrain]               # position from the floor ray (spec 8.4)
+    floor_point_classes: [stairs]                     # lidar position plus the floor point (spec 8.3)
+    stats_log_period_s: 30.0
 
 qr_reader:
   ros__parameters:
