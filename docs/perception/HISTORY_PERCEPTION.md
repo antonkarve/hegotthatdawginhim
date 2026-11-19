@@ -770,3 +770,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - **Curtain pairs:** the nearest boundary on each axis is `floor(x / pitch) + 0.5`. If the camera sits exactly on the boundary, the lower-index cell counts as near.
 - Tests: `pytest test/test_cells.py`: 36 passed. They cover snapping, the spec's 0.51 m wall point ending 0.21 m from its centre, margin bias on both axes and both sides, near and far pairs on all four sides, and corner ambiguity from both viewing directions. Lint passes.
 - Open: none
+
+## 2026-11-19 | P2 | Task 4: cloud buffer and tracking
+- By: Claude Code (agent)
+- Changed: new `core/cloud.py`, `core/tracking.py`, `test/test_cloud.py`, `test/test_tracking.py`.
+- Why:
+  - `CloudBuffer` keeps recent scans already transformed into the fixed frame. It returns the scans stamped in [image stamp - `cloud_accumulation_s`, image stamp + lookahead]. Livox stamps mark the start of a scan, so the next scan is often the closest in time. A backwards stamp (bag loop) resets the buffer.
+  - `Tracker`: one per camera. It associates detections greedily by IoU within a class (`track_iou`). A detection is persistent when its track has at least `persist_frames` hits within `persist_window_s`, per the Q5 decision. Tracks expire after `max_age_s` unseen, and a backwards stamp resets them. IDs are unique and stable within a tracker; the reporter will use them for `hint_id` (P6).
+- Tests: `pytest test/test_cloud.py test/test_tracking.py`: 12 passed; lint passes.
+- Open: none
