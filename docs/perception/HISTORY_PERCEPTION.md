@@ -848,3 +848,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Side camera on `walk_cells_provisional_20261117`: stops with "no usable camera_info, pass --calibration", then, with a calibration, with "no static TF to cam_left_optical_frame", because the mount is not measured. Both as intended.
   - Interactive mode not run here, since there is no display in this session. It needs a display, on WSLg or the laptop.
 - Open: tune both side mounts on `p2_overlay_<date>` after the intrinsics.
+
+## 2026-11-19 | P2 | Task 10: G3 bag-replay test
+- By: Claude Code (agent)
+- Changed:
+  - New `test/test_bag_located.py`.
+  - `perception.yaml` reporter block gains `track_iou` (0.3) and `track_max_age_s` (2.0), next to `persist_frames` and `persist_window_s`, so G3 and the reporter (P6) use the same persistence rule.
+- Why:
+  - The test plays `LITE3_BAG_WALK_CELLS` into `perception_bag.launch.py` and tracks `/perception/located` per camera with `core/tracking.py` (Q5). It passes when at least 80% of persistent detections have a position.
+  - It fails if the bag has no `/tf` (spec 15). It takes `arena` from the bag's `/tf_static`, or starts `tools/arena_frame.py` with `LITE3_BASE_HEIGHT`. It skips if neither the bag nor its arena input is available; a skip does not pass the gate.
+- Tests:
+  - Without the variable: skipped. On `walk_cells_provisional_20261117`: fails, as intended, with "no /tf messages".
+  - Developer check, not G3, on the first 42 s of `walk_cells_provisional_20261117`, before the fall at 41.2 s. `fixed_frame: base_link`, a static `arena -> base_link` at 0.3 m, and compressed side topics. The located detections were recorded and analysed offline.
+    - Front: 249 persistent detections, 242 positioned (97%). Ranges 1.0-1.3 m; box-top heights median 0.32 m (0.26-0.53), plausible for prints on the 0.35-0.5 m walls at the assumed base height. No rejections: this part of the bag shows prints, not people.
+    - Left and right: 0 positioned, as expected, because the side cameras are uncalibrated (zero K in the bag) and their mounts are unmeasured.
+    - `lidar_fusion` through the whole 158 s bag: about 470 frames per 30 s, no dropped scans, no TF misses.
+- Open: G3 on a real `walk_cells` bag.
