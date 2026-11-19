@@ -738,3 +738,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - `box_shrink` scales the box's width and height by (1 - `box_shrink`).
 - Tests: `pytest test/test_projection.py test/test_geometry.py`: 24 passed. They cover pixel-ray round trips for all three models within 0.05 px, points behind the camera, the floor ray, the height at range, a print on a 0.45 m wall accepted, and a person 2 m behind the wall placed on the wall and rejected at 1.05 m. `test_flake8.py` and `test_pep257.py` pass.
 - Open: none
+
+## 2026-11-19 | P2 | Task 3: cell assignment
+- By: Claude Code (agent)
+- Changed: `core/cells.py`: `snap`, `margin_bias`, `point_target_cell`, `stairs_cell`, `terrain_cell` and `curtain_pair`; `test/test_cells.py`.
+- Why: spec 8.1, 8.3, 8.4 and 8.5. Three choices where the spec is silent:
+  - **Snap ties:** cell indices round halves up (`floor(x / pitch + 0.5)`), not to even, so a point exactly on a boundary always goes the same way.
+  - **Margin bias stops at the camera:** the shift is never larger than the distance to the camera's coordinate on that axis.
+  - **Curtain pairs:** the nearest boundary on each axis is `floor(x / pitch) + 0.5`. If the camera sits exactly on the boundary, the lower-index cell counts as near.
+- Tests: `pytest test/test_cells.py`: 36 passed. They cover snapping, the spec's 0.51 m wall point ending 0.21 m from its centre, margin bias on both axes and both sides, near and far pairs on all four sides, and corner ambiguity from both viewing directions. Lint passes.
+- Open: none
