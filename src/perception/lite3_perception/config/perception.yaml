@@ -108,6 +108,8 @@ reporter:
     w_local_survivor: 1.0
     persist_frames: 3
     persist_window_s: 2.0
+    track_iou: 0.3                                    # core/tracking.py: same object across frames (P2 Q5)
+    track_max_age_s: 2.0                              # a track unseen this long ends
     min_viewpoint_change_m: 0.4
     scene_min_score: 1.0
     overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
