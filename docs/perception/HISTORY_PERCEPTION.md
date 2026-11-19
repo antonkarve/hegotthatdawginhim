@@ -854,3 +854,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Run on `p2_calib_left_<date>` and `p2_calib_right_<date>` with the measured square size.
   - UNVERIFIED: whether `v4l2_camera` publishes `equidistant` unchanged in `camera_info`. It loads the file through `camera_info_manager`, which uses the same parser.
+
+## 2026-11-19 | P2 | Task 7 (rest): overlay tool
+- By: Claude Code (agent)
+- Changed: new `tools/overlay.py`, `core/overlay.py` (draw points by depth), `core/tf_tree.py` (a static TF tree for tools reading `/tf_static` from bags) and `test/test_tf_tree.py`.
+- Why:
+  - **Export mode:** writes overlays of lidar points, coloured by depth, on a camera's images from a bag, every `--every` seconds or at `--times`. It uses the bag's `/tf_static` and `extrinsics.yaml`, and the bag's `camera_info` or a `--calibration` YAML.
+  - **Interactive mode** (side cameras): adjusts the mount's xyz and roll, pitch, yaw with keys, and writes it to `extrinsics.yaml` with `source: overlay`. `yaml.safe_dump` drops the file's comments, so they are restored from git after writing.
+  - A camera without a usable model or mount stops with a clear message.
+- Tests:
+  - `test_tf_tree.py`: 3 passed (lookups across branches and chains, unconnected frames, drawing); lint passes.
+  - Export on `lite3_20261111_113754`, front camera: overlays at 0-90 s.
+    - The Livox covers only the upper part of the front image. The near floor and low props get no points: the blind zone in spec 9.5.
+    - On the cart at 50 s, with a 2.5 m colour scale, the depth edges fall at the cart's outline. This is a first sign that the robot's Orbbec mount in `/tf_static` is roughly right. It is not a result: the bag is hand-carried, and H1 on the still overlay bag decides.
+  - Side camera on `walk_cells_provisional_20261117`: stops with "no usable camera_info, pass --calibration", then, with a calibration, with "no static TF to cam_left_optical_frame", because the mount is not measured. Both as intended.
+  - Interactive mode not run here, since there is no display in this session. It needs a display, on WSLg or the laptop.
+- Open: tune both side mounts on `p2_overlay_<date>` after the intrinsics.
