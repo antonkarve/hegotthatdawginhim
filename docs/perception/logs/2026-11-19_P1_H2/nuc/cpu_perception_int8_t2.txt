@@ -1,0 +1,9 @@
+detector_node                    pid=10845   cpu_mean=  82.9% cpu_peak=  93.1% rss_peak=  288.1MB pss_peak=  232.4MB
+lidar_fusion_node                pid=10847   cpu_mean=  22.2% cpu_peak=  29.5% rss_peak=   67.9MB pss_peak=   38.8MB
+qr_reader_node                   pid=10849   cpu_mean=  45.4% cpu_peak=  51.9% rss_peak=   78.7MB pss_peak=   49.6MB
+reporter_node                    pid=10853   cpu_mean=  55.9% cpu_peak=  62.7% rss_peak=   79.8MB pss_peak=   50.5MB
+scene_query_node                 pid=10851   cpu_mean=   0.2% cpu_peak=   5.9% rss_peak=   65.0MB pss_peak=   36.6MB
+scoring_client_node              pid=10855   cpu_mean=   0.2% cpu_peak=   5.9% rss_peak=   63.4MB pss_peak=   35.4MB
+v4l2_camera_node                 pid=4065    cpu_mean=  16.4% cpu_peak=  22.6% rss_peak=   79.9MB pss_peak=   42.5MB
+v4l2_camera_node                 pid=4067    cpu_mean=  13.7% cpu_peak=  21.4% rss_peak=   79.5MB pss_peak=   42.5MB
+TOTAL                                        cpu_mean= 236.8%                   rss_peak=  802.5MB pss_peak=  528.4MB

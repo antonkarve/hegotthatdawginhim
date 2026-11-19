@@ -1,0 +1,8 @@
+[INFO] [1795054720.682030587] [topic_rate_probe]: /tf: tf2_msgs/msg/TFMessage (no header)
+[INFO] [1795054720.685040262] [topic_rate_probe]: /tf_static: tf2_msgs/msg/TFMessage (no header)
+/tf
+  stamp  : n=0
+  receive: n=1159 span=19.46s mean=59.50Hz median_dt=19.7ms max_gap=27.4ms backwards=0
+/tf_static
+  stamp  : n=0
+  receive: n=0

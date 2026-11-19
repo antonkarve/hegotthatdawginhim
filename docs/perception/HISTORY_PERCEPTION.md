@@ -582,3 +582,55 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G7: `tools/check_parity.py` on the three fixtures in the export venv: PASS, IoU 1.000, scores identical.
   - G3: skipped here, because the bag is not on the dev machine. It passed on the NUC at `c70a9df` (2026-11-17), and the rebase brought no perception or shared changes, so it is not re-run.
 - Open: none
+
+## 2026-11-19 | P1 | H2 passed against lite3_launcher
+- By: Anton (ran H2 on 2026-11-18 and 19); Claude Code (agent: analysis, logs, docs)
+- Changed:
+  - New log runs `logs/2026-11-18_P1_H2/` (Part A; Part B void) and `logs/2026-11-19_P1_H2/` (Part B, the result), each with a README. The files were moved into `nuc/` and `terminals/` without edits. `logs/README.md` table updated.
+  - `PLAN_P1_PERCEPTION.md` H2:
+    - marked as run;
+    - a camera check after B4;
+    - B6 writes `launch_walk_t2.log`;
+    - a `jobs` check before each measurement block;
+    - the facts list updated.
+  - `SPEC_PERCEPTION.md`:
+    - section 7: the H2 figures;
+    - section 5: the live front-camera rate;
+    - section 15: the `walk_cells` bag needs a navigation package, not `lite3_auto`;
+    - section 16: `/tf` and Fast-LIO facts verified.
+- Why: H2 result and the facts it verified.
+- Tests:
+  - H2 HUMAN, run by Anton on the NUC at `23d8e53` (recorded on 2026-11-18, inferred for 2026-11-19): **pass**. With `t2` (FP32, 2 threads):
+    - front 9.82 Hz sitting and 9.99 Hz walking (>= 8);
+    - left and right 3.00 Hz in both (>= 2);
+    - perception PSS 530 and 531 MB (< 1.5 GB target);
+    - perception CPU 301% sitting and 266% walking, of one core.
+  - Other variants, sitting, all at the configured rates:
+    - `t1`: 54 ms inference, 289% CPU;
+    - `t4`: 37 ms, 338%;
+    - `int8_t2`: 17 ms, 237%.
+  - Navigation stack health against its baselines:
+    - `/odom`, `/scan` and `/fastlio/odometry` stayed at 10.00 Hz with max gaps of about 105 ms (`walk_t2`: one 202 ms `/scan` gap);
+    - costmaps and `/map` unchanged.
+  - Stack CPU rose from 61-65% (baselines) to 103-112% with perception running, across every stack process, near-idle ones included.
+  - Part A (2026-11-18), all checks passed: drivers; Livox mount; launch log; 19 nodes; 8 lifecycle nodes active; health topics; `map -> base_link`; no velocity commands.
+- Deviations, recorded in the run READMEs:
+  - The robot was **sitting**, not standing, in every "standing" run, to save battery (Anton).
+  - 2026-11-18 Part B is void: `/dev/camera2` failed with `Permission denied (13)`, so the right camera never published. A reboot fixed it, and Part B was repeated on 2026-11-19.
+  - On 2026-11-19, `base_still` ran on an earlier boot than the other runs. An earlier stack block was still running during it: 0.7% CPU in its total, corrected in the README.
+  - The standing `t2` launch log was overwritten. Its detector lines are in the T3 transcript.
+- Verified facts:
+  - `/tf` is published by the navigation package, not the robot mode: `map -> odom` from slam_toolbox, `odom -> base_link` from `odom_relay`, about 60 Hz, in `lite3_manual`. Other publishers: `laser_mapping` (Fast-LIO's node name) and `lite3_domain_bridge_9`.
+  - Live on the NUC: `/livox/imu` 190 Hz (the 2026-11-11 bag: about 26 Hz); front camera compressed 30 Hz (bag: 23.5 Hz); `/map` 0.5 Hz; costmaps 1.67 Hz and 0.55-0.67 Hz (configured 2 and 1 Hz).
+  - `base_link -> livox_frame` = [0.187, 0, 0.125] m, pitch 15.0 deg, live.
+- Open:
+  - H2 is to be re-run on mission_nav's stack once it runs: `lite3_launcher` has lighter SLAM, adds Fast-LIO, and its controller was idle.
+  - Number of vCPUs on the NUC not recorded, so the CPU headroom is unknown.
+  - The stack's CPU rise under perception load is unexplained (core contention on the Proxmox VM is likely, UNVERIFIED).
+  - Fast-LIO's RSS grows by about 7 MB/min, with the robot sitting too: about 300 MB over 45 min. For mission_nav, if they keep Fast-LIO.
+  - Perception's stubs take 100-130% CPU: `qr_reader` deserialises all camera images, `reporter` the IMU, `lidar_fusion` the cloud. To budget in P2 and P3.
+  - INT8 accuracy against FP32 not checked; it would halve the detector's CPU.
+  - Where the sensor drivers run: they do not appear in the NUC's process list (UNVERIFIED).
+  - OpenVINO GIL release: still UNVERIFIED.
+  - Proposed shared change, for the owners: `docs/SPEC.md` section 3 lists `/livox/imu` at about 26 Hz (bag); live it is 190 Hz.
+  - P1 gate: G1-G8 and H1 passed, H2 passed; H3 outstanding.

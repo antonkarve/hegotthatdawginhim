@@ -1,0 +1,12 @@
+[INFO] [1794995282.668663236] [topic_rate_probe]: /cmd_vel: geometry_msgs/msg/Twist (no header)
+[INFO] [1794995285.274116901] [topic_rate_probe]: /nav_cmd_vel: geometry_msgs/msg/Twist (no header)
+[INFO] [1794995285.274981445] [topic_rate_probe]: /joy_cmd_vel: geometry_msgs/msg/Twist (no header)
+/cmd_vel
+  stamp  : n=0
+  receive: n=0
+/nav_cmd_vel
+  stamp  : n=0
+  receive: n=0
+/joy_cmd_vel
+  stamp  : n=0
+  receive: n=0

@@ -1,0 +1,20 @@
+OK      /odom_relay
+OK      /pointcloud_to_laserscan
+OK      /slam_toolbox
+OK      /map_saver
+OK      /lifecycle_manager_slam
+OK      /nav2_container
+OK      /controller_server
+OK      /smoother_server
+OK      /planner_server
+OK      /behavior_server
+OK      /bt_navigator
+OK      /waypoint_follower
+OK      /velocity_smoother
+OK      /lifecycle_manager_navigation
+OK      /local_costmap/local_costmap
+OK      /global_costmap/global_costmap
+OK      /twist_mux
+OK      /joy_node
+OK      /teleop_twist_joy_node
+3900 /home/user/ros2_ws/install/fast_lio/lib/fast_lio/fastlio_mapping --ros-args --params-file /home/user/ros2_ws/install/lite3_launcher/share/lite3_launcher/config/mid360.yaml --params-file /tmp/launch_params_sshvpnqs -r /Odometry:=/fastlio/odometry

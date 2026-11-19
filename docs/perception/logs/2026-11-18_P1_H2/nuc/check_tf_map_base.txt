@@ -1,0 +1,41 @@
+[INFO] [1794995178.537924562] [tf2_echo]: Waiting for transform map ->  base_link: Invalid frame ID "map" passed to canTransform argument target_frame - frame does not exist
+At time 1794995179.410053968
+- Translation: [0.005, -0.028, 0.002]
+- Rotation: in Quaternion (xyzw) [-0.001, -0.002, 0.002, 1.000]
+- Rotation: in RPY (radian) [-0.001, -0.004, 0.003]
+- Rotation: in RPY (degree) [-0.080, -0.222, 0.187]
+- Matrix:
+  1.000 -0.003 -0.004  0.005
+  0.003  1.000  0.001 -0.028
+  0.004 -0.001  1.000  0.002
+  0.000  0.000  0.000  1.000
+At time 1794995180.409909963
+- Translation: [0.004, -0.029, 0.003]
+- Rotation: in Quaternion (xyzw) [-0.001, -0.002, 0.001, 1.000]
+- Rotation: in RPY (radian) [-0.002, -0.004, 0.002]
+- Rotation: in RPY (degree) [-0.122, -0.222, 0.101]
+- Matrix:
+  1.000 -0.002 -0.004  0.004
+  0.002  1.000  0.002 -0.029
+  0.004 -0.002  1.000  0.003
+  0.000  0.000  0.000  1.000
+At time 1794995181.409711122
+- Translation: [-0.003, -0.028, 0.005]
+- Rotation: in Quaternion (xyzw) [-0.001, -0.002, 0.000, 1.000]
+- Rotation: in RPY (radian) [-0.003, -0.004, 0.001]
+- Rotation: in RPY (degree) [-0.150, -0.216, 0.029]
+- Matrix:
+  1.000 -0.001 -0.004 -0.003
+  0.001  1.000  0.003 -0.028
+  0.004 -0.003  1.000  0.005
+  0.000  0.000  0.000  1.000
+At time 1794995182.409969568
+- Translation: [-0.001, -0.028, 0.002]
+- Rotation: in Quaternion (xyzw) [-0.001, -0.002, 0.001, 1.000]
+- Rotation: in RPY (radian) [-0.002, -0.004, 0.001]
+- Rotation: in RPY (degree) [-0.134, -0.201, 0.073]
+- Matrix:
+  1.000 -0.001 -0.004 -0.001
+  0.001  1.000  0.002 -0.028
+  0.004 -0.002  1.000  0.002
+  0.000  0.000  0.000  1.000

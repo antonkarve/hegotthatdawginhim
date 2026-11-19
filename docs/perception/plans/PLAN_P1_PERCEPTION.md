@@ -95,7 +95,7 @@ The first two tasks unblock the side-camera HUMAN test (H1), so Anton can run it
    - The input shape must match `imgsz`, or loading fails.
 8. **Detector node** (`nodes/detector_node.py`).
    - **Frame intake.** The image callbacks only decode headers and offer the frame to that camera's `RateGate`. A due frame replaces the camera's single "latest frame" slot. Nothing is queued, so a busy worker means dropped frames (spec 6.1).
-   - **Worker.** One worker thread takes the oldest-stamped full slot, decodes the image, runs inference and publishes. Inference never runs on the executor thread. OpenVINO releases the GIL during inference (UNVERIFIED; measured in H2).
+   - **Worker.** One worker thread takes the oldest-stamped full slot, decodes the image, runs inference and publishes. Inference never runs on the executor thread. OpenVINO releases the GIL during inference (UNVERIFIED. H2 showed the node keeping its rates at 16 inferences/s of about 35 ms each, but did not isolate the GIL).
    - **Output.** One `Detection2DArray` per processed frame, empty arrays included, so rates are measurable downstream:
      - `header` is copied from the image (stamp and optical frame);
      - per detection: `bbox` in source pixels, one `ObjectHypothesisWithPose` with `class_id` = our class and `score`; `id` left empty (tracking is P2).
@@ -316,6 +316,8 @@ Pass: both topics publish at 1280 x 720; frame IDs are `cam_left_optical_frame` 
 
 #### H2: detector load on the NUC with SLAM and Nav2
 
+**Run by Anton on 2026-11-18 (Part A) and 2026-11-19 (Part B); pass.** Logs in `docs/perception/logs/2026-11-18_P1_H2/` and `2026-11-19_P1_H2/`; results in the history. The "standing" runs were done with the robot sitting. The B4, B6 and measurement-block notes below were added after the run, from what it showed.
+
 **Pass**, with the shipped default `t2` (FP32, 2 threads), in both the stationary run and the walking run:
 
 - `/perception/detections/front` at least 8 Hz, `/perception/detections/left` and `/right` at least 2 Hz (the `stamp` line of `rates_t2.txt` and `rates_walk_t2.txt`);
@@ -478,7 +480,7 @@ grep -H -E 'num_threads|model_path' $LOG/perception_*.yaml
 
 Look for: `num_threads` 1, 2 and 4 in the three `perception_t*.yaml`, and `yolo11n_coco_416_int8_openvino` in `perception_int8_t2.yaml`.
 
-There are two measurement blocks, both run in T4. Each takes 120 s and prints its files at the end; let it finish by itself. Set `RUN` first, as each step says.
+There are two measurement blocks, both run in T4. Each takes 120 s and prints its files at the end; let it finish by itself. Set `RUN` first, as each step says. Before starting a block, `jobs` in T4 must print nothing. A block still running from an earlier attempt would write into the same files, and `proc_monitor.py` would count the other instance among the stack's processes.
 
 *Stack block* (perception off):
 
@@ -522,6 +524,14 @@ Look for: `/map` now publishing in `nav_base_walk.txt`. The `fastlio_mapping` RS
 ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
 ```
 
+Then, in T4, check that both cameras publish:
+
+```bash
+python3 $TOOLS/topic_rate.py /cam_left/image_raw /cam_right/image_raw --duration 5 2>&1 | tee $LOG/check_side_cameras.txt
+```
+
+Look for: both topics at about 30 Hz. If one is `not found` or `n=0`, look for `Failed opening device` in T2. On 2026-11-18, `/dev/camera2` failed with `Permission denied (13)`, and a reboot fixed it. Do not start B5 until both publish.
+
 **B5. Variants, standing.** For each `V` in `t2`, `t1`, `t4`, `int8_t2`, in this order, with the robot standing still:
 
 1. T3, start perception, then wait 20 s:
@@ -540,7 +550,13 @@ Look for, per variant, as soon as its block ends:
 - `cpu_perception_$RUN.txt`: the `TOTAL` line, `pss_peak` and `cpu_mean`.
 - `nav_$RUN.txt` against `nav_base_still.txt`: `/odom` and `/scan` means and `max_gap`. A mean more than about 10% lower than the baseline, or `max_gap` well above about 200 ms, means perception is slowing the stack; record it.
 
-**B6. Walking, `t2`.** T3, start perception with `V=t2` as in B5 step 1, and wait 20 s. Then set `RUN=walk_t2` in T4, start the full block, and walk the same route as in B3 for the whole 120 s. Stand the robot still afterwards and leave T3 running for B7.
+**B6. Walking, `t2`.** T3, start perception with the `t2` parameters, but its own log name, so the standing run's `launch_t2.log` is kept. Wait 20 s:
+
+```bash
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_t2.yaml 2>&1 | tee $LOG/launch_walk_t2.log
+```
+
+Then set `RUN=walk_t2` in T4, start the full block, and walk the same route as in B3 for the whole 120 s. Stand the robot still afterwards and leave T3 running for B7.
 
 Look for: the same figures as in B5, with `nav_walk_t2.txt` compared against `nav_base_walk.txt`.
 
@@ -629,13 +645,13 @@ Pass: Anton judges the detections usable on each camera; misses and false detect
 - The output layout of the YOLO11 OpenVINO export at 416 is (1, 84, 3549), with no objectness (task 3; checked against `metadata.yaml` and G7).
 - `v4l2_camera` behaviour with a missing `camera_info_url` file; MJPG decoding; whether a `compressed` transport is published (H1).
 - The robot publishes `/camera/color/image_raw/compressed` live, not only in the bag. This needs the `image_transport` compressed plugin on the robot (UNVERIFIED). If it is missing, the front camera uses `transport: raw` on the robot.
-- OpenVINO releases the GIL during inference, so image callbacks keep running (H2).
-- `lite3_launcher` (read from Anton's copy, 2026-11-18), all checked in H2 Part A:
-  - the drivers publish `/livox/lidar`, `/livox/imu` and `base_link -> livox_frame`, which Fast-LIO and `odom_relay` need;
+- OpenVINO releases the GIL during inference, so image callbacks keep running. Still UNVERIFIED: H2 met its rates, but did not test this directly.
+- `lite3_launcher` (read from Anton's copy, 2026-11-18), all verified in H2 (2026-11-18 and 19):
+  - the drivers publish `/livox/lidar` (10 Hz), `/livox/imu` (190 Hz) and `base_link -> livox_frame`;
   - `/tf` (`map -> odom -> base_link`) is published with the robot in `lite3_manual`;
   - nothing publishes on `/cmd_vel` without a Nav2 goal or the gamepad's LB button;
-  - how often `/map` publishes while the robot stands still;
-  - Fast-LIO's node name (not set by the launch file; checked by process).
+  - `/map` publishes at 0.5 Hz, sitting and walking;
+  - Fast-LIO's node name is `laser_mapping`.
 - Integrated GPU from the VM (`device: GPU`): out of scope, still UNVERIFIED.
 
 ## Decisions (Anton, 2026-11-17)

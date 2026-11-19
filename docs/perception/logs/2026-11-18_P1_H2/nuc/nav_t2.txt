@@ -1,0 +1,24 @@
+[INFO] [1794997117.053515599] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1794997117.055316057] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1794997117.120646771] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1794997117.125222541] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+[INFO] [1794997117.630596847] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1794997117.635248446] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1207 span=120.60s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1207 span=120.55s mean=10.00Hz median_dt=99.9ms max_gap=210.0ms backwards=0
+/odom
+  stamp  : n=1204 span=120.30s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1204 span=120.30s mean=10.00Hz median_dt=100.0ms max_gap=210.0ms backwards=0
+/scan
+  stamp  : n=1204 span=120.30s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1204 span=120.30s mean=10.00Hz median_dt=99.9ms max_gap=209.9ms backwards=0
+/local_costmap/costmap
+  stamp  : n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=601.5ms backwards=0
+  receive: n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=603.5ms backwards=0
+/global_costmap/costmap
+  stamp  : n=74 span=118.00s mean=0.62Hz median_dt=1999.6ms max_gap=2000.5ms backwards=0
+  receive: n=74 span=118.00s mean=0.62Hz median_dt=1999.1ms max_gap=2001.1ms backwards=0
+/map
+  stamp  : n=61 span=120.00s mean=0.50Hz median_dt=2000.0ms max_gap=2101.5ms backwards=0
+  receive: n=61 span=120.00s mean=0.50Hz median_dt=2000.0ms max_gap=2002.0ms backwards=0

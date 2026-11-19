@@ -276,7 +276,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   - **Calibration:** one `camera_info_url` per camera, pointing at `package://lite3_perception/config/calibration/cam_<side>.yaml`. The driver's default URL is the same for both cameras, so it must be overridden. Checkerboard calibration (section 9.1) is not yet done; until then the driver logs an error and a warning that the file is missing and runs uncalibrated (verified P1 H1).
   - **Mounts:** the provisional left mount gave an upside-down image (bag `walk_cells_provisional_20261117`); it is fixed before further bags are recorded (Anton, 2026-11-17), and the detector assumes upright images. `base_link -> cam_left` and `base_link -> cam_right` go in the shared URDF (`docs/SPEC.md` 6.3) once measured: TODO(perception).
 - Front camera facts from bag `lite3_20261111_113754` (verified 2026-11-16):
-  - **Colour:** 640 x 480 at about 23.5 Hz, plumb_bob, fx 460.08, fy 460.24, cx 317.83, cy 237.43.
+  - **Colour:** 640 x 480 at about 23.5 Hz in the bag, 30 Hz live on the NUC (P1 H2), plumb_bob, fx 460.08, fy 460.24, cx 317.83, cy 237.43.
   - **Depth:** `/camera/depth/image_raw`, 16UC1 (mm), 640 x 480 at about 23 Hz, frame `camera_depth_optical_frame`, fx = fy 373.96 (about 81 deg HFOV). Depth is **not registered to colour** by default: different intrinsics and frames. The section 9.4 depth fallback needs registration, either through the static TF `camera_depth_frame -> camera_color_frame` or through the driver's aligned-depth option (which one: TODO(perception)). Raw depth is most of the bag's size; record it compressed or at a lower rate if it is only a fallback.
   - **Mount (`/tf_static`):** `base_link -> camera_link` is [0.252, -0.001, 0.074] m, pitched about 20 deg down. Whether this is a measured value or a driver default is UNVERIFIED; calibration (9.1) replaces it.
 - Subscribe through `image_transport` with compressed images where available, so the detector can move to the workstation unchanged.
@@ -377,7 +377,12 @@ Scenes, objects and hazards are not detector classes; they come from the VLMs.
 
 - Export to OpenVINO at the input size used with `tools/export_detector.py` (Ultralytics export, static 1 x 3 x 416 x 416 input, output 1 x 84 x 3549 for COCO); INT8 export is available with `--int8`.
 - **Runtime: the OpenVINO Python runtime directly** (`openvino` in `requirements.txt`), with our own letterbox, post-processing and NMS in `core/` (decided 2026-11-17). Ultralytics is not installed on the robot: it requires PyTorch (verified: `torch` is a hard dependency), and its pip install pulls numpy 2 and `opencv-python`, which would replace the system numpy and `cv2` for every ROS Python process if installed with `--user`. Ultralytics lives only in a dev-machine venv for export and for `tools/check_parity.py`, which checks our pipeline against Ultralytics `predict` on the same model.
-- Benchmark on the NUC **with SLAM and Nav2 running**. Targets: front camera 10 Hz; side cameras at least 2 Hz; perception total RAM under about 1.5 GB (target, to be measured).
+- Benchmark on the NUC **with SLAM and Nav2 running**. Targets: front camera 10 Hz; side cameras at least 2 Hz; perception total RAM under about 1.5 GB (target). Measured in P1 H2 (2026-11-19) against `lite3_launcher` as the SLAM and Nav2 stack, with 2 threads FP32:
+  - rates: front 9.8-10.0 Hz, sides 3.0 Hz, sitting and walking;
+  - inference: 35 ms per frame;
+  - memory: 530 MB PSS for perception, side-camera drivers included;
+  - CPU: about 300% of one core for perception, of which the detector takes 146%.
+  INT8 takes 17 ms and 83% CPU, with its accuracy not yet checked. Details: `logs/2026-11-19_P1_H2/README.md`.
 - Emergency fallback: run the detector on the workstation (same node, `device` and topics unchanged). Depends on RI_network.
 
 ---
@@ -759,7 +764,7 @@ Rules:
 
 | Bag | Contents |
 |---|---|
-| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow. Recorded in `lite3_auto` mode with a Nav2-based package running, so that `/tf` is published (section 16); `/tf` must have messages in the bag |
+| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow. Recorded with a navigation package running (`lite3_launcher`, or mission_nav's stack once it runs), so that `/tf` is published; `lite3_manual` is enough (section 16). `/tf` must have messages in the bag |
 | `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
 | `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
@@ -889,8 +894,12 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
 - Side cameras: mounting poses; exposure and gain under site lighting; intrinsic calibration; whether `image_transport` compresses `yuv422_yuy2` output. (Models, driver, device paths, port-to-side mapping, both cameras under `v4l2_camera`, encoding and rates with both running, MJPG unsupported: verified 2026-11-17.)
-- `/tf`: Anton observed (2026-11-17) that `/tf`, and control topics such as `cmd_vel`, appear only in `lite3_auto` with a Nav2-based package running. Both bags so far (`lite3_20261111_113754`, `walk_cells_provisional_20261117`) were recorded without such a package and have no `/tf` messages. The course package `lite3_launcher` (read 2026-11-18) publishes `odom -> base_link` itself (`odom_relay`, from Fast-LIO odometry), `map -> odom` (slam_toolbox) and `/cmd_vel` (`twist_mux`). So the package, not the mode, is the likely source: UNVERIFIED, checked in P1 H2 with the robot in `lite3_manual`. Whether `/leg_odom` moves while walking is also UNVERIFIED. Bags for P2 onwards need `/tf`; starting a navigation package can command motion, so only the owner does it.
-- `fast_lio` registered-cloud topic, if fast_lio runs at all (mission_nav uses slam_toolbox). (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
+- `/tf` comes from the navigation package, not the robot mode (verified P1 H2, 2026-11-18 and 19):
+  - with `lite3_launcher` running and the robot in `lite3_manual`, `/tf` carries `map -> odom` (slam_toolbox) and `odom -> base_link` (`odom_relay`, from Fast-LIO), at about 60 Hz;
+  - other `/tf` publishers are `laser_mapping` (Fast-LIO) and `lite3_domain_bridge_9`; the latter suggests the robot's topics are bridged into domain 9 (UNVERIFIED);
+  - both bags so far were recorded without a navigation package and have no `/tf` messages;
+  - whether `/leg_odom` moves while walking is still UNVERIFIED.
+- Fast-LIO, in `lite3_launcher`: node `laser_mapping`, odometry on `/fastlio/odometry`, body-frame cloud `/cloud_registered_body` (flattened to `/scan`) (verified P1 H2). Mission_nav does not plan to use it. (`/imu/data`: `sensor_msgs/Imu` at about 26 Hz in `base_link`, verified bag 2026-11-11.)
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - RAM and CPU of the detector on the NUC (OpenVINO runtime, FP32 and INT8; P1 H2). (Ultralytics requires PyTorch: verified 2026-11-17; not used on the robot.)
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).

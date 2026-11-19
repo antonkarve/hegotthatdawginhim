@@ -1,0 +1,726 @@
+Last login: Thu Nov 19 09:56:44 on ttys000
+(base) antonkarvework@Antons-MacBook-Pro ~ % ssh user@192.168.1.79
+user@192.168.1.79's password: 
+Welcome to Ubuntu 22.04.5 LTS (GNU/Linux 7.0.2-6-pve x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+Expanded Security Maintenance for Applications is not enabled.
+
+528 updates can be applied immediately.
+151 of these updates are standard security updates.
+To see these additional updates run: apt list --upgradable
+
+156 additional security updates can be applied with ESM Apps.
+Learn more about enabling ESM Apps service at https://ubuntu.com/esm
+
+New release '24.04.5 LTS' available.
+Run 'do-release-upgrade' to upgrade to it.
+
+Last login: Thu Nov 19 01:58:08 2026 from 192.168.1.120
+user@group9:~$ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+user@group9:~/hegotthatdawginhim$ LOG=~/perception_logs/$(date +%F)_P1_H2 && mkdir -p $LOG && echo $LOG
+/home/user/perception_logs/2026-11-19_P1_H2
+user@group9:~/hegotthatdawginhim$ TOOLS=src/perception/lite3_perception/tools
+NAV="/fastlio/odometry /odom /scan /local_costmap/costmap /global_costmap/costmap /map"
+STACK="fastlio_mapping odom_relay pointcloud_to_laserscan slam_toolbox map_saver_server lifecycle_manager nav2_container twist_mux teleop_node joy_node"
+DET="/perception/detections/front /perception/detections/left /perception/detections/right"
+PERC="detector_node lidar_fusion_node qr_reader_node scene_query_node reporter_node scoring_client_node v4l2_camera_node"
+user@group9:~/hegotthatdawginhim$ RUN=base_walk
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 2369
+[2] 2370
+[1]-  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+[2]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_base_walk.txt <==
+[INFO] [1795053573.070036089] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795053573.071134698] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795053573.101653761] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795053573.102613878] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053573.103233851] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053573.103855742] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=130.6ms backwards=0
+/odom
+  stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=130.7ms backwards=0
+/scan
+  stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=130.6ms backwards=0
+/local_costmap/costmap
+  stamp  : n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=600.5ms backwards=0
+  receive: n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=601.0ms backwards=0
+/global_costmap/costmap
+  stamp  : n=65 span=117.00s mean=0.55Hz median_dt=1999.8ms max_gap=2001.6ms backwards=0
+  receive: n=65 span=117.00s mean=0.55Hz median_dt=1999.8ms max_gap=2001.8ms backwards=0
+/map
+  stamp  : n=60 span=118.00s mean=0.50Hz median_dt=2000.0ms max_gap=2001.1ms backwards=0
+  receive: n=60 span=118.01s mean=0.50Hz median_dt=2000.2ms max_gap=2005.3ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_base_walk.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   1.9% cpu_peak=   5.0% rss_peak=   63.4MB pss_peak=   45.6MB
+component_container_isolated     pid=1825    cpu_mean=  15.8% cpu_peak=  24.9% rss_peak=  105.1MB pss_peak=   85.8MB
+fastlio_mapping                  pid=1813    cpu_mean=  35.0% cpu_peak=  42.4% rss_peak=  176.5MB pss_peak=  158.7MB
+joy_node                         pid=1819    cpu_mean=   1.2% cpu_peak=   4.0% rss_peak=   31.6MB pss_peak=   14.4MB
+lifecycle_manager                pid=1829    cpu_mean=   1.6% cpu_peak=   4.0% rss_peak=   29.4MB pss_peak=   12.4MB
+map_saver_server                 pid=1827    cpu_mean=   1.6% cpu_peak=   4.0% rss_peak=   34.9MB pss_peak=   16.6MB
+odom_relay.py                    pid=1815    cpu_mean=   5.8% cpu_peak=   8.9% rss_peak=   62.8MB pss_peak=   40.7MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   1.8% cpu_peak=   4.0% rss_peak=   29.6MB pss_peak=   13.3MB
+teleop_node                      pid=1821    cpu_mean=   0.1% cpu_peak=   3.0% rss_peak=   26.7MB pss_peak=   11.3MB
+twist_mux                        pid=1823    cpu_mean=   0.1% cpu_peak=   3.0% rss_peak=   26.5MB pss_peak=   11.3MB
+TOTAL                                        cpu_mean=  64.9%                   rss_peak=  586.6MB pss_peak=  410.2MB
+user@group9:~/hegotthatdawginhim$ RUN=t2
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 4799
+[2] 4800
+[3] 4801
+[4] 4802
+[1]   Done                    python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1
+[2]   Done                    python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1
+[3]-  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+[4]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/rates_t2.txt <==
+[INFO] [1795053778.228653462] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1795053778.232385111] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1795053778.235230859] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1181 span=120.11s mean=9.82Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+  receive: n=1181 span=119.90s mean=9.84Hz median_dt=99.0ms max_gap=415.2ms backwards=0
+/perception/detections/left
+  stamp  : n=360 span=119.76s mean=3.00Hz median_dt=335.8ms max_gap=503.9ms backwards=0
+  receive: n=360 span=119.73s mean=3.00Hz median_dt=332.9ms max_gap=495.8ms backwards=0
+/perception/detections/right
+  stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=368.8ms backwards=0
+  receive: n=360 span=119.59s mean=3.00Hz median_dt=333.7ms max_gap=468.1ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_perception_t2.txt <==
+detector_node                    pid=4316    cpu_mean= 146.5% cpu_peak= 162.4% rss_peak=  291.9MB pss_peak=  236.1MB
+lidar_fusion_node                pid=4318    cpu_mean=  24.1% cpu_peak=  28.4% rss_peak=   66.9MB pss_peak=   38.2MB
+qr_reader_node                   pid=4320    cpu_mean=  46.6% cpu_peak=  59.3% rss_peak=   77.0MB pss_peak=   48.1MB
+reporter_node                    pid=4324    cpu_mean=  53.1% cpu_peak=  59.2% rss_peak=   79.8MB pss_peak=   50.7MB
+scene_query_node                 pid=4322    cpu_mean=   0.2% cpu_peak=   3.0% rss_peak=   64.7MB pss_peak=   36.7MB
+scoring_client_node              pid=4326    cpu_mean=   0.2% cpu_peak=   3.9% rss_peak=   63.1MB pss_peak=   35.0MB
+v4l2_camera_node                 pid=4065    cpu_mean=  16.4% cpu_peak=  22.5% rss_peak=   79.5MB pss_peak=   42.4MB
+v4l2_camera_node                 pid=4067    cpu_mean=  14.1% cpu_peak=  18.6% rss_peak=   79.3MB pss_peak=   42.4MB
+TOTAL                                        cpu_mean= 301.1%                   rss_peak=  802.1MB pss_peak=  529.6MB
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_t2.txt <==
+[INFO] [1795053776.044504412] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795053776.048959654] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795053776.113856290] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795053776.115354959] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053776.117176305] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053776.119791001] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1203 span=120.20s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1203 span=120.09s mean=10.01Hz median_dt=100.0ms max_gap=208.6ms backwards=0
+/odom
+  stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1202 span=120.00s mean=10.01Hz median_dt=100.0ms max_gap=207.3ms backwards=0
+/scan
+  stamp  : n=1193 span=119.20s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+  receive: n=1193 span=119.02s mean=10.02Hz median_dt=100.1ms max_gap=207.9ms backwards=0
+/local_costmap/costmap
+  stamp  : n=199 span=118.80s mean=1.67Hz median_dt=600.0ms max_gap=602.1ms backwards=0
+  receive: n=199 span=118.80s mean=1.67Hz median_dt=600.0ms max_gap=603.5ms backwards=0
+/global_costmap/costmap
+  stamp  : n=74 span=117.00s mean=0.62Hz median_dt=1996.6ms max_gap=2006.1ms backwards=0
+  receive: n=74 span=117.00s mean=0.62Hz median_dt=1995.8ms max_gap=2007.2ms backwards=0
+/map
+  stamp  : n=60 span=118.00s mean=0.50Hz median_dt=2000.0ms max_gap=2002.6ms backwards=0
+  receive: n=60 span=118.00s mean=0.50Hz median_dt=2000.2ms max_gap=2014.5ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_t2.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   4.1% cpu_peak=   9.8% rss_peak=   67.8MB pss_peak=   48.0MB
+component_container_isolated     pid=1825    cpu_mean=  34.3% cpu_peak=  48.8% rss_peak=  109.7MB pss_peak=   87.9MB
+fastlio_mapping                  pid=1813    cpu_mean=  43.0% cpu_peak=  55.6% rss_peak=  203.4MB pss_peak=  177.4MB
+joy_node                         pid=1819    cpu_mean=   2.4% cpu_peak=   6.8% rss_peak=   33.7MB pss_peak=   14.7MB
+lifecycle_manager                pid=1829    cpu_mean=   4.3% cpu_peak=   8.8% rss_peak=   31.8MB pss_peak=   13.1MB
+map_saver_server                 pid=1827    cpu_mean=   4.3% cpu_peak=   7.9% rss_peak=   37.1MB pss_peak=   15.9MB
+odom_relay.py                    pid=1815    cpu_mean=  11.0% cpu_peak=  14.6% rss_peak=   65.1MB pss_peak=   37.3MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   3.0% cpu_peak=   6.8% rss_peak=   32.7MB pss_peak=   14.2MB
+teleop_node                      pid=1821    cpu_mean=   0.2% cpu_peak=   3.9% rss_peak=   28.9MB pss_peak=   12.0MB
+twist_mux                        pid=1823    cpu_mean=   0.3% cpu_peak=   4.9% rss_peak=   28.7MB pss_peak=   11.9MB
+TOTAL                                        cpu_mean= 106.8%                   rss_peak=  638.9MB pss_peak=  432.4MB
+user@group9:~/hegotthatdawginhim$ RUN=t1
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 6934
+[2] 6935
+[3] 6936
+[4] 6937
+[1]   Done                    python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1
+[2]   Done                    python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1
+[4]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+[3]+  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/rates_t1.txt <==
+[INFO] [1795053961.318506662] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1795053961.322750541] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1795053961.327057287] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1170 span=120.01s mean=9.74Hz median_dt=100.1ms max_gap=300.6ms backwards=0
+  receive: n=1170 span=119.93s mean=9.75Hz median_dt=109.1ms max_gap=385.7ms backwards=0
+/perception/detections/left
+  stamp  : n=361 span=119.84s mean=3.00Hz median_dt=335.6ms max_gap=585.8ms backwards=0
+  receive: n=361 span=119.73s mean=3.01Hz median_dt=320.7ms max_gap=579.9ms backwards=0
+/perception/detections/right
+  stamp  : n=360 span=119.67s mean=3.00Hz median_dt=335.3ms max_gap=387.9ms backwards=0
+  receive: n=360 span=119.53s mean=3.00Hz median_dt=324.9ms max_gap=442.6ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_perception_t1.txt <==
+detector_node                    pid=6507    cpu_mean= 132.9% cpu_peak= 144.4% rss_peak=  295.4MB pss_peak=  239.8MB
+lidar_fusion_node                pid=6509    cpu_mean=  25.4% cpu_peak=  33.3% rss_peak=   66.5MB pss_peak=   37.6MB
+qr_reader_node                   pid=6511    cpu_mean=  37.5% cpu_peak=  43.8% rss_peak=   76.8MB pss_peak=   47.8MB
+reporter_node                    pid=6515    cpu_mean=  61.3% cpu_peak=  68.8% rss_peak=   80.0MB pss_peak=   50.7MB
+scene_query_node                 pid=6513    cpu_mean=   0.2% cpu_peak=   6.9% rss_peak=   64.9MB pss_peak=   36.7MB
+scoring_client_node              pid=6517    cpu_mean=   0.2% cpu_peak=   5.9% rss_peak=   63.4MB pss_peak=   35.3MB
+v4l2_camera_node                 pid=4065    cpu_mean=  17.3% cpu_peak=  24.5% rss_peak=   79.6MB pss_peak=   42.5MB
+v4l2_camera_node                 pid=4067    cpu_mean=  14.4% cpu_peak=  21.5% rss_peak=   79.5MB pss_peak=   42.4MB
+TOTAL                                        cpu_mean= 289.2%                   rss_peak=  806.1MB pss_peak=  532.9MB
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_t1.txt <==
+[INFO] [1795053961.304234821] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795053961.310259162] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795053961.386452956] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795053961.388179040] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053961.634739105] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053961.638057360] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1204 span=120.30s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+  receive: n=1204 span=120.22s mean=10.01Hz median_dt=100.0ms max_gap=151.1ms backwards=0
+/odom
+  stamp  : n=1182 span=118.10s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+  receive: n=1182 span=118.09s mean=10.00Hz median_dt=100.0ms max_gap=147.2ms backwards=0
+/scan
+  stamp  : n=1203 span=120.20s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+  receive: n=1203 span=120.19s mean=10.00Hz median_dt=99.9ms max_gap=150.2ms backwards=0
+/local_costmap/costmap
+  stamp  : n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=602.2ms backwards=0
+  receive: n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=602.5ms backwards=0
+/global_costmap/costmap
+  stamp  : n=80 span=118.00s mean=0.67Hz median_dt=1005.6ms max_gap=2004.0ms backwards=0
+  receive: n=80 span=118.00s mean=0.67Hz median_dt=1006.5ms max_gap=2004.1ms backwards=0
+/map
+  stamp  : n=60 span=118.00s mean=0.50Hz median_dt=2000.0ms max_gap=2001.2ms backwards=0
+  receive: n=60 span=118.00s mean=0.50Hz median_dt=1999.9ms max_gap=2013.0ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_t1.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   4.0% cpu_peak=   9.8% rss_peak=   66.1MB pss_peak=   46.3MB
+component_container_isolated     pid=1825    cpu_mean=  35.6% cpu_peak=  59.8% rss_peak=  110.1MB pss_peak=   88.2MB
+fastlio_mapping                  pid=1813    cpu_mean=  45.8% cpu_peak=  58.8% rss_peak=  225.2MB pss_peak=  199.1MB
+joy_node                         pid=1819    cpu_mean=   2.4% cpu_peak=   8.8% rss_peak=   33.8MB pss_peak=   14.8MB
+lifecycle_manager                pid=1829    cpu_mean=   4.5% cpu_peak=  11.8% rss_peak=   31.9MB pss_peak=   13.2MB
+map_saver_server                 pid=1827    cpu_mean=   4.5% cpu_peak=  11.8% rss_peak=   37.3MB pss_peak=   16.0MB
+odom_relay.py                    pid=1815    cpu_mean=  11.3% cpu_peak=  17.6% rss_peak=   65.2MB pss_peak=   37.6MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   3.1% cpu_peak=   9.8% rss_peak=   32.9MB pss_peak=   14.7MB
+teleop_node                      pid=1821    cpu_mean=   0.3% cpu_peak=   5.9% rss_peak=   29.0MB pss_peak=   12.1MB
+twist_mux                        pid=1823    cpu_mean=   0.3% cpu_peak=   6.9% rss_peak=   28.8MB pss_peak=   12.0MB
+TOTAL                                        cpu_mean= 111.8%                   rss_peak=  660.5MB pss_peak=  453.9MB
+user@group9:~/hegotthatdawginhim$ RUN=t4
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 9132
+[2] 9133
+[3] 9134
+[4] 9135
+[1]   Done                    python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1
+[2]   Done                    python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1
+[4]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+[3]+  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/rates_t4.txt <==
+[INFO] [1795054145.532782951] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1795054145.541665745] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1795054145.549028059] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1186 span=120.21s mean=9.86Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+  receive: n=1186 span=120.00s mean=9.88Hz median_dt=99.8ms max_gap=408.1ms backwards=0
+/perception/detections/left
+  stamp  : n=361 span=119.95s mean=3.00Hz median_dt=335.7ms max_gap=584.7ms backwards=0
+  receive: n=361 span=119.72s mean=3.01Hz median_dt=334.5ms max_gap=606.4ms backwards=0
+/perception/detections/right
+  stamp  : n=361 span=119.99s mean=3.00Hz median_dt=335.6ms max_gap=400.5ms backwards=0
+  receive: n=361 span=119.86s mean=3.00Hz median_dt=334.1ms max_gap=442.5ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_perception_t4.txt <==
+detector_node                    pid=8649    cpu_mean= 205.0% cpu_peak= 223.0% rss_peak=  292.9MB pss_peak=  237.2MB
+lidar_fusion_node                pid=8651    cpu_mean=  23.0% cpu_peak=  28.3% rss_peak=   67.2MB pss_peak=   38.2MB
+qr_reader_node                   pid=8653    cpu_mean=  31.5% cpu_peak=  36.1% rss_peak=   75.4MB pss_peak=   46.3MB
+reporter_node                    pid=8657    cpu_mean=  47.1% cpu_peak=  53.6% rss_peak=   80.1MB pss_peak=   50.7MB
+scene_query_node                 pid=8655    cpu_mean=   0.2% cpu_peak=   3.9% rss_peak=   65.1MB pss_peak=   36.9MB
+scoring_client_node              pid=8659    cpu_mean=   0.2% cpu_peak=   5.8% rss_peak=   63.4MB pss_peak=   35.3MB
+v4l2_camera_node                 pid=4065    cpu_mean=  16.0% cpu_peak=  25.3% rss_peak=   79.7MB pss_peak=   42.6MB
+v4l2_camera_node                 pid=4067    cpu_mean=  14.7% cpu_peak=  22.4% rss_peak=   79.5MB pss_peak=   42.5MB
+TOTAL                                        cpu_mean= 337.5%                   rss_peak=  803.4MB pss_peak=  529.8MB
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_t4.txt <==
+[INFO] [1795054145.496491139] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795054145.502851056] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795054145.580441268] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795054145.581948348] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054145.589926493] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054145.594144330] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+  receive: n=1202 span=120.03s mean=10.01Hz median_dt=99.9ms max_gap=154.5ms backwards=0
+/odom
+  stamp  : n=1194 span=119.30s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+  receive: n=1194 span=119.29s mean=10.00Hz median_dt=100.1ms max_gap=156.4ms backwards=0
+/scan
+  stamp  : n=1195 span=119.40s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+  receive: n=1195 span=119.37s mean=10.00Hz median_dt=100.0ms max_gap=155.1ms backwards=0
+/local_costmap/costmap
+  stamp  : n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=602.4ms backwards=0
+  receive: n=200 span=119.40s mean=1.67Hz median_dt=600.0ms max_gap=602.3ms backwards=0
+/global_costmap/costmap
+  stamp  : n=78 span=118.00s mean=0.65Hz median_dt=1995.6ms max_gap=2003.3ms backwards=0
+  receive: n=78 span=118.00s mean=0.65Hz median_dt=1995.3ms max_gap=2003.7ms backwards=0
+/map
+  stamp  : n=59 span=116.00s mean=0.50Hz median_dt=2000.0ms max_gap=2002.0ms backwards=0
+  receive: n=59 span=115.99s mean=0.50Hz median_dt=1999.6ms max_gap=2016.8ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_t4.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   3.9% cpu_peak=   9.8% rss_peak=   68.2MB pss_peak=   48.2MB
+component_container_isolated     pid=1825    cpu_mean=  32.2% cpu_peak=  57.0% rss_peak=  110.3MB pss_peak=   88.4MB
+fastlio_mapping                  pid=1813    cpu_mean=  45.0% cpu_peak=  58.9% rss_peak=  246.8MB pss_peak=  222.2MB
+joy_node                         pid=1819    cpu_mean=   2.1% cpu_peak=   8.8% rss_peak=   34.0MB pss_peak=   14.8MB
+lifecycle_manager                pid=1829    cpu_mean=   4.0% cpu_peak=   9.8% rss_peak=   32.0MB pss_peak=   13.2MB
+map_saver_server                 pid=1827    cpu_mean=   4.0% cpu_peak=   9.8% rss_peak=   37.4MB pss_peak=   16.0MB
+odom_relay.py                    pid=1815    cpu_mean=  10.4% cpu_peak=  15.7% rss_peak=   65.3MB pss_peak=   37.6MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   2.9% cpu_peak=   8.8% rss_peak=   32.9MB pss_peak=   14.5MB
+teleop_node                      pid=1821    cpu_mean=   0.2% cpu_peak=   3.9% rss_peak=   29.2MB pss_peak=   12.1MB
+twist_mux                        pid=1823    cpu_mean=   0.3% cpu_peak=   4.9% rss_peak=   29.0MB pss_peak=   12.0MB
+TOTAL                                        cpu_mean= 105.0%                   rss_peak=  684.9MB pss_peak=  479.0MB
+user@group9:~/hegotthatdawginhim$ RUN=int8_t2
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 11327
+[2] 11328
+[3] 11329
+[4] 11330
+[1]   Done                    python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1
+[2]   Done                    python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1
+[3]-  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+[4]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/rates_int8_t2.txt <==
+[INFO] [1795054335.446931902] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1795054335.451906267] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1795054335.455628644] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1196 span=119.91s mean=9.97Hz median_dt=100.1ms max_gap=200.4ms backwards=0
+  receive: n=1196 span=119.88s mean=9.97Hz median_dt=99.9ms max_gap=434.2ms backwards=0
+/perception/detections/left
+  stamp  : n=360 span=119.60s mean=3.00Hz median_dt=334.7ms max_gap=619.9ms backwards=0
+  receive: n=360 span=119.59s mean=3.00Hz median_dt=335.7ms max_gap=602.7ms backwards=0
+/perception/detections/right
+  stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=403.8ms backwards=0
+  receive: n=360 span=119.64s mean=3.00Hz median_dt=333.5ms max_gap=402.8ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_perception_int8_t2.txt <==
+detector_node                    pid=10845   cpu_mean=  82.9% cpu_peak=  93.1% rss_peak=  288.1MB pss_peak=  232.4MB
+lidar_fusion_node                pid=10847   cpu_mean=  22.2% cpu_peak=  29.5% rss_peak=   67.9MB pss_peak=   38.8MB
+qr_reader_node                   pid=10849   cpu_mean=  45.4% cpu_peak=  51.9% rss_peak=   78.7MB pss_peak=   49.6MB
+reporter_node                    pid=10853   cpu_mean=  55.9% cpu_peak=  62.7% rss_peak=   79.8MB pss_peak=   50.5MB
+scene_query_node                 pid=10851   cpu_mean=   0.2% cpu_peak=   5.9% rss_peak=   65.0MB pss_peak=   36.6MB
+scoring_client_node              pid=10855   cpu_mean=   0.2% cpu_peak=   5.9% rss_peak=   63.4MB pss_peak=   35.4MB
+v4l2_camera_node                 pid=4065    cpu_mean=  16.4% cpu_peak=  22.6% rss_peak=   79.9MB pss_peak=   42.5MB
+v4l2_camera_node                 pid=4067    cpu_mean=  13.7% cpu_peak=  21.4% rss_peak=   79.5MB pss_peak=   42.5MB
+TOTAL                                        cpu_mean= 236.8%                   rss_peak=  802.5MB pss_peak=  528.4MB
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_int8_t2.txt <==
+[INFO] [1795054334.936477043] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795054334.940007434] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795054334.994035175] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795054334.996448260] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054334.998870528] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054335.000975050] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+  receive: n=1202 span=120.07s mean=10.00Hz median_dt=99.9ms max_gap=157.2ms backwards=0
+/odom
+  stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+  receive: n=1200 span=119.93s mean=10.00Hz median_dt=100.0ms max_gap=156.8ms backwards=0
+/scan
+  stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+  receive: n=1200 span=119.93s mean=10.00Hz median_dt=99.9ms max_gap=155.0ms backwards=0
+/local_costmap/costmap
+  stamp  : n=199 span=118.80s mean=1.67Hz median_dt=600.0ms max_gap=602.0ms backwards=0
+  receive: n=199 span=118.80s mean=1.67Hz median_dt=600.1ms max_gap=603.7ms backwards=0
+/global_costmap/costmap
+  stamp  : n=77 span=118.00s mean=0.64Hz median_dt=1996.3ms max_gap=2004.1ms backwards=0
+  receive: n=77 span=118.00s mean=0.64Hz median_dt=1996.2ms max_gap=2003.7ms backwards=0
+/map
+  stamp  : n=60 span=118.00s mean=0.50Hz median_dt=2000.0ms max_gap=2001.7ms backwards=0
+  receive: n=60 span=118.00s mean=0.50Hz median_dt=2000.4ms max_gap=2009.6ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_int8_t2.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   3.7% cpu_peak=  10.7% rss_peak=   68.2MB pss_peak=   48.3MB
+component_container_isolated     pid=1825    cpu_mean=  31.6% cpu_peak=  62.4% rss_peak=  110.3MB pss_peak=   88.3MB
+fastlio_mapping                  pid=1813    cpu_mean=  44.4% cpu_peak=  53.1% rss_peak=  267.5MB pss_peak=  241.4MB
+joy_node                         pid=1819    cpu_mean=   2.2% cpu_peak=   8.8% rss_peak=   34.0MB pss_peak=   14.8MB
+lifecycle_manager                pid=1829    cpu_mean=   4.0% cpu_peak=  10.8% rss_peak=   32.2MB pss_peak=   13.2MB
+map_saver_server                 pid=1827    cpu_mean=   3.9% cpu_peak=  10.8% rss_peak=   37.6MB pss_peak=   16.0MB
+odom_relay.py                    pid=1815    cpu_mean=  10.0% cpu_peak=  16.6% rss_peak=   65.3MB pss_peak=   37.6MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   2.9% cpu_peak=   8.8% rss_peak=   33.4MB pss_peak=   15.1MB
+teleop_node                      pid=1821    cpu_mean=   0.3% cpu_peak=   6.8% rss_peak=   29.3MB pss_peak=   12.1MB
+twist_mux                        pid=1823    cpu_mean=   0.3% cpu_peak=   5.9% rss_peak=   29.1MB pss_peak=   12.1MB
+TOTAL                                        cpu_mean= 103.1%                   rss_peak=  706.9MB pss_peak=  499.0MB
+user@group9:~/hegotthatdawginhim$ RUN=walk_t2
+user@group9:~/hegotthatdawginhim$ python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1 &
+python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1 &
+python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1 &
+wait; tail -n +1 $LOG/rates_$RUN.txt $LOG/cpu_perception_$RUN.txt $LOG/nav_$RUN.txt $LOG/cpu_stack_$RUN.txt
+[1] 13465
+[2] 13466
+[3] 13467
+[4] 13468
+[1]   Done                    python3 $TOOLS/topic_rate.py $DET --duration 120 > $LOG/rates_$RUN.txt 2>&1
+[2]   Done                    python3 $TOOLS/proc_monitor.py $PERC --duration 120 > $LOG/cpu_perception_$RUN.txt 2>&1
+[4]+  Done                    python3 $TOOLS/proc_monitor.py $STACK --duration 120 > $LOG/cpu_stack_$RUN.txt 2>&1
+[3]+  Done                    python3 $TOOLS/topic_rate.py $NAV --duration 120 > $LOG/nav_$RUN.txt 2>&1
+==> /home/user/perception_logs/2026-11-19_P1_H2/rates_walk_t2.txt <==
+[INFO] [1795054518.835635055] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1795054518.837528274] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1795054518.839922363] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1186 span=118.61s mean=9.99Hz median_dt=100.1ms max_gap=200.7ms backwards=0
+  receive: n=1186 span=118.57s mean=9.99Hz median_dt=98.6ms max_gap=393.6ms backwards=0
+/perception/detections/left
+  stamp  : n=356 span=118.22s mean=3.00Hz median_dt=334.9ms max_gap=770.7ms backwards=0
+  receive: n=356 span=118.22s mean=3.00Hz median_dt=329.6ms max_gap=740.3ms backwards=0
+/perception/detections/right
+  stamp  : n=356 span=118.32s mean=3.00Hz median_dt=335.6ms max_gap=400.1ms backwards=0
+  receive: n=356 span=118.32s mean=3.00Hz median_dt=332.8ms max_gap=548.6ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_perception_walk_t2.txt <==
+detector_node                    pid=13039   cpu_mean= 133.3% cpu_peak= 146.8% rss_peak=  295.1MB pss_peak=  239.4MB
+lidar_fusion_node                pid=13041   cpu_mean=  23.6% cpu_peak=  27.5% rss_peak=   66.7MB pss_peak=   37.8MB
+qr_reader_node                   pid=13043   cpu_mean=  32.2% cpu_peak=  37.5% rss_peak=   75.2MB pss_peak=   46.2MB
+reporter_node                    pid=13047   cpu_mean=  43.7% cpu_peak=  50.1% rss_peak=   79.9MB pss_peak=   50.7MB
+scene_query_node                 pid=13045   cpu_mean=   0.2% cpu_peak=   4.8% rss_peak=   65.0MB pss_peak=   36.8MB
+scoring_client_node              pid=13049   cpu_mean=   0.2% cpu_peak=   2.9% rss_peak=   63.2MB pss_peak=   35.2MB
+v4l2_camera_node                 pid=4065    cpu_mean=  17.7% cpu_peak=  23.1% rss_peak=   80.0MB pss_peak=   42.6MB
+v4l2_camera_node                 pid=4067    cpu_mean=  15.2% cpu_peak=  22.2% rss_peak=   79.6MB pss_peak=   42.5MB
+TOTAL                                        cpu_mean= 266.2%                   rss_peak=  804.7MB pss_peak=  531.1MB
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/nav_walk_t2.txt <==
+[INFO] [1795054518.754863612] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+[INFO] [1795054518.768807628] [topic_rate_probe]: /odom: nav_msgs/msg/Odometry
+[INFO] [1795054518.851214562] [topic_rate_probe]: /scan: sensor_msgs/msg/LaserScan
+[INFO] [1795054518.855355067] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054518.859959329] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795054518.863996841] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=104.0ms backwards=0
+  receive: n=1202 span=120.06s mean=10.00Hz median_dt=99.9ms max_gap=226.2ms backwards=0
+/odom
+  stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=104.0ms backwards=0
+  receive: n=1201 span=119.96s mean=10.00Hz median_dt=99.8ms max_gap=225.6ms backwards=0
+/scan
+  stamp  : n=1200 span=120.00s mean=9.99Hz median_dt=100.0ms max_gap=202.2ms backwards=0
+  receive: n=1200 span=119.96s mean=10.00Hz median_dt=99.8ms max_gap=377.7ms backwards=0
+/local_costmap/costmap
+  stamp  : n=198 span=118.40s mean=1.66Hz median_dt=600.0ms max_gap=819.2ms backwards=0
+  receive: n=198 span=118.40s mean=1.66Hz median_dt=600.0ms max_gap=819.2ms backwards=0
+/global_costmap/costmap
+  stamp  : n=77 span=118.00s mean=0.64Hz median_dt=1995.3ms max_gap=2004.7ms backwards=0
+  receive: n=77 span=118.00s mean=0.64Hz median_dt=1995.2ms max_gap=2004.7ms backwards=0
+/map
+  stamp  : n=60 span=118.00s mean=0.50Hz median_dt=2000.0ms max_gap=2099.8ms backwards=0
+  receive: n=60 span=118.01s mean=0.50Hz median_dt=2000.2ms max_gap=2010.6ms backwards=0
+
+==> /home/user/perception_logs/2026-11-19_P1_H2/cpu_stack_walk_t2.txt <==
+async_slam_toolbox_node          pid=1831    cpu_mean=   4.2% cpu_peak=   8.8% rss_peak=   71.9MB pss_peak=   51.9MB
+component_container_isolated     pid=1825    cpu_mean=  32.7% cpu_peak=  52.4% rss_peak=  110.7MB pss_peak=   88.7MB
+fastlio_mapping                  pid=1813    cpu_mean=  46.5% cpu_peak=  57.3% rss_peak=  282.6MB pss_peak=  258.8MB
+joy_node                         pid=1819    cpu_mean=   2.2% cpu_peak=   5.9% rss_peak=   34.1MB pss_peak=   14.8MB
+lifecycle_manager                pid=1829    cpu_mean=   4.1% cpu_peak=   7.9% rss_peak=   32.3MB pss_peak=   13.3MB
+map_saver_server                 pid=1827    cpu_mean=   4.1% cpu_peak=   7.8% rss_peak=   37.7MB pss_peak=   16.1MB
+odom_relay.py                    pid=1815    cpu_mean=  10.0% cpu_peak=  14.6% rss_peak=   65.4MB pss_peak=   37.6MB
+pointcloud_to_laserscan_node     pid=1817    cpu_mean=   3.0% cpu_peak=   7.8% rss_peak=   33.7MB pss_peak=   15.0MB
+teleop_node                      pid=1821    cpu_mean=   0.2% cpu_peak=   4.9% rss_peak=   29.3MB pss_peak=   12.1MB
+twist_mux                        pid=1823    cpu_mean=   0.3% cpu_peak=   2.9% rss_peak=   29.1MB pss_peak=   12.1MB
+TOTAL                                        cpu_mean= 107.4%                   rss_peak=  726.7MB pss_peak=  520.5MB
+user@group9:~/hegotthatdawginhim$ cd $LOG && ros2 run tf2_tools view_frames -t 10 -o tf_frames && cd ~/hegotthatdawginhim
+python3 $TOOLS/topic_rate.py /tf /tf_static --duration 20 2>&1 | tee $LOG/tf_rates.txt
+ros2 topic info -v /tf 2>&1 | tee $LOG/tf_publishers.txt
+[INFO] [1795054709.408904014] [view_frames]: Listening to tf data for 10.0 seconds...
+[INFO] [1795054719.422896516] [view_frames]: Generating graph in frames.pdf file...
+[INFO] [1795054719.430420729] [view_frames]: Result:tf2_msgs.srv.FrameGraph_Response(frame_yaml="odom: \n  parent: 'map'\n  broadcaster: 'default_authority'\n  rate: 10.101\n  most_recent_transform: 1795054719.789583\n  oldest_transform: 1795054709.889625\n  buffer_length: 9.900\nlivox_frame: \n  parent: 'base_link'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\nbase_link: \n  parent: 'odom'\n  broadcaster: 'default_authority'\n  rate: 10.107\n  most_recent_transform: 1795054719.289583\n  oldest_transform: 1795054709.989523\n  buffer_length: 9.300\ncamera_link: \n  parent: 'base_link'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\ncamera_color_frame: \n  parent: 'camera_depth_frame'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\ncamera_depth_frame: \n  parent: 'camera_link'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\ncamera_color_optical_frame: \n  parent: 'camera_color_frame'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\ncamera_depth_optical_frame: \n  parent: 'camera_depth_frame'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\nlidar_init: \n  parent: 'odom'\n  broadcaster: 'default_authority'\n  rate: 10000.000\n  most_recent_transform: 0.000000\n  oldest_transform: 0.000000\n  buffer_length: 0.000\n")
+[INFO] [1795054720.682030587] [topic_rate_probe]: /tf: tf2_msgs/msg/TFMessage (no header)
+[INFO] [1795054720.685040262] [topic_rate_probe]: /tf_static: tf2_msgs/msg/TFMessage (no header)
+/tf
+  stamp  : n=0
+  receive: n=1159 span=19.46s mean=59.50Hz median_dt=19.7ms max_gap=27.4ms backwards=0
+/tf_static
+  stamp  : n=0
+  receive: n=0
+Type: tf2_msgs/msg/TFMessage
+
+Publisher count: 5
+
+Node name: lite3_domain_bridge_9
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: PUBLISHER
+GID: 01.0f.e3.79.04.02.ba.f0.01.00.00.00.00.00.1f.03.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: laser_mapping
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: PUBLISHER
+GID: 01.0f.f5.db.15.07.91.74.00.00.00.00.00.00.1a.03.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: odom_relay
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: PUBLISHER
+GID: 01.0f.f5.db.17.07.c8.8d.00.00.00.00.00.00.13.03.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: slam_toolbox
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: PUBLISHER
+GID: 01.0f.f5.db.27.07.a5.a5.00.00.01.00.00.00.16.03.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: slam_toolbox
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: PUBLISHER
+GID: 01.0f.f5.db.27.07.a5.a5.00.00.01.00.00.00.26.03.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Subscription count: 7
+
+Node name: odom_relay
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.17.07.c8.8d.00.00.00.00.00.00.11.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: transform_listener_impl_6245c252c230
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.19.07.16.be.00.00.00.00.00.00.15.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: _NODE_NAME_UNKNOWN_
+Node namespace: _NODE_NAMESPACE_UNKNOWN_
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.21.07.ee.eb.00.00.00.00.00.01.27.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: _NODE_NAME_UNKNOWN_
+Node namespace: _NODE_NAMESPACE_UNKNOWN_
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.21.07.ee.eb.00.00.00.00.00.01.49.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: _NODE_NAME_UNKNOWN_
+Node namespace: _NODE_NAMESPACE_UNKNOWN_
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.21.07.ee.eb.00.00.00.00.00.01.58.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: _NODE_NAME_UNKNOWN_
+Node namespace: _NODE_NAMESPACE_UNKNOWN_
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.21.07.ee.eb.00.00.00.00.00.01.7f.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: _NODE_NAME_UNKNOWN_
+Node namespace: _NODE_NAMESPACE_UNKNOWN_
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.21.07.ee.eb.00.00.00.00.00.01.a7.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+Node name: transform_listener_impl_626bfde2daa0
+Node namespace: /
+Topic type: tf2_msgs/msg/TFMessage
+Endpoint type: SUBSCRIPTION
+GID: 01.0f.f5.db.27.07.a5.a5.00.00.01.00.00.00.14.04.00.00.00.00.00.00.00.00
+QoS profile:
+  Reliability: RELIABLE
+  History (Depth): UNKNOWN
+  Durability: VOLATILE
+  Lifespan: Infinite
+  Deadline: Infinite
+  Liveliness: AUTOMATIC
+  Liveliness lease duration: Infinite
+
+user@group9:~/hegotthatdawginhim$ grep -H 'detector:' $LOG/launch_*.log | tail -n 60 | tee $LOG/detector_stats.txt
+(cd $LOG && awk '/^\/(perception\/detections\/.*|odom|scan)$/ {t = $0} /stamp/ && t {print FILENAME ": " t " " $0; t = ""}' rates_*.txt nav_*.txt && grep -H TOTAL cpu_*.txt) | tee $LOG/summary.txt
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054332.125731795] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 1
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054362.125250570] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 2
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054392.125737568] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 19 ms, right 3.0 Hz 19 ms; replaced 2
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054422.124921306] [detector]: detector: front 9.9 Hz 17 ms, left 3.0 Hz 17 ms, right 3.0 Hz 17 ms; replaced 5
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054452.125716251] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 5
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795053959.022165149] [detector]: detector: front 9.6 Hz 53 ms, left 2.9 Hz 53 ms, right 3.0 Hz 53 ms; replaced 12
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795053989.025549984] [detector]: detector: front 9.8 Hz 55 ms, left 3.0 Hz 54 ms, right 3.0 Hz 54 ms; replaced 16
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054019.024950655] [detector]: detector: front 9.7 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 53 ms; replaced 27
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054049.026451206] [detector]: detector: front 10.0 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 52 ms; replaced 27
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054079.021742914] [detector]: detector: front 9.4 Hz 54 ms, left 3.0 Hz 53 ms, right 3.0 Hz 52 ms; replaced 44
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t2.log:[detector_node-1] [INFO] [1795054702.635663451] [detector]: detector: front 9.8 Hz 35 ms, left 2.9 Hz 35 ms, right 2.9 Hz 33 ms; replaced 0
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t2.log:[detector_node-1] [INFO] [1795054732.635297665] [detector]: detector: front 9.8 Hz 36 ms, left 2.9 Hz 36 ms, right 3.0 Hz 33 ms; replaced 9
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054142.723442885] [detector]: detector: front 9.8 Hz 37 ms, left 3.0 Hz 36 ms, right 3.0 Hz 37 ms; replaced 4
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054172.721372125] [detector]: detector: front 9.8 Hz 38 ms, left 3.0 Hz 39 ms, right 3.0 Hz 38 ms; replaced 10
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054202.721324312] [detector]: detector: front 9.9 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 37 ms; replaced 13
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054232.721738664] [detector]: detector: front 10.0 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 13
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054262.722057424] [detector]: detector: front 9.7 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 22
+rates_int8_t2.txt: /perception/detections/front   stamp  : n=1196 span=119.91s mean=9.97Hz median_dt=100.1ms max_gap=200.4ms backwards=0
+rates_int8_t2.txt: /perception/detections/left   stamp  : n=360 span=119.60s mean=3.00Hz median_dt=334.7ms max_gap=619.9ms backwards=0
+rates_int8_t2.txt: /perception/detections/right   stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=403.8ms backwards=0
+rates_t1.txt: /perception/detections/front   stamp  : n=1170 span=120.01s mean=9.74Hz median_dt=100.1ms max_gap=300.6ms backwards=0
+rates_t1.txt: /perception/detections/left   stamp  : n=361 span=119.84s mean=3.00Hz median_dt=335.6ms max_gap=585.8ms backwards=0
+rates_t1.txt: /perception/detections/right   stamp  : n=360 span=119.67s mean=3.00Hz median_dt=335.3ms max_gap=387.9ms backwards=0
+rates_t2.txt: /perception/detections/front   stamp  : n=1181 span=120.11s mean=9.82Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+rates_t2.txt: /perception/detections/left   stamp  : n=360 span=119.76s mean=3.00Hz median_dt=335.8ms max_gap=503.9ms backwards=0
+rates_t2.txt: /perception/detections/right   stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=368.8ms backwards=0
+rates_t4.txt: /perception/detections/front   stamp  : n=1186 span=120.21s mean=9.86Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+rates_t4.txt: /perception/detections/left   stamp  : n=361 span=119.95s mean=3.00Hz median_dt=335.7ms max_gap=584.7ms backwards=0
+rates_t4.txt: /perception/detections/right   stamp  : n=361 span=119.99s mean=3.00Hz median_dt=335.6ms max_gap=400.5ms backwards=0
+rates_walk_t2.txt: /perception/detections/front   stamp  : n=1186 span=118.61s mean=9.99Hz median_dt=100.1ms max_gap=200.7ms backwards=0
+rates_walk_t2.txt: /perception/detections/left   stamp  : n=356 span=118.22s mean=3.00Hz median_dt=334.9ms max_gap=770.7ms backwards=0
+rates_walk_t2.txt: /perception/detections/right   stamp  : n=356 span=118.32s mean=3.00Hz median_dt=335.6ms max_gap=400.1ms backwards=0
+nav_base_still.txt: /odom   stamp  : n=0
+nav_base_still.txt: /scan   stamp  : n=0
+nav_base_still.txt: /odom   stamp  : n=1226 span=122.50s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_still.txt: /scan   stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_walk.txt: /odom   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_walk.txt: /scan   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_int8_t2.txt: /odom   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+nav_int8_t2.txt: /scan   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+nav_t1.txt: /odom   stamp  : n=1182 span=118.10s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+nav_t1.txt: /scan   stamp  : n=1203 span=120.20s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+nav_t2.txt: /odom   stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+nav_t2.txt: /scan   stamp  : n=1193 span=119.20s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+nav_t4.txt: /odom   stamp  : n=1194 span=119.30s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+nav_t4.txt: /scan   stamp  : n=1195 span=119.40s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+nav_walk_t2.txt: /odom   stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=104.0ms backwards=0
+nav_walk_t2.txt: /scan   stamp  : n=1200 span=120.00s mean=9.99Hz median_dt=100.0ms max_gap=202.2ms backwards=0
+cpu_perception_int8_t2.txt:TOTAL                                        cpu_mean= 236.8%                   rss_peak=  802.5MB pss_peak=  528.4MB
+cpu_perception_t1.txt:TOTAL                                        cpu_mean= 289.2%                   rss_peak=  806.1MB pss_peak=  532.9MB
+cpu_perception_t2.txt:TOTAL                                        cpu_mean= 301.1%                   rss_peak=  802.1MB pss_peak=  529.6MB
+cpu_perception_t4.txt:TOTAL                                        cpu_mean= 337.5%                   rss_peak=  803.4MB pss_peak=  529.8MB
+cpu_perception_walk_t2.txt:TOTAL                                        cpu_mean= 266.2%                   rss_peak=  804.7MB pss_peak=  531.1MB
+cpu_stack_base_still.txt:TOTAL                                        cpu_mean=  61.9%                   rss_peak=  576.5MB pss_peak=  392.7MB
+cpu_stack_base_walk.txt:TOTAL                                        cpu_mean=  64.9%                   rss_peak=  586.6MB pss_peak=  410.2MB
+cpu_stack_int8_t2.txt:TOTAL                                        cpu_mean= 103.1%                   rss_peak=  706.9MB pss_peak=  499.0MB
+cpu_stack_t1.txt:TOTAL                                        cpu_mean= 111.8%                   rss_peak=  660.5MB pss_peak=  453.9MB
+cpu_stack_t2.txt:TOTAL                                        cpu_mean= 106.8%                   rss_peak=  638.9MB pss_peak=  432.4MB
+cpu_stack_t4.txt:TOTAL                                        cpu_mean= 105.0%                   rss_peak=  684.9MB pss_peak=  479.0MB
+cpu_stack_walk_t2.txt:TOTAL                                        cpu_mean= 107.4%                   rss_peak=  726.7MB pss_peak=  520.5MB
+user@group9:~/hegotthatdawginhim$ 

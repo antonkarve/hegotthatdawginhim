@@ -1,0 +1,39 @@
+not found: /fastlio/odometry, /odom, /scan, /local_costmap/costmap, /global_costmap/costmap, /map
+/fastlio/odometry
+  stamp  : n=0
+  receive: n=0
+/odom
+  stamp  : n=0
+  receive: n=0
+/scan
+  stamp  : n=0
+  receive: n=0
+/local_costmap/costmap
+  stamp  : n=0
+  receive: n=0
+/global_costmap/costmap
+  stamp  : n=0
+  receive: n=0
+/map
+  stamp  : n=0
+  receive: n=0
+5585] [topic_rate_probe]: /local_costmap/costmap: nav_msgs/msg/OccupancyGrid
+[INFO] [1795053102.530301157] [topic_rate_probe]: /global_costmap/costmap: nav_msgs/msg/OccupancyGrid
+/fastlio/odometry
+  stamp  : n=1227 span=122.60s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1227 span=122.59s mean=10.00Hz median_dt=100.0ms max_gap=130.5ms backwards=0
+/odom
+  stamp  : n=1226 span=122.50s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1226 span=122.49s mean=10.00Hz median_dt=100.0ms max_gap=129.9ms backwards=0
+/scan
+  stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+  receive: n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=130.5ms backwards=0
+/local_costmap/costmap
+  stamp  : n=198 span=118.20s mean=1.67Hz median_dt=600.0ms max_gap=600.2ms backwards=0
+  receive: n=198 span=118.20s mean=1.67Hz median_dt=600.0ms max_gap=600.6ms backwards=0
+/global_costmap/costmap
+  stamp  : n=69 span=117.00s mean=0.58Hz median_dt=2000.0ms max_gap=2000.9ms backwards=0
+  receive: n=69 span=117.00s mean=0.58Hz median_dt=1999.9ms max_gap=2001.2ms backwards=0
+/map
+  stamp  : n=62 span=122.00s mean=0.50Hz median_dt=2000.0ms max_gap=2002.2ms backwards=0
+  receive: n=62 span=122.00s mean=0.50Hz median_dt=2000.0ms max_gap=2001.0ms backwards=0

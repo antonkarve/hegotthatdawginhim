@@ -1,0 +1,11 @@
+async_slam_toolbox_node          pid=2321    cpu_mean=   1.9% cpu_peak=   4.0% rss_peak=   60.1MB pss_peak=   42.2MB
+component_container_isolated     pid=2315    cpu_mean=  16.4% cpu_peak=  27.7% rss_peak=   97.8MB pss_peak=   78.7MB
+fastlio_mapping                  pid=2303    cpu_mean=  32.9% cpu_peak=  38.7% rss_peak=  169.6MB pss_peak=  151.8MB
+joy_node                         pid=2309    cpu_mean=   1.2% cpu_peak=   4.0% rss_peak=   31.7MB pss_peak=   14.4MB
+lifecycle_manager                pid=2319    cpu_mean=   1.7% cpu_peak=   5.0% rss_peak=   29.5MB pss_peak=   12.5MB
+map_saver_server                 pid=2317    cpu_mean=   1.7% cpu_peak=   4.0% rss_peak=   35.1MB pss_peak=   16.7MB
+odom_relay.py                    pid=2305    cpu_mean=   6.2% cpu_peak=   9.9% rss_peak=   62.7MB pss_peak=   40.6MB
+pointcloud_to_laserscan_node     pid=2307    cpu_mean=   1.9% cpu_peak=   5.0% rss_peak=   29.8MB pss_peak=   13.5MB
+teleop_node                      pid=2311    cpu_mean=   0.1% cpu_peak=   2.0% rss_peak=   26.7MB pss_peak=   11.4MB
+twist_mux                        pid=2313    cpu_mean=   0.1% cpu_peak=   2.0% rss_peak=   26.6MB pss_peak=   11.3MB
+TOTAL                                        cpu_mean=  64.1%                   rss_peak=  569.6MB pss_peak=  393.1MB

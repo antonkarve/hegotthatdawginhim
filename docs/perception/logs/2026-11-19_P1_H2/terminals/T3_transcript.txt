@@ -1,0 +1,180 @@
+Last login: Thu Nov 19 09:56:53 on ttys001
+(base) antonkarvework@Antons-MacBook-Pro ~ % ssh user@192.168.1.79
+user@192.168.1.79's password: 
+Welcome to Ubuntu 22.04.5 LTS (GNU/Linux 7.0.2-6-pve x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+Expanded Security Maintenance for Applications is not enabled.
+
+528 updates can be applied immediately.
+151 of these updates are standard security updates.
+To see these additional updates run: apt list --upgradable
+
+156 additional security updates can be applied with ESM Apps.
+Learn more about enabling ESM Apps service at https://ubuntu.com/esm
+
+New release '24.04.5 LTS' available.
+Run 'do-release-upgrade' to upgrade to it.
+
+Last login: Thu Nov 19 01:58:05 2026 from 192.168.1.120
+user@group9:~$ export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+user@group9:~/hegotthatdawginhim$ LOG=~/perception_logs/$(date +%F)_P1_H2 && mkdir -p $LOG && echo $LOG
+/home/user/perception_logs/2026-11-19_P1_H2
+user@group9:~/hegotthatdawginhim$ V=t2   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-02-20-907963-group9-4314
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [4316]
+[INFO] [lidar_fusion_node-2]: process started with pid [4318]
+[INFO] [qr_reader_node-3]: process started with pid [4320]
+[INFO] [scene_query_node-4]: process started with pid [4322]
+[INFO] [reporter_node-5]: process started with pid [4324]
+[INFO] [scoring_client_node-6]: process started with pid [4326]
+[scene_query_node-4] [INFO] [1795053741.680689419] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795053741.847757429] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795053741.861944889] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795053741.880468378] [scene_query]: scene_query stub started
+[lidar_fusion_node-2] [INFO] [1795053741.962777075] [lidar_fusion]: lidar_fusion stub started
+[reporter_node-5] [INFO] [1795053741.964544433] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795053741.967252959] [qr_reader]: qr_reader stub started
+[reporter_node-5] [INFO] [1795053741.967341449] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795053742.030226981] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795053742.535772326] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795053772.517500210] [detector]: detector: front 9.9 Hz 35 ms, left 3.0 Hz 35 ms, right 3.0 Hz 35 ms; replaced 3
+[detector_node-1] [INFO] [1795053802.517215140] [detector]: detector: front 9.8 Hz 36 ms, left 3.0 Hz 35 ms, right 3.0 Hz 35 ms; replaced 6
+[detector_node-1] [INFO] [1795053832.517753733] [detector]: detector: front 9.9 Hz 36 ms, left 3.0 Hz 36 ms, right 3.0 Hz 35 ms; replaced 8
+[detector_node-1] [INFO] [1795053862.523863460] [detector]: detector: front 9.7 Hz 36 ms, left 3.0 Hz 36 ms, right 3.0 Hz 35 ms; replaced 17
+[detector_node-1] [INFO] [1795053892.517780164] [detector]: detector: front 9.8 Hz 36 ms, left 3.0 Hz 35 ms, right 3.0 Hz 35 ms; replaced 24
+^C
+user@group9:~/hegotthatdawginhim$ V=t1   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-05-27-738278-group9-6505
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [6507]
+[INFO] [lidar_fusion_node-2]: process started with pid [6509]
+[INFO] [qr_reader_node-3]: process started with pid [6511]
+[INFO] [scene_query_node-4]: process started with pid [6513]
+[INFO] [reporter_node-5]: process started with pid [6515]
+[INFO] [scoring_client_node-6]: process started with pid [6517]
+[scoring_client_node-6] [INFO] [1795053928.115343148] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795053928.152990635] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795053928.341690063] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795053928.384690603] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795053928.387532589] [reporter]: cell pitch 1.02 m
+[scene_query_node-4] [INFO] [1795053928.483540059] [scene_query]: scene_query stub started
+[reporter_node-5] [INFO] [1795053928.528595682] [reporter]: reporter stub started
+[qr_reader_node-3] [INFO] [1795053928.538149523] [qr_reader]: qr_reader stub started
+[lidar_fusion_node-2] [INFO] [1795053928.634894172] [lidar_fusion]: lidar_fusion stub started
+[detector_node-1] [INFO] [1795053929.040864851] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 1 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795053959.022165149] [detector]: detector: front 9.6 Hz 53 ms, left 2.9 Hz 53 ms, right 3.0 Hz 53 ms; replaced 12
+[detector_node-1] [INFO] [1795053989.025549984] [detector]: detector: front 9.8 Hz 55 ms, left 3.0 Hz 54 ms, right 3.0 Hz 54 ms; replaced 16
+[detector_node-1] [INFO] [1795054019.024950655] [detector]: detector: front 9.7 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 53 ms; replaced 27
+[detector_node-1] [INFO] [1795054049.026451206] [detector]: detector: front 10.0 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 52 ms; replaced 27
+[detector_node-1] [INFO] [1795054079.021742914] [detector]: detector: front 9.4 Hz 54 ms, left 3.0 Hz 53 ms, right 3.0 Hz 52 ms; replaced 44
+^C
+user@group9:~/hegotthatdawginhim$ V=t4   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-08-31-389444-group9-8647
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [8649]
+[INFO] [lidar_fusion_node-2]: process started with pid [8651]
+[INFO] [qr_reader_node-3]: process started with pid [8653]
+[INFO] [scene_query_node-4]: process started with pid [8655]
+[INFO] [reporter_node-5]: process started with pid [8657]
+[INFO] [scoring_client_node-6]: process started with pid [8659]
+[scoring_client_node-6] [INFO] [1795054112.028472950] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054112.041391925] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795054112.042649756] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795054112.112411345] [qr_reader]: qr_reader stub started
+[lidar_fusion_node-2] [INFO] [1795054112.172911659] [lidar_fusion]: lidar_fusion stub started
+[scene_query_node-4] [INFO] [1795054112.205108201] [scene_query]: scene_query stub started
+[reporter_node-5] [INFO] [1795054112.209494723] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054112.210777819] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795054112.320496810] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795054112.751602117] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 4 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054142.723442885] [detector]: detector: front 9.8 Hz 37 ms, left 3.0 Hz 36 ms, right 3.0 Hz 37 ms; replaced 4
+[detector_node-1] [INFO] [1795054172.721372125] [detector]: detector: front 9.8 Hz 38 ms, left 3.0 Hz 39 ms, right 3.0 Hz 38 ms; replaced 10
+[detector_node-1] [INFO] [1795054202.721324312] [detector]: detector: front 9.9 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 37 ms; replaced 13
+[detector_node-1] [INFO] [1795054232.721738664] [detector]: detector: front 10.0 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 13
+[detector_node-1] [INFO] [1795054262.722057424] [detector]: detector: front 9.7 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 22
+^C
+user@group9:~/hegotthatdawginhim$ V=int8_t2   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-11-40-445251-group9-10843
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [10845]
+[INFO] [lidar_fusion_node-2]: process started with pid [10847]
+[INFO] [qr_reader_node-3]: process started with pid [10849]
+[INFO] [scene_query_node-4]: process started with pid [10851]
+[INFO] [reporter_node-5]: process started with pid [10853]
+[INFO] [scoring_client_node-6]: process started with pid [10855]
+[reporter_node-5] [INFO] [1795054301.311955153] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054301.315341675] [reporter]: cell pitch 1.02 m
+[scene_query_node-4] [INFO] [1795054301.316543983] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054301.316615985] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054301.335332661] [scoring_client]: scoring_client stub started; nothing is sent
+[qr_reader_node-3] [INFO] [1795054301.443384076] [qr_reader]: qr_reader stub started
+[lidar_fusion_node-2] [INFO] [1795054301.467445311] [lidar_fusion]: lidar_fusion stub started
+[reporter_node-5] [INFO] [1795054301.485463135] [reporter]: reporter stub started
+[scene_query_node-4] [INFO] [1795054301.531214654] [scene_query]: scene_query stub started
+[detector_node-1] [INFO] [1795054302.150967880] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_int8_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054332.125731795] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 1
+[detector_node-1] [INFO] [1795054362.125250570] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 2
+[detector_node-1] [INFO] [1795054392.125737568] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 19 ms, right 3.0 Hz 19 ms; replaced 2
+[detector_node-1] [INFO] [1795054422.124921306] [detector]: detector: front 9.9 Hz 17 ms, left 3.0 Hz 17 ms, right 3.0 Hz 17 ms; replaced 5
+[detector_node-1] [INFO] [1795054452.125716251] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 5
+^C
+user@group9:~/hegotthatdawginhim$ V=t2   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-14-45-748522-group9-13037
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [13039]
+[INFO] [lidar_fusion_node-2]: process started with pid [13041]
+[INFO] [qr_reader_node-3]: process started with pid [13043]
+[INFO] [scene_query_node-4]: process started with pid [13045]
+[INFO] [reporter_node-5]: process started with pid [13047]
+[INFO] [scoring_client_node-6]: process started with pid [13049]
+[qr_reader_node-3] [INFO] [1795054486.398733568] [qr_reader]: qr_reader stub started
+[scene_query_node-4] [INFO] [1795054486.409203165] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054486.412342332] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054486.445150924] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795054486.559843042] [scene_query]: scene_query stub started
+[reporter_node-5] [INFO] [1795054486.586084936] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054486.587808221] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795054486.664460890] [reporter]: reporter stub started
+[lidar_fusion_node-2] [INFO] [1795054486.695447195] [lidar_fusion]: lidar_fusion stub started
+[detector_node-1] [INFO] [1795054487.097871709] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054517.078922354] [detector]: detector: front 9.7 Hz 31 ms, left 2.9 Hz 30 ms, right 2.9 Hz 31 ms; replaced 4
+[detector_node-1] [INFO] [1795054547.078848935] [detector]: detector: front 10.0 Hz 34 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 4
+[detector_node-1] [INFO] [1795054577.080222602] [detector]: detector: front 10.0 Hz 34 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 4
+[detector_node-1] [INFO] [1795054607.082901921] [detector]: detector: front 10.0 Hz 33 ms, left 3.0 Hz 33 ms, right 3.0 Hz 32 ms; replaced 5
+[detector_node-1] [INFO] [1795054637.079106961] [detector]: detector: front 10.0 Hz 33 ms, left 3.0 Hz 32 ms, right 3.0 Hz 31 ms; replaced 5
+^C
+user@group9:~/hegotthatdawginhim$ V=t2   # then t1, t4, int8_t2
+ros2 launch lite3_perception perception.launch.py perception_path:=$LOG/perception_$V.yaml 2>&1 | tee $LOG/launch_$V.log
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-17-51-278280-group9-15237
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [15239]
+[INFO] [lidar_fusion_node-2]: process started with pid [15241]
+[INFO] [qr_reader_node-3]: process started with pid [15243]
+[INFO] [scene_query_node-4]: process started with pid [15245]
+[INFO] [reporter_node-5]: process started with pid [15247]
+[INFO] [scoring_client_node-6]: process started with pid [15249]
+[scoring_client_node-6] [INFO] [1795054671.816328679] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054671.839185817] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795054671.868263301] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795054671.975807426] [qr_reader]: qr_reader stub started
+[scene_query_node-4] [INFO] [1795054671.997059362] [scene_query]: scene_query stub started
+[lidar_fusion_node-2] [INFO] [1795054672.010294550] [lidar_fusion]: lidar_fusion stub started
+[reporter_node-5] [INFO] [1795054672.042852182] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054672.044462109] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795054672.105891671] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795054672.659849068] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054702.635663451] [detector]: detector: front 9.8 Hz 35 ms, left 2.9 Hz 35 ms, right 2.9 Hz 33 ms; replaced 0
+[detector_node-1] [INFO] [1795054732.635297665] [detector]: detector: front 9.8 Hz 36 ms, left 2.9 Hz 36 ms, right 3.0 Hz 33 ms; replaced 9
+[detector_node-1] [INFO] [1795054762.638110009] [detector]: detector: front 9.9 Hz 36 ms, left 3.0 Hz 35 ms, right 3.0 Hz 35 ms; replaced 12
+^C
+user@group9:~/hegotthatdawginhim$ 

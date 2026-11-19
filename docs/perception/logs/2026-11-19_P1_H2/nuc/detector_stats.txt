@@ -1,0 +1,17 @@
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054332.125731795] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 1
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054362.125250570] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 2
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054392.125737568] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 19 ms, right 3.0 Hz 19 ms; replaced 2
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054422.124921306] [detector]: detector: front 9.9 Hz 17 ms, left 3.0 Hz 17 ms, right 3.0 Hz 17 ms; replaced 5
+/home/user/perception_logs/2026-11-19_P1_H2/launch_int8_t2.log:[detector_node-1] [INFO] [1795054452.125716251] [detector]: detector: front 10.0 Hz 17 ms, left 3.0 Hz 18 ms, right 3.0 Hz 18 ms; replaced 5
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795053959.022165149] [detector]: detector: front 9.6 Hz 53 ms, left 2.9 Hz 53 ms, right 3.0 Hz 53 ms; replaced 12
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795053989.025549984] [detector]: detector: front 9.8 Hz 55 ms, left 3.0 Hz 54 ms, right 3.0 Hz 54 ms; replaced 16
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054019.024950655] [detector]: detector: front 9.7 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 53 ms; replaced 27
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054049.026451206] [detector]: detector: front 10.0 Hz 54 ms, left 3.0 Hz 54 ms, right 3.0 Hz 52 ms; replaced 27
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t1.log:[detector_node-1] [INFO] [1795054079.021742914] [detector]: detector: front 9.4 Hz 54 ms, left 3.0 Hz 53 ms, right 3.0 Hz 52 ms; replaced 44
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t2.log:[detector_node-1] [INFO] [1795054702.635663451] [detector]: detector: front 9.8 Hz 35 ms, left 2.9 Hz 35 ms, right 2.9 Hz 33 ms; replaced 0
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t2.log:[detector_node-1] [INFO] [1795054732.635297665] [detector]: detector: front 9.8 Hz 36 ms, left 2.9 Hz 36 ms, right 3.0 Hz 33 ms; replaced 9
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054142.723442885] [detector]: detector: front 9.8 Hz 37 ms, left 3.0 Hz 36 ms, right 3.0 Hz 37 ms; replaced 4
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054172.721372125] [detector]: detector: front 9.8 Hz 38 ms, left 3.0 Hz 39 ms, right 3.0 Hz 38 ms; replaced 10
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054202.721324312] [detector]: detector: front 9.9 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 37 ms; replaced 13
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054232.721738664] [detector]: detector: front 10.0 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 13
+/home/user/perception_logs/2026-11-19_P1_H2/launch_t4.log:[detector_node-1] [INFO] [1795054262.722057424] [detector]: detector: front 9.7 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 22

@@ -1,0 +1,21 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-17-51-278280-group9-15237
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [15239]
+[INFO] [lidar_fusion_node-2]: process started with pid [15241]
+[INFO] [qr_reader_node-3]: process started with pid [15243]
+[INFO] [scene_query_node-4]: process started with pid [15245]
+[INFO] [reporter_node-5]: process started with pid [15247]
+[INFO] [scoring_client_node-6]: process started with pid [15249]
+[scoring_client_node-6] [INFO] [1795054671.816328679] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054671.839185817] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795054671.868263301] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795054671.975807426] [qr_reader]: qr_reader stub started
+[scene_query_node-4] [INFO] [1795054671.997059362] [scene_query]: scene_query stub started
+[lidar_fusion_node-2] [INFO] [1795054672.010294550] [lidar_fusion]: lidar_fusion stub started
+[reporter_node-5] [INFO] [1795054672.042852182] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054672.044462109] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795054672.105891671] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795054672.659849068] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054702.635663451] [detector]: detector: front 9.8 Hz 35 ms, left 2.9 Hz 35 ms, right 2.9 Hz 33 ms; replaced 0
+[detector_node-1] [INFO] [1795054732.635297665] [detector]: detector: front 9.8 Hz 36 ms, left 2.9 Hz 36 ms, right 3.0 Hz 33 ms; replaced 9
+[detector_node-1] [INFO] [1795054762.638110009] [detector]: detector: front 9.9 Hz 36 ms, left 3.0 Hz 35 ms, right 3.0 Hz 35 ms; replaced 12

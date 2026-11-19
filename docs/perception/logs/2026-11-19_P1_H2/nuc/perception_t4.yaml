@@ -1,0 +1,144 @@
+# Node parameters for lite3_perception (SPEC_PERCEPTION.md sections 6-13).
+# Values are starting points to tune. Paths to classes.yaml, prompts.yaml and
+# competition.yaml are set by the launch file. Server URLs, the group ID and
+# task targets live only in competition.yaml.
+
+detector:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections   # + /<camera>
+    debug_image_topic_prefix: /perception/debug       # + /<camera>/image (+ /compressed)
+    mission_state_topic: /mission/state
+    model_path: yolo11n_coco_416_openvino             # dir; relative = under the package's models/ (tools/models.yaml)
+    class_map: yolo11n_coco                           # key in classes.yaml
+    device: CPU
+    num_threads: 4                                    # OpenVINO inference threads; caps CPU taken from SLAM/Nav2
+    imgsz: 416                                        # must match the model
+    score_threshold: 0.35
+    nms_iou: 0.5
+    max_detections: 50                                # per frame
+    reduced_rate_cameras: [left, right]               # slowed on ON_STAIRS, ON_TERRAIN
+    side_rate_reduced_hz: 1.0
+    publish_debug_image: false
+    debug_image_max_width: 640
+    debug_jpeg_quality: 80
+    stats_log_period_s: 30.0                          # rates and inference time in the log
+
+lidar_fusion:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections
+    located_topic: /perception/located
+    rejected_topic: /perception/debug/rejected
+    cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
+    arena_frame: arena
+    cloud_accumulation_s: 0.3
+    box_shrink: 0.1
+    cluster_tolerance_m: 0.1
+    min_cluster_points: 5
+    survivor_max_top_height_m: 0.6
+
+qr_reader:
+  ros__parameters:
+    detections_topic_prefix: /perception/detections
+    qr_topic: /perception/qr
+    crop_margin: 0.2
+    min_box_px: 40                                    # below this the reporter may request APPROACH
+
+scene_query:
+  ros__parameters:
+    scene_requests_topic: /perception/scene_requests
+    scene_results_topic: /perception/scene_results
+    backends: [course, cloud]
+    max_queue: 3                                      # per backend, oldest dropped first
+    timeout_s: 8.0
+    retries: 1
+    fail_limit: 3                                     # consecutive failures before the breaker opens
+    course_probe_period_s: 5.0                        # GET /health while open
+    cloud_cooldown_s: 10.0                            # then one request through
+
+reporter:
+  ros__parameters:
+    # Topics and frames
+    located_topic: /perception/located
+    qr_topic: /perception/qr
+    scene_requests_topic: /perception/scene_requests
+    scene_results_topic: /perception/scene_results
+    task_submissions_topic: /perception/task_submissions
+    task_status_topic: /perception/task_status
+    mission_state_topic: /mission/state
+    imu_topic: /imu/data                              # sensor_msgs/Imu, ~26 Hz, base_link (verified)
+    map_topic: ""                                     # occupancy grid, TODO(mission_nav)
+    reports_topic: /reports
+    markers_topic: /reports/markers
+    alerts_topic: /perception/alerts
+    hints_topic: /perception/hints
+    attention_topic: /perception/attention
+    cell_map_topic: /perception/debug/cell_map
+    arena_frame: arena
+    base_frame: base_link
+    # Cell queries (10.1, 10.2)
+    pose_rate_hz: 5.0
+    query_centre_radius_m: 0.25                       # query at once this close to the centre
+    query_min_inside_m: 0.15                          # else at closest approach, this far inside every boundary
+    query_retreat_m: 0.1                              # pass ends when distance grows this much past its minimum
+    max_queries_per_cell: 2
+    frame_buffer_s: 5.0                               # keeps closest-approach frames until the pass ends
+    frame_window_s: 0.5
+    exclude_open_views: true
+    wall_max_range_m: 0.8
+    mosaic_layout: grid                               # grid | per_camera
+    mosaic_max_width_px: 1024
+    mosaic_max_height_px: 768
+    # Cells and positions (8)
+    cell_margin_threshold_m: 0.15
+    cell_bias_m: 0.3
+    corner_ambiguity_m: 0.15
+    # Votes and scenes (10.4, 10.5)
+    vlm_min_conf: 0.5
+    w_course: 1.0
+    w_cloud: 1.0
+    w_local_survivor: 1.0
+    persist_frames: 3
+    persist_window_s: 2.0
+    min_viewpoint_change_m: 0.4
+    scene_min_score: 1.0
+    overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
+    # Hints and requests (10.6, 10.7)
+    hint_rate_hz: 2.0
+    curtain_hint_min_score: 0.6
+    qr_approach_after: 3
+    request_ttl_s: 45.0
+    approach_priority: 2
+    second_view_priority: 1
+    # Tasks (11)
+    item_min_score: 1.0
+    survivor_tasks_distinct_cells: true
+    submit_threshold: 1.0
+    finishing_min_score: 0.5
+    # Fake report for the P0 HUMAN gate only; never enable in a run.
+    publish_fake_report: false
+    fake_report_task_id: M03
+    fake_report_cell: [1, 0]
+    fake_report_score: 1.0
+    # Debug display (11.5): one marker per located task, RGBA by status
+    marker_scale_m: 0.3
+    marker_text_height_m: 0.15
+    marker_text_offset_m: 0.3
+    marker_colour_none: [0.5, 0.5, 0.5, 1.0]
+    marker_colour_pending: [1.0, 0.9, 0.0, 1.0]
+    marker_colour_accepted: [0.0, 0.8, 0.2, 1.0]
+    marker_colour_failing: [1.0, 0.5, 0.0, 1.0]
+    marker_colour_rejected: [1.0, 0.0, 0.0, 1.0]
+    marker_colour_invalid: [1.0, 0.0, 0.0, 1.0]
+    marker_colour_dry_run: [0.6, 0.6, 0.6, 1.0]
+
+scoring_client:
+  ros__parameters:
+    task_submissions_topic: /perception/task_submissions
+    task_status_topic: /perception/task_status
+    alerts_topic: /perception/alerts
+    timeout_s: 3.0
+    backoff_s: [1.0, 2.0, 4.0]
+    backoff_max_s: 5.0
+    probe_period_s: 10.0                              # GET /health while nothing is queued
+    dry_run: false
+    log_dir: ~/.ros/lite3_perception/scoring          # JSON-lines exchange log (P5)

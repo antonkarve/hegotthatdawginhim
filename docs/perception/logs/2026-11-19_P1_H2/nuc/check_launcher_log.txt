@@ -1,0 +1,3 @@
+[lifecycle_manager-9] [INFO] [1795053054.313820027] [lifecycle_manager_slam]: [34m[1mManaged nodes are active[0m[0m
+[odom_relay.py-2] [INFO] [1795053055.438853293] [odom_relay]: Got base_link -> livox_frame; relaying /fastlio/odometry -> /odom
+[component_container_isolated-7] [INFO] [1795053057.682403779] [lifecycle_manager_navigation]: [34m[1mManaged nodes are active[0m[0m

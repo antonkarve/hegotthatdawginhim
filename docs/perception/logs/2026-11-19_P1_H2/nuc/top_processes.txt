@@ -1,0 +1,30 @@
+    PID %CPU   RSS COMMAND
+   3401 46.8 174388 /home/user/ros2_ws/install/fast_lio/lib/fast_lio/fastlio_mapping --ros-args --params-file /home/user/ros2_ws/install/lite3_launcher/share/lite3_launcher/config/mid360.yaml --params
+   3413 21.7 94384 /opt/ros/humble/lib/rclcpp_components/component_container_isolated --ros-args --log-level info --ros-args -r __node:=nav2_container --params-file /tmp/launch_params_me5u4k6a --param
+   3403  8.4 64204 python3 /home/user/ros2_ws/install/lite3_launcher/lib/lite3_launcher/odom_relay.py --ros-args -r __node:=odom_relay --params-file /tmp/launch_params_czw9orbp
+   3405  2.4 30128 /opt/ros/humble/lib/pointcloud_to_laserscan/pointcloud_to_laserscan_node --ros-args -r __node:=pointcloud_to_laserscan --params-file /home/user/ros2_ws/install/lite3_launcher/share/
+   3419  2.4 59932 /opt/ros/humble/lib/slam_toolbox/async_slam_toolbox_node --ros-args -r __node:=slam_toolbox --params-file /home/user/ros2_ws/install/lite3_launcher/share/lite3_launcher/config/nav2_
+   3415  2.3 35860 /opt/ros/humble/lib/nav2_map_server/map_saver_server --ros-args --log-level info --ros-args --params-file /tmp/launch_params_ysym4dxd
+   3417  2.3 30152 /opt/ros/humble/lib/nav2_lifecycle_manager/lifecycle_manager --ros-args --log-level info --ros-args -r __node:=lifecycle_manager_slam --params-file /tmp/launch_params_8dwxc6bu --par
+   3407  1.7 32348 /opt/ros/humble/lib/joy/joy_node --ros-args -r __node:=joy_node --params-file /tmp/launch_params_u4sfr2r4
+   3387  0.8 72644 /usr/bin/python3 /opt/ros/humble/bin/ros2 launch lite3_launcher lite3.launch.py slam:=True
+   3409  0.2 27444 /opt/ros/humble/lib/teleop_twist_joy/teleop_node --ros-args -r __node:=teleop_twist_joy_node --params-file /home/user/ros2_ws/install/lite3_launcher/share/lite3_launcher/config/joys
+   3411  0.2 27264 /opt/ros/humble/lib/twist_mux/twist_mux --ros-args -r __node:=twist_mux --params-file /home/user/ros2_ws/install/lite3_launcher/share/lite3_launcher/config/twist_mux_topics.yaml -r 
+    156  0.1 50120 /usr/bin/containerd
+    356  0.1 96592 /usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock
+      1  0.0 10948 /sbin/init
+     44  0.0 16580 /lib/systemd/systemd-journald
+     84  0.0  8196 /lib/systemd/systemd-networkd
+    100  0.0 13412 /lib/systemd/systemd-resolved
+    103  0.0  8024 /usr/libexec/accounts-daemon
+    105  0.0  2988 /usr/sbin/cron -f -P
+    106  0.0  4956 @dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only
+    110  0.0 21704 /usr/bin/python3 /usr/bin/networkd-dispatcher --run-startup-triggers
+    111  0.0  5256 /usr/sbin/rsyslogd -n -iNONE
+    112  0.0  7480 /lib/systemd/systemd-logind
+    113  0.0 11160 /usr/libexec/udisks2/udisksd
+    114  0.0  6292 /sbin/wpa_supplicant -u -s -O /run/wpa_supplicant
+    149  0.0  7320 /usr/libexec/polkitd --no-debug
+    160  0.0  2476 /sbin/agetty -o -p -- \u --noclear --keep-baud console 115200,38400,9600 linux
+    161  0.0  2472 /sbin/agetty -o -p -- \u --noclear --keep-baud tty1 115200,38400,9600 linux
+    162  0.0  2476 /sbin/agetty -o -p -- \u --noclear --keep-baud tty2 115200,38400,9600 linux

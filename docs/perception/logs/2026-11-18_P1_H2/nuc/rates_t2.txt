@@ -1,0 +1,12 @@
+[INFO] [1794997117.066566310] [topic_rate_probe]: /perception/detections/front: vision_msgs/msg/Detection2DArray
+[INFO] [1794997117.071360908] [topic_rate_probe]: /perception/detections/left: vision_msgs/msg/Detection2DArray
+[INFO] [1794997117.076475097] [topic_rate_probe]: /perception/detections/right: vision_msgs/msg/Detection2DArray
+/perception/detections/front
+  stamp  : n=1198 span=119.91s mean=9.98Hz median_dt=100.1ms max_gap=200.4ms backwards=0
+  receive: n=1198 span=119.91s mean=9.98Hz median_dt=99.9ms max_gap=408.9ms backwards=0
+/perception/detections/left
+  stamp  : n=361 span=119.91s mean=3.00Hz median_dt=335.3ms max_gap=535.9ms backwards=0
+  receive: n=361 span=119.91s mean=3.00Hz median_dt=331.4ms max_gap=529.0ms backwards=0
+/perception/detections/right
+  stamp  : n=0
+  receive: n=0

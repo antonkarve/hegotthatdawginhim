@@ -1,0 +1,23 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-19-02-08-31-389444-group9-8647
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [8649]
+[INFO] [lidar_fusion_node-2]: process started with pid [8651]
+[INFO] [qr_reader_node-3]: process started with pid [8653]
+[INFO] [scene_query_node-4]: process started with pid [8655]
+[INFO] [reporter_node-5]: process started with pid [8657]
+[INFO] [scoring_client_node-6]: process started with pid [8659]
+[scoring_client_node-6] [INFO] [1795054112.028472950] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795054112.041391925] [scoring_client]: scoring_client stub started; nothing is sent
+[scene_query_node-4] [INFO] [1795054112.042649756] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795054112.112411345] [qr_reader]: qr_reader stub started
+[lidar_fusion_node-2] [INFO] [1795054112.172911659] [lidar_fusion]: lidar_fusion stub started
+[scene_query_node-4] [INFO] [1795054112.205108201] [scene_query]: scene_query stub started
+[reporter_node-5] [INFO] [1795054112.209494723] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795054112.210777819] [reporter]: cell pitch 1.02 m
+[reporter_node-5] [INFO] [1795054112.320496810] [reporter]: reporter stub started
+[detector_node-1] [INFO] [1795054112.751602117] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 4 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795054142.723442885] [detector]: detector: front 9.8 Hz 37 ms, left 3.0 Hz 36 ms, right 3.0 Hz 37 ms; replaced 4
+[detector_node-1] [INFO] [1795054172.721372125] [detector]: detector: front 9.8 Hz 38 ms, left 3.0 Hz 39 ms, right 3.0 Hz 38 ms; replaced 10
+[detector_node-1] [INFO] [1795054202.721324312] [detector]: detector: front 9.9 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 37 ms; replaced 13
+[detector_node-1] [INFO] [1795054232.721738664] [detector]: detector: front 10.0 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 13
+[detector_node-1] [INFO] [1795054262.722057424] [detector]: detector: front 9.7 Hz 37 ms, left 3.0 Hz 37 ms, right 3.0 Hz 38 ms; replaced 22

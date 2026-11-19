@@ -1,0 +1,43 @@
+rates_int8_t2.txt: /perception/detections/front   stamp  : n=1196 span=119.91s mean=9.97Hz median_dt=100.1ms max_gap=200.4ms backwards=0
+rates_int8_t2.txt: /perception/detections/left   stamp  : n=360 span=119.60s mean=3.00Hz median_dt=334.7ms max_gap=619.9ms backwards=0
+rates_int8_t2.txt: /perception/detections/right   stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=403.8ms backwards=0
+rates_t1.txt: /perception/detections/front   stamp  : n=1170 span=120.01s mean=9.74Hz median_dt=100.1ms max_gap=300.6ms backwards=0
+rates_t1.txt: /perception/detections/left   stamp  : n=361 span=119.84s mean=3.00Hz median_dt=335.6ms max_gap=585.8ms backwards=0
+rates_t1.txt: /perception/detections/right   stamp  : n=360 span=119.67s mean=3.00Hz median_dt=335.3ms max_gap=387.9ms backwards=0
+rates_t2.txt: /perception/detections/front   stamp  : n=1181 span=120.11s mean=9.82Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+rates_t2.txt: /perception/detections/left   stamp  : n=360 span=119.76s mean=3.00Hz median_dt=335.8ms max_gap=503.9ms backwards=0
+rates_t2.txt: /perception/detections/right   stamp  : n=360 span=119.64s mean=3.00Hz median_dt=335.6ms max_gap=368.8ms backwards=0
+rates_t4.txt: /perception/detections/front   stamp  : n=1186 span=120.21s mean=9.86Hz median_dt=100.1ms max_gap=300.5ms backwards=0
+rates_t4.txt: /perception/detections/left   stamp  : n=361 span=119.95s mean=3.00Hz median_dt=335.7ms max_gap=584.7ms backwards=0
+rates_t4.txt: /perception/detections/right   stamp  : n=361 span=119.99s mean=3.00Hz median_dt=335.6ms max_gap=400.5ms backwards=0
+rates_walk_t2.txt: /perception/detections/front   stamp  : n=1186 span=118.61s mean=9.99Hz median_dt=100.1ms max_gap=200.7ms backwards=0
+rates_walk_t2.txt: /perception/detections/left   stamp  : n=356 span=118.22s mean=3.00Hz median_dt=334.9ms max_gap=770.7ms backwards=0
+rates_walk_t2.txt: /perception/detections/right   stamp  : n=356 span=118.32s mean=3.00Hz median_dt=335.6ms max_gap=400.1ms backwards=0
+nav_base_still.txt: /odom   stamp  : n=0
+nav_base_still.txt: /scan   stamp  : n=0
+nav_base_still.txt: /odom   stamp  : n=1226 span=122.50s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_still.txt: /scan   stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_walk.txt: /odom   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_base_walk.txt: /scan   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=103.8ms backwards=0
+nav_int8_t2.txt: /odom   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+nav_int8_t2.txt: /scan   stamp  : n=1200 span=119.90s mean=10.00Hz median_dt=100.0ms max_gap=105.4ms backwards=0
+nav_t1.txt: /odom   stamp  : n=1182 span=118.10s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+nav_t1.txt: /scan   stamp  : n=1203 span=120.20s mean=10.00Hz median_dt=100.0ms max_gap=105.1ms backwards=0
+nav_t2.txt: /odom   stamp  : n=1202 span=120.10s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+nav_t2.txt: /scan   stamp  : n=1193 span=119.20s mean=10.00Hz median_dt=100.0ms max_gap=104.8ms backwards=0
+nav_t4.txt: /odom   stamp  : n=1194 span=119.30s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+nav_t4.txt: /scan   stamp  : n=1195 span=119.40s mean=10.00Hz median_dt=100.0ms max_gap=104.2ms backwards=0
+nav_walk_t2.txt: /odom   stamp  : n=1201 span=120.00s mean=10.00Hz median_dt=100.0ms max_gap=104.0ms backwards=0
+nav_walk_t2.txt: /scan   stamp  : n=1200 span=120.00s mean=9.99Hz median_dt=100.0ms max_gap=202.2ms backwards=0
+cpu_perception_int8_t2.txt:TOTAL                                        cpu_mean= 236.8%                   rss_peak=  802.5MB pss_peak=  528.4MB
+cpu_perception_t1.txt:TOTAL                                        cpu_mean= 289.2%                   rss_peak=  806.1MB pss_peak=  532.9MB
+cpu_perception_t2.txt:TOTAL                                        cpu_mean= 301.1%                   rss_peak=  802.1MB pss_peak=  529.6MB
+cpu_perception_t4.txt:TOTAL                                        cpu_mean= 337.5%                   rss_peak=  803.4MB pss_peak=  529.8MB
+cpu_perception_walk_t2.txt:TOTAL                                        cpu_mean= 266.2%                   rss_peak=  804.7MB pss_peak=  531.1MB
+cpu_stack_base_still.txt:TOTAL                                        cpu_mean=  61.9%                   rss_peak=  576.5MB pss_peak=  392.7MB
+cpu_stack_base_walk.txt:TOTAL                                        cpu_mean=  64.9%                   rss_peak=  586.6MB pss_peak=  410.2MB
+cpu_stack_int8_t2.txt:TOTAL                                        cpu_mean= 103.1%                   rss_peak=  706.9MB pss_peak=  499.0MB
+cpu_stack_t1.txt:TOTAL                                        cpu_mean= 111.8%                   rss_peak=  660.5MB pss_peak=  453.9MB
+cpu_stack_t2.txt:TOTAL                                        cpu_mean= 106.8%                   rss_peak=  638.9MB pss_peak=  432.4MB
+cpu_stack_t4.txt:TOTAL                                        cpu_mean= 105.0%                   rss_peak=  684.9MB pss_peak=  479.0MB
+cpu_stack_walk_t2.txt:TOTAL                                        cpu_mean= 107.4%                   rss_peak=  726.7MB pss_peak=  520.5MB

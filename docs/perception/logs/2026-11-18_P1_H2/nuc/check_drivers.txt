@@ -1,0 +1,12 @@
+[INFO] [1794994980.972446503] [topic_rate_probe]: /livox/lidar: livox_ros_driver2/msg/CustomMsg
+[INFO] [1794994981.035533097] [topic_rate_probe]: /livox/imu: sensor_msgs/msg/Imu
+[INFO] [1794994981.036160324] [topic_rate_probe]: /camera/color/image_raw/compressed: sensor_msgs/msg/CompressedImage
+/livox/lidar
+  stamp  : n=101 span=10.00s mean=10.00Hz median_dt=100.0ms max_gap=102.1ms backwards=0
+  receive: n=101 span=10.00s mean=10.00Hz median_dt=99.7ms max_gap=205.0ms backwards=0
+/livox/imu
+  stamp  : n=1892 span=9.97s mean=189.67Hz median_dt=5.2ms max_gap=100.1ms backwards=0
+  receive: n=1892 span=9.97s mean=189.67Hz median_dt=4.3ms max_gap=148.5ms backwards=0
+/camera/color/image_raw/compressed
+  stamp  : n=299 span=9.95s mean=29.96Hz median_dt=33.4ms max_gap=33.5ms backwards=0
+  receive: n=299 span=9.94s mean=29.97Hz median_dt=33.2ms max_gap=161.4ms backwards=0
