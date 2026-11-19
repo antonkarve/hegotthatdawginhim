@@ -735,3 +735,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton asked for the contract samples on `main` so Luke can use them. `perception/contract-samples` was fast-forwarded into `main` from `8f58297`; the samples commit is `0f0c892`. Not phase work, so no gate. The branch was then deleted locally; it was never pushed.
 - Tests: not re-run. `main` had not moved since the branch was cut from `8f58297`, where the tests passed (72 passed, `test_contract_samples.py` and the lint tests).
 - Open: rebasing `perception/p2-fusion` onto `main` will conflict at the end of this file; keep both sets of entries.
+## 2026-11-19 | P2 | Plan approved
+- By: Anton (approval, decisions); Luke (agreement on Q2); Claude Code (agent)
+- Changed: `plans/PLAN_P2_PERCEPTION.md` (new). Proposed shared edit to `docs/SPEC.md` section 6 (frames table and 6.3), for Anton to commit.
+- Why:
+  - **Q1:** a test-only `map -> arena` stand-in (`tools/arena_frame.py`) is used until mission_nav's node exists. It takes yaw from the start pose and puts the floor at the measured standing `base_link` height.
+  - **Q2:** the side-camera frames are published by a perception node, `static_frames`, from `config/calibration/extrinsics.yaml`, not from a shared URDF. `lite3_bringup` has no URDF yet, and the robot's own `/tf_static` already provides the Livox and Orbbec frames. The downsides are small: values outside a URDF, and a risk of duplicate publishers, avoided by the rule that no other source publishes those frames. Agreed by Anton and Luke.
+  - **Q3:** intrinsics from a checkerboard bag, calibrated offline with our own OpenCV tool, not ROS `camera_calibration`, which is not installed and needs a display on the NUC. The board has 7 x 9 inner corners and 20 mm squares on A4.
+  - **Q4:** extrinsics from tape measurements, refined on lidar overlays; `direct_visual_lidar_calibration` is deferred.
+  - **Q5:** "persistent" for G3 is per camera, in image space: the same class, IoU >= 0.3, at least 3 frames within 2 s. `LocatedDetection` gains `has_floor_position` and `floor_position`.
+  - **Q6:** the practice arena is available for the robot session.
+- Tests: none
+- Open: Anton's shared commit of the `docs/SPEC.md` edit; the task 5 procedure before the practice-arena session.
