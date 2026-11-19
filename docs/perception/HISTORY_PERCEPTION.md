@@ -774,3 +774,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `pytest test/test_extrinsics.py test/test_side_cameras_launch.py test/test_projection.py`: 54 passed; lint passes.
   - Live, on an isolated domain: with a measured left mount (yaw 90, pitch 10 deg), `tf2_echo base_link cam_left_optical_frame` gives an optical z axis of (0, 0.985, -0.174), left and 10 deg down, and an optical x axis pointing forward. With the shipped file, 0 transforms and two warnings. With a missing file, FATAL and exit 1.
 - Open: real mount values from task 5.
+
+## 2026-11-19 | P2 | Task 9: lidar_fusion node
+- By: Claude Code (agent)
+- Changed:
+  - New `core/fusion.py`, with the per-frame pipeline: spec 9.2 for every class, the floor ray for `uneven_terrain` (8.4), the floor point for `stairs` (8.3), and the height check for survivors (9.3).
+  - `nodes/lidar_fusion_node.py` replaces the P0 stub.
+  - `LocatedDetection.msg` gains `has_floor_position` and `floor_position` (Q5).
+  - New parameters in `perception.yaml`; spec sections 3, 4 and 6.2 updated.
+  - New `test/test_fusion.py` and `test/test_lidar_fusion_node.py`; `test/test_interfaces.py` updated.
+- Why:
+  - Each scan is transformed into `fixed_frame` at its own stamp when its TF arrives, so scans taken while the robot moves line up. For each camera frame, the scans in [stamp - 0.3 s, stamp + 0.1 s] are moved into the optical frame at the image stamp and projected once for all of the frame's detections.
+  - Detections wait up to `tf_wait_s` for TF and for a scan after their stamp, then go out without a position. So a camera with no mount (side cameras until measured), no `arena` frame, or no usable `camera_info` gives unlocated detections instead of blocking or guessing.
+  - An uncalibrated `camera_info` (zero K) is logged once per camera.
+  - The live overlay debug topic (`publish_overlay`) is not in this commit. The offline tool (task 7) comes first; the live topic follows if H1 needs it.
+- Tests:
+  - `test_fusion.py`: 5 passed. The print on the wall is located at 2 m and valid; the person behind the wall is placed on the wall and rejected at 1.05 m; terrain comes from the floor ray; stairs get both a lidar position and a floor point.
+  - `launch_test test/test_lidar_fusion_node.py`: 3 passed, clean exit. Through the node: a position within 2 cm of 2.0 m; the person rejected and also published on `/perception/debug/rejected`; a camera without TF published unlocated after `tf_wait_s`; an empty frame published.
+  - `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 245 tests, 0 failures, 1 skipped (P1 `test_bag_rates.py`, no bag). The build has no warnings.
+- Open: the live overlay topic; G3 on a `walk_cells` bag; real camera models and mounts.

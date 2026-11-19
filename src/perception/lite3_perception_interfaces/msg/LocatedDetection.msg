@@ -8,5 +8,7 @@ geometry_msgs/Point position        # arena
 geometry_msgs/Point camera_position # arena; used by the margin bias
 float32 range_m                     # horizontal distance camera -> target
 float32 top_height_m                # height of box top above floor; NaN if not computed
+bool has_floor_position
+geometry_msgs/Point floor_position   # arena, z = 0: floor-ray hit of the box's bottom centre (stairs, uneven_terrain)
 bool valid                          # false if rejected (e.g. survivor top too high)
 string reject_reason

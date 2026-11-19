@@ -67,10 +67,14 @@ src/perception/
         scene_query_node.py
         reporter_node.py
         scoring_client_node.py
+        static_frames_node.py       side-camera mount frames (docs/SPEC.md 6.3)
       core/                         ROS-free logic, unit-tested with pytest
         competition.py              load and validate competition.yaml
-        projection.py               lidar-to-image projection, ray casting, floor rays
-        geometry.py                 height check, ranges
+        projection.py               camera models (pinhole, fisheye), transforms, pixel and floor rays
+        extrinsics.py               side-camera mounts from calibration/extrinsics.yaml
+        cloud.py                    recent lidar scans in the fixed frame
+        fusion.py                   locating one frame's detections (spec 9)
+        geometry.py                 points in boxes, clustering, height check
         cells.py                    cell indices, margin bias, boundary snapping
         side_cameras.py             side-camera driver settings (side_cameras.yaml)
         images.py                   image decoding to BGR (raw encodings, JPEG)
@@ -92,7 +96,7 @@ src/perception/
       perception.yaml               node parameters
       cameras.yaml                  camera names, topics, rates, FOVs
       side_cameras.yaml             side-camera driver settings (v4l2_camera)
-      calibration/                  cam_left.yaml, cam_right.yaml (P2)
+      calibration/                  cam_left.yaml, cam_right.yaml, extrinsics.yaml (P2)
       classes.yaml                  model class -> our class mapping
       prompts.yaml                  VLM prompt templates
     launch/
@@ -142,6 +146,8 @@ geometry_msgs/Point position        # arena
 geometry_msgs/Point camera_position # arena; used by the margin bias
 float32 range_m                     # horizontal distance camera -> target
 float32 top_height_m                # height of box top above floor; NaN if not computed
+bool has_floor_position
+geometry_msgs/Point floor_position   # arena, z = 0: floor-ray hit of the box's bottom centre (stairs, uneven_terrain)
 bool valid                          # false if rejected (e.g. survivor top too high)
 string reject_reason
 ```
@@ -306,7 +312,15 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Publishes:** `/perception/located`, `/perception/debug/rejected`.
 - **Algorithm:** section 9. Uneven-terrain detections use the floor ray instead (section 8.4).
 - **Built in-house**, using `ultralytics_ros`'s `tracker_with_cloud_node` as a reference only.
-- **Parameters:** `cloud_topic`, `cloud_accumulation_s` (0.3), `box_shrink` (0.1), `cluster_tolerance_m` (0.1), `min_cluster_points` (5), `survivor_max_top_height_m` (0.6).
+- **Parameters:**
+  - `cloud_topic`, `arena_frame`, and `fixed_frame` (`odom`; scans are accumulated in it);
+  - `cloud_accumulation_s` (0.3), `cloud_lookahead_s` (0.1) and `cloud_max_age_s` (1.0);
+  - `tf_wait_s` (0.3) and `process_period_s` (0.05);
+  - `box_shrink` (0.1; the box's width and height are scaled by 1 - `box_shrink`), `cluster_tolerance_m` (0.1) and `min_cluster_points` (5);
+  - `survivor_max_top_height_m` (0.6);
+  - the per-class rules `height_check_classes` (`[survivor]`), `floor_ray_classes` (`[uneven_terrain]`) and `floor_point_classes` (`[stairs]`);
+  - `stats_log_period_s` (30).
+- **Waiting for data:** a detection waits for the TF at its image stamp, and for a scan stamped at least `cloud_lookahead_s` after it, for up to `tf_wait_s`. It is then published without a position. The executor never blocks on TF. One `LocatedDetectionArray` is published per input array, empty ones included.
 
 ### 6.3 qr_reader
 

@@ -19,6 +19,8 @@ EXPECTED = {
         'camera_position': 'geometry_msgs/Point',
         'range_m': 'float',
         'top_height_m': 'float',
+        'has_floor_position': 'boolean',
+        'floor_position': 'geometry_msgs/Point',
         'valid': 'boolean',
         'reject_reason': 'string',
     },
