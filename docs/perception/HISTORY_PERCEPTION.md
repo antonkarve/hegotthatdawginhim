@@ -634,3 +634,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - OpenVINO GIL release: still UNVERIFIED.
   - Proposed shared change, for the owners: `docs/SPEC.md` section 3 lists `/livox/imu` at about 26 Hz (bag); live it is 190 Hz.
   - P1 gate: G1-G8 and H1 passed, H2 passed; H3 outstanding.
+
+## 2026-11-19 | P1 | NUC CPUs; H2 restart cause; shared IMU-rate change agreed
+- By: Anton (information, Luke's agreement); Claude Code (agent)
+- Changed:
+  - `logs/2026-11-19_P1_H2/README.md`: the CPU figures and the restart cause.
+  - `docs/SPEC.md` section 3: the `/livox/imu` rate. Edited in the working tree for Anton to commit as a shared change.
+- Why:
+  - CPUs, from an earlier `lscpu` on the NUC supplied by Anton: an i5-13420H (4 hyperthreaded P-cores and 4 E-cores, 12 logical CPUs), with 10 online (2-11). H2's 410% of one core is about 40% of that, less in real headroom, because siblings and E-cores are slower. No hypervisor line and a Proxmox kernel suggest an LXC container (UNVERIFIED).
+  - Restart between B2 and B3 on 2026-11-19: likely low battery and a current surge when the robot stood up (Anton, unconfirmed).
+  - Luke agreed to the proposed shared change: `/livox/imu` runs at about 190 Hz live; the 26 Hz came from the 2026-11-11 bag.
+- Tests: none
+- Open:
+  - Confirm `nproc` and the container type on the NUC during the next robot session.
+  - Battery and power draw during stand-up, as a risk to runs. Note for Luke.
