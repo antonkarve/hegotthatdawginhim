@@ -278,8 +278,8 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 | `livox_frame` | Livox frame (verified, bag 2026-11-11); `base_link -> livox_frame` in `/tf_static` is [0.187, 0, 0.125] m, pitched about 15 deg down (measured or driver default: UNVERIFIED) | `/tf_static` on the robot; TODO(mission_nav): keep or move into the URDF |
 | `tof_link` (name to be confirmed) | ToF sensor, front of the robot, angled down | URDF in `lite3_bringup`; mount supplied by mission_nav |
 | front camera frames | Orbbec driver frames: `camera_link`, `camera_color_frame`, `camera_color_optical_frame`, `camera_depth_frame`, `camera_depth_optical_frame` (verified, bag 2026-11-11). `base_link -> camera_link` in `/tf_static` is [0.252, -0.001, 0.074] m, pitched about 20 deg down (measured or driver default: UNVERIFIED) | `orbbec_camera` driver and robot `/tf_static` |
-| `cam_left`, `cam_right` | Side camera mounts | URDF in `lite3_bringup`; mounts supplied by perception (not yet measured) |
-| `cam_left_optical_frame`, `cam_right_optical_frame` | Side camera images, optical convention (z forward, x right, y down) | URDF in `lite3_bringup` |
+| `cam_left`, `cam_right` | Side camera mounts (`base_link -> cam_<side>`) | perception `static_frames` node, from `lite3_perception/config/calibration/extrinsics.yaml` (section 6.3) |
+| `cam_left_optical_frame`, `cam_right_optical_frame` | Side camera images, optical convention (z forward, x right, y down) | perception `static_frames` node (section 6.3) |
 
 ### 6.1 The arena frame
 
@@ -297,7 +297,10 @@ Conventions follow REP 103 (units, axes) and REP 105 (coordinate frames).
 
 ### 6.3 Other
 
-- **One source of static TF**: a single URDF/xacro in `lite3_bringup`. Perception supplies the camera mounts (from CAD, refined by calibration); mission_nav supplies the rest.
+- **Static TF sources:**
+  - **Side cameras:** perception publishes the side-camera frames (`cam_left`, `cam_right` and their optical frames) from `lite3_perception/config/calibration/extrinsics.yaml`, with its `static_frames` node, started by `side_cameras.launch.py`. No other source may publish them. (Agreed Anton, Luke, 2026-11-19; `lite3_bringup` has no URDF yet.)
+  - **Robot frames:** `base_link -> livox_frame` and the Orbbec frames come from the robot's own `/tf_static`.
+  - **Mission_nav's frames:** mission_nav publishes its own frames, and must not duplicate any of the above.
 - The Lite 3 already publishes `/tf` and `/tf_static`. TODO(mission_nav): record its existing tree (`ros2 run tf2_tools view_frames`) so the URDF does not duplicate frames.
 
 ---
