@@ -793,3 +793,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `launch_test test/test_lidar_fusion_node.py`: 3 passed, clean exit. Through the node: a position within 2 cm of 2.0 m; the person rejected and also published on `/perception/debug/rejected`; a camera without TF published unlocated after `tf_wait_s`; an empty frame published.
   - `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 245 tests, 0 failures, 1 skipped (P1 `test_bag_rates.py`, no bag). The build has no warnings.
 - Open: the live overlay topic; G3 on a `walk_cells` bag; real camera models and mounts.
+
+## 2026-11-19 | P2 | Task 8 and base height: arena_frame and floor_height tools
+- By: Claude Code (agent)
+- Changed:
+  - New `tools/arena_frame.py`: the stand-in `map -> arena` publisher, for tests and bags only (Q1).
+  - New `tools/floor_height.py`: the standing `base_link` height from a lidar bag (task 5.2).
+  - `core/projection.py` gains `floor_frame`; `core/geometry.py` gains `fit_floor_plane`, a RANSAC fit with a tilt limit and two least-squares passes.
+  - Tests added to `test_projection.py` and `test_geometry.py`.
+- Why:
+  - `arena_frame.py` looks up `map -> base_link` once, keeps only the yaw, and puts z = 0 at `--base-height` below `base_link`.
+  - `base_link` is an abstract body origin, so a tape cannot find it. The lidar sees the floor, and `base_link -> livox_frame` is known. The tool fits horizontal planes to the points below the robot and lists the main ones. Planes tilted more than 15 deg are skipped, so walls cannot win.
+  - Picking the floor needs the tape cross-check. On the two old bags, neither of which has a robot standing still, the tool finds two horizontal planes each: 0.096 and 0.033 m at the start of `walk_cells_provisional_20261117`, and 0.058 and 0.023 m in the hand-carried `lite3_20261111_113754`. Neither result is a standing height.
+- Tests:
+  - pytest: `floor_frame` keeps the yaw and drops the pitch and roll. The plane fit recovers 0.32 m and 2 deg tilt with noise and clutter, and is not won by a wall with more points than the floor.
+  - Live, on an isolated domain: with a static `map -> base_link` at yaw 30 deg, pitch 1.7 deg and z 0.05, `arena_frame.py --base-height 0.30` publishes `map -> arena` with translation [1, 2, -0.25] and yaw 30 deg only (`tf2_echo`).
+  - Lint passes.
+  - A bug found while testing: `np.linalg.svd` with full matrices tried to allocate 9.8 GB for 36 000 points. Fixed with `full_matrices=False` and a 50 000-point subsample.
+- Open: the standing base height from the practice-arena floor bag, with the tape cross-check.
