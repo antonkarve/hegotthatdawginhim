@@ -129,7 +129,7 @@ def main() -> int:
               f'No decodable `{JOINT_TOPIC}` in the bag: use the video.', '',
               '| Step | Event | Moving before | Delay (s) |', '|---|---|---|---|']
     for t, step, kind, detail in events:
-        if kind not in ('cmd_start', 'expect_stop'):
+        if kind not in ('cmd_start', 'expect_stop', 'cmd_stop'):
             continue
         want = kind == 'cmd_start'
         before = moving_at(speeds, stimes, t, args.moving_rad_s) \

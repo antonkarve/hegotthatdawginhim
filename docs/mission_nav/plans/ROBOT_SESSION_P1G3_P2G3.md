@@ -8,7 +8,7 @@ Time needed: about 1 h 15 min (transfer and build 15 min, P1 G3 15 min, P2 G3 30
 
 **Status 2026-11-18:** steps 1-3 done (P1 G3 passed); P2 G3 postponed because there was no stand. For the P2 G3 session, see "Next session: P2 G3 only" at the end.
 
-**Bring:** the vendor remote, a tape measure, a phone for video, and a **stand** that holds the robot with all four legs off the ground (Step 4 cannot run without it).
+**Bring:** the vendor remote, a tape measure, a phone for video, and either a **stand** that holds the robot with all four legs off the ground, or an open flat floor area (Step 4 floor variant, `--floor`).
 
 ## Facts about the Group 9 computer (2026-11-18)
 
@@ -115,14 +115,22 @@ Robot **on its stand, legs off the ground**, you holding the remote, ready to E-
 python3 src/mission_nav/tools/p2_g3_session.py --out $S/p2_g3
 ```
 
+**Without a stand (owner-approved 2026-11-19):** robot standing on open flat floor, at least 1.5 m clear in front (more in a straight line saves repositioning), nobody within 1 m, you beside it with the remote:
+
+```bash
+python3 src/mission_nav/tools/p2_g3_session.py --floor --out $S/p2_g3
+```
+
+Before every motion it asks you to confirm the space ahead (reposition with the remote, then Enter). Each motion is 2 s at 0.1 m/s (0.2 m). Before step 13 it warns you: that step stops our whole launch while the robot walks, and if the robot keeps walking you stop it with the remote.
+
 The script asks three safety questions, then the robot's state from the App, and then walks through steps 1-14 of the plan's G3 procedure. What it does and what you do:
 
 | Step | Script does | You do |
 |---|---|---|
 | 1 | Starts the bag and the launch with robot output, waits for `robot output ENABLED`, then checks that the robot side subscribes to `/cmd_vel` and `/simple_cmd`; stops if not | If it stops here, send me the last lines |
 | 2 | Waits | Run `lite3_auto` in another window, press Enter |
-| 3-4 | Releases the lock, streams 0.1 m/s forward | Answer: did the legs step? |
-| 5 | Sets the lock while moving | Answer: did they stop? |
+| 3-4 | Releases the lock, streams 0.1 m/s forward, then stops it | Answer: did the legs step? |
+| 5 | Moves, sets the lock while moving | Answer: did they stop? |
 | 6 | Moves, then stops the source | Answer: did they stop? |
 | 7 | Moves, then stops releasing the lock | Answer: did they stop? |
 | 8 | Legs still; `set_gait` RUG then REG. If either fails, relaunches with moving mode, then also heartbeat, and repeats | Answer after each: did the App show the change? |
@@ -174,7 +182,7 @@ Just tell me the session folder is on the laptop (`~/bags/robot_session_<date>`)
 
 ## Next session: P2 G3 only
 
-P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The code has changed since (robot-link check, `odom_bridge` tilt fix), so bring the new archive: **`lite3_session_ba748b4.tar.gz`** (commit `ba748b4`, owner-approved for P2 G3 on 2026-11-19); in the commands below, `<commit>` is `ba748b4`.
+P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The code has changed since (robot-link check, `odom_bridge` tilt fix, floor mode), so bring the newest archive: `lite3_session_<commit>.tar.gz` for the P2 G3 test commit named in the latest history entry.
 
 1. Laptop: `scp ~/robot_transfer/lite3_session_<commit>.tar.gz user@192.168.10.109:~/`; then on VC 9A: `scp ~/lite3_session_<commit>.tar.gz user@192.168.10.79:~/`.
 2. On `.79` (shell 1):
@@ -188,5 +196,5 @@ P1 G3 is done; the build in `~/mn_ws` on `.79` stays. The code has changed since
    ```
 
 3. Shell 2 (laptop → VC 9A → `.79`): `cd ~/mn_ws && source /opt/ros/humble/setup.bash && source install/setup.bash`.
-4. Robot on the stand, legs free, remote in hand, phone video running: Step 4 above.
+4. Robot on the stand (or on the floor with `--floor`), remote in hand, phone video running: Step 4 above.
 5. Step 5 (copy back), then tell me.

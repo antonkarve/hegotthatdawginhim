@@ -380,3 +380,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: node code changed after `57898ef` (previous entry); the lifted test must exercise the code that will be merged. Archive `lite3_session_ba748b4.tar.gz`. Supersedes the `57898ef` line of the 2026-11-19 approvals entry.
 - Tests: none
 - Open: P2 G3 (needs a stand), then G4
+
+## 2026-11-19 | P2 | P2 G3 floor variant (owner-approved setup change)
+- By: Luke (decision in session: no stand, "adapt the script for the floor"); implemented by Claude Code (agent)
+- Changed: `tools/p2_g3_session.py`: the robot is now stopped before every question in both modes (step 4 used to ask while teleop still streamed; step 5 now starts its own motion before setting the lock); `--floor`: setup question for open floor, a clear-space confirmation (1.5 m) before every motion, motions of 2 s (0.2 m), 3 s watch windows while the command may still stream, a warning before step 13; the mode is logged in `events.csv`. `tools/p2_g3_analyse.py`: delays also listed for the new `cmd_stop` events. P2 plan G3: floor variant paragraph; session guide: floor instructions.
+- Why: no stand is available; the lifted script was unsafe on the floor (it asked step 4's question while walking, used 4 s motions and never repositioned). G3's steps and pass criteria are unchanged (AGENTS.md 4.4: setup change approved by the owner; nothing loosened).
+- Tests: `ament_flake8 src/mission_nav/tools/`: clean. `--auto-test` with a fake robot-side subscriber on `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=78`: lifted and floor modes both run steps 1-14 and write `results.md`; floor mode asked for clear space 8 times; no question was asked while teleop was streaming; longest teleop stream per step in floor mode (real-time): 2 s (steps 4, 6, 11), 5 s (5, 10, with the lock or stop code acting after 2 s), 8 s (7, lock expected to re-engage after 1-2 s), 6.5 s (13, launch stopped after 2 s).
+- Open: P2 G3 on the floor with the new commit; G4 still required on the floor afterwards (turns, stopping distance)
