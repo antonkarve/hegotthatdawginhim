@@ -146,3 +146,15 @@ def test_height_at_range():
 def test_horizontal_distance_ignores_z():
     assert horizontal_distance(np.array([0, 0, 5.0]),
                                np.array([3.0, 4.0, -2.0])) == pytest.approx(5.0)
+
+
+def test_floor_frame_keeps_yaw_and_drops_to_floor():
+    from lite3_perception.core.projection import floor_frame
+    yaw, pitch = math.radians(30), math.radians(3)
+    base = np.eye(4)
+    base[:3, :3] = rpy_matrix(math.radians(2), pitch, yaw)
+    base[:3, 3] = [1.0, -2.0, 0.05]
+    arena = floor_frame(base, 0.31)
+    assert arena[:3, 3] == pytest.approx([1.0, -2.0, 0.05 - 0.31])
+    assert arena[:3, :3] == pytest.approx(rpy_matrix(0.0, 0.0, yaw), abs=1e-3)
+    assert (arena[:3, :3] @ [0.0, 0.0, 1.0]) == pytest.approx([0.0, 0.0, 1.0])

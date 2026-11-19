@@ -236,3 +236,19 @@ def height_at_range(origin: np.ndarray, direction: np.ndarray,
 def horizontal_distance(a: np.ndarray, b: np.ndarray) -> float:
     """Distance between two points in the x-y plane."""
     return float(np.hypot(a[0] - b[0], a[1] - b[1]))
+
+
+def floor_frame(t_parent_base: np.ndarray, base_height_m: float) -> np.ndarray:
+    """
+    Frame on the floor under a base, keeping only the base's yaw.
+
+    For the stand-in map -> arena (docs/SPEC.md 6.1): origin directly below
+    the base at base_height_m, z up, x along the base's heading. Assumes the
+    base is level when this is taken.
+    """
+    heading = t_parent_base[:3, :3] @ np.array([1.0, 0.0, 0.0])
+    yaw = float(np.arctan2(heading[1], heading[0]))
+    t = np.eye(4)
+    t[:3, :3] = rpy_matrix(0.0, 0.0, yaw)
+    t[:3, 3] = t_parent_base[:3, 3] - np.array([0.0, 0.0, base_height_m])
+    return t

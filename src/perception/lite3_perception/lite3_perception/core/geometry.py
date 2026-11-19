@@ -114,3 +114,53 @@ def check_survivor(top_height_m: float,
     if math.isfinite(top_height_m) and top_height_m > max_top_height_m:
         return False, REJECT_TOP_TOO_HIGH
     return True, ''
+
+
+def fit_floor_plane(points: np.ndarray, distance_m: float = 0.02,
+                    iterations: int = 300, seed: int = 0,
+                    max_points: int = 50000, max_tilt_deg: float = 90.0
+                    ) -> Optional[Tuple[np.ndarray, float, int]]:
+    """
+    Fit the dominant plane n . p = d to points by RANSAC, then least squares.
+
+    Returns (unit normal pointing to +z, d, inlier count), or None if fewer
+    than three points. The distance of the origin above the plane is -d.
+    A random subsample of max_points is used for large inputs. Candidate
+    planes tilted more than max_tilt_deg from horizontal are skipped, so
+    walls cannot win.
+    """
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    if pts.shape[0] < 3:
+        return None
+    rng = np.random.default_rng(seed)
+    if pts.shape[0] > max_points:
+        pts = pts[rng.choice(pts.shape[0], max_points, replace=False)]
+    best = None
+    min_nz = math.cos(math.radians(max_tilt_deg))
+    for _ in range(iterations):
+        a, b, c = pts[rng.choice(pts.shape[0], 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        norm = np.linalg.norm(n)
+        if norm < 1e-9:
+            continue
+        n /= norm
+        if abs(n[2]) < min_nz:
+            continue
+        inliers = np.abs(pts @ n - n @ a) < distance_m
+        if best is None or inliers.sum() > best.sum():
+            best = inliers
+    if best is None:
+        return None
+    # Two least-squares passes, the second with half the band, so points
+    # where walls meet the floor pull the plane less.
+    inliers = best
+    for band in (distance_m, distance_m / 2.0):
+        sel = pts[inliers]
+        if sel.shape[0] < 3:
+            return None
+        centroid = sel.mean(axis=0)
+        _, _, vt = np.linalg.svd(sel - centroid, full_matrices=False)
+        n = vt[2] if vt[2][2] >= 0 else -vt[2]
+        d = float(n @ centroid)
+        inliers = np.abs(pts @ n - d) < band
+    return n, d, int(inliers.sum())

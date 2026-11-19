@@ -127,3 +127,33 @@ def test_small_clusters_and_empty_input():
     lone = np.array([[0.0, 0, 0], [5.0, 0, 0], [10.0, 0, 0]])
     assert euclidean_clusters(lone, 0.1, 1) and len(
         euclidean_clusters(lone, 0.1, 1)) == 3
+
+
+def test_floor_plane_fit_gives_height_and_tilt():
+    from lite3_perception.core.geometry import fit_floor_plane
+    rng = np.random.default_rng(1)
+    xy = rng.uniform(-2.0, 2.0, size=(3000, 2))
+    tilt = math.radians(2.0)
+    # Floor 0.32 m below the origin, tilted 2 deg about y, 5 mm noise.
+    z = -0.32 + xy[:, 0] * math.tan(tilt) + rng.normal(0, 0.005, 3000)
+    clutter = rng.uniform([-2, -2, -0.3], [2, 2, 0.0], size=(300, 3))
+    normal, d, inliers = fit_floor_plane(
+        np.vstack([np.column_stack([xy, z]), clutter]))
+    assert -d == pytest.approx(0.32, abs=0.005)
+    assert math.degrees(math.acos(normal[2])) == pytest.approx(2.0, abs=0.3)
+    assert inliers > 2500
+    assert fit_floor_plane(np.zeros((2, 3))) is None
+
+
+def test_floor_fit_ignores_a_bigger_wall():
+    from lite3_perception.core.geometry import fit_floor_plane
+    rng = np.random.default_rng(2)
+    # Floor 0.15 m below the origin, and a wall below base height with
+    # more points than any horizontal slice; similar point density.
+    floor = np.column_stack([rng.uniform(-2, 2, (4000, 2)),
+                             np.full(4000, -0.15)])
+    wall = np.column_stack([np.full(3000, 1.0), rng.uniform(-2, 2, 3000),
+                            rng.uniform(-0.15, -0.02, 3000)])
+    normal, d, _ = fit_floor_plane(np.vstack([floor, wall]), max_tilt_deg=15)
+    assert -d == pytest.approx(0.15, abs=0.005)
+    assert normal[2] > 0.99
