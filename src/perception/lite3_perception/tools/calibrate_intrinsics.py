@@ -27,7 +27,7 @@ import yaml
 from lite3_perception.core.images import decode_compressed, decode_raw
 from lite3_perception.core.intrinsics import (
     board_points, calibrate, camera_info_yaml, choose, find_corners,
-    is_still, MODELS, select_views, sharpness, View)
+    is_still, MODELS, select_views, sharpness, thin_views, View)
 
 
 def _frames(bag, topic):
@@ -79,11 +79,20 @@ def main() -> int:
     parser.add_argument('--sample-hz', type=float, default=5.0)
     parser.add_argument('--still-px', type=float, default=1.5,
                         help='max mean corner motion between samples')
+    parser.add_argument('--views', choices=['spread', 'all-still'],
+                        default='spread',
+                        help='spread: the sharpest view per pose bucket; '
+                        'all-still: every still view, --thin-s apart, for '
+                        'recordings with too few distinct poses')
+    parser.add_argument('--thin-s', type=float, default=0.5,
+                        help='minimum time between views with all-still (s)')
     parser.add_argument('--max-views', type=int, default=40)
     parser.add_argument('--min-views', type=int, default=15)
     parser.add_argument('--model', choices=MODELS,
                         help='write this model instead of the automatic pick')
     parser.add_argument('--out', help='camera_info YAML to write')
+    parser.add_argument('--note', default='',
+                        help='comment written at the top of the YAML')
     args = parser.parse_args()
 
     cols, rows = (int(x) for x in args.board.lower().split('x'))
@@ -116,7 +125,10 @@ def main() -> int:
     print(f'{topic}: {sampled} frames sampled at {args.sample_hz} Hz, board '
           f'found in {found}, still in {len(candidates)}; image {width} x '
           f'{height}')
-    views = select_views(candidates, width, height, args.max_views)
+    if args.views == 'all-still':
+        views = thin_views(candidates, args.thin_s)
+    else:
+        views = select_views(candidates, width, height, args.max_views)
     cover, hit = _coverage(views, width, height)
     print(f'{len(views)} views selected; image coverage {cover:.0%} '
           '(8 x 6 grid, X = covered):')
@@ -150,6 +162,8 @@ def main() -> int:
                                      ' (simplest model within 10% on test)'))
     if args.out:
         with open(args.out, 'w', encoding='utf-8') as f:
+            for line in args.note.splitlines():
+                f.write(f'# {line}\n')
             yaml.safe_dump(camera_info_yaml(pick, width, height,
                                             f'cam_{args.camera}'),
                            f, sort_keys=False, default_flow_style=None)

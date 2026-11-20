@@ -1042,3 +1042,33 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `floor_height.py` as above, plus a scratch check of time windows, seeds, radius bands and the z histogram (peak at -0.36 to -0.34 m).
 - Open:
   - The 0.5 deg tilt is either the body standing slightly nose-up or a 0.5 deg error in the Livox pitch in `/tf_static`. The floor bag cannot tell them apart. `arena_frame.py` keeps yaw only, so this has no effect there; the overlay bag (task 7) may show it.
+
+## 2026-11-20 | P2 | Side-camera intrinsics (task 6), provisional
+- By: Anton (bags, decision); Claude Code (agent)
+- Changed:
+  - `config/calibration/cam_left.yaml` and `cam_right.yaml` (new), `plumb_bob`, each marked PROVISIONAL in a header comment.
+  - `core/intrinsics.py`: `thin_views` (still views at least a given time apart).
+  - `tools/calibrate_intrinsics.py`: `--views spread|all-still`, `--thin-s`, and `--note` (a comment at the top of the YAML).
+  - `test_intrinsics.py`: a test for `thin_views`.
+- Why:
+  - **Too few views:** with the default selection, the session A bags gave only 7 (left) and 9 (right) views, and 15 are needed. The board was found in most frames (693 of 867 left, 642 of 777 right, at 10 Hz). But it covered only a horizontal band through the middle of the image and a vertical strip through its centre. The image corners got almost no corners; the left camera got almost nothing below the middle. Bucketing by pose therefore keeps few views.
+  - **Anton's decision:** calibrate now from all still views, mark the result provisional, and re-record the corners at the next robot session, before session B if possible. Waiting for a new recording was rejected, because it would hold up the mount tuning.
+  - **Command:** `calibrate_intrinsics.py bags/p2_calib_<side>_2026-11-20 --camera <side> --board 7x9 --square 0.020 --sample-hz 10 --views all-still --thin-s 0.5`, which gave 66 views (left) and 67 (right).
+  - **Results:**
+
+    | Camera | Model | fx, fy | cx, cy | Test RMS | Horizontal field of view |
+    |---|---|---|---|---|---|
+    | left | `plumb_bob` | 604.8, 605.4 | 644.2, 394.5 | 0.258 px | 93 deg |
+    | right | `plumb_bob` | 599.9, 599.5 | 665.3, 385.4 | 0.222 px | 94 deg |
+
+  - **Model choice:** `plumb_bob`, by the tool's rule. `rational_polynomial` and `equidistant` gave the same test RMS, to within 1%. k1 is about 0.04, so the lenses distort only mildly.
+  - **Uncertainty:**
+    - Bootstrap over the views (8 resamples): focal length std 6-9 px (1-1.5%), principal point std 4-10 px. That is about 0.5-1 deg of ray direction, or 2-3 cm at 2 m.
+    - The mount tuning on the overlay bag (task 7) absorbs most of a constant principal-point error.
+    - Ray angles from `plumb_bob` and `rational_polynomial` agree to within 0.3 deg in the centre and at the edge midpoints. In the left camera's top-left corner they differ by 2.7 deg, and the fisheye model by about 20 deg: the corners are extrapolated.
+  - **Fact:** the cameras' own `/cam_<side>/camera_info` is all zeros (K = 0, no distortion), so these files are the only calibration.
+  - The square size does not change the intrinsics, so 0.020 m was used without the printed size being measured.
+- Tests: `colcon test --packages-select lite3_perception`: 259 tests, 0 failures, 2 skipped (the bag tests). The interfaces add 4 more, all passing.
+- Open:
+  - Re-record `p2_calib_<side>` with the board held still in all four corners and along every edge, then rerun with the default `--views spread` and remove the PROVISIONAL note.
+  - Detections near the image corners get the least accurate rays until then.

@@ -13,7 +13,7 @@ import pytest
 
 from lite3_perception.core.intrinsics import (
     board_points, calibrate, camera_info_yaml, choose, find_corners,
-    is_still, select_views, sharpness, View)
+    is_still, select_views, sharpness, thin_views, View)
 from lite3_perception.core.projection import CameraModel, rpy_matrix
 
 COLS, ROWS, SQUARE = 7, 9, 0.02
@@ -122,6 +122,14 @@ def test_select_views_spreads_and_caps():
     assert len(chosen) == 2
     assert chosen[0].sharpness == 5.0
     assert len(select_views(views, 640, 480, max_views=1)) == 1
+
+
+def test_thin_views_keeps_spacing_in_stamp_order():
+    corners = board_points(COLS, ROWS, SQUARE)[:, :2]
+    stamps = [0.3, 0.0, 0.1, 0.6, 0.65, 1.2]
+    kept = thin_views([View(s, corners, 1.0) for s in stamps], 0.5)
+    assert [v.stamp for v in kept] == [0.0, 0.6, 1.2]
+    assert thin_views([], 0.5) == []
 
 
 def test_still_and_yaml():

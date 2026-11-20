@@ -95,6 +95,20 @@ def select_views(views: Sequence[View], width: int, height: int,
     return chosen[:max_views]
 
 
+def thin_views(views: Sequence[View], min_dt_s: float) -> List[View]:
+    """
+    Keep views at least min_dt_s apart, in stamp order.
+
+    For recordings whose poses repeat across the image, where select_views
+    keeps too few: consecutive frames of one still pose add no information.
+    """
+    kept: List[View] = []
+    for v in sorted(views, key=lambda v: v.stamp):
+        if not kept or v.stamp - kept[-1].stamp >= min_dt_s:
+            kept.append(v)
+    return kept
+
+
 def _rms(errors: Sequence[np.ndarray]) -> float:
     allerr = np.concatenate([e.reshape(-1, 2) for e in errors])
     return float(np.sqrt(np.mean(np.sum(allerr ** 2, axis=1))))
