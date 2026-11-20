@@ -630,3 +630,24 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the data session's part M measured 0.39 m width including the legs (the earlier 0.36 m was a rough figure).
 - Tests: core unit tests below. The simulation gate tests still need a re-run with this footprint.
 - Open: as before
+
+## 2026-11-21 | P3 | Part B analysis: mapping works; arena grid 17 deg off the walls; stairs fall
+- By: Claude Code (agent), on Luke's request; data `~/bags/sim_data_20261120/` (analysis in `analysis/`)
+- Raw data:
+  - Rates: `/leg_odom2`, `/imu/data` and `/livox/imu` at 198 Hz, `/livox/points` at 10 Hz; gaps ≤ 0.34 s (1.25 s on 18 Nov).
+  - Walk: 12.8 m in 289 s, about 0.12 m/s moving.
+  - Leg odometry z: plateaus 0.197-0.324 m. It is body height above the feet, not height above the floor: it stayed at 0.297 m through the stairs climb. So `base_footprint` z = 0 follows the surface under the feet (verified; it was UNVERIFIED).
+  - Body pitch p5-p95: -24 to +7 deg.
+  - Stairs: owner climbed with the RUG high-step gait (`0x21010407`) near the end. Pitch -33 to -38 deg climbing (187-197 s); the robot fell while descending at 197-202 s (roll to 180 deg, pitch -69 deg), lay 202-217 s, upright from 222 s. Owner: robot fine. Evidence for P4: RUG high-step does not descend these stairs safely; the plan already uses the AI gait for stairs.
+- Replay (first 195 s, before the fall; `mission_nav_bag.launch.py`, Nav2 off, slice 0.10-0.40 m): map 12.4 x 12.0 m. The 0.02 m walls are continuous and the corner gaps do not break them; no doubled walls. Lab floor is seen only through openings and gaps.
+- Problem: the cell grid from the start heading is 17 deg off the walls (dominant wall direction 16.25 deg in `map`; arena yaw -0.9 deg). Exploration read only 10 wall sides and no opening. With the grid turned to the walls and shifted (-0.20, +0.13) m, walls fall on cell boundaries and 16 sides read as WALL, in the right places. The opening is still not detected (clutter on the lab floor outside); the `final_cell` fallback stands.
+- Cause: the robot started about 17 deg off the arena axes (or the walk did not start square on the start pose). In competition the start pose is organiser-marked, but a few degrees is plausible, and the cell logic tolerates only about ±8 deg (a 0.15 m band over a 1.02 m side).
+- Proposed (owner decision; shared contract, Anton): refine `map -> arena` from the first scans. Snap the yaw to the dominant wall direction when within ±20 deg of the start heading, and the position so walls lie on cell boundaries when within ±0.3 m. This makes cells and scored positions robust to placement error. `docs/SPEC.md` 6.1 says the transform keeps the start pose's yaw only, so changing it needs both owners. Alternative: place the robot within a couple of degrees of the marked direction and keep 6.1.
+- Also found:
+  - `arena_frame`'s "no arena frame after N s" warning counts from before `/clock` starts, so it fires at once in bag replay (cosmetic).
+  - A raised tile could not be identified in the map without the layout ("to be uploaded later").
+- Tests: none (analysis)
+- Open:
+  - The arena-frame refinement decision.
+  - The layout (to identify tiles in the map).
+  - Part A, part C and the P2 G3 re-run at the next session.
