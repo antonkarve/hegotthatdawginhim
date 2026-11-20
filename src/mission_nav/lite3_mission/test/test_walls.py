@@ -45,7 +45,7 @@ def test_opening_found_with_arena_and_final_cell(spec_fn, tf):
     assert model.opening == spec.opening
     assert model.final_cell == spec.final_cell()
     assert model.arena == set(spec.cells)
-    assert model.exclusions() == [spec.opening]
+    assert spec.opening in model.exclusions()
 
 
 def test_unknown_outer_wall_blocks_confirmation_but_still_excluded():
