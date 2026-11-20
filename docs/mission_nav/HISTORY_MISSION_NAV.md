@@ -500,3 +500,26 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G6 `arena_c` coverage (lead above).
   - Owner robot work: P2 G3 and G4 (floor mode, `8f1aaa0`), then `plans/ROBOT_SESSION_AUTONOMOUS.md`.
   - Rebase onto `main` (`8f58297`) needs a force-push of `mission_nav/p3-exploration` (owner approval). A local branch `mission_nav/p3-gate-local` holds a rebased copy at `d03b857` and can be deleted.
+
+## 2026-11-20 | P3 | Contract player, weekend-simulation data session, robot archive; paused
+- By: Claude Code (agent), on Luke's request ("collect all the data you need to simulate runs over the weekend")
+- Changed:
+  - `tools/play_contract.py` (new): replays perception's `samples/contract/scenario.yaml` (merged on `main` by perception, `0f0c892`; read only) with contract QoS. It fills `header.stamp` (optionally aged), sets `expires` = send time + `expires_in_s`, and repeats hints. Checked against mission control on an isolated domain: all hints stored (`hint_id` 1-4), both requests and both cancels handled (declined while PAUSED, as specified).
+  - `tools/sim_data_session.py` (new): guided recording in four parts:
+    - M: hand measurements;
+    - A: 30 s static on the start pose, full lidar;
+    - B: manual walk with the remote through every cell, full lidar;
+    - C: command response on open floor through our stack (5 moves of 4 s at 0.1 m/s or 0.4 rad/s; normal gait, then the lab AI gait if unlocked; launch without SLAM and Nav2).
+
+    Bags are zstd-compressed, and every action is logged in `events.csv`. It reuses `p2_g3_session.py`'s driver, launch handling and safe stop. Self-tested with `--auto-test` on an isolated domain: all parts ran and the three bags were written; `set_gait` answered `not_stopped` there because there is no robot odometry.
+  - `tools/session_checks.py`: a Nav2 line, WARN only (needed for the autonomous run alone).
+  - `plans/ROBOT_SESSION_SIM_DATA.md` (new): order (P2 G3/G4 first, then B, M, A, C), two archives, build, copy back.
+  - Robot archive `~/robot_transfer/lite3_session_08c88d7.tar.gz`: mission_nav, `lite3_interfaces`, `lite3_bringup` (now needed: the launch reads its `arena.yaml`), the plans, and perception's contract samples from `origin/main`. Test-built in a clean workspace: 8 packages, no errors.
+- Found: `p2_g3_session.py` aborts at exit ("terminate called without an active exception") because it does not join its spin thread. That happens after the data is saved. Not changed: P2 G3 runs on the frozen `8f1aaa0`. The new script joins the thread.
+- `arena_c` coverage investigation (G6): one failure analysed. Nav2 planned for 9 s; then the controller reported "Resulting plan has 0 poses" for 0.3 s, equal to `failure_tolerance` 0.3 s, and aborted near the goal in the dead-end cell (2, 2). Behaviour trees retry, then the goal fails. Two later runs and the first run of a repeat loop passed. Candidate fix, not yet made or tested: `failure_tolerance` about 1.0 s. A bag of a failing run is needed to confirm.
+- Tests: tool self-tests above; no package code changed this session.
+- Open:
+  - The owner's robot session (`ROBOT_SESSION_SIM_DATA.md`).
+  - G6 `arena_c` (candidate fix above).
+  - Rebase onto `main` (force-push needs owner approval).
+  - Nav2 on the Group 9 computer UNVERIFIED (no internet there).
