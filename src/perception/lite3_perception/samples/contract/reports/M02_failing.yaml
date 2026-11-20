@@ -1,0 +1,19 @@
+# M02: scoring server timed out; the client keeps retrying.
+header:
+  stamp: now
+  frame_id: arena
+task_id: M02
+task_type: hazard
+scene_type: workshop
+label: high_voltage
+has_cell: true
+cell_x: 1
+cell_y: 1
+position:
+  x: 1.02
+  y: 1.02
+  z: 0.0
+message: ''
+score: 2.0
+status: 4
+detail: timeout after 3.0 s, attempt 2

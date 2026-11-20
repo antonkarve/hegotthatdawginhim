@@ -1,0 +1,19 @@
+# M02 rejected by the scoring server (no retry; an alert is raised).
+header:
+  stamp: now
+  frame_id: arena
+task_id: M02
+task_type: hazard
+scene_type: workshop
+label: high_voltage
+has_cell: true
+cell_x: 1
+cell_y: 1
+position:
+  x: 1.02
+  y: 1.02
+  z: 0.0
+message: ''
+score: 2.0
+status: 3
+detail: 'rejected: invalid label'

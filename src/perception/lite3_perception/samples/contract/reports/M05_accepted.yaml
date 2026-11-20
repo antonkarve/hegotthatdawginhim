@@ -1,0 +1,19 @@
+# M05 accepted.
+header:
+  stamp: now
+  frame_id: arena
+task_id: M05
+task_type: survivor
+scene_type: clinic
+label: ''
+has_cell: true
+cell_x: 2
+cell_y: -1
+position:
+  x: 2.04
+  y: -1.02
+  z: 0.0
+message: ''
+score: 1.0
+status: 2
+detail: ''

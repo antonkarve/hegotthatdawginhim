@@ -1,0 +1,17 @@
+# Stairs in cell (3, 0), first seen from the corridor end of the kitchen.
+# position = nearest observed point where the stairs meet the floor
+# (approximate).
+header:
+  stamp: now
+  frame_id: arena
+hint_id: 2
+kind: 2
+near_cell_x: 3
+near_cell_y: 0
+far_cell_x: 3
+far_cell_y: 0
+position:
+  x: 2.71
+  y: 0.06
+  z: 0.0
+confidence: 0.68

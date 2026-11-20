@@ -712,3 +712,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: P1 gate passed (`GATE P1 PASSED`). `perception/p1-detector` was fast-forwarded into `main`, from `2816817` to `4e96b5b`. The merge includes the shared commit `7aa4716` (`docs/SPEC.md`, live `/livox/imu` rate, agreed by Anton and Luke). The branch was then deleted locally and on `origin`.
 - Tests: not re-run. `main` had not moved since the branch was rebased onto `2816817`, where the AUTO tests passed at `39ea4d0`, and every later commit changes only docs.
 - Open: next phase P2, after a P2 plan is approved. P1 follow-ups are listed in the gate entry.
+
+## 2026-11-20 | P2 | Contract sample messages for mission_nav
+- By: Anton (request); Claude Code (agent)
+- Changed:
+  - New `samples/contract/`: 34 message files for `/perception/hints`, `/perception/attention`, `/reports` and `/perception/alerts`, plus `scenario.yaml` (topics, contract QoS, a timeline of one mock run) and `README.md` (mock layout, fields to set at send time).
+  - New `test/test_contract_samples.py`.
+- Why:
+  - Luke needs perception's outputs to practise mission_nav runs without the perception stack. How they are triggered is his choice, so the samples are plain `ros2 topic pub` YAML, indexed by a timeline his tooling can read.
+  - The samples use one mock layout, so cells, curtain sides, the QR text and M05's `from_qr` target agree with each other. They show the agreed conventions: stable `hint_id` (curtain seen from both sides, stairs refined), curtain near/far, stairs floor point, APPROACH above SECOND_VIEW, cancels.
+  - `header.stamp` uses the `now` placeholder. `expires` is left 0, with `expires_in_s: 45` in the timeline, because `ros2 topic pub` cannot set a time relative to now.
+  - `/reports/markers` is left out: RViz only, built from the reports. Alert texts are illustrative; the contract does not fix them.
+  - Out of phase: done on its own branch from `main` at Anton's request; not part of the P2 gate.
+- Tests:
+  - `pytest test/test_contract_samples.py test/test_flake8.py test/test_pep257.py`: 72 passed. The tests load every file into its message type and check the section 7 rules, the competition.yaml tasks and vocabularies, and that every file is listed in the timeline.
+  - Live on an isolated domain: `ros2 topic pub` of a curtain hint and an APPROACH request, received by `ros2 topic echo` with `now` stamps expanded.
+- Open: Luke to say whether he wants more cases (stale curtain hints, expired requests, another layout).

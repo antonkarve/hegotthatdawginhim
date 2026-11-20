@@ -1,0 +1,15 @@
+# Uneven terrain in cell (4, 1). position = cell centre.
+header:
+  stamp: now
+  frame_id: arena
+hint_id: 4
+kind: 3
+near_cell_x: 4
+near_cell_y: 1
+far_cell_x: 4
+far_cell_y: 1
+position:
+  x: 4.08
+  y: 1.02
+  z: 0.0
+confidence: 0.66

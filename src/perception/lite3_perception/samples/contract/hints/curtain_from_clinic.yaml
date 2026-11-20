@@ -1,0 +1,16 @@
+# Same curtain (same hint_id 1) seen from the clinic side on the way back:
+# near and far are swapped.
+header:
+  stamp: now
+  frame_id: arena
+hint_id: 1
+kind: 1
+near_cell_x: 2
+near_cell_y: -1
+far_cell_x: 2
+far_cell_y: 0
+position:
+  x: 2.04
+  y: -0.51
+  z: 0.0
+confidence: 0.79

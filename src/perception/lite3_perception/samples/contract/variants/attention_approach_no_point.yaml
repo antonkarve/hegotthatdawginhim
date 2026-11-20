@@ -1,0 +1,21 @@
+# APPROACH with a target cell but no point (the QR code had no lidar
+# position). expires: set to send time + 45 s.
+header:
+  stamp: now
+  frame_id: arena
+request_id: 3
+type: 1
+cancel: false
+has_target: true
+cell_x: 2
+cell_y: -1
+has_point: false
+point:
+  x: 0.0
+  y: 0.0
+  z: 0.0
+priority: 2
+expires:
+  sec: 0
+  nanosec: 0
+reason: qr_code in cell (2, -1) below min_box_px after 3 attempts; no lidar position

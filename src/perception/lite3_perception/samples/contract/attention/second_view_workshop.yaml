@@ -1,0 +1,21 @@
+# SECOND_VIEW of cell (1, 1): it holds hazard votes but its scene is
+# unresolved after the robot left it. expires: set to send time + 45 s.
+header:
+  stamp: now
+  frame_id: arena
+request_id: 1
+type: 2
+cancel: false
+has_target: true
+cell_x: 1
+cell_y: 1
+has_point: false
+point:
+  x: 0.0
+  y: 0.0
+  z: 0.0
+priority: 1
+expires:
+  sec: 0
+  nanosec: 0
+reason: 'cell (1, 1): hazard votes but scene unresolved (workshop 1.0, market 1.0)'

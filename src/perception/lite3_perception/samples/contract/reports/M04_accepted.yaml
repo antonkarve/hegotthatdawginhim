@@ -1,0 +1,19 @@
+# M04 accepted.
+header:
+  stamp: now
+  frame_id: arena
+task_id: M04
+task_type: qr
+scene_type: ''
+label: ''
+has_cell: false
+cell_x: 0
+cell_y: 0
+position:
+  x: 0.0
+  y: 0.0
+  z: 0.0
+message: Second survivor is trapped in the clinic
+score: 1.0
+status: 2
+detail: ''

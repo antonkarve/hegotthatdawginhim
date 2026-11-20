@@ -1,0 +1,19 @@
+# M03 accepted.
+header:
+  stamp: now
+  frame_id: arena
+task_id: M03
+task_type: survivor
+scene_type: kitchen
+label: ''
+has_cell: true
+cell_x: 2
+cell_y: 0
+position:
+  x: 2.04
+  y: 0.0
+  z: 0.0
+message: ''
+score: 2.0
+status: 2
+detail: ''

@@ -1,0 +1,73 @@
+# Timeline of one mock run through the layout in README.md: what perception
+# would publish, and when. Read by test/test_contract_samples.py.
+#
+# t:            seconds after the start of the run (the robot's pace is
+#               illustrative; trigger steps by hand or on a clock).
+# file:         message file, relative to this folder.
+# repeat_hz:    republish at this rate for repeat_for_s (hints are republished
+#               while the feature is in view, docs/SPEC.md section 7.2).
+# expires_in_s: set AttentionRequest.expires to send time + this.
+# robot:        where the robot is meant to be at that moment.
+
+topics:
+  /reports:
+    type: lite3_interfaces/msg/Report
+    qos: {reliability: reliable, durability: transient_local, depth: 20}
+  /perception/alerts:
+    type: std_msgs/msg/String
+    qos: {reliability: reliable, durability: transient_local, depth: 20}
+  /perception/hints:
+    type: lite3_interfaces/msg/Hint
+    qos: {reliability: reliable, durability: volatile, depth: 10}
+  /perception/attention:
+    type: lite3_interfaces/msg/AttentionRequest
+    qos: {reliability: reliable, durability: transient_local, depth: 20}
+
+steps:
+  - {t: 0, topic: /reports, file: reports/M01_none.yaml, robot: [0, 0]}
+  - {t: 0, topic: /reports, file: reports/M02_none.yaml, robot: [0, 0]}
+  - {t: 0, topic: /reports, file: reports/M03_none.yaml, robot: [0, 0]}
+  - {t: 0, topic: /reports, file: reports/M04_none.yaml, robot: [0, 0]}
+  - {t: 0, topic: /reports, file: reports/M05_none.yaml, robot: [0, 0]}
+
+  # Workshop (1, 1) visited, scene left unresolved; asked to look again.
+  - {t: 20, topic: /perception/attention, file: attention/second_view_workshop.yaml, expires_in_s: 45, robot: [1, 0]}
+  - {t: 30, topic: /perception/attention, file: attention/second_view_workshop_cancel.yaml, robot: [1, 1]}
+  - {t: 31, topic: /reports, file: reports/M02_pending.yaml, robot: [1, 1]}
+  - {t: 33, topic: /perception/alerts, file: alerts/course_vlm_open.yaml, robot: [1, 1]}
+  - {t: 34, topic: /reports, file: reports/M02_failing.yaml, robot: [1, 0]}
+  - {t: 38, topic: /reports, file: reports/M02_accepted.yaml, robot: [1, 0]}
+  - {t: 41, topic: /perception/alerts, file: alerts/course_vlm_closed.yaml, robot: [1, 0]}
+
+  # Kitchen (2, 0): first survivor, QR code too small, stairs and curtain seen.
+  - {t: 45, topic: /reports, file: reports/M03_pending.yaml, robot: [2, 0]}
+  - {t: 47, topic: /reports, file: reports/M03_accepted.yaml, robot: [2, 0]}
+  - {t: 48, topic: /perception/attention, file: attention/approach_qr_kitchen.yaml, expires_in_s: 45, robot: [2, 0]}
+  - {t: 50, topic: /perception/hints, file: hints/stairs_first_sighting.yaml, repeat_hz: 2, repeat_for_s: 2, robot: [2, 0]}
+  - {t: 52, topic: /perception/hints, file: hints/curtain_from_kitchen.yaml, repeat_hz: 2, repeat_for_s: 3, robot: [2, 0]}
+  - {t: 58, topic: /perception/attention, file: attention/approach_qr_kitchen_cancel.yaml, robot: [2, 0]}
+  - {t: 58, topic: /reports, file: reports/M04_pending.yaml, robot: [2, 0]}
+  - {t: 59, topic: /reports, file: reports/M04_accepted.yaml, robot: [2, 0]}
+
+  # Through the curtain into the clinic (2, -1): medical kit, second survivor.
+  - {t: 66, topic: /perception/hints, file: hints/curtain_from_clinic.yaml, repeat_hz: 2, repeat_for_s: 2, robot: [2, -1]}
+  - {t: 70, topic: /reports, file: reports/M01_pending.yaml, robot: [2, -1]}
+  - {t: 71, topic: /reports, file: reports/M01_accepted.yaml, robot: [2, -1]}
+  - {t: 72, topic: /reports, file: reports/M05_pending.yaml, robot: [2, -1]}
+  - {t: 73, topic: /reports, file: reports/M05_accepted.yaml, robot: [2, -1]}
+
+  # Back in the kitchen, lining up on the stairs (3, 0).
+  - {t: 85, topic: /perception/hints, file: hints/stairs_refined.yaml, repeat_hz: 2, repeat_for_s: 3, robot: [2, 0]}
+
+  # Over the stairs: terrain cells ahead.
+  - {t: 110, topic: /perception/hints, file: hints/terrain_4_0.yaml, repeat_hz: 2, repeat_for_s: 2, robot: [3, 0]}
+  - {t: 111, topic: /perception/hints, file: hints/terrain_4_1.yaml, repeat_hz: 2, repeat_for_s: 2, robot: [3, 0]}
+
+# Not in the timeline: other outcomes, for testing edge cases by hand.
+variants:
+  - {topic: /reports, file: variants/report_M02_rejected.yaml}
+  - {topic: /reports, file: variants/report_M01_invalid.yaml}
+  - {topic: /reports, file: variants/report_M03_dry_run.yaml}
+  - {topic: /perception/alerts, file: variants/alert_M02_rejected.yaml}
+  - {topic: /perception/alerts, file: variants/alert_camera_left_lost.yaml}
+  - {topic: /perception/attention, file: variants/attention_approach_no_point.yaml, expires_in_s: 45}

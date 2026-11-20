@@ -1,0 +1,16 @@
+# Curtain on the boundary between kitchen (2, 0) and clinic (2, -1), seen from
+# the kitchen side. position = boundary midpoint.
+header:
+  stamp: now
+  frame_id: arena
+hint_id: 1
+kind: 1
+near_cell_x: 2
+near_cell_y: 0
+far_cell_x: 2
+far_cell_y: -1
+position:
+  x: 2.04
+  y: -0.51
+  z: 0.0
+confidence: 0.83
