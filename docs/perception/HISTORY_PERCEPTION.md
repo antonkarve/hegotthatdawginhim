@@ -1425,3 +1425,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: P4 gate, on `dfcad30` (branch `perception/p4-scene`).
 - Tests: V1 `test_validation.py`: pass. V2 `test_scene_query_node.py` (each backend its own result; a slow backend does not delay the other; timeout, one retry, failure; course breaker opens after 3 failures and closes by probe; cloud breaker cooldown trial; images within 1024 x 768; one request in flight per backend): pass. V4 replay mode: pass. V5 regression: `colcon test`: 462 tests, 0 failures, 6 skipped (bag tests).
 - Open: **V3 (NET) by Anton**; the P4 gate has not passed until it does.
+
+## 2026-11-21 | P6 | Reporter built (tasks 1-9); walk A development runs
+- By: agent (Claude)
+- Changed (branch `perception/p6-reporter`, on `perception/p4-scene`):
+  - `core/cell_map.py`, `core/tasks.py`, `core/cell_trigger.py`, `core/hints.py` (new); `core/frames.py`: frame ring, frame choice by IMU rate then sharpness, open-view ray cast on the occupancy grid.
+  - `nodes/reporter_node.py`: the full reporter (queries with mosaics, votes, submissions, FINISHING, reports and markers, cell-map debug markers, hints, SECOND_VIEW requests, detection-loss alert); the P0 fake report kept.
+  - `config/perception.yaml`: `map_topic: /map`, `detections_topic_prefix`, `detections_timeout_s`, `frame_buffer_hz` (4, memory), `mosaic_jpeg_quality`. `package.xml`: nav_msgs, tf2_ros, tf2_msgs, rosgraph_msgs.
+  - `lite3_perception/mission_replay.py` (new) and `test/test_bag_mission.py` (R5): the bag through all nodes with the replay (or, for development, live) VLM backend, `/mission/state` injected from stops with a `mission_state`, FINISHING at the end of `pose_valid_s`, dry_run; scenes read from the cell-map markers.
+  - `core/truth.py` and `tools/truth_from_csv.py`: `tasks.csv` (expected answers) and a `mission_state` column in `stops.csv`; walk A `tasks.csv` (M04, M05 as Anton confirmed) and regenerated `truth.yaml`; README updated.
+  - Tests: `test_cell_map.py`, `test_tasks.py` (R1), `test_cell_trigger.py` (R2), `test_hints.py`, `test_reporter_node.py` (R3), `test_truth.py` additions.
+  - Spec 6.5 "as built"; plan: R6 procedure.
+- Why: plan P6. Decisions: a re-resolved submitted hypothesis counts as 0 support (11.3 rule 3); frames kept at 4 Hz per camera (memory); the mission state is taken at the frame time from the node clock.
+- Tests: R1, R2, R3 pass (unit and in-process node tests).
+- R5 development runs on walk A (to 76.6 s, where the poses stop being valid; not gate runs):
+  - With the walk A reply cache (replies recorded from all three views): the cache cannot reflect the reporter's open-view choices, so cell (1, 1) resolved market from the cached answer. The cache is only meaningful when recorded from the reporter's own mosaics (the V3/R6 run on RI_network does that).
+  - **Live Gemini** (`LITE3_VLM_MODE=live`, 4 cloud queries, under US$0.01): queries at (0, 0), (1, 0), (1, 1), (0, 1), one per pass. The open-view check left out the front and left views at (1, 1) (looking into the market cell), and (1, 1) resolved none (correct). (0, 1) resolved market (correct). **M05 submitted (0, 1) market: correct.**
+  - Wrong: **M04 submitted "J"** (q1's one-letter text; q3, the real message, never decodes in the bag: spec 6.3); **(0, 0) resolved market**: the start cell's side view sees the market over a low wall, which an occupancy-grid ray cast cannot catch.
+  - Fixed during the runs: the probe's `/clock` subscription (bag play publishes it best effort), and an empty `vlm_replay_path` launch argument.
+- Open: R4 is the existing contract QoS test; R5 gate run on walk B; R6 (NET); the low-wall see-through issue and M04 picking any decoded text need decisions (reported to Anton).

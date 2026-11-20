@@ -20,6 +20,7 @@ from geometry_msgs.msg import TransformStamped
 from lite3_interfaces.msg import MissionState
 import numpy as np
 import rclpy
+from rclpy.qos import qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
 import rosbag2_py
 from tf2_msgs.msg import TFMessage
@@ -54,23 +55,29 @@ class MissionRecord:
 def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
                    state_windows: Sequence[Tuple[float, float, str]] = (),
                    stop_at_s: float = 0.0, log=print, launch_log: str = '',
-                   pitch: float = 1.02) -> MissionRecord:
+                   pitch: float = 1.02, vlm_mode: str = 'replay'
+                   ) -> MissionRecord:
     """
     Run the replay; return the record (times in bag seconds).
 
     state_windows: (start, end, ON_STAIRS | ON_TERRAIN | PUSHING_CURTAIN);
     EXPLORING outside them. stop_at_s: stop the bag there (0: play it all).
+    vlm_mode 'live' queries the real backends with the reporter's own
+    mosaics (development only: it spends cloud credit); reply_file is then
+    unused.
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
     tmp = tempfile.mkdtemp(prefix='lite3_mission_')
     cameras = bag_cameras_yaml(bag, os.path.join(tmp, 'cameras.yaml'))
     out = open(launch_log, 'w') if launch_log else subprocess.DEVNULL
-    launch = subprocess.Popen(
-        ['ros2', 'launch', 'lite3_perception', 'perception_bag.launch.py',
-         f'cameras_path:={cameras}', 'vlm_mode:=replay',
-         f'vlm_replay_path:={reply_file}', 'dry_run:=true'],
-        start_new_session=True, stdout=out, stderr=subprocess.STDOUT)
+    args = ['ros2', 'launch', 'lite3_perception', 'perception_bag.launch.py',
+            f'cameras_path:={cameras}', f'vlm_mode:={vlm_mode}',
+            'dry_run:=true']
+    if reply_file:
+        args.append(f'vlm_replay_path:={reply_file}')
+    launch = subprocess.Popen(args, start_new_session=True, stdout=out,
+                              stderr=subprocess.STDOUT)
     rclpy.init()
     node = rclpy.create_node('lite3_mission_probe')
     rec = MissionRecord()
@@ -140,7 +147,9 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
             statics['arena'] = tf
             static_pub.publish(TFMessage(transforms=list(statics.values())))
         node.create_subscription(TFMessage, BAG_STATIC, on_static, STATIC_QOS)
-        node.create_subscription(Clock, '/clock', on_clock, 10)
+        # ros2 bag play publishes /clock best effort.
+        node.create_subscription(Clock, '/clock', on_clock,
+                                 qos_profile_sensor_data)
         node.create_subscription(MarkerArray, '/perception/debug/cell_map',
                                  on_cell_map, INTERNAL)
         node.create_subscription(SceneRequest, '/perception/scene_requests',

@@ -378,6 +378,13 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Publishes:** `/perception/scene_requests`, `/perception/task_submissions`, `/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/perception/debug/cell_map`.
 - **Logic:** sections 10 and 11.
 - **Detection-loss alert:** if no message arrives on `/perception/detections/<camera>` for `detections_timeout_s` (3) per camera, raise one alert on `/perception/alerts` and log it at `ERROR`; raise one more when messages resume. Empty arrays count as messages, so this means the detector, or the link to it (6.8), has stopped. It applies in both compute modes.
+- **As built (P6, 2026-11-21):**
+  - Logic in `core/cell_map.py` (votes, resolution), `core/tasks.py` (candidates, submit and overwrite rules, final submissions), `core/cell_trigger.py` (passes and query moments), `core/hints.py` (hints with stable ids, attention requests), `core/frames.py` (frame ring, frame choice, open-view ray cast, mosaics); the node only wires topics and TF.
+  - **Frame ring memory:** each camera's frames are kept at `frame_buffer_hz` (4) for `frame_buffer_s` (5), so about 20 frames per camera instead of every raw frame (raw side frames are 1.8 MB).
+  - **Map:** `map_topic` `/map` (`nav_msgs/OccupancyGrid`, latched, as slam_toolbox publishes it in the walk A bag); the open-view ray is cast in the map's frame from the camera's optical-frame pose at the frame stamp. With no map the view is kept. The topic is UNVERIFIED for mission_nav's final stack.
+  - **Mission state history:** queries are blocked by the state at the frame time (node clock), so TF stamps and the node clock must agree (true on the robot, and in bag replay with sim time).
+  - **A submitted hypothesis that no longer exists** (its cell's scene was re-resolved) counts as 0 support, so the changed version replaces it once it has `overwrite_margin` of support (11.3 rule 3).
+  - **SECOND_VIEW** is asked when the robot's pass ends, for cells holding votes but no resolved scene (not the robot's current cell), and cancelled when the cell resolves.
 
 ### 6.6 scoring_client
 

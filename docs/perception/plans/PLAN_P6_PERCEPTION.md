@@ -64,3 +64,22 @@ R1-R6 are from spec 15, P6; R7 is added.
   - M01-M03 have no answer in layout A (no medical kit, no high-voltage sign, no kitchen).
 - **SLAM:** walk A's poses are lost after 76.6 s, so the replay is only meaningful before then; pose-dependent checks are limited to that window.
 - **Size:** the largest phase. I will commit task by task, running the AUTO tests after each.
+
+## Procedures
+
+### R6: mission replay with both live backends (NET)
+
+**Setup:** the laptop or NUC on RI_network, branch `perception/p6-reporter` at the commit I name, built; the walk bag and its `truth.yaml` (walk B when it exists); the Gemini key in the environment (`. ~/.config/lite3/cloud_vlm.env`). Nothing moves; scoring is `dry_run`.
+
+**Steps** (in one terminal; RViz on the laptop for the display: `/reports/markers`, `/perception/debug/cell_map`, frame `arena`):
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+. ~/.config/lite3/cloud_vlm.env
+OUT=~/perception_logs/$(date +%F)_P6_R6 && mkdir -p $OUT
+cd src/perception/lite3_perception
+LITE3_VLM_MODE=live LITE3_BAG_WALK_CELLS=<bag> LITE3_TRUTH=<truth.yaml> LITE3_REPLAY_CACHE=$OUT/run \
+  python3 -m pytest -s -q test/test_bag_mission.py 2>&1 | tee $OUT/r6.txt
+```
+
+**Pass:** you review the display and the printed submissions; any wrong submission is recorded and explained. **Record:** copy `$OUT` to `docs/perception/logs/<date>_P6_R6/`.

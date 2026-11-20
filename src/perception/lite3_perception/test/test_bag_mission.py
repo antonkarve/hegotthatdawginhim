@@ -17,8 +17,9 @@ The resolved scenes are read from the reporter's log ('query cell' and
 'submit' lines), so the launch log is kept next to LITE3_REPLAY_CACHE.
 
 Environment: LITE3_BAG_WALK_CELLS, LITE3_TRUTH, LITE3_VLM_REPLAY,
-LITE3_REPLAY_CACHE (folder prefix for the launch log). A skip does not
-pass the gate.
+LITE3_REPLAY_CACHE (folder prefix for the launch log). LITE3_VLM_MODE=live
+(development only) queries the real backends with the reporter's own
+mosaics instead of the reply file. A skip does not pass the gate.
 """
 
 import os
@@ -50,7 +51,8 @@ def test_bag_mission_replay():
     """R5 against truth.yaml."""
     truth = _truth_or_skip('P6 R5')
     replies = os.environ.get('LITE3_VLM_REPLAY', '')
-    if not os.path.isfile(replies):
+    mode = os.environ.get('LITE3_VLM_MODE', 'replay')
+    if mode == 'replay' and not os.path.isfile(replies):
         pytest.skip('set LITE3_VLM_REPLAY to a reply file from vlm_eval.py '
                     '(a skip does not pass the gate)')
     from lite3_perception.mission_replay import mission_replay
@@ -62,7 +64,7 @@ def test_bag_mission_replay():
     rec = mission_replay(os.environ['LITE3_BAG_WALK_CELLS'], truth.arena,
                          replies, windows, stop_at,
                          launch_log=(cache + '.mission.log') if cache
-                         else '')
+                         else '', vlm_mode=mode)
     print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
     for t, cell, rid in rec.requests:
         print(f'  query {t:6.1f} s cell {cell} request {rid}')
