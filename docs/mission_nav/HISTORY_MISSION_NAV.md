@@ -568,3 +568,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the walls are about 0.56 m, so the band can go higher; raised tiles still map as obstacles from below, to be revisited with the arena recordings.
 - Tests: P1 G1 (`test_p1_bag_replay`) and G9 (`test_p1_pause`) passed with the new band. `sim_run.sh` tried for 150 s on `arena_a`: it started after 4 s, passed cells, and stopped cleanly on Ctrl-C (after a cleanup fix).
 - Open: as before
+
+## 2026-11-20 | P2 | G3 session script: child processes no longer inherit the terminal
+- By: Claude Code (agent); found in Luke's robot session
+- Changed: `tools/p2_g3_session.py` (and on the P3 branch `tools/sim_data_session.py`): the bag recorder and the launch start with `stdin=/dev/null`
+- Why: on the robot (commit `8f1aaa0`), the first question after step 1 failed with EOFError 0.12 s after its prompt; the script's safe stop ran before any motion (the owner had not yet sent `lite3_auto`). Cause, reproduced on the dev machine in a real terminal: Humble's `ros2 bag record` (rosbag2 0.15.16 on the robot, 0.15.17 here) takes over an inherited terminal for its keyboard controls, and `input()` then sees end of file. With stdin from /dev/null, input works. The `--auto-test` self-tests never asked a question after the recorder started, so they missed it.
+- Tests: real-terminal run (pty, typed answers, stand-in robot subscribers, `ROS_LOCALHOST_ONLY=1`, domain 89): steps 0-5 with every question answered; before the fix the same probe gave EOFError. `ament_flake8` clean.
+- Open: P2 G3 re-runs on this commit; tools change only, node code identical to `8f1aaa0`/`ba748b4`
