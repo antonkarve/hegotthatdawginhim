@@ -1,0 +1,146 @@
+"""Tests for core/explore.py: goal choice and synthetic exploration (G1)."""
+
+from arenas import (
+    arena_a, arena_b, arena_b_pocket, arena_c, hide, render, reveal)
+from lite3_mission.core.cells import CellBook, CellParams, cell_of
+from lite3_mission.core.explore import (
+    CELL, ExploreParams, Explorer, FAILED, FRONTIER, REACHED)
+from lite3_mission.core.grid import (
+    GridThresholds, Transform2D, safe_mask, wavefront)
+from lite3_mission.core.walls import WallParams
+import numpy as np
+import pytest
+
+PITCH = 1.02
+CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
+                reach_m=0.25, max_attempts=2)
+WP = WallParams(pitch=PITCH, band_m=0.08, end_margin_m=0.1,
+                wall_min_frac=0.4, open_min_frac=0.6, window_cells=8,
+                clear_depth_cells=2, max_arena_cells=30)
+TH = GridThresholds()
+EP = ExploreParams(cells=CP, walls=WP, thresholds=TH, clearance_m=0.22,
+                   min_frontier_size_m=0.3, frontier_search_m=0.5,
+                   frontier_penalty_m=0.3, frontier_max_attempts=2,
+                   frontier_memory_m=0.3, robot_search_m=0.5,
+                   virtual_wall_half_m=0.08)
+MAX_STEPS = 120
+
+
+def _truth_cells_with_goal(spec, truth, tf=Transform2D()):
+    """Cells with a goal point reachable from the start on the true map."""
+    safe = safe_mask(truth, TH, EP.clearance_m)
+    book = CellBook(CP)
+    book.update(truth, truth.free(TH), safe, tf, list(spec.cells))
+    dist = wavefront(safe, tuple(int(v) for v in truth.to_pixel(tf.x, tf.y)))
+    out = set()
+    for c in spec.cells:
+        if book.goals[c] is None:
+            continue
+        r, col = truth.to_pixel(*tf.apply(*book.goals[c]))
+        if np.isfinite(dist[r, col]):
+            out.add(c)
+    return out
+
+
+def _explore(spec, tf=Transform2D()):
+    truth = render(spec, arena_in_world=tf)
+    known = np.zeros(truth.shape, dtype=bool)
+    ex = Explorer(EP)
+    pos = (tf.x, tf.y)
+    goals = []
+    for _ in range(MAX_STEPS):
+        known = reveal(truth, known, *pos)
+        ex.update_map(hide(truth, known), tf)
+        ex.observe_pose(*pos)
+        g = ex.next_goal(*pos)
+        if g is None:
+            return ex, goals, truth, True
+        goals.append(g)
+        pos = (g.x, g.y)
+        known = reveal(truth, known, *pos)
+        ex.update_map(hide(truth, known), tf)
+        ex.observe_pose(*pos)
+        ex.report(g, REACHED)
+    return ex, goals, truth, False
+
+
+@pytest.mark.parametrize('spec_fn', [arena_a, arena_b, arena_c])
+def test_explores_every_enterable_cell_and_stays_inside(spec_fn):
+    spec = spec_fn()
+    ex, goals, truth, done = _explore(spec)
+    assert done, f'not finished after {MAX_STEPS} goals'
+    required = _truth_cells_with_goal(spec, truth)
+    assert required - ex.book.passed == set()
+    inv = Transform2D().inverse()
+    for g in goals:
+        ax, ay = inv.apply(g.x, g.y)
+        assert cell_of(float(ax), float(ay), PITCH) in spec.cells, g
+    assert ex.final_cell == spec.final_cell()
+    assert ex.model.opening == spec.opening
+
+
+def test_rotated_start_pose():
+    spec = arena_a()
+    tf = Transform2D(1.5, -0.8, 0.5)
+    ex, goals, truth, done = _explore(spec, tf)
+    assert done
+    assert _truth_cells_with_goal(spec, truth, tf) - ex.book.passed == set()
+    assert ex.final_cell == spec.final_cell()
+    for g in goals:
+        ax, ay = tf.inverse().apply(g.x, g.y)
+        assert cell_of(float(ax), float(ay), PITCH) in spec.cells, g
+
+
+def test_unseen_pocket_leaves_opening_unconfirmed_but_inside():
+    # Known limitation: walls of a part the robot cannot reach stay unknown,
+    # so the opening is never confirmed; it stays excluded and the final
+    # cell must come from the final_cell fallback.
+    spec = arena_b_pocket()
+    ex, goals, truth, done = _explore(spec)
+    assert done
+    assert _truth_cells_with_goal(spec, truth) - ex.book.passed == set()
+    for g in goals:
+        assert cell_of(g.x, g.y, PITCH) in spec.cells, g
+    assert ex.model.opening is None
+    assert spec.opening in ex.model.exclusions()
+    assert ex.final_cell is None
+
+
+def test_no_map_no_goal():
+    assert Explorer(EP).next_goal(0.0, 0.0) is None
+
+
+def test_failed_cell_goal_blocks_after_attempts():
+    spec = arena_a()
+    truth = render(spec)
+    ex = Explorer(EP)
+    ex.update_map(truth, Transform2D())
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == CELL
+    ex.report(g, FAILED)
+    ex.report(g, FAILED)
+    assert g.cell in ex.book.blocked
+    g2 = ex.next_goal(0.0, 0.0)
+    assert g2 is None or g2.cell != g.cell
+
+
+def test_frontier_dropped_after_reached():
+    spec = arena_a()
+    truth = render(spec)
+    known = reveal(truth, np.zeros(truth.shape, dtype=bool), 0.0, 0.0,
+                   max_range_m=0.8)
+    ex = Explorer(EP)
+    ex.update_map(hide(truth, known), Transform2D())
+    ex.book.passed.update(ex.book.uncovered())        # leave only frontiers
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.kind == FRONTIER
+    ex.report(g, REACHED)
+    g2 = ex.next_goal(0.0, 0.0)
+    assert g2 is None or abs(g2.x - g.x) + abs(g2.y - g.y) > 0.3
+
+
+def test_final_cell_fallback():
+    ex = Explorer(EP, final_cell_override=(5, 5))
+    assert ex.final_cell == (5, 5)
+    ex.update_map(render(arena_a()), Transform2D())
+    assert ex.final_cell == arena_a().final_cell()
