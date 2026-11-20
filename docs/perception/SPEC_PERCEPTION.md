@@ -710,7 +710,7 @@ From the Session 6 lab handout (`ROS_Lab_Session6.pdf`) and its `client.py` and 
 
 ### 12.2 Cloud backend
 
-- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK). The model is chosen in P4 by latency, accuracy and cost on walk A mosaics; model names, prices, rate limits and latency are UNVERIFIED until then. Development budget: the S$6.20 of credit in Google AI Studio (2026-11-21), shared by P4 evaluation and P6 replays.
+- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK). The model is chosen in P4 by latency, accuracy and cost on walk A mosaics; model names, prices, rate limits and latency are UNVERIFIED until then. Development budget: the S$13.20 of credit in Google AI Studio (topped up by Anton, 2026-11-21; was S$6.20), shared by P4 evaluation and P6 replays.
 - Same prompt and schema as the course server. API key from the environment variable in `competition.yaml`.
 - No concurrency limit from the organisers; still one request in flight to keep behaviour predictable.
 

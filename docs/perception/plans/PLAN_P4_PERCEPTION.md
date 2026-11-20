@@ -31,7 +31,7 @@ From spec 15, P4, and sections 6.4, 10.2-10.3 and 12: the scene_query node with 
    - **Output:** saves every request and reply as the replay file and fixtures, and prints validity, latency (median, p95), and scene, object and hazard accuracy against `truth.yaml`.
    - **Cost:** `--budget-usd` stops before a query would pass the cap, using the token counts and per-model prices given on the command line (from Google's pricing page, recorded in the history). It also prints the spend so far.
 9. **Gemini development evaluation on walk A** (dev machine). Candidate models are flash-class: `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite` and `gemini-3.8-flash`, from the model list available to our key (2026-11-21); the final shortlist is chosen by price before any query.
-   - **Budget:** at most **US$1.50** (about S$2) of the S$6.20 credit, leaving the rest for P6 replays and the NET test.
+   - **Budget:** at most **US$3** (about S$4) of the S$13.20 credit, leaving the rest for P6 replays and the NET test.
    - **Data:** walk A has one scene cell (market at (0, 1)), so this mainly checks validity, latency and the mosaic layouts. It also yields replies for the P6 replay cache. Every query is logged with its cost.
 10. **Docs:** spec 10.3, 12.1-12.4 (chosen model, measured latency, price), section 3, the history, the gate entry.
 
@@ -61,7 +61,7 @@ V1-V3 are from spec 15, P4; V4 and V5 are added.
 
 ## Risks and open questions
 
-- **Budget:** S$6.20 in total. The evaluation tool enforces a cap, and every paid call is logged with its cost.
+- **Budget:** S$13.20 in total (2026-11-21). The evaluation tool enforces a cap, and every paid call is logged with its cost.
 - **People in the mosaics:** walk A's images show team members, and sending them to Gemini sends them to Google. Paid-tier API data is not used for training under Google's terms (UNVERIFIED for this account). If that is not acceptable, say so and I will blur people boxes before sending.
 - **Data:** walk A has only one scene cell, so the model and layout choice is weak until walk B. V3's accuracy numbers come from walk B.
 - **Code fences:** the decision in task 1.

@@ -1320,3 +1320,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The handout and booklet PDFs are kept in `bags/refs/` (git-ignored), moved there from `docs/perception/notes/`.
 - Tests: none.
 - Open: approval of the four plans; the P4 code-fence decision; the walk A task answers (P6); people in mosaics sent to Gemini (P4).
+
+## 2026-11-21 | P4 | Cloud VLM budget raised to S$13.20
+- By: agent (Claude), for Anton
+- Changed: spec 12.2 and `PLAN_P4_PERCEPTION.md` task 9: budget S$13.20 (Anton topped up the Google AI Studio credit); the walk A model comparison cap goes from US$1.50 to US$3 (about S$4), leaving the rest for P6 replays and the NET test.
+- Why: Anton's top-up.
+- Tests: none.
+- Open: plan approval still pending.
