@@ -22,7 +22,7 @@ EP = ExploreParams(cells=CP, walls=WP, thresholds=TH, clearance_m=0.36,
                    min_frontier_size_m=0.3, frontier_search_m=0.5,
                    frontier_penalty_m=0.3, frontier_max_attempts=2,
                    frontier_memory_m=0.3, robot_search_m=0.5,
-                   virtual_wall_half_m=0.08)
+                   virtual_wall_half_m=0.03)
 MAX_STEPS = 120
 
 

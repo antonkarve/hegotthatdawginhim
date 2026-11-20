@@ -68,7 +68,7 @@ exploration:
     frontier_max_attempts: 2        # failures before a frontier is dropped
     frontier_memory_m: 0.3          # radius of a dropped or visited frontier
     robot_search_m: 0.5             # find a safe pixel this close to the robot
-    virtual_wall_half_m: 0.08       # half-thickness of the wall painted across an opening
+    virtual_wall_half_m: 0.03       # half-thickness of the wall painted across an opening (thin: keeps the final cell usable)
     final_cell_set: false           # fallback (SPEC section 10): true to use final_cell
     final_cell: [0, 0]              # [i, j] in arena cells; only if final_cell_set
 
