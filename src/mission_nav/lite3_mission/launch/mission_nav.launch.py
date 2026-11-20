@@ -6,7 +6,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 import yaml
@@ -21,7 +21,20 @@ NODES = [
     ('lite3_locomotion', 'stairs_behaviour_node', 'locomotion.yaml'),
     ('lite3_locomotion', 'curtain_behaviour_node', 'locomotion.yaml'),
     ('lite3_tof', 'tof_node', 'tof.yaml'),
+    ('lite3_mission', 'arena_frame_node', 'mission_nav.yaml'),
 ]
+
+# Nav2 nodes (package, executable, node name), all from config/nav2.yaml.
+NAV2_NODES = [
+    ('nav2_controller', 'controller_server', 'controller_server'),
+    ('nav2_planner', 'planner_server', 'planner_server'),
+    ('nav2_behaviors', 'behavior_server', 'behavior_server'),
+    ('nav2_bt_navigator', 'bt_navigator', 'bt_navigator'),
+    ('nav2_velocity_smoother', 'velocity_smoother', 'velocity_smoother'),
+    ('nav2_lifecycle_manager', 'lifecycle_manager',
+     'lifecycle_manager_navigation'),
+]
+NAV2_REMAPPED = {'controller_server', 'behavior_server', 'velocity_smoother'}
 
 
 def _config(package: str, name: str) -> str:
@@ -54,7 +67,15 @@ def generate_launch_description() -> LaunchDescription:
                         'such as send_moving_mode); cannot enable robot output'),
         DeclareLaunchArgument(
             'slam', default_value='true',
-            description='Start the height slice and slam_toolbox'),
+            description='Start slam_toolbox'),
+        DeclareLaunchArgument(
+            'slice', default_value='true',
+            description='Start the height slice (false: something else '
+                        'publishes /mission_nav/scan, e.g. the P3 simulation)'),
+        DeclareLaunchArgument(
+            'nav2', default_value='true',
+            description='Start Nav2 (planner, controller, behaviours, '
+                        'velocity smoother, lifecycle manager)'),
     ]
     arena_yaml = {'arena_yaml_path': os.path.join(
         get_package_share_directory('lite3_bringup'), 'config', 'arena.yaml')}
@@ -86,7 +107,9 @@ def generate_launch_description() -> LaunchDescription:
         name='pointcloud_to_laserscan',
         parameters=[_config('lite3_mission', 'slice.yaml'), sim_time],
         remappings=_remappings('pointcloud_to_laserscan'),
-        condition=with_slam,
+        condition=IfCondition(PythonExpression([
+            "'", LaunchConfiguration('slam'), "' == 'true' and '",
+            LaunchConfiguration('slice'), "' == 'true'"])),
         output='screen',
     ))
     actions.append(Node(
@@ -97,4 +120,18 @@ def generate_launch_description() -> LaunchDescription:
         condition=with_slam,
         output='screen',
     ))
+    nav2_params = [_config('lite3_mission', 'nav2.yaml'), sim_time,
+                   {'default_nav_to_pose_bt_xml':
+                    _config('lite3_mission', 'navigate_to_pose.xml')}]
+    with_nav2 = IfCondition(LaunchConfiguration('nav2'))
+    for package, executable, name in NAV2_NODES:
+        actions.append(Node(
+            package=package,
+            executable=executable,
+            name=name,
+            parameters=nav2_params,
+            remappings=_remappings(name) if name in NAV2_REMAPPED else [],
+            condition=with_nav2,
+            output='screen',
+        ))
     return LaunchDescription(actions)

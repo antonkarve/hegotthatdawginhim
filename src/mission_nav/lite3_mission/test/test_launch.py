@@ -1,4 +1,4 @@
-"""P0 gate G3 (extended in P1): all mission_nav nodes alive 10 s after launch."""
+"""P0 gate G3 (extended in P1-P3): all mission_nav nodes alive after 10 s."""
 
 import os
 import time
@@ -18,7 +18,10 @@ import rclpy
 NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
               'odom_bridge', 'locomotion_manager', 'stairs_behaviour',
               'curtain_behaviour', 'tof_node', 'twist_mux',
-              'pointcloud_to_laserscan', 'slam_toolbox'}
+              'pointcloud_to_laserscan', 'slam_toolbox', 'arena_frame',
+              'controller_server', 'planner_server', 'behavior_server',
+              'bt_navigator', 'velocity_smoother',
+              'lifecycle_manager_navigation'}
 ALIVE_AFTER_S = 10.0
 DISCOVERY_TIMEOUT_S = 10.0
 

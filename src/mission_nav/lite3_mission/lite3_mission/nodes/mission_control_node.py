@@ -20,6 +20,7 @@ from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -64,6 +65,8 @@ class MissionControlNode(Node):
             'stop_service': STRING,
             'next_goal_service': STRING,
             'navigate_action': STRING,
+            'nav2_manage_service': STRING,
+            'nav2_startup_retry_s': DOUBLE,
             'map_frame': STRING,
             'footprint_frame': STRING,
             'arena_frame': STRING,
@@ -102,6 +105,8 @@ class MissionControlNode(Node):
         self._pending_next_goal = False
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
         self._wait_since_s: Optional[float] = None
+        self._nav2_state = 'down'           # down, starting, up
+        self._nav2_tried_s = -1e9
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -129,6 +134,8 @@ class MissionControlNode(Node):
         self._nav = ActionClient(self, NavigateToPose, p['navigate_action'])
         self._next_goal = self.create_client(
             NextGoal, p['next_goal_service'])
+        self._nav2_manage = self.create_client(
+            ManageLifecycleNodes, p['nav2_manage_service'])
         self._start_srv = self.create_service(
             Trigger, p['start_service'], self._on_start)
         self._stop_srv = self.create_service(
@@ -175,8 +182,8 @@ class MissionControlNode(Node):
         elif lookup_2d(self._tf_buffer, p['map_frame'],
                        p['arena_frame']) is None:
             response.message = 'arena frame not published yet'
-        elif not self._nav.server_is_ready():
-            response.message = 'Nav2 navigate_to_pose not available'
+        elif self._nav2_state != 'up' or not self._nav.server_is_ready():
+            response.message = 'Nav2 not active yet'
         elif not self._next_goal.service_is_ready():
             response.message = 'exploration next_goal not available'
         else:
@@ -201,9 +208,10 @@ class MissionControlNode(Node):
     # Main loop
 
     def _loop(self) -> None:
+        now = self._now()
+        self._start_nav2(now)
         if not self._sm.driving:
             return
-        now = self._now()
         if self._goal_purpose is not None:
             if now - self._goal_sent_s > self._params['goal_timeout_s']:
                 self.get_logger().warn(
@@ -221,6 +229,35 @@ class MissionControlNode(Node):
         if self._sm.state == ContractState.EXPLORING and \
                 not self._pending_next_goal:
             self._request_next_goal()
+
+    # Nav2 start-up
+
+    def _start_nav2(self, now: float) -> None:
+        p = self._params
+        if self._nav2_state != 'down' or \
+                now - self._nav2_tried_s < p['nav2_startup_retry_s']:
+            return
+        if lookup_2d(self._tf_buffer, p['map_frame'],
+                     p['arena_frame']) is None:
+            return
+        if not self._nav2_manage.service_is_ready():
+            return
+        self._nav2_tried_s = now
+        self._nav2_state = 'starting'
+        req = ManageLifecycleNodes.Request()
+        req.command = ManageLifecycleNodes.Request.STARTUP
+        self.get_logger().info('starting Nav2')
+        self._nav2_manage.call_async(req).add_done_callback(
+            self._on_nav2_started)
+
+    def _on_nav2_started(self, future) -> None:
+        res = future.result()
+        if res is not None and res.success:
+            self._nav2_state = 'up'
+            self.get_logger().info('Nav2 active')
+        else:
+            self._nav2_state = 'down'
+            self.get_logger().warn('Nav2 start-up failed; will retry')
 
     # Exploration goals
 
