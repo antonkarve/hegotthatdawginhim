@@ -1,0 +1,144 @@
+"""Setup shared by the P3 closed-loop simulation tests (not collected)."""
+
+import math
+import os
+import time
+from typing import List, Optional, Tuple
+
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import Pose2D, Twist
+import launch
+from launch.actions import ExecuteProcess, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+import launch_testing.actions
+from lite3_interfaces.msg import MissionState
+from lite3_mission_nav_common import contract_qos
+import rclpy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Int32
+from tf2_msgs.msg import TFMessage
+from std_srvs.srv import Trigger
+from visualization_msgs.msg import MarkerArray
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PITCH = 1.02
+START_RETRY_S = 90.0
+RUN_LIMIT_S = 360.0             # G6: the run length (booklet p. 4)
+FIRST_GOAL_LIMIT_S = 60.0       # G5
+LIMITS = (0.3, 0.15, 0.5)       # locomotion manager limits (P2)
+
+
+def sim_description(arena: str) -> launch.LaunchDescription:
+    """Launch the fake robot and mission_nav with output to the fake robot."""
+    main = os.path.join(get_package_share_directory('lite3_mission'),
+                        'launch', 'mission_nav.launch.py')
+    return launch.LaunchDescription([
+        ExecuteProcess(cmd=['python3', os.path.join(HERE, 'fake_robot.py'),
+                            arena], output='screen'),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(main),
+            launch_arguments={
+                'robot_output': 'true', 'slice': 'false',
+                'locomotion_overrides':
+                    os.path.join(HERE, 'sim_locomotion.yaml')}.items()),
+        launch_testing.actions.ReadyToTest(),
+    ])
+
+
+def cell_of(x: float, y: float) -> Tuple[int, int]:
+    """Return the arena cell of a point."""
+    return (int(math.floor(x / PITCH + 0.5)), int(math.floor(y / PITCH + 0.5)))
+
+
+class SimRecord:
+    """Everything the simulation tests check, recorded by a probe node."""
+
+    def __init__(self) -> None:
+        rclpy.init()
+        self.node = rclpy.create_node('p3_sim_probe')
+        self.states: List[Tuple[float, int]] = []
+        self.poses: List[Tuple[float, float]] = []
+        self.collisions = 0
+        self.max_cmd = [0.0, 0.0, 0.0]
+        self.passed: set = set()
+        self.passed_times: List[Tuple[float, int]] = []
+        self.final_cell: Optional[Tuple[int, int]] = None
+        self.arena_tfs: List = []
+        n = self.node
+        n.create_subscription(
+            TFMessage, '/tf_static', self._tf_static,
+            QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       reliability=ReliabilityPolicy.RELIABLE))
+        n.create_subscription(MissionState, '/mission/state', self._state,
+                              contract_qos.MISSION_STATE)
+        n.create_subscription(Pose2D, '/sim/pose', self._pose, 10)
+        n.create_subscription(Int32, '/sim/collisions', self._coll, 10)
+        n.create_subscription(Twist, '/cmd_vel/nav', self._cmd, 10)
+        n.create_subscription(MarkerArray, '/mission_nav/exploration/markers',
+                              self._markers, 10)
+        self.start_client = n.create_client(Trigger, '/mission_nav/start')
+
+    def close(self) -> None:
+        """Destroy the probe and shut rclpy down."""
+        self.node.destroy_node()
+        rclpy.shutdown()
+
+    def spin(self, seconds: float) -> None:
+        """Process callbacks for a while."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+
+    def start(self) -> float:
+        """Call /mission_nav/start until it succeeds; return the time."""
+        end = time.monotonic() + START_RETRY_S
+        while time.monotonic() < end:
+            if self.start_client.wait_for_service(timeout_sec=1.0):
+                fut = self.start_client.call_async(Trigger.Request())
+                rclpy.spin_until_future_complete(self.node, fut,
+                                                 timeout_sec=5.0)
+                if fut.result() is not None and fut.result().success:
+                    return time.monotonic()
+            self.spin(2.0)
+        raise AssertionError('mission_nav did not accept start')
+
+    def run_until_paused(self, limit_s: float) -> Optional[float]:
+        """Spin until the state returns to PAUSED; return when, or None."""
+        end = time.monotonic() + limit_s
+        while time.monotonic() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+            if self.states and self.states[-1][1] == MissionState.STATE_PAUSED \
+                    and any(s == MissionState.STATE_EXPLORING
+                            for _, s in self.states):
+                return self.states[-1][0]
+        return None
+
+    def _tf_static(self, msg) -> None:
+        for t in msg.transforms:
+            if t.header.frame_id == 'map' and t.child_frame_id == 'arena':
+                self.arena_tfs.append(t)
+
+    def _state(self, msg) -> None:
+        self.states.append((time.monotonic(), msg.state))
+
+    def _pose(self, msg) -> None:
+        self.poses.append((msg.x, msg.y))
+
+    def _coll(self, msg) -> None:
+        self.collisions = max(self.collisions, msg.data)
+
+    def _cmd(self, msg) -> None:
+        for i, v in enumerate((msg.linear.x, msg.linear.y, msg.angular.z)):
+            self.max_cmd[i] = max(self.max_cmd[i], abs(v))
+
+    def _markers(self, msg) -> None:
+        for m in msg.markers:
+            if m.ns == 'cells':
+                for p, c in zip(m.points, m.colors):
+                    cell = cell_of(p.x, p.y)
+                    if c.g > 0.5 and c.r < 0.5 and cell not in self.passed:
+                        self.passed.add(cell)
+                        self.passed_times.append((time.monotonic(), cell))
+            elif m.ns == 'final':
+                self.final_cell = cell_of(m.pose.position.x,
+                                          m.pose.position.y)

@@ -115,6 +115,11 @@ class ExplorationNode(Node):
         self._map_dirty = False
         self._map_ready = False
         self._last_goal: Optional[Goal] = None
+        # Exploration is complete only on a map received after the last goal
+        # ended, so the view from the last goal (e.g. out of the opening) is in.
+        self._map_received_s = -1e9
+        self._map_used_s = -1e9
+        self._goal_ended_s = -1e9
         self._last_opening = None
 
         self._tf_buffer = Buffer()
@@ -137,6 +142,10 @@ class ExplorationNode(Node):
     def _on_map(self, msg: OccupancyGrid) -> None:
         self._map = msg
         self._map_dirty = True
+        self._map_received_s = self._now()
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
 
     def _lookup(self, parent: str, child: str) -> Optional[Transform2D]:
         return lookup_2d(self._tf_buffer, parent, child)
@@ -158,6 +167,7 @@ class ExplorationNode(Node):
                               m.info.resolution, m.info.origin.position.x,
                               m.info.origin.position.y, m.data)
         t0 = time.monotonic()
+        self._map_used_s = self._map_received_s
         self._explorer.update_map(grid, arena)
         self._map_dirty = False
         self._map_ready = True
@@ -192,6 +202,7 @@ class ExplorationNode(Node):
             outcome = REACHED if request.last_outcome == \
                 NextGoal.Request.OUTCOME_REACHED else FAILED
             self._explorer.report(self._last_goal, outcome)
+            self._goal_ended_s = self._now()
             if outcome == FAILED:
                 self.get_logger().warn(
                     f'{self._last_goal.kind} goal in cell '
@@ -204,6 +215,9 @@ class ExplorationNode(Node):
             response.kind = NextGoal.Response.KIND_WAIT
             return response
         goal = self._explorer.next_goal(*pose)
+        if goal is None and self._map_used_s <= self._goal_ended_s:
+            response.kind = NextGoal.Response.KIND_WAIT    # await a newer map
+            return response
         if goal is None:
             response.kind = NextGoal.Response.KIND_NONE
             self.get_logger().info(

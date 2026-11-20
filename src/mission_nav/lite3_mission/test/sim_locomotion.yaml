@@ -1,0 +1,5 @@
+# P3 simulation (P3-D8): locomotion_manager output goes to the fake robot.
+locomotion_manager:
+  ros__parameters:
+    robot_cmd_topic: /sim/cmd_vel
+    gait_cmd_topic: /sim/simple_cmd
