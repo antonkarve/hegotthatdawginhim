@@ -65,3 +65,27 @@ V1-V3 are from spec 15, P4; V4 and V5 are added.
 - **People in the mosaics:** walk A's images show team members, and sending them to Gemini sends them to Google. Paid-tier API data is not used for training under Google's terms (UNVERIFIED for this account). If that is not acceptable, say so and I will blur people boxes before sending.
 - **Data:** walk A has only one scene cell, so the model and layout choice is weak until walk B. V3's accuracy numbers come from walk B.
 - **Code fences:** the decision in task 1.
+
+## Procedures
+
+### V3: both real backends on RI_network (NET)
+
+**Setup:** the laptop or the NUC on RI_network, with the workspace on branch `perception/p4-scene` at the commit I name, built, and `bags/walk_cells_A_2026-11-20` copied there (walk B when it exists). For the cloud backend, the key in the environment (`. ~/.config/lite3/cloud_vlm.env`). Nothing moves.
+
+**Steps:**
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+OUT=~/perception_logs/$(date +%F)_P4_V3 && mkdir -p $OUT
+curl -s http://192.168.10.141:8000/health | tee $OUT/course_health.txt
+T=docs/perception/truth/walk_cells_A_2026-11-20/truth.yaml
+B=bags/walk_cells_A_2026-11-20
+python3 src/perception/lite3_perception/tools/vlm_eval.py $B --truth $T --backend course --layout grid --repeat 2 --out $OUT/course_A
+python3 src/perception/lite3_perception/tools/vlm_eval.py $B --truth $T --backend cloud --model gemini-3.1-flash-lite --price-in 0.25 --price-out 1.50 --layout grid --repeat 2 --out $OUT/cloud_A
+```
+
+Repeat with walk B's bag and truth when they exist (`course_B`, `cloud_B`).
+
+**Expected and pass (V3):** valid JSON on at least 95% of queries from each backend; latency median and p95 printed (at least 10 queries each: 11 stops x 2); scene, object and hazard accuracy per backend recorded on walk B; every reply saved (`replies.jsonl`, the VLM cache for P6).
+
+**Record:** copy `$OUT` to `docs/perception/logs/<date>_P4_V3/`, or tell me where it is.

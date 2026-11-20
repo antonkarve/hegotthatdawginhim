@@ -711,17 +711,31 @@ From the Session 6 lab handout (`ROS_Lab_Session6.pdf`) and its `client.py` and 
 
 ### 12.2 Cloud backend
 
-- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK). The model is chosen in P4 by latency, accuracy and cost on walk A mosaics; model names, prices, rate limits and latency are UNVERIFIED until then. Development budget: the S$13.20 of credit in Google AI Studio (topped up by Anton, 2026-11-21; was S$6.20), shared by P4 evaluation and P6 replays.
+- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK): `POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`, header `x-goog-api-key`, the prompt and the JPEG as `parts` (`inlineData` with `mimeType` and base64 `data`), `generationConfig` with `responseMimeType: application/json`, `responseJsonSchema` (the reply schema, vocabularies as enums) and `thinkingConfig.thinkingLevel`. The reply text is in `candidates[0].content.parts`, token counts in `usageMetadata` (verified with a call, 2026-11-21).
+- **Model: `gemini-3.1-flash-lite`, thinking `MINIMAL`** (chosen in P4 on walk A, 2026-11-21; `tools/vlm_eval.py`, grid mosaics of the 11 stops with frames):
+
+  | Model (thinking) | Valid | Latency median / p95 | Scene correct | US$ per query |
+  |---|---|---|---|---|
+  | gemini-3.1-flash-lite (MINIMAL) | 11/11 | 1.4 / 1.7 s | 8/11 | 0.0005 |
+  | gemini-3.5-flash-lite (MINIMAL) | 11/11 | 1.5 / 1.7 s | 6/11 | 0.0007 |
+  | gemini-3.8-flash (LOW; MINIMAL is rejected) | 11/11 | 6.0 / 16.4 s | 8/11 | 0.002 |
+  | gemini-3-flash-preview (MINIMAL) | 5/11 | 20 s (timeouts) | 4/5 | 0.001 |
+
+  The three scene misses of the flash-lite and 3.8 models are all the same: from cell (1, 1) the views look into the neighbouring market cell, so the answer is market. That is the open-view problem of 10.2, not a model error. `gemini-2.5-flash-lite` is closed to new users. Prices (Standard tier, USD per 1M tokens, Google's pricing page 2026-11-21): 3.1-flash-lite 0.25 in / 1.50 out; 3.5-flash-lite 0.30 / 2.50; 3.8-flash 0.75 / 3.75 until 31 Dec 2026; 3-flash-preview 0.50 / 3.00. Paid-tier prompts and images are not used to improve Google's products (Gemini API terms). Development spend on walk A: US$0.063 of the S$13.20 budget.
+- **Mosaic layout: `grid`** (one request per cell; `per_camera` triples the requests, and the course server takes one query at a time per group). Tested on walk A with gemini-3.5-flash-lite: per camera gave 22/33 scenes, grid 6/11.
+- Development budget: the S$13.20 of credit in Google AI Studio (Anton, 2026-11-21), shared by P4 evaluation and P6 replays; `tools/vlm_eval.py` keeps a spend ledger and stops at `--budget-usd`.
 - Same prompt and schema as the course server. API key from the environment variable in `competition.yaml`.
 - No concurrency limit from the organisers; still one request in flight to keep behaviour predictable.
 
 ### 12.3 Validation
 
-A reply is "no answer" (`success=false`) if: not valid JSON, any field missing, `scene_type` outside the list plus `none`, any label outside its list, or `confidence` outside 0..1.
+A reply is "no answer" (`success=false`) if: not valid JSON, any field missing, `scene_type` outside the list plus `none`, any label outside its list, or `confidence` outside 0..1. A reply wrapped in one Markdown code fence is unwrapped first and the unwrap is logged (Anton, 2026-11-21). Unknown extra fields, non-boolean flags and non-string evidence are also no answer; repeated labels count once.
 
 ### 12.4 Failure handling, per backend
 
-- Timeout `timeout_s` (8), one retry, then `success=false`.
+- Timeout `timeout_s` (8), one retry, then `success=false`. A job pushed out of a full queue, or dropped while the breaker is open, gets a `success=false` result at once, so the reporter never waits for it.
+- **`backend_mode`** (launch argument `vlm_mode`): `live` for a run; `replay` with `vlm_replay_path` for bag tests; `disabled` (the default of `perception_bag.launch.py`, and set by every launch test), which answers every request with `success=false` and sends nothing, so no test spends Gemini credit or waits on the course server. Without the API key in the environment, the cloud backend is off and an alert says so.
+- `scene_query` re-encodes a request image larger than 1024 x 768 before sending, so the course server never answers 413.
 - **Circuit breaker:** after `fail_limit` (3) consecutive failures the backend is open: new requests are dropped immediately (not queued).
   - Course: probe `GET /health` every `probe_period_s` (5); close on success.
   - Cloud: after `cooldown_s` (10), let one request through; close if it succeeds.
