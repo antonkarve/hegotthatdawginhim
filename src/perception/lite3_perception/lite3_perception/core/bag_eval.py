@@ -239,7 +239,7 @@ class QrSighting:
 
     @property
     def centre(self) -> bool:
-        """Taken from the cell centre (offset 0 or not given)."""
+        """Return True for a stop at the cell centre: offset 0 or none."""
         return not self.offset_m
 
     @property
