@@ -247,10 +247,20 @@ class Session:
         self.launch = None
 
     def safe_stop(self) -> None:
-        """Teleop off, lock on, launch and bag stopped."""
+        """
+        Teleop off, lock on, launch and bag stopped.
+
+        The lock is best effort: after Ctrl-C rclpy's own handler may already
+        have shut the context down, and a failed publish must never stop the
+        launch and the recorder from being stopped. Stopping the launch stops
+        robot output (zero velocity at shutdown) and the heartbeat.
+        """
         self.driver.teleop_on = False
-        self.driver.set_lock()
-        time.sleep(0.5)
+        try:
+            self.driver.set_lock()
+            time.sleep(0.5)
+        except Exception as exc:          # context gone after Ctrl-C
+            print(f'  (lock not published: {exc!r})', flush=True)
         self.stop_launch()
         self._stop(self.bag)
         self.event('end', 'safe_stop')
