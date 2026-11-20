@@ -424,3 +424,50 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   Footprint 0.61 x 0.39 m assumed until measured (UNVERIFIED).
 - Tests: none
 - Open: footprint tape measurement before G4
+
+## 2026-11-20 | P3 | Tasks 1-12: exploration, mission control, Nav2, simulation
+- By: Claude Code (agent)
+- Changed:
+  - `lite3_mission/core/` new: `grid.py`, `cells.py`, `frontiers.py`, `walls.py`, `explore.py`, `arena_frame.py`, `state_machine.py`, `attention.py`, `hints.py`.
+  - Nodes: `arena_frame_node.py` (new), `exploration_node.py` and `mission_control_node.py` (rewritten), `tf_util.py`.
+  - `NextGoal.srv` in `lite3_mission_nav_interfaces`.
+  - Config: `config/nav2.yaml`, `config/navigate_to_pose.xml`, `mission_nav.yaml`, `remappings.yaml`.
+  - `mission_nav.launch.py`: Nav2 nodes and the `arena_frame` node; launch arguments `nav2` and `slice`.
+  - Tests: unit tests for each core module; `test_p3_attention.py` (G3); closed-loop simulation `test_p3_sim_explore_a.py` and `_c.py` (G5, G6, G8), with `fake_robot.py`, `arenas.py`, `sim_helpers.py`, `sim_checks.py` and `sim_locomotion.yaml`.
+  - Spec 2.5, 2.6, 3, 4, 5.6 and the P3 gate table.
+- Owner decisions in session:
+  - 2026-11-20: a steady 0.1 m/s while moving (RPP `desired_linear_vel` and the smoother at 0.1 m/s).
+  - Footprint 0.61 x 0.39 m until measured (UNVERIFIED).
+- Deviations from the plan (for owner review):
+  1. `NextGoal.srv` gains `KIND_WAIT=3` (map, arena frame or pose not ready; ask again). Without it, "not ready" would read as "exploration complete". Exploration also answers WAIT until a map received after the last goal ended has been processed, so the view from the last goal counts. A race seen in simulation: exploration finished before the view out of the opening reached the map.
+  2. G5 is checked inside the G6 run on `arena_a`, on the first exploration goal, not by a separate Nav2 goal. Mission control holds the twist_mux lock in PAUSED, so a goal sent around it cannot move the robot. G5's criteria are unchanged.
+  3. Nav2's lifecycle manager has `autostart: false`; mission control starts Nav2 once the arena frame exists (RESET, then a retry, on failure). Nav2 Humble's controller server aborts (exit -6) on SIGINT while it waits for an `odom` transform, which broke the P0 launch tests' clean-exit check. A second behaviour-tree setting was also needed: the default through-poses tree needs the spin behaviour, which is not loaded.
+  4. Goal clearance (`robot_clearance_m`) is 0.36 m, the footprint's corner radius, not 0.22 m. In simulation the robot could not stand at a 0.22 m goal next to a prop in every heading (Nav2 "controller patience exceeded" twice). Consequence: partly blocked cells often have no goal point and are not required.
+  5. Opening detection (P3-D4), refined on simulation evidence:
+     - a suspected opening needs a wall continuing from both end posts, not only one in line (a side inside the final cell was suspected);
+     - confirmation is by region size (`max_arena_cells` 30, owner's under-20-cells assumption), not by reaching the window edge, because the lab around the arena has walls too;
+     - the side band is ±0.15 m and is sampled at half-pixel spacing, because SLAM put walls up to 7.5 cm off the grid and a one-pixel wall could fall between samples;
+     - a free pixel on the map's outer edge counts as a wall just beyond it, because slam_toolbox leaves out the edge row of hits;
+     - every suspected opening stays a virtual wall even after a confirmation, and a confirmation no longer shrinks the cells to cover. A wrong confirmation (seen once in simulation) must never open a way out or drop a real cell.
+  6. `goal_timeout_s` 120 s (60 s too short at 0.1 m/s); `approach_distance_m` 0.4 m (a QR code on a wall is 0.51 m from the cell centre, so 0.6 m was always clamped to the centre); `virtual_wall_half_m` 0.03 m (thicker walls left the final cell too narrow to reach).
+- Found and fixed by the tests: a renderer bug in the synthetic arenas (thin walls missed); the attention test's own keep-last-1 subscriber dropped a state change.
+- Tests: core unit tests 73 passed; the P0-P2 suites pass with Nav2 in the launch. The simulation and full gate results are in the next entry.
+- Open:
+  - The opening detector is a heuristic on a SLAM map. G6's final-cell check has failed in some simulation runs.
+  - With 0.1 m/s, the 20 s detour cap (SPEC 7.3) and the detour estimate's `nominal_speed_mps` 0.25 disagree (owner decision).
+  - Robot run decisions: the AI gait everywhere (owner request, 2026-11-20) against the organiser rule and P2 G9.
+  - Branch not yet rebased onto `main`: force-push needs owner approval.
+
+## 2026-11-20 | P3 | AUTO gate status: G6 unreliable in simulation
+- By: Claude Code (agent)
+- Commit tested: `35c4304` on `mission_nav/p3-exploration` (`ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`); the full suite last ran on the locally rebased `d03b857` (onto `main` `8f58297`; not pushed, force-push needs owner approval)
+- Tests:
+  - Full suite on `d03b857`: 199 tests, 2 failures. Both were simulation tests (G6); everything else passed, including the P1 bag replays and `test_p3_attention` (G3).
+  - Simulation tests on `35c4304`, three rounds of both arenas: 3 of 6 runs passed. Every run had zero collisions, Nav2 output at most 0.1 m/s and 0.4 rad/s, and the robot never left the layout; exploration took 134-198 s.
+  - Failures:
+    - `arena_a`: wrong final cell (2, 1) and the real final cell (3, 1) not passed (once);
+    - `arena_c`: final cell not confirmed and (1, 2), (2, 2) not passed (once);
+    - one `arena_a` run with full coverage and the correct final cell failed another check (not identified: only the last log was kept).
+  - Core unit tests: 73 passed.
+- Why: the opening detector reads cell sides from a SLAM map, which is noisy (walls up to 7.5 cm off the grid, the map's edge row missing). Each refinement fixed the case it was aimed at, but runs still vary.
+- Open: owner decision on how to proceed (detection versus the `final_cell` fallback; G6's final-cell criterion); P3 gate not passed
