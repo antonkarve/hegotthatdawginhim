@@ -10,6 +10,10 @@ set_gait, the two soft emergency stop codes) and logs every action with a
 timestamp in events.csv, together with the owner's typed observations.
 p2_g3_analyse.py then computes the delays from /joint_states.
 
+Child processes (bag recorder, launch) get stdin from /dev/null: Humble's
+`ros2 bag record` takes over an inherited terminal for its keyboard controls,
+after which input() here fails with EOFError (seen on the robot, 2026-11-20).
+
 Never sends AI, jump, stunt or action codes. Ctrl-C at any point stops
 teleop, sets the lock and shuts everything down. The robot is always stopped
 before a question is asked.
@@ -176,7 +180,8 @@ class Session:
         self.bag = subprocess.Popen(
             ['ros2', 'bag', 'record', '-a', '-x', BAG_EXCLUDE,
              '-o', os.path.join(self.out, 'bag')],
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True)
         self.event('setup', 'bag_start')
 
     def start_launch(self, overrides: Optional[str] = None) -> None:
@@ -188,8 +193,8 @@ class Session:
         if overrides:
             cmd.append(f'locomotion_overrides:={overrides}')
         self.launch = subprocess.Popen(
-            cmd, stdout=open(log_path, 'w'), stderr=subprocess.STDOUT,
-            start_new_session=True)
+            cmd, stdin=subprocess.DEVNULL, stdout=open(log_path, 'w'),
+            stderr=subprocess.STDOUT, start_new_session=True)
         end = time.monotonic() + LAUNCH_READY_TIMEOUT_S
         while time.monotonic() < end:
             with open(log_path) as f:

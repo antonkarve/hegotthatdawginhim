@@ -106,8 +106,8 @@ class Session(base.Session):
         if overrides:
             cmd.append(f'locomotion_overrides:={overrides}')
         self.launch = subprocess.Popen(
-            cmd, stdout=open(log_path, 'w'), stderr=subprocess.STDOUT,
-            start_new_session=True)
+            cmd, stdin=subprocess.DEVNULL, stdout=open(log_path, 'w'),
+            stderr=subprocess.STDOUT, start_new_session=True)
         end = base.time.monotonic() + base.LAUNCH_READY_TIMEOUT_S
         while base.time.monotonic() < end:
             with open(log_path) as f:
@@ -135,7 +135,8 @@ class Session(base.Session):
             ['ros2', 'bag', 'record', '-o', os.path.join(self.out, name),
              '--compression-mode', 'file', '--compression-format', 'zstd',
              *topics],
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True)
         self.event(name, 'bag_start', ' '.join(topics))
         self.wait(3.0)
         return proc
