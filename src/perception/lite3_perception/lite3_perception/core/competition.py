@@ -6,6 +6,7 @@ must be supported; anything else raises CompetitionError, so a bad file stops
 the reporter at start-up instead of producing invalid submissions in a run.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
@@ -16,6 +17,8 @@ SURVIVOR_SCENE_SPECIAL = ('from_qr', 'any')
 FROM_QR = 'from_qr'
 FALLBACKS = ('any', 'wait')
 URL_SCHEMES = ('http://', 'https://')
+# Booklet p. 9: group##_XXXX, a four-character alphanumeric PIN.
+GROUP_ID_RE = re.compile(r'^group\d{2}_[A-Za-z0-9]{4}$')
 
 TOP_KEYS = {'group_id', 'scoring', 'vlm', 'vocab', 'scene_synonyms', 'tasks'}
 VOCAB_KEYS = {'task_types', 'scene_types', 'object_labels', 'hazard_labels'}
@@ -97,7 +100,7 @@ def parse_competition(data: Any) -> Competition:
     _check_keys(cloud, {'provider', 'model', 'api_key_env'}, set(), 'vlm.cloud')
 
     return Competition(
-        group_id=_string(data['group_id'], 'group_id'),
+        group_id=_group_id(data['group_id']),
         scoring_url=_url(data['scoring']['url'], 'scoring.url'),
         course_vlm_url=_url(data['vlm']['course']['url'], 'vlm.course.url'),
         cloud_vlm=CloudVlm(
@@ -201,6 +204,14 @@ def _string(value: Any, where: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise CompetitionError(f'{where}: must be a non-empty string')
     return value
+
+
+def _group_id(value: Any) -> str:
+    group_id = _string(value, 'group_id')
+    if not GROUP_ID_RE.match(group_id):
+        raise CompetitionError(
+            f'group_id: {group_id!r} is not group##_XXXX (booklet p. 9)')
+    return group_id
 
 
 def _url(value: Any, where: str) -> str:
