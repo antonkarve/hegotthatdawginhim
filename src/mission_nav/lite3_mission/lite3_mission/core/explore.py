@@ -110,11 +110,21 @@ class Explorer:
         return self.book.observe_pose(float(ax), float(ay))
 
     @property
+    def detected_final_cell(self) -> Optional[CellIndex]:
+        """Return the final cell found by opening detection, or None."""
+        return None if self.model is None else self.model.final_cell
+
+    @property
     def final_cell(self) -> Optional[CellIndex]:
-        """Return the detected final cell, else the fallback, else None."""
-        if self.model is not None and self.model.final_cell is not None:
-            return self.model.final_cell
-        return self.final_cell_override
+        """
+        Return the configured final cell if set, else the detected one.
+
+        Owner decision 2026-11-20: the configured fallback wins while opening
+        detection is unreliable; detection stays as advice and for safety.
+        """
+        if self.final_cell_override is not None:
+            return self.final_cell_override
+        return self.detected_final_cell
 
     def allowed(self, idx: CellIndex) -> bool:
         """

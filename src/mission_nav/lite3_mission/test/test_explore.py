@@ -145,8 +145,12 @@ def test_frontier_dropped_after_reached():
     assert g2 is None or abs(g2.x - g.x) + abs(g2.y - g.y) > 0.3
 
 
-def test_final_cell_fallback():
+def test_configured_final_cell_wins_over_detection():
     ex = Explorer(EP, final_cell_override=(5, 5))
     assert ex.final_cell == (5, 5)
     ex.update_map(render(arena_a()), Transform2D())
-    assert ex.final_cell == arena_a().final_cell()
+    assert ex.detected_final_cell == arena_a().final_cell()
+    assert ex.final_cell == (5, 5)
+    ex2 = Explorer(EP)
+    ex2.update_map(render(arena_a()), Transform2D())
+    assert ex2.final_cell == arena_a().final_cell()
