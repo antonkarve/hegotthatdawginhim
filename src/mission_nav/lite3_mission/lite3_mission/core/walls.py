@@ -77,7 +77,8 @@ def side_state(grid: Grid, free: np.ndarray, occ: np.ndarray,
     (x1, y1), (x2, y2) = side_segment(key, p.pitch)
     length = p.pitch - 2.0 * p.end_margin_m
     n_along = max(2, int(round(length / grid.resolution)) + 1)
-    n_across = max(1, int(round(2.0 * p.band_m / grid.resolution)) + 1)
+    # Half-pixel spacing across, so a one-pixel wall is never stepped over.
+    n_across = max(1, int(round(4.0 * p.band_m / grid.resolution)) + 1)
     along = np.linspace(p.end_margin_m, p.pitch - p.end_margin_m, n_along)
     across = np.linspace(-p.band_m, p.band_m, n_across)
     t, s = np.meshgrid(along, across, indexing='ij')
@@ -95,10 +96,34 @@ def side_state(grid: Grid, free: np.ndarray, occ: np.ndarray,
     return UNKNOWN
 
 
+def edge_padded(grid: Grid, th: GridThresholds) -> Tuple[Grid, np.ndarray,
+                                                         np.ndarray]:
+    """
+    Return the grid padded by one pixel, with its free and occupied masks.
+
+    slam_toolbox leaves out the row of hits at the map's outer edge, so a
+    wall nothing is seen beyond (an outer arena wall) can be missing. A free
+    pixel on the map edge means a ray ended right there, so the pixel just
+    outside it counts as occupied.
+    """
+    h, w = grid.shape
+    data = np.full((h + 2, w + 2), -1, dtype=np.int8)
+    data[1:-1, 1:-1] = grid.data
+    free = grid.free(th)
+    occ_val = np.int8(100)
+    data[0, 1:-1][free[0, :]] = occ_val
+    data[-1, 1:-1][free[-1, :]] = occ_val
+    data[1:-1, 0][free[:, 0]] = occ_val
+    data[1:-1, -1][free[:, -1]] = occ_val
+    padded = Grid(data, grid.resolution, grid.origin_x - grid.resolution,
+                  grid.origin_y - grid.resolution)
+    return padded, padded.free(th), padded.occupied(th)
+
+
 def read_sides(grid: Grid, th: GridThresholds, map_from_arena: Transform2D,
                p: WallParams, start: CellIndex = (0, 0)) -> Dict[SideKey, str]:
     """Classify every side of every position in the window."""
-    free, occ = grid.free(th), grid.occupied(th)
+    grid, free, occ = edge_padded(grid, th)
     keys = {s for c in window_positions(start, p.window_cells + 1)
             for s in sides_of(c)}
     return {k: side_state(grid, free, occ, map_from_arena, k, p)

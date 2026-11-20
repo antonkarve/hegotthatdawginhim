@@ -3,7 +3,7 @@
 from arenas import (
     ArenaSpec, arena_a, arena_b, arena_c, hide, hide_side, rect, render)
 from lite3_mission.core.cells import CellParams, free_fraction
-from lite3_mission.core.grid import GridThresholds, Transform2D
+from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.walls import (
     OPEN, UNKNOWN, WALL, WallParams, analyse, read_sides, window_positions)
 import numpy as np
@@ -109,3 +109,22 @@ def test_side_inside_final_cell_not_suspected():
     model, _ = _model(spec)
     assert ('h', 1, 0) not in model.suspected
     assert spec.opening in model.suspected
+
+
+def test_wall_at_the_map_edge_still_reads_as_wall():
+    # arena_c's opening is at the bottom, so nothing is seen beyond its top
+    # wall and the SLAM map ends there without the wall's own pixels (seen
+    # in the P3 simulation). Crop the map the same way.
+    spec = arena_c()
+    grid = render(spec)
+    top_y = 2.5 * PITCH                    # top outer wall line
+    row = int((top_y - 0.1 - grid.origin_y) / grid.resolution)
+    cropped = Grid(grid.data[:row].copy(), grid.resolution, grid.origin_x,
+                   grid.origin_y)
+    # Only walls crossing the edge (vertical ones) remain on the last row.
+    assert cropped.occupied(TH)[-1, :].mean() < 0.1
+    model, states = _model(spec, grid=cropped)
+    for i in range(-2, 3):
+        assert states[('h', i, 2)] == WALL, i
+    assert model.opening == spec.opening
+    assert model.final_cell == spec.final_cell()
