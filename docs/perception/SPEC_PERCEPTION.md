@@ -251,8 +251,8 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 | Name | Driver | Image topic | Info topic | Optical frame | HFOV | Detector rate |
 |---|---|---|---|---|---|---|
 | front | `orbbec_camera` | `/camera/color/image_raw` (recorded as `/compressed` only) | `/camera/color/camera_info` | `camera_color_optical_frame` (verified, bag 2026-11-11) | 69.6 deg at 640 x 480 (from `camera_info`, verified bag 2026-11-11; the 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED) | 10 Hz |
-| left | `v4l2_camera` | `/cam_left/image_raw` | `/cam_left/camera_info` | `cam_left_optical_frame` | 93 deg at 1280 x 720 (calibrated, 2026-11-20). The 110 deg team figure is UNVERIFIED: it may be a wider sensor mode | 2-5 Hz |
-| right | `v4l2_camera` | `/cam_right/image_raw` | `/cam_right/camera_info` | `cam_right_optical_frame` | 94 deg at 1280 x 720 (calibrated, 2026-11-20). The 110 deg team figure is UNVERIFIED: it may be a wider sensor mode | 2-5 Hz |
+| left | `v4l2_camera` | `/cam_left/image_raw` | `/cam_left/camera_info` | `cam_left_optical_frame` | 96 deg at 1280 x 720 (calibrated, 2026-11-20, from the left camera's full-coverage bag; the right camera uses the same calibration). The 110 deg team figure is UNVERIFIED: it may be a wider sensor mode | 2-5 Hz |
+| right | `v4l2_camera` | `/cam_right/image_raw` | `/cam_right/camera_info` | `cam_right_optical_frame` | 96 deg at 1280 x 720 (calibrated, 2026-11-20, from the left camera's full-coverage bag; the right camera uses the same calibration). The 110 deg team figure is UNVERIFIED: it may be a wider sensor mode | 2-5 Hz |
 
 - **Side cameras** (verified on the robot 2026-11-17 unless marked; details and test commands in `notes/2026-11-17_side_camera_integration.md`):
   - **Hardware:** two DECXIN USB 3.0 5MP global-shutter modules (OmniVision OG05B10), standard UVC (`uvcvideo`, USB ID `0bda:5883`). Both report the same serial number (`20000001`), so a camera is never identified by serial.
