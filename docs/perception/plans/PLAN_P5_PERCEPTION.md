@@ -65,4 +65,29 @@ S1-S6 are from spec 15, P5; S7 is added.
 
 ### S6: scoring server in practice mode (NET)
 
-Written with the implementation; it will give the commands to pull the branch, run `tools/score_check.py --practice --out ~/perception_logs/<date>_P5_S6`, and copy the folder back.
+**Setup:** the laptop or the NUC on RI_network, before 26 Nov. Nothing moves. The script sends real practice submissions with `group09_80ob`; the booklet says only the latest valid submission per task counts, and it ends by re-sending the correct M01 example.
+
+**Steps** (on the NUC; on the laptop, the same from its clone of the repository):
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash
+git fetch origin && git checkout perception/p5-scoring && git pull --ff-only
+git rev-parse --short HEAD            # must be the commit I name
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+python3 -c "import requests; print('requests', requests.__version__)"
+OUT=~/perception_logs/$(date +%F)_P5_S6
+python3 src/perception/lite3_perception/tools/score_check.py --practice --out $OUT
+```
+
+**Expected** (the summary at the end prints expected against got):
+- `GET /health` answers HTTP 200;
+- the five booklet examples are accepted, with every true/false field true;
+- the invalid `scene_type` is rejected;
+- `pos x+0.4` accepted with pos true, `pos x+0.6` accepted with pos false;
+- the final M01 restore accepted.
+
+**Pass:** all of the above, as S6 in the gate table.
+
+**Record:** copy `$OUT` (`exchanges.jsonl`, `summary.txt`) to `docs/perception/logs/<date>_P5_S6/` on the dev machine, or paste the summary and tell me where the folder is. The raw exchanges give the rejection status code, the `/health` body and the practice field names, which go into spec 13.
+
+If the health check fails, the script stops before sending anything; check the machine is on RI_network (`curl http://192.168.10.141:8001/health`).
