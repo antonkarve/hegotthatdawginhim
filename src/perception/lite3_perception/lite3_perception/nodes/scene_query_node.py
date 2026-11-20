@@ -39,7 +39,12 @@ MAX_W, MAX_H = 1024, 768          # course server limit (spec 12.1)
 
 def within_limit(jpeg: bytes, quality: int = 90) -> bytes:
     """Return the JPEG, re-encoded smaller if it exceeds 1024 x 768."""
-    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    if not jpeg:
+        return jpeg
+    try:
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return jpeg
     if img is None or (img.shape[1] <= MAX_W and img.shape[0] <= MAX_H):
         return jpeg
     small = fit(img, MAX_W, MAX_H)

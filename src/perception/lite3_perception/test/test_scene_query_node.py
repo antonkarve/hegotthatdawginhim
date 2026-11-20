@@ -77,7 +77,7 @@ class Rig:
         msg = SceneRequest(request_id=rid, cell_x=cell[0], cell_y=cell[1],
                            cameras=['left', 'front'])
         msg.image.format = 'jpeg'
-        msg.image.data = jpeg or _jpeg()
+        msg.image.data = _jpeg() if jpeg is None else jpeg
         self.pub.publish(msg)
         return time.monotonic()
 
@@ -247,6 +247,15 @@ def test_missing_key_turns_cloud_off_with_alert(env, monkeypatch):
     r.request(1)
     assert wait(lambda: r.of('cloud', 1) and r.of('course', 1))
     assert not r.of('cloud', 1)[0][1].success and cloud.requests == []
+
+
+def test_empty_or_broken_image_does_not_crash(env):
+    course, cloud, make, _ = env
+    r = make()
+    r.request(1, jpeg=b'')
+    r.request(2, jpeg=b'not a jpeg')
+    assert wait(lambda: r.of('course', 2) and r.of('cloud', 2))
+    assert r.node.context.ok()
 
 
 def test_disabled_mode_sends_nothing(env):
