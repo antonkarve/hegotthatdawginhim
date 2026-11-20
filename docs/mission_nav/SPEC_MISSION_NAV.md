@@ -262,7 +262,10 @@ src/mission_nav/
     esp32_tof/                      Arduino sketch for the ESP32 (not a ROS package; COLCON_IGNORE)
   tools/                            scripts run by hand, not a ROS package (colcon finds no package.xml)
     g3_compute.py                   P1 G3: live topic checks and compute budget on the NUC
-    play_contract.py                replays perception's contract sample timeline (practice runs without perception)
+    play_contract.py                replays perception's contract sample timeline (practice runs without perception);
+                                    --follow-robot sends each step when the robot reaches its cell, --send sends single files
+    sim_run.sh                      closed-loop simulation on the laptop; CONTRACT=1 adds the contract replay
+                                    (use arena arena_contract, the samples' mock layout)
 ```
 
 Rules:

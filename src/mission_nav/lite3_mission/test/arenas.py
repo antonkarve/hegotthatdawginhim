@@ -175,6 +175,23 @@ def arena_c() -> ArenaSpec:
         interior_walls={('v', -1, 1), ('v', 0, 2)})
 
 
+def arena_contract() -> ArenaSpec:
+    """
+    Return the contract-sample mock layout, opening east of (4, -1).
+
+    Cells (0..4, -1..1) with the start at (0, 0), as in
+    perception/lite3_perception/samples/contract/README.md, so the sample
+    hints and requests name cells that exist. The wall north of the kitchen
+    (2, 0) carries the QR code of the APPROACH sample. The kitchen-clinic
+    curtain, the stairs (3, 0) and the terrain (4, 0), (4, 1) are not
+    modelled: the fake robot is planar, so those sides and cells are open.
+    """
+    return ArenaSpec(
+        cells=rect(5, 3, 0, -1),
+        opening=('v', 4, -1),
+        interior_walls={('h', 2, 0), ('v', 1, -1)})
+
+
 def reveal(truth: Grid, known: np.ndarray, x: float, y: float,
            max_range_m: float = 8.0, n_rays: int = 720) -> np.ndarray:
     """Add what a 2D lidar at map (x, y) sees of the truth grid to known."""

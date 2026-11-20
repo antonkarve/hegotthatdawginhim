@@ -120,7 +120,13 @@ class Stubs:
         p = handle.request.pose.pose
         yaw = 2.0 * math.atan2(p.orientation.z, p.orientation.w)
         self.goals.append((p.position.x, p.position.y, yaw))
+        n = len(self.goals)
         while not self.release.is_set():
+            if len(self.goals) > n:
+                # A newer goal preempts this one, as in Nav2's
+                # SimpleActionServer (accept_pending_goal aborts the old).
+                handle.abort()
+                return NavigateToPose.Result()
             if handle.is_cancel_requested:
                 handle.canceled()
                 return NavigateToPose.Result()

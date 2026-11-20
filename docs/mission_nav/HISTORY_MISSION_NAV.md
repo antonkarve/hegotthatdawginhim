@@ -651,3 +651,27 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The arena-frame refinement decision.
   - The layout (to identify tiles in the map).
   - Part A, part C and the P2 G3 re-run at the next session.
+
+## 2026-11-21 | P3 | Contract samples in the closed-loop simulation; detour goal race fixed
+- By: Claude Code (agent), on Luke's request (Anton's contract samples merged on `main`, `0f0c892`/`f8d9976`)
+- Branch rebased onto `origin/main` (`f8d9976`; perception commits only, no shared paths). The samples are unchanged since `play_contract.py` was written against `0f0c892`.
+- Changed:
+  - `test/arenas.py`: `arena_contract`, the samples' mock layout (cells (0..4, -1..1), start (0, 0), opening east of (4, -1), a wall north of the kitchen (2, 0) where the APPROACH sample's QR code sits, a wall between (1, -1) and (2, -1)). The curtain, stairs and terrain are not modelled (planar fake robot), so those sides and cells are open.
+  - `tools/play_contract.py`: `--follow-robot` holds each timeline step until the robot is in the step's `robot` cell (TF `arena` -> `base_footprint`) or `--cell-timeout-s` (60 s) passes; consecutive steps in the same cell are one visit and keep their timeline spacing. `--send FILE ...` sends single files (e.g. `variants/`) on the topic the scenario lists. Quiet exit on Ctrl-C.
+  - `tools/sim_run.sh`: `CONTRACT=1` starts the replay with `--follow-robot` after start (log `contract.log`); hint and attention lines are followed.
+  - `test/test_contract_samples.py` (new, ROS-free, not a gate test): every hint sample is valid for `core/hints.py`; the timeline keeps the curtain as one feature from both sides and updates the refined stairs; curtain freshness follows the stamp; an attention sample with the file's `expires` 0 is declined as expired; SECOND_VIEW accepted then cancelled; APPROACH ranks above SECOND_VIEW and stands 0.4 m off the QR inside the kitchen; APPROACH without a point goes to the cell centre.
+  - `mission_control_node.py` (bug found by the replay): accepting a detour while an exploration goal was active cancelled that goal and sent the detour at once. Nav2 Humble's `nav2_util` `SimpleActionServer` queues the new goal as pending, and the cancel then reaches `terminate_all`, which aborts both, so the detour ended "not reached" 25 ms after it started (seen with the QR APPROACH). Now the exploration goal is dropped without a cancel and Nav2's preemption replaces it. When a detour ends (cancel, expiry, timeout) and a queued detour is sent at once, the old goal is not cancelled either. A goal response that arrives after its goal was preempted is not cancelled.
+- Tests:
+  - `test_contract_samples.py`: 8 passed. flake8 and pep257 clean on the changed files.
+  - `CONTRACT=1 sim_run.sh arena_contract`, before the fix: hints 1 and 2 stored, SECOND_VIEW detour reached, APPROACH detour aborted at once (above).
+  - After the fix: the whole timeline played (all steps but `stairs_refined` and the terrain hints released in their cell; those three waited the 60 s), both detours reached, exploration complete with 15 cells passed, 0 blocked, final cell (4, -1).
+  - `colcon test --packages-select lite3_mission --executor sequential` (domain 77, localhost only): 137 tests, 2 failures:
+    - `test_p3_attention` (P3 G3 attention): the test's Nav2 stand-in did not preempt, so with no cancel the stale exploration goal and the detour both waited and `release` ended the wrong one. The stand-in now aborts a goal when a newer one arrives, as Nav2 Humble's `accept_pending_goal` does (checked in the installed `nav2_util/simple_action_server.hpp`). Pass criteria unchanged; flagged for owner review (AGENTS.md 4.4). Then 3 of 3 passed.
+    - `test_p3_sim_explore_c` exit codes: `odom_bridge` raised inside rclpy `take_message` at shutdown (node not changed). Exploration itself passed (14 cells, 0 blocked). Re-run: passed. Intermittent shutdown race, noted.
+    - Everything else passed, including `test_p3_sim_explore_a` (G5) and `test_p3_sim_explore_c` exploration (G6) with the 0.57 x 0.39 m footprint (the re-run that was owed since 2026-11-20).
+- Open:
+  - Owner review of the `test_p3_attention` stand-in change.
+  - `odom_bridge` shutdown exception (rclpy `take_message`), intermittent.
+  - Pushing needs a force-push of `mission_nav/p3-exploration` after the rebase (owner approval).
+  - Steps whose cell the robot has already explored wait the full timeout (exploration order differs from the timeline). Good enough for practice runs.
+  - The cancel of a detour that has already ended logs "cancel of unknown request" (correct per the policy).
