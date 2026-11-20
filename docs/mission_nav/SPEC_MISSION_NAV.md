@@ -108,7 +108,7 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 | MANUAL | Manual control detected (section 2.4, TODO) | teleop |
 
 - Published on every state change (SPEC 7.3), with transient-local QoS per SPEC 7.1.
-- Start signal source: TODO(mission_nav) (e.g. a service call or a topic from the laptop).
+- Start signal: service `/mission_nav/start` (`std_srvs/Trigger`), refused until `map -> arena` exists and Nav2 is active; `/mission_nav/stop` sets the lock and PAUSED (P3-D7). Mission control starts Nav2 through its lifecycle manager once the arena frame exists. In P3, exploration complete returns to PAUSED; P6 adds FINISHING.
 
 ### 2.6 Exploration and cells (O4: open)
 
@@ -116,12 +116,9 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - **Cells (D5):** cell (i, j) has its centre at (1.02 i, 1.02 j) in `arena`; a point's cell is (round(x / 1.02), round(y / 1.02)) (SPEC 6.2; `cell_pitch_m` read from `lite3_bringup/config/arena.yaml`). Not to be confused with the 0.05 m cells of the occupancy grid.
 - **Coverage (SPEC 7.3, 2026-11-17 wording):** exploration visits every cell of the arena the robot can enter: within about 0.25 m of the centre where the centre is free, otherwise the free point nearest the centre inside the cell (props may block it). Not every grid position is a cell: mission_nav decides from its 2D map and the cell grid which cells exist and can be entered, and never requires reaching a grid position outside the layout or a blocked centre. All enterable cells count, including cells behind the curtain, uneven-terrain cells and cells beyond the stairs, so exploration cannot finish without crossing the curtain and the stairs. No turn on the spot by default (`cell_turn_rad` 0): the cameras cover about 290 degrees, and perception sends SECOND_VIEW for a cell it cannot resolve.
 - **Arena size (owner assumption, 2026-11-17):** under 20 cells in total; final dimensions TBC by the organisers (booklet K3), check in the practice arena. On that size the simulator (branch `mission_nav/navsim-research`, `research/NAVSIM_FINDINGS.md`, 2026-11-17) passes every reachable cell centre in about 150-175 s at 0.3 m/s, about half the 360 s run, so full cell coverage is affordable. Planned exploration: lidar frontiers plus explicit cell-centre goals, no centre turn. If the arena turns out to have more than about 40 open cells, coverage no longer fits and SPEC 7.3 must be revisited with perception.
-- Method: TODO(mission_nav). Two candidates:
-  1. A custom Python frontier node that finds frontiers on the 2D map, combines them with the cell list and sends Nav2 goals; also handles "stairs as a door" and attention detours.
-  2. An existing frontier package (e.g. `explore_lite` from m-explore-ros2; Humble support UNVERIFIED) plus a separate Python node for cell coverage and detours.
-  Research results for both, on simulated grid courses, are on branch `mission_nav/navsim-research` (`docs/mission_nav/research/NAVSIM_FINDINGS.md`).
+- **Method (O4, decided in P3, P3-D1):** own Python exploration node: lidar frontiers to reveal the map plus one goal per uncovered cell; the next goal is the nearest by step distance over safe pixels (frontiers carry a small penalty so cells win near-ties); no centre turn. Mission control asks for each goal over `/mission_nav/next_goal` and is the only Nav2 client (P3-D2). A grid position is a cell once a quarter of its inner square is known free; its goal point is the centre if the robot fits there in any heading (clearance 0.36 m, the footprint's corner radius), else the nearest such point in the inner square, else none (not required). A cell is passed when `base_footprint` comes within `cell_reach_m` of its goal point; two failed goals block it. Research: branch `mission_nav/navsim-research` (`NAVSIM_FINDINGS.md`).
 - Stairs as a door (D3): when the remaining frontiers or uncovered cells lie beyond confirmed stairs, mission control starts the crossing.
-- **Final cell (SPEC 7.3, section 10; owner mission_nav).** The final cell is the Drone Launch Area; its wall facing the drone target is not installed (booklet p. 8), and the two arenas are mirrored (p. 13). Preferred: detect it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell `[i, j]` in mission_nav's own config. Exploration ends at the final cell and never passes through its opening (rule 9): the opening must not be treated as a frontier. Detection method: TODO(mission_nav).
+- **Final cell (SPEC 7.3, section 10; owner mission_nav).** The final cell is the Drone Launch Area; its wall facing the drone target is not installed (booklet p. 8), and the two arenas are mirrored (p. 13). Preferred: detect it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell `[i, j]` in mission_nav's own config. Exploration ends at the final cell and never passes through its opening (rule 9): the opening must not be treated as a frontier. **Detection (P3-D4, `core/walls.py`):** every cell side near the start is read from the map as wall, open or unknown. A side is a suspected opening if it is open, a side in line with it is a wall, and the next two positions straight beyond it are mapped and have no wall at all (lab floor). Exploration paints a virtual wall across every suspected opening. A suspected opening is confirmed when closing it alone leaves the start in a region of at most `max_arena_cells` positions while the other side is larger (unknown sides count as passable); the outermost such side is the opening, its region the arena, and the cell inside it the detected final cell. Known limitation: walls of a part of the arena the robot cannot reach stay unknown, so the opening is not confirmed and the `final_cell` fallback is needed (it stays excluded either way).
 - **Arrival and launch.** Reaching the final cell ends the ground run and records the time (p. 8); stopping inside it autonomously scores 10 (p. 16). After the organisers' "reached this last cell" message (form TBC, SPEC section 10), the robot may reposition and face the target (+10). The launch itself is triggered manually. Who launches the drone: TODO(both). Whether mission_nav must wait for perception's submissions before entering the final cell depends on a coordinator answer (SPEC section 10, proposed `/perception/ready_to_finish`).
 
 ### 2.7 Stairs (D3)
@@ -203,22 +200,29 @@ src/mission_nav/
     lite3_mission/
       nodes/                        thin ROS 2 wrappers, one file per node
         mission_control_node.py     state machine, /mission/state, attention handling
-        exploration_node.py         frontiers and cell coverage (O4)
+        exploration_node.py         frontiers and cell coverage; /mission_nav/next_goal (P3)
         arena_frame_node.py         static map -> arena at start-up (SPEC 6.1; P3)
+        tf_util.py                  planar TF lookups
         stairs_registry_node.py     confirmed stairs, markers, keepout mask
         odom_bridge_node.py         leg odometry + IMU tilt -> odom TF (section 5.5)
       core/                         ROS-free logic, unit-tested with pytest
         clock_sync.py               robot-clock offset estimator
         frames.py                   quaternions, footprint / base_link split
-        state_machine.py
+        state_machine.py            P3: PAUSED, EXPLORING, APPROACHING
+        grid.py                     occupancy grid helpers, safe mask, wavefront
         frontiers.py
-        cells.py                    arena cell grid (SPEC 6.2), cell coverage bookkeeping
+        cells.py                    arena cell grid (SPEC 6.2), cell sides, coverage bookkeeping
+        walls.py                    cell-side wall model, outer-opening detection (P3-D4)
+        explore.py                  next-goal choice, virtual walls at openings
+        arena_frame.py              map -> arena from the start pose
         attention.py                accept/decline rules, detour budget
+        hints.py                    hints by hint_id, curtain freshness
         keepout.py                  keepout mask generation
     config/
       mission_nav.yaml              node parameters
       slam.yaml                     SLAM parameters (section 9 choice)
-      nav2.yaml                     Nav2 parameters incl. keepout filter
+      nav2.yaml                     Nav2 parameters (keepout filter: P4)
+      navigate_to_pose.xml          Nav2 behaviour tree without spin
       slice.yaml                    pointcloud_to_laserscan parameters
       remappings.yaml               topic remaps for nodes from other packages, read by the launch file
     launch/
@@ -287,6 +291,10 @@ These live in `lite3_mission_nav_interfaces` or use standard types, and may chan
 | `/mission_nav/cross_stairs` | `CrossStairs.action` | mission control (client) | stairs behaviour |
 | `/mission_nav/push_curtain` | `PushCurtain.action` | mission control (client) | curtain behaviour |
 | `/mission_nav/set_gait` | `SetGait.srv` | mission control, behaviours | locomotion manager |
+| `/mission_nav/next_goal` | `NextGoal.srv` | mission control (client) | exploration |
+| `/mission_nav/start`, `/mission_nav/stop` | `std_srvs/Trigger` | operator | mission control |
+| `/mission_nav/exploration/markers` | `visualization_msgs/MarkerArray` | exploration | RViz |
+| `/navigate_to_pose` | `nav2_msgs/NavigateToPose` | mission control (client) | Nav2 bt_navigator |
 
 Draft types:
 
@@ -321,6 +329,24 @@ uint8 gait
 ---
 bool success
 string error                            # e.g. "not_stopped" (C4)
+```
+
+```
+# NextGoal.srv (P3)
+uint8 OUTCOME_NONE=0
+uint8 OUTCOME_REACHED=1
+uint8 OUTCOME_FAILED=2
+uint8 last_outcome
+geometry_msgs/PoseStamped last_goal
+---
+uint8 KIND_NONE=0                       # exploration complete
+uint8 KIND_CELL=1
+uint8 KIND_FRONTIER=2
+uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
+uint8 kind
+geometry_msgs/PoseStamped goal          # map
+int32 cell_x
+int32 cell_y
 ```
 
 Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz and `rqt_image_view`.
@@ -368,8 +394,8 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 ### 5.6 Nav2
 
-- Standard Nav2 stack, configured in `nav2.yaml`: costmaps from `/mission_nav/scan` (and optionally the depth camera), keepout filter on the global costmap, velocity output remapped to `/cmd_vel/nav`.
-- Controller and planner plugin choice: TODO(mission_nav), in P3.
+- Nav2 Humble configured in `nav2.yaml` (P3-D5): NavFn planner (known free space only), Regulated Pure Pursuit at a steady 0.1 m/s (owner, 2026-11-20), behaviours backup and wait only (behaviour tree `navigate_to_pose.xml`, no spin), velocity smoother into `/cmd_vel/nav`; footprint 0.61 x 0.39 m (UNVERIFIED); local costmap includes the static map because the lidar never sees low walls behind the robot. Keepout filter on the global costmap: P4.
+- Lifecycle manager `autostart: false`: mission control starts Nav2 once the arena frame exists (Nav2 Humble aborts on shutdown while it waits for TF).
 
 ### 5.7 twist_mux (existing package)
 
@@ -500,6 +526,10 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | `pytest` for the `map -> arena` transform from a start pose (SPEC 6.1) | Yaw-only transform; a point at the start pose maps to `arena` (0, 0, 0) |
 | AUTO | `launch_testing` with scripted hints and attention requests | Accept/decline per SPEC 7.3; state changes published |
 | HUMAN | Lab mock arena, at least two runs | Explores to completion without manual help; visits every enterable cell of the mock arena, within about 0.25 m of each free centre and at the free point nearest each blocked centre, without needing any grid position outside the layout (SPEC 7.3); does not leave through an opening in the outer wall; zero major collisions |
+| AUTO (added in P3 plan) | Closed-loop simulation (`test_p3_sim_explore_a.py`): first goal | Nav2 active; the first goal after the start cell reached within 60 s; `/cmd_vel/nav` within the locomotion limits; no collision |
+| AUTO (added in P3 plan) | Closed-loop simulation, two synthetic arenas (`test_p3_sim_explore_a.py`, `_c.py`) | Exploration ends within 360 s; every enterable cell passed; the fake robot never enters a position outside the layout; no collision; detected final cell correct |
+| AUTO (added in P3 plan) | `colcon build` and `colcon test`, all six packages incl. P0-P2 tests | Exit 0, no warnings, all pass, 0 skipped |
+| AUTO (added in P3 plan) | `/tf_static` in the simulation | `map -> arena` present, yaw only, published once |
 
 ### P4. ToF and stairs (ToF part from 15 Nov; stairs 19-22 Nov)
 

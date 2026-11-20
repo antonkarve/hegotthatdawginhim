@@ -105,7 +105,7 @@ class MissionControlNode(Node):
         self._pending_next_goal = False
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
         self._wait_since_s: Optional[float] = None
-        self._nav2_state = 'down'           # down, starting, up
+        self._nav2_state = 'down'   # down, starting, up, resetting
         self._nav2_tried_s = -1e9
 
         self._tf_buffer = Buffer()
@@ -256,8 +256,16 @@ class MissionControlNode(Node):
             self._nav2_state = 'up'
             self.get_logger().info('Nav2 active')
         else:
-            self._nav2_state = 'down'
-            self.get_logger().warn('Nav2 start-up failed; will retry')
+            # Some nodes may be active: reset all before the next try.
+            self._nav2_state = 'resetting'
+            self.get_logger().warn('Nav2 start-up failed; resetting')
+            req = ManageLifecycleNodes.Request()
+            req.command = ManageLifecycleNodes.Request.RESET
+            self._nav2_manage.call_async(req).add_done_callback(
+                self._on_nav2_reset)
+
+    def _on_nav2_reset(self, future) -> None:
+        self._nav2_state = 'down'
 
     # Exploration goals
 

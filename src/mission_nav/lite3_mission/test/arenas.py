@@ -192,3 +192,26 @@ def reveal(truth: Grid, known: np.ndarray, x: float, y: float,
     visible = inside & ((blocked == 0) | (occ & (blocked == 1)))
     known[rows[visible], cols[visible]] = True
     return known
+
+
+def required_cells(spec: ArenaSpec, cell_params, clearance_m: float,
+                   thresholds, arena_in_world: Transform2D = Transform2D()):
+    """Cells with a goal point reachable from the start on the true map."""
+    from lite3_mission.core.cells import CellBook
+    from lite3_mission.core.grid import safe_mask, wavefront
+    truth = render(spec, arena_in_world=arena_in_world)
+    safe = safe_mask(truth, thresholds, clearance_m)
+    book = CellBook(cell_params)
+    book.update(truth, truth.free(thresholds), safe, arena_in_world,
+                list(spec.cells))
+    start = tuple(int(v) for v in truth.to_pixel(arena_in_world.x,
+                                                 arena_in_world.y))
+    dist = wavefront(safe, start)
+    out = set()
+    for c in spec.cells:
+        if book.goals[c] is None:
+            continue
+        r, col = truth.to_pixel(*arena_in_world.apply(*book.goals[c]))
+        if np.isfinite(dist[r, col]):
+            out.add(c)
+    return out

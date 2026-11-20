@@ -122,6 +122,10 @@ def generate_launch_description() -> LaunchDescription:
     ))
     nav2_params = [_config('lite3_mission', 'nav2.yaml'), sim_time,
                    {'default_nav_to_pose_bt_xml':
+                    _config('lite3_mission', 'navigate_to_pose.xml'),
+                    # Unused (one goal at a time); the default tree needs
+                    # the spin behaviour, which is not loaded.
+                    'default_nav_through_poses_bt_xml':
                     _config('lite3_mission', 'navigate_to_pose.xml')}]
     with_nav2 = IfCondition(LaunchConfiguration('nav2'))
     for package, executable, name in NAV2_NODES:

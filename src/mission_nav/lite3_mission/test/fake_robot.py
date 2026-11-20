@@ -1,0 +1,169 @@
+"""
+Fake robot for the P3 closed-loop simulation (P3-D8; not collected by pytest).
+
+Run as a script: python3 fake_robot.py <arena name> [<start x> <start y>].
+It stands in for the Lite 3 and its drivers on an isolated ROS domain:
+
+- integrates the locomotion manager's velocity output (/sim/cmd_vel,
+  robot frame) into a planar pose on a synthetic arena (test/arenas.py);
+- publishes /leg_odom2 and /imu/data stamped with a robot clock far behind
+  ROS time (as the real robot does, spec 2.11), so the real odom_bridge and
+  its clock correction run;
+- publishes /mission_nav/scan (LaserScan in base_footprint), ray-cast from
+  the arena, in place of the height slice;
+- refuses any motion whose footprint would touch an occupied pixel, counts
+  it on /sim/collisions, and publishes the true arena pose on /sim/pose.
+"""
+
+import math
+import os
+import sys
+
+from geometry_msgs.msg import Pose2D, Twist
+from nav_msgs.msg import Odometry
+import numpy as np
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from sensor_msgs.msg import Imu, LaserScan
+from std_msgs.msg import Int32
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import arenas  # noqa: E402
+
+ROBOT_CLOCK_BEHIND_S = 1794393761.66      # as in the lab_walk bag
+STEP_HZ = 50.0
+SCAN_HZ = 10.0
+ODOM_HZ = 50.0
+BODY_HEIGHT_M = 0.32
+HALF_LENGTH_M, HALF_WIDTH_M = 0.305, 0.195
+SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
+SCAN_N = 720
+CMD_TIMEOUT_S = 0.5
+
+
+class FakeRobot(Node):
+    """Kinematic robot on a synthetic arena."""
+
+    def __init__(self, arena_name: str, x0: float, y0: float) -> None:
+        super().__init__('fake_robot')
+        self._truth = arenas.render(getattr(arenas, arena_name)())
+        self._occ = self._truth.data == arenas.OCC
+        self.x, self.y, self.yaw = x0, y0, 0.0
+        self._cmd = Twist()
+        self._cmd_t = -1e9
+        self._collisions = 0
+        self._vx = self._vy = self._wz = 0.0
+        self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
+        self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
+        self._imu = self.create_publisher(Imu, '/imu/data', 10)
+        self._scan = self.create_publisher(LaserScan, '/mission_nav/scan', 10)
+        self._coll = self.create_publisher(Int32, '/sim/collisions', 10)
+        self._pose = self.create_publisher(Pose2D, '/sim/pose', 10)
+        self.create_timer(1.0 / STEP_HZ, self._step)
+        self.create_timer(1.0 / ODOM_HZ, self._publish_odom)
+        self.create_timer(1.0 / SCAN_HZ, self._publish_scan)
+        self.get_logger().info(f'fake robot on {arena_name} at '
+                               f'({x0:.2f}, {y0:.2f})')
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _on_cmd(self, msg: Twist) -> None:
+        self._cmd = msg
+        self._cmd_t = self._now()
+
+    def _footprint_hits(self, x: float, y: float, yaw: float) -> bool:
+        s = np.linspace(-1.0, 1.0, 9)
+        u, v = np.meshgrid(s * HALF_LENGTH_M, s * HALF_WIDTH_M)
+        c, sn = math.cos(yaw), math.sin(yaw)
+        px = x + c * u - sn * v
+        py = y + sn * u + c * v
+        return bool(self._truth.sample(self._occ, px.ravel(), py.ravel(),
+                                       outside=True).any())
+
+    def _step(self) -> None:
+        dt = 1.0 / STEP_HZ
+        if self._now() - self._cmd_t > CMD_TIMEOUT_S:
+            vx = vy = wz = 0.0
+        else:
+            vx, vy, wz = (self._cmd.linear.x, self._cmd.linear.y,
+                          self._cmd.angular.z)
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        nx = self.x + (c * vx - s * vy) * dt
+        ny = self.y + (s * vx + c * vy) * dt
+        nyaw = math.atan2(math.sin(self.yaw + wz * dt),
+                          math.cos(self.yaw + wz * dt))
+        if (vx or vy or wz) and self._footprint_hits(nx, ny, nyaw):
+            self._collisions += 1
+            self._vx = self._vy = self._wz = 0.0
+        else:
+            self.x, self.y, self.yaw = nx, ny, nyaw
+            self._vx, self._vy, self._wz = vx, vy, wz
+        self._coll.publish(Int32(data=self._collisions))
+        self._pose.publish(Pose2D(x=self.x, y=self.y, theta=self.yaw))
+
+    def _robot_stamp(self):
+        t = self._now() - ROBOT_CLOCK_BEHIND_S
+        sec = int(t)
+        return sec, int((t - sec) * 1e9)
+
+    def _publish_odom(self) -> None:
+        sec, nsec = self._robot_stamp()
+        qz, qw = math.sin(self.yaw / 2), math.cos(self.yaw / 2)
+        o = Odometry()
+        o.header.stamp.sec, o.header.stamp.nanosec = sec, nsec
+        o.pose.pose.position.x, o.pose.pose.position.y = self.x, self.y
+        o.pose.pose.position.z = BODY_HEIGHT_M
+        o.pose.pose.orientation.z, o.pose.pose.orientation.w = qz, qw
+        o.twist.twist.linear.x, o.twist.twist.linear.y = self._vx, self._vy
+        o.twist.twist.angular.z = self._wz
+        self._odom.publish(o)
+        imu = Imu()
+        imu.header.stamp.sec, imu.header.stamp.nanosec = sec, nsec
+        imu.header.frame_id = 'base_link'
+        imu.orientation.z, imu.orientation.w = qz, qw
+        imu.linear_acceleration.z = 9.81
+        self._imu.publish(imu)
+
+    def _publish_scan(self) -> None:
+        g = self._truth
+        step = g.resolution / 2.0
+        ranges = np.arange(SCAN_MIN_M, SCAN_MAX_M, step)
+        angles = -math.pi + np.arange(SCAN_N) * (2 * math.pi / SCAN_N)
+        a = angles + self.yaw
+        px = self.x + np.outer(np.cos(a), ranges)
+        py = self.y + np.outer(np.sin(a), ranges)
+        hit = g.sample(self._occ, px, py, outside=False)
+        first = np.where(hit.any(axis=1), hit.argmax(axis=1), -1)
+        out = np.where(first >= 0, ranges[np.maximum(first, 0)], np.inf)
+        msg = LaserScan()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base_footprint'
+        msg.angle_min = float(angles[0])
+        msg.angle_increment = float(2 * math.pi / SCAN_N)
+        msg.angle_max = float(angles[-1])
+        msg.scan_time = 1.0 / SCAN_HZ
+        msg.range_min, msg.range_max = SCAN_MIN_M, SCAN_MAX_M
+        msg.ranges = [float(r) for r in out]
+        self._scan.publish(msg)
+
+
+def main() -> None:
+    """Run the fake robot."""
+    name = sys.argv[1] if len(sys.argv) > 1 else 'arena_a'
+    x0 = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
+    y0 = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
+    rclpy.init(args=[a for a in sys.argv if a.startswith('--')] or None)
+    node = FakeRobot(name, x0, y0)
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    node.destroy_node()
+    if rclpy.ok():
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
