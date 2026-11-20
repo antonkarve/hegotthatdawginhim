@@ -1279,3 +1279,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Report the FAST-LIO divergence to Luke (`lite3_launcher` is mission_nav's); it also crashed (`<defunct>`) on an earlier launch the same day.
   - Before recording walk B, confirm SLAM stays stable, for example by watching `arena` x, y with `ros2 run tf2_ros tf2_echo arena base_link` during the walk, and record `top` alongside.
   - The truth converter (task 12) once the CSVs are filled in.
+
+## 2026-11-21 | P2 | Walk A ground truth: truth.py, converter, arena re-zeroed
+- By: agent (Claude), with Anton
+- Changed:
+  - `core/truth.py` (new, plan task 12): `csv_to_truth()` converts `items.csv` and `stops.csv`; `parse_truth()` validates against the `competition.yaml` vocabulary (scenes, labels, cameras, walls, stop kinds, item ids in view, stop time order, task ids); `consistency()` lists soft problems (positions outside their cell, tags with nothing matching in view); `arena_from_poses()` derives map -> arena from the start stop.
+  - `tools/truth_from_csv.py` (new): writes `truth.yaml`, re-derives the arena from the bag and compares the SLAM pose at each stop with the annotation.
+  - `docs/perception/truth/walk_cells_A_2026-11-20/`: Anton's filled-in `items.csv` and `stops.csv`, and the generated `truth.yaml`.
+  - **truth.yaml format, extended from the spec 15 template** (decision): a `stops` list (time, kinds, cell, xy, cameras, items in view with optional distances) replaces `segments` and `people_stops`, since stops serve several purposes at once (one stop is survivor, QR and people); the gate tests select stops by kind. Added `prints[].xy`, `qr_codes`, `obstacles`, `features`, `person_areas`, `arena` and `pose_valid_s`; `cells[].qr` is a list (one cell has two codes). `centre_blocked` also takes `partial`.
+- Why:
+  - Anton confirmed the walk started in cell (0, 0), with his coordinates relative to it. The bag's `map -> arena` was latched at 0.95 s, before the robot settled: it is 1.051 m behind in x (-0.061 m y, +1.7 deg yaw) the median start pose (0-27 s, 250 poses). The `arena` block replaces the recorded transform on replay.
+  - Layout A could not follow the plan's setup (Anton, 2026-11-21): 3 prints over 2 cells, 2 QR codes (both 10 cm), one market scene cell with no objects or hazards listed, stairs in view but not crossed, no curtain, no overlay stops. Fine for tuning; walk B must still meet the spec 15 minimums for the gates.
+- Tests:
+  - `test/test_truth.py`: 14 passing. flake8 and pep257 clean.
+  - Converter on walk A: re-zeroed SLAM vs annotation at the 5 stops before 76.6 s: 0.00, 0.15, 0.21, 0.23, 0.26 m (annotations are rough). One check: the stop at 79 s gives x 0.7 in cell (0, 1), whose edge is at 0.51 (asked Anton).
+- Open: no `tasks` answers for walk A; no distances in `in_view` (H3 needs them in walk B); `bag_video.py` still shows the recorded arena.
