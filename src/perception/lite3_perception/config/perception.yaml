@@ -95,7 +95,9 @@ reporter:
     task_status_topic: /perception/task_status
     mission_state_topic: /mission/state
     imu_topic: /imu/data                              # sensor_msgs/Imu, ~26 Hz, base_link (verified)
-    map_topic: ""                                     # occupancy grid, TODO(mission_nav)
+    map_topic: /map                                   # nav_msgs/OccupancyGrid (slam_toolbox, in the walk A bag); confirm with mission_nav; "" = no open-view check
+    detections_topic_prefix: /perception/detections   # detection-loss alert (6.5)
+    detections_timeout_s: 3.0
     reports_topic: /reports
     markers_topic: /reports/markers
     alerts_topic: /perception/alerts
@@ -111,12 +113,14 @@ reporter:
     query_retreat_m: 0.1                              # pass ends when distance grows this much past its minimum
     max_queries_per_cell: 2
     frame_buffer_s: 5.0                               # keeps closest-approach frames until the pass ends
+    frame_buffer_hz: 4.0                              # frames kept per camera per second (memory: raw side frames are 1.8 MB)
     frame_window_s: 0.5
     exclude_open_views: true
     wall_max_range_m: 0.8
     mosaic_layout: grid                               # grid | per_camera
     mosaic_max_width_px: 1024
     mosaic_max_height_px: 768
+    mosaic_jpeg_quality: 85
     # Cells and positions (8)
     cell_margin_threshold_m: 0.15
     cell_bias_m: 0.3

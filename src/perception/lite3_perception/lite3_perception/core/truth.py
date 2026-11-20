@@ -30,6 +30,8 @@ WALLS = ('+x', '-x', '+y', '-y')
 STOP_KINDS = ('start', 'overlay', 'survivor', 'people', 'qr', 'scene_pass',
               'stairs', 'terrain', 'curtain', 'walk')
 FEATURE_KINDS = ('stairs', 'terrain', 'curtain')
+MISSION_STATES = ('ON_STAIRS', 'ON_TERRAIN', 'PUSHING_CURTAIN')
+TASK_FIELDS = ('cell', 'scene', 'label', 'message')
 CENTRE_BLOCKED = (True, False, 'partial')
 ITEM_LISTS = ('prints', 'qr_codes', 'obstacles', 'features', 'person_areas')
 
@@ -64,6 +66,7 @@ class Stop:
     size_cm: Optional[float] = None
     offset_m: Optional[float] = None
     note: str = ''
+    mission_state: str = ''       # injected on replay: ON_STAIRS, ...
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,30 @@ def _in_view(value: Optional[str], where: str) -> List[Dict[str, Any]]:
             raise TruthError(f'{where}: bad distance in {part!r}') from e
         out.append({'id': name.strip(), 'camera': camera.strip(),
                     'distance_m': distance})
+    return out
+
+
+def tasks_from_csv(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Read the expected answers from tasks.csv rows.
+
+    Columns task_id, cell_i, cell_j, scene, label, message; a blank field
+    is not checked. A task without a row has no answer in this layout.
+    """
+    out: Dict[str, Any] = {}
+    for n, row in enumerate(rows, start=2):
+        where = f'tasks.csv line {n}'
+        task_id = _text(row, 'task_id')
+        if task_id is None:
+            continue
+        answer: Dict[str, Any] = {}
+        if not (_blank(row.get('cell_i')) and _blank(row.get('cell_j'))):
+            answer['cell'] = _cell(row, where)
+        for key in ('scene', 'label', 'message'):
+            value = _text(row, key)
+            if value is not None:
+                answer[key] = value
+        out[task_id] = answer
     return out
 
 
@@ -268,6 +295,9 @@ def csv_to_truth(items: Iterable[Dict[str, Any]],
             value = _num(row, key, where)
             if value is not None:
                 stop[key] = value
+        state = _text(row, 'mission_state')
+        if state:
+            stop['mission_state'] = state.upper()
         if note:
             stop['note'] = note
         stop_list.append(stop)
@@ -432,8 +462,11 @@ def parse_truth(data: Any, vocab: Vocab,
     for n, entry in enumerate(data['stops'] or []):
         where = f'stops[{n}]'
         _keys(entry, {'t', 'kinds', 'cell'},
-              {'xy', 'cameras', 'in_view', 'size_cm', 'offset_m', 'note'},
-              where)
+              {'xy', 'cameras', 'in_view', 'size_cm', 'offset_m', 'note',
+               'mission_state'}, where)
+        if entry.get('mission_state'):
+            _member(entry['mission_state'], MISSION_STATES,
+                    f'{where}.mission_state')
         t = entry['t']
         if (not isinstance(t, list) or len(t) != 2
                 or not all(isinstance(v, (int, float)) for v in t)
@@ -463,7 +496,8 @@ def parse_truth(data: Any, vocab: Vocab,
             cell=_as_cell(entry['cell'], where),
             xy=_as_xy(entry.get('xy'), where), cameras=tuple(cameras),
             in_view=tuple(seen), size_cm=entry.get('size_cm'),
-            offset_m=entry.get('offset_m'), note=entry.get('note', '')))
+            offset_m=entry.get('offset_m'), note=entry.get('note', ''),
+            mission_state=entry.get('mission_state', '')))
 
     valid = data.get('pose_valid_s')
     if valid is not None:
@@ -481,8 +515,12 @@ def parse_truth(data: Any, vocab: Vocab,
     for task_id, answer in tasks.items():
         if task_ids and task_id not in task_ids:
             raise TruthError(f'tasks: {task_id} is not in competition.yaml')
-        _keys(answer, {'cell'}, {'scene', 'label', 'text'}, f'tasks.{task_id}')
-        _as_cell(answer['cell'], f'tasks.{task_id}')
+        _keys(answer, set(), set(TASK_FIELDS), f'tasks.{task_id}')
+        if 'cell' in answer:
+            answer['cell'] = _as_cell(answer['cell'], f'tasks.{task_id}')
+        if answer.get('scene') is not None:
+            _member(answer['scene'], tuple(vocab.scene_types),
+                    f'tasks.{task_id}.scene')
 
     return Truth(
         bag=str(data['bag']), layout=str(data['layout']), cells=cells,

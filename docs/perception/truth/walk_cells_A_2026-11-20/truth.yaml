@@ -71,11 +71,9 @@ obstacles:
 - id: b1
   cell: [1, 0]
   label: slots
-  note: slots
 - id: b2
   cell: [1, 1]
   label: blocks
-  note: blocks
 features:
 - id: st
   cell: [0, 2]
@@ -233,3 +231,8 @@ stops:
   - {id: st, camera: front, distance_m: null}
   - {id: a3, camera: front, distance_m: null}
   - {id: a5, camera: right, distance_m: null}
+tasks:
+  M04: {message: My friend is in the market.}
+  M05:
+    cell: [0, 1]
+    scene: market

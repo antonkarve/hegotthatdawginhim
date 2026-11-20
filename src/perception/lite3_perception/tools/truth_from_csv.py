@@ -32,7 +32,7 @@ from lite3_perception.core.projection import invert, make_transform
 from lite3_perception.core.tf_tree import StaticTree
 from lite3_perception.core.truth import (
     arena_block, arena_from_poses, consistency, csv_to_truth, parse_truth,
-    TruthError)
+    tasks_from_csv, TruthError)
 
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(PACKAGE, 'config')
@@ -129,6 +129,10 @@ def main() -> int:
     if args.pose_valid:
         head['pose_valid_s'] = list(args.pose_valid)
     data = {**head, **data}
+    tasks_csv = os.path.join(args.folder, 'tasks.csv')
+    if os.path.isfile(tasks_csv):
+        with open(tasks_csv, encoding='utf-8-sig', newline='') as f:
+            data['tasks'] = tasks_from_csv(list(csv.DictReader(f)))
     try:
         truth = parse_truth(data, comp.vocab,
                             [t.task_id for t in comp.tasks])
