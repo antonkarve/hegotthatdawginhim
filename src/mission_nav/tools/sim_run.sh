@@ -3,14 +3,22 @@
 #
 #   src/mission_nav/tools/sim_run.sh [arena] [final_i final_j]
 #
-# arena: arena_a (default), arena_b, arena_c (src/mission_nav/lite3_mission/
-# test/arenas.py). Starts the fake robot and mission_nav with output to the
+# arena: arena_a (default), arena_b, arena_c, arena_contract
+# (src/mission_nav/lite3_mission/test/arenas.py). Starts the fake robot and mission_nav with output to the
 # fake robot, on an isolated ROS domain (88, localhost only), then calls
 # /mission_nav/start. Watch in RViz in another terminal:
 #
 #   export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=88; rviz2
 #
-# Ctrl-C stops everything. Logs: /tmp/sim_run_<arena>/.
+# CONTRACT=1 also replays perception's contract samples (hints, attention
+# requests, reports, alerts) with tools/play_contract.py --follow-robot: each
+# step is sent when the robot reaches the step's cell. Use it with
+# arena_contract, the samples' mock layout:
+#
+#   CONTRACT=1 src/mission_nav/tools/sim_run.sh arena_contract
+#
+# Ctrl-C stops everything. Logs: /tmp/sim_run_<arena>/ (contract.log for
+# the player).
 
 ARENA=${1:-arena_a}
 cd "$(dirname "$0")/../../.."                   # workspace root
@@ -39,17 +47,24 @@ ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
   mission_overrides:="$OUT/mission_overrides.yaml" > "$OUT/launch.log" 2>&1 &
 LAUNCH=$!
 TAIL=
-trap 'kill -INT $LAUNCH 2>/dev/null; sleep 5; kill $FAKE $TAIL 2>/dev/null; exit 0' INT TERM
+PLAYER=
+trap 'kill -INT $PLAYER $LAUNCH 2>/dev/null; sleep 5; kill $FAKE $TAIL 2>/dev/null; exit 0' INT TERM
 for i in $(seq 1 30); do
   sleep 2
   if ros2 service call /mission_nav/start std_srvs/srv/Trigger "{}" 2>/dev/null \
       | grep -q "success=True"; then
     echo "started after $((i * 2)) s; following the log (Ctrl-C to stop)"
+    if [ "${CONTRACT:-0}" = 1 ]; then
+      python3 "$WS/src/mission_nav/tools/play_contract.py" --follow-robot \
+        > "$OUT/contract.log" 2>&1 &
+      PLAYER=$!
+      echo "contract samples: replaying, log in $OUT/contract.log"
+    fi
     break
   fi
 done
 tail -f "$OUT/launch.log" | grep --line-buffered -E \
-  "mission state|next goal|passed|opening|complete|failed|refused" &
+  "mission state|next goal|passed|opening|complete|failed|refused|hint|attention" &
 TAIL="$! $(pgrep -f "tail -f $OUT/launch.log")"
 wait $LAUNCH
-kill $FAKE $TAIL 2>/dev/null
+kill $PLAYER $FAKE $TAIL 2>/dev/null

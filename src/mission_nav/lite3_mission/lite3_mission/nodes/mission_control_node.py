@@ -9,7 +9,7 @@ declines attention requests (core/attention.py) and drives accepted detours
 is P4/P5. Exploration complete returns to PAUSED (P6: FINISHING).
 """
 
-from typing import Optional
+from typing import Optional, Set
 
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
@@ -101,6 +101,10 @@ class MissionControlNode(Node):
         self._seq = 0
         self._goal_handle = None
         self._goal_purpose: Optional[str] = None
+        # Goals replaced by a newer goal: Nav2 preempts them, so they must
+        # not be cancelled (a cancel while a newer goal is pending makes
+        # nav2_util's SimpleActionServer abort both, terminate_all).
+        self._preempted: Set[int] = set()
         self._goal_sent_s = 0.0
         self._pending_next_goal = False
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
@@ -217,14 +221,11 @@ class MissionControlNode(Node):
                 self.get_logger().warn(
                     f'{self._goal_purpose} goal timed out after '
                     f'{self._params["goal_timeout_s"]:.0f} s')
-                purpose = self._goal_purpose
-                self._cancel_goal()
-                self._goal_done(purpose, succeeded=False)
+                self._end_goal(self._goal_purpose)
             elif self._goal_purpose == DETOUR and \
                     self._attention.active_expired(now):
                 self.get_logger().info('detour request expired')
-                self._cancel_goal()
-                self._goal_done(DETOUR, succeeded=False)
+                self._end_goal(DETOUR)
             return
         if self._sm.state == ContractState.EXPLORING and \
                 not self._pending_next_goal:
@@ -314,6 +315,9 @@ class MissionControlNode(Node):
         future.add_done_callback(lambda f: self._on_goal_response(f, seq))
 
     def _on_goal_response(self, future, seq: int) -> None:
+        if seq in self._preempted:
+            self._preempted.discard(seq)
+            return
         if seq != self._seq:
             handle = future.result()
             if handle is not None and handle.accepted:
@@ -343,6 +347,30 @@ class MissionControlNode(Node):
             self._goal_handle.cancel_goal_async()
         self._goal_handle = None
         self._goal_purpose = None
+
+    def _drop_goal(self) -> None:
+        """Forget the current goal; the next goal sent preempts it in Nav2."""
+        if self._goal_handle is None:        # response still to come
+            self._preempted.add(self._seq)
+        self._seq += 1
+        self._goal_handle = None
+        self._goal_purpose = None
+
+    def _end_goal(self, purpose: Optional[str]) -> None:
+        """
+        End the current goal as failed and cancel it in Nav2.
+
+        If ending it starts a queued detour at once, the old goal is left to
+        Nav2's preemption instead of being cancelled.
+        """
+        handle, seq = self._goal_handle, self._seq
+        self._goal_done(purpose, succeeded=False)
+        if self._goal_purpose is not None:   # a queued detour was sent
+            if handle is None:
+                self._preempted.add(seq)
+        elif handle is not None:
+            handle.cancel_goal_async()
+        # else: the late goal response is cancelled in _on_goal_response
 
     def _goal_done(self, purpose: Optional[str], succeeded: bool) -> None:
         self._seq += 1
@@ -387,8 +415,7 @@ class MissionControlNode(Node):
         if decision.action == ACCEPT:
             self._start_detour(decision.request, robot)
         elif decision.action == CANCEL_ACTIVE:
-            self._cancel_goal()
-            self._goal_done(DETOUR, succeeded=False)
+            self._end_goal(DETOUR)
 
     def _start_detour(self, req: Request, robot) -> None:
         p = self._params
@@ -398,7 +425,7 @@ class MissionControlNode(Node):
             self._attention.end_active(self._now())
             return
         if self._goal_purpose == EXPLORE:
-            self._cancel_goal()          # abandoned, not failed
+            self._drop_goal()            # abandoned, not failed; preempted
         x, y, yaw = self._attention.approach_pose(req, robot)
         mx, my = map_from_arena.apply(x, y)
         pose = PoseStamped()
