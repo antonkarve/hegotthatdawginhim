@@ -670,7 +670,7 @@ Before sending, the payload is checked against the vocabularies in `competition.
 
 **Practice-mode feedback.** Until the competition, the server also returns true or false for each evaluated field, checked against the booklet's example missions (p. 12). If present, the client parses it, logs it, and copies it into the task's `Report.detail` for the debug display (e.g. `practice: scene_type=true pos=false`). It never changes the status or any decision, and the client must work unchanged when it is absent, as it will be during the competition. Field names UNVERIFIED; parse defensively.
 
-How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4xx code) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
+Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "accepted", "group_id": "group01", "task_id": "M01", "message": "Submission recorded"}`; rejected `{"status": "rejected", "group_id", "task_id", "reason": "Invalid scene_type"}`. The returned `group_id` omits the PIN on purpose. Which HTTP status code comes with a rejection (200 or 4xx) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
 
 ### 13.4 Other
 
@@ -679,7 +679,11 @@ How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4
 - **No test submissions during a competition run:** a valid dummy result would replace a real one. Real submissions are fine while the server is in practice mode (assumed until 26 Nov; practice submissions are cleared before the competition).
 - **Health probe:** at startup, and every `probe_period_s` (10) while nothing is queued, call `GET /health` on the scoring server (port 8001). This sends no submission. HTTP 200 counts as healthy (response format UNVERIFIED). The result goes to the log and to `/perception/alerts` when it changes. A failing probe never blocks or delays sending: submissions are always attempted.
 - **Parameters:** `timeout_s` (3), `backoff_s` ([1, 2, 4]), `backoff_max_s` (5), `dry_run`, `log_dir`. The URL comes from `competition.yaml`.
-- The node refuses to start with `dry_run` false and the placeholder group ID still in place. Implemented in P5, when the client starts sending HTTP; the P0 stub sends nothing and does not check this, so it starts with the default `dry_run` false.
+- The node refuses to start with `dry_run` false and the placeholder group ID still in place (P5).
+- **Launch argument `dry_run`** (P5): `perception.launch.py` defaults to false (the run); `perception_bag.launch.py` defaults to true, and every launch test sets it, so no replay or test can submit with the registered group ID.
+- **Threads** (P5): submissions on one worker thread (one request in flight), the health probe on another, so a hanging probe never delays a submission; the first probe result raises an alert only if it is unhealthy, then each change raises one.
+- **Validation** (P5, `core/scoring.py`): object, hazard and survivor results need `scene_type` from `scene_types` and `pos`; object and hazard `label` from its list; survivor and qr `label` is `""`; a qr result needs a non-empty `message`, and may carry a `scene_type` (the p. 12 example does) and `pos` or `null`; `group_id` must match `group##_XXXX` and `competition.yaml`.
+- **Practice check** (P5 S6): `tools/score_check.py --practice` sends the booklet examples and the rejection and `pos` tolerance checks, and saves every raw exchange.
 
 ---
 
@@ -697,7 +701,7 @@ How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4
 `competition.yaml`, with booklet v5.1 values and the example tasks from p. 12 (final tasks are expected during the week of 16 Nov):
 
 ```yaml
-group_id: "group00_XXXX"            # TODO(perception): registered ID
+group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
 scoring:
   url: http://192.168.10.141:8001/task_report
 vlm:

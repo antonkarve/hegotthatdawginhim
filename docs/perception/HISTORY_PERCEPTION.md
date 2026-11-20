@@ -735,3 +735,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton asked for the contract samples on `main` so Luke can use them. `perception/contract-samples` was fast-forwarded into `main` from `8f58297`; the samples commit is `0f0c892`. Not phase work, so no gate. The branch was then deleted locally; it was never pushed.
 - Tests: not re-run. `main` had not moved since the branch was cut from `8f58297`, where the tests passed (72 passed, `test_contract_samples.py` and the lint tests).
 - Open: rebasing `perception/p2-fusion` onto `main` will conflict at the end of this file; keep both sets of entries.
+
+## 2026-11-21 | P5 | Scoring client built (tasks 1-9)
+- By: agent (Claude)
+- Changed (branch `perception/p5-scoring`, from `main` f8d9976):
+  - `config/competition.yaml`: `group_id: "group09_80ob"` (registered, Anton); `core/competition.py` checks `group##_XXXX` (booklet p. 9).
+  - `core/scoring.py` (new): booklet payloads, pre-send validation, response parsing (accepted, rejected with reason, failing), defensive practice-feedback parsing, and `DeliveryQueue` (latest per task, queue order, one in flight, backoff 1, 2, 4 then capped at 5 s, accepted payloads never resent, a return to the accepted payload while another is in flight is sent again).
+  - `nodes/scoring_client_node.py`: real delivery with `requests` on a send thread and a separate health-probe thread; TaskStatus per transition with the payload JSON and practice feedback in `detail`; alerts on REJECTED, INVALID and health changes; JSON-lines exchange log; `dry_run`; start-up refusal with the placeholder ID.
+  - **Launch argument `dry_run`** (decision, safety): `perception.launch.py` default false, `perception_bag.launch.py` default true, and `test_launch.py`, `test_stub_endpoints.py`, `test_fake_report.py` set it, since with the registered ID a launch test on RI_network would otherwise submit for real.
+  - `tools/score_check.py` (new): the S6 practice-server check; refuses without `--practice`.
+  - `package.xml`: exec dependency `python3-requests`.
+  - Tests: `test_scoring.py` (S1, queue rules), `mock_scoring.py`, `test_scoring_client_node.py` (S2-S5), `test_competition.py` (group ID format).
+  - Spec 13: verified response bodies, the `dry_run` launch argument, threads, validation rules, the practice check; the spec's `competition.yaml` example has the registered ID.
+- Why: plan P5. Decisions within the plan: the first health result alerts only if unhealthy (avoids a start-up alert on every launch); a qr result may carry `scene_type` and `pos` or `null`, as in the booklet's M04 example.
+- Tests: `test_scoring.py` and `test_competition.py` 80 passed; `test_scoring_client_node.py` 17 passed; `score_check.py` run end to end against the mock (9 exchanges logged).
+- Open: S6 (NET) before 26 Nov; `requests` on the NUC UNVERIFIED (S6 step checks it).

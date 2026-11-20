@@ -32,6 +32,9 @@ def generate_launch_description() -> LaunchDescription:
             description='Camera topics, transports and rates (e.g. a '
                         'bag-specific copy with compressed side cameras)'),
         DeclareLaunchArgument(
+            'dry_run', default_value='true',
+            description='scoring_client sends nothing (default for replay)'),
+        DeclareLaunchArgument(
             'publish_debug_image', default_value='false',
             description='Detector publishes annotated images'),
         DeclareLaunchArgument(
@@ -51,6 +54,7 @@ def generate_launch_description() -> LaunchDescription:
                     LaunchConfiguration('publish_debug_image'),
                 'cameras_path': LaunchConfiguration('cameras_path'),
                 'perception_path': LaunchConfiguration('perception_path'),
+                'dry_run': LaunchConfiguration('dry_run'),
             }.items(),
         ),
     ])
