@@ -1242,3 +1242,40 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Mount refit after the camera swap.
   - CPU with C-rgb8 while recording.
   - The bag-replay override of `camera_info` and camera TF, if the calibration changes after session B.
+
+## 2026-11-21 | P2 | walk_cells_A: annotation video, ground-truth templates, SLAM failure
+- By: Anton (bag, request); Claude Code (agent)
+- Changed:
+  - `tools/bag_video.py` (new), with `core/video.py` and `test_video.py`. It makes an H.264 video of a walk bag: left | front | right panels at 10 Hz of bag time. The header shows:
+    - bag seconds (as used in truth.yaml) and the clock time;
+    - the robot's pose in `arena` (or `map`) from `/tf` and `/tf_static`, with its cell.
+
+    A `PoseGuard` replaces the pose with `POSE LOST since <t> s` once it moves faster than `--max-speed` (2 m/s).
+  - `docs/perception/truth/walk_cells_A_2026-11-20/` (new):
+    - `items.csv`: things to detect or avoid, with their cells and coordinates;
+    - `stops.csv`: timed stops and crossings;
+    - `README.md`: conventions and columns.
+
+    Anton annotates in a spreadsheet; the agent converts the CSVs to `truth.yaml` (spec 15) with `core/truth.py`, task 12, still to do.
+  - Bag `bags/walk_cells_A_2026-11-20`. It was recorded with `LAYOUT` empty, as `walk_cells__2026-11-20`, and renamed (folder, db3 and the metadata file entry). Its video is `bags/walk_cells_A_2026-11-20.mp4`.
+- Why:
+  - Anton did not follow the planned segment timings, so the segments are annotated from the video, by time.
+  - **Bugs fixed during development:**
+    - Video writers drop frames of a different size without an error, so the first video had 16 frames. Every panel now has a fixed size, with letterboxing.
+    - `numpy` was imported but unused (flake8).
+- Tests:
+  - `colcon test --packages-select lite3_perception`: 276 tests, 0 failures, 2 skipped (the bag tests). The interfaces add 4 more, all passing.
+  - The walk A video: 1908 frames written and 1908 read back; colour side images, checked by eye.
+- Findings in walk_cells_A_2026-11-20 (190.7 s; C-rgb8 side images, colour):
+  - **SLAM failed at 76.6 s.**
+    - `arena -> base_link` moved sensibly within about (1.0..2.1, -0.2..0.8) until 75 s, then jumped to (-17, 1.4) at 80 s and to thousands of metres by the end.
+    - `/fastlio/odometry` diverged at the same time, and `map -> odom` (the SLAM correction) followed.
+    - `/leg_odom` stayed bounded but is not a usable substitute (it jumps by about 0.8 m while the robot stands).
+    - Only 0-76 s has usable robot poses.
+  - **System-wide stalls from 111 s:** every topic (cameras, Livox points and IMU, `/imu/data`) has the same 19-26 receive gaps of 0.5-4.5 s, all after 111 s. 0-111 s is clean except one 0.8 s gap at 1 s. A stalled NUC, likely CPU or memory taken by the diverged FAST-LIO, is the leading explanation (UNVERIFIED: no CPU log).
+  - **Side throttle:** median 100 ms between frames (10 Hz). The mean of 7.8 Hz comes from the stalls.
+  - **Start pose:** while standing at the start, the robot is at arena x of about 1.0, not 0. Either the start was cell (1, 0), or `arena_frame.py` started after the robot had moved about 1 m (asked Anton).
+- Open:
+  - Report the FAST-LIO divergence to Luke (`lite3_launcher` is mission_nav's); it also crashed (`<defunct>`) on an earlier launch the same day.
+  - Before recording walk B, confirm SLAM stays stable, for example by watching `arena` x, y with `ros2 run tf2_ros tf2_echo arena base_link` during the walk, and record `top` alongside.
+  - The truth converter (task 12) once the CSVs are filled in.
