@@ -180,6 +180,11 @@ class ExplorationNode(Node):
                 self.get_logger().info(
                     f'outer opening found at {model.opening}; final cell '
                     f'{model.final_cell}; arena {len(model.arena)} cells')
+                configured = self._explorer.final_cell_override
+                if configured is not None and configured != model.final_cell:
+                    self.get_logger().warn(
+                        f'detected final cell {model.final_cell} differs from '
+                        f'configured {configured}; using the configured one')
         self._publish_markers()
 
     def _on_pose_timer(self) -> None:

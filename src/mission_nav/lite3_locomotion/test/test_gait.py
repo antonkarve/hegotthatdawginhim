@@ -3,8 +3,9 @@
 import pytest
 
 from lite3_locomotion.core.gait import (
-    allowed, DENIED_CODES, ERR_NOT_SUPPORTED, ERR_UNKNOWN_GAIT,
-    GAIT_NORMAL, GAIT_STAIRS, GAIT_TERRAIN, gait_code)
+    allow_list_for, allowed, DENIED_CODES, ERR_NOT_SUPPORTED,
+    ERR_UNKNOWN_GAIT, GAIT_NORMAL, GAIT_STAIRS, GAIT_TERRAIN, gait_code,
+    gait_codes, LAB_AI_CODES)
 
 REG_LOW = 0x21010300
 RUG_GENERAL = 0x21010401
@@ -55,3 +56,30 @@ def test_deny_list_covers_every_stunt_and_ai_mode_code():
               0x2101050B, 0x2101020D, 0x21010529, 0x2101052C, 0x2101052E,
               0x2101030E}
     assert stunts <= DENIED_CODES
+
+
+# Lab-only AI gait switch (owner, 2026-11-20).
+
+def test_lab_ai_off_keeps_ai_codes_refused():
+    allow = allow_list_for(P2_ALLOW, lab_ai_gait=False)
+    for code in (AI_ENTER, AI_EXIT, AI_BASIC):
+        assert not allowed(code, allow)
+    assert gait_codes(GAIT_NORMAL, REG_LOW, RUG_GENERAL, False) == \
+        ([REG_LOW], '')
+
+
+def test_lab_ai_on_allows_only_enter_basic_exit():
+    allow = allow_list_for(P2_ALLOW, lab_ai_gait=True)
+    assert set(LAB_AI_CODES) == {AI_ENTER, AI_BASIC, AI_EXIT}
+    for code in LAB_AI_CODES:
+        assert allowed(code, allow)
+    for code in (0x21010529, 0x2101052C, 0x2101052E, 0x2101030E):
+        assert not allowed(code, allow)          # AI jump/stand/speed/actions
+
+
+def test_lab_ai_on_maps_normal_and_terrain_to_ai_basic():
+    for gait in (GAIT_NORMAL, GAIT_TERRAIN):
+        assert gait_codes(gait, REG_LOW, RUG_GENERAL, True) == \
+            ([AI_ENTER, AI_BASIC], '')
+    assert gait_codes(GAIT_STAIRS, REG_LOW, RUG_GENERAL, True) == \
+        ([], ERR_NOT_SUPPORTED)

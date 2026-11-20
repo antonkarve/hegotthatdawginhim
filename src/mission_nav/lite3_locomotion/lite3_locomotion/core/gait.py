@@ -5,7 +5,7 @@ Plan P2 decisions P2-D7 and P2-D10. Codes come from DEEP Robotics' motion
 host UDP manual, section 1.2. ROS-free.
 """
 
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 # Gait request values; mirror lite3_mission_nav_interfaces/srv/SetGait.
 GAIT_NORMAL = 0
@@ -32,6 +32,14 @@ DENIED_CODES = frozenset({
     0x2101030E,  # AI actions (handstand, flip, jump)
 })
 
+# AI state codes (spec 2.7). Allowed only with the lab-only switch
+# lab_ai_gait (owner, 2026-11-20); the organiser rule allows the AI gait in
+# competition only from the cell before to the cell after the stairs (P4).
+AI_ENTER = 0x21010528        # enter AI state
+AI_BASIC = 0x2101052A        # AI basic (walking) gait
+AI_EXIT = 0x2101052B         # exit AI state
+LAB_AI_CODES = (AI_ENTER, AI_BASIC, AI_EXIT)
+
 ERR_NONE = ''
 ERR_NOT_SUPPORTED = 'not_supported'
 ERR_UNKNOWN_GAIT = 'unknown_gait'
@@ -40,6 +48,29 @@ ERR_UNKNOWN_GAIT = 'unknown_gait'
 def allowed(code: int, allow_list: Iterable[int]) -> bool:
     """Return True if code may be sent: on the allow-list and not denied."""
     return code not in DENIED_CODES and code in set(allow_list)
+
+
+def allow_list_for(allow_list: Iterable[int],
+                   lab_ai_gait: bool) -> List[int]:
+    """Return the allow-list, plus the AI enter/basic/exit codes if lab."""
+    codes = list(allow_list)
+    if lab_ai_gait:
+        codes += [c for c in LAB_AI_CODES if c not in codes]
+    return codes
+
+
+def gait_codes(gait: int, normal_code: int, terrain_code: int,
+               lab_ai_gait: bool) -> Tuple[List[int], str]:
+    """
+    Map a gait request to the codes to send, in order.
+
+    With lab_ai_gait, NORMAL and TERRAIN both enter the AI state and select
+    the AI basic gait (the gait the owner reports stable on all terrain).
+    """
+    if lab_ai_gait and gait in (GAIT_NORMAL, GAIT_TERRAIN):
+        return [AI_ENTER, AI_BASIC], ERR_NONE
+    code, error = gait_code(gait, normal_code, terrain_code)
+    return ([code] if code is not None else []), error
 
 
 def gait_code(gait: int, normal_code: int,

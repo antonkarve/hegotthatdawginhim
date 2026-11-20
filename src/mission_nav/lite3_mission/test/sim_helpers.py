@@ -2,6 +2,7 @@
 
 import math
 import os
+import tempfile
 import time
 from typing import List, Optional, Tuple
 
@@ -29,7 +30,19 @@ LIMITS = (0.3, 0.15, 0.5)       # locomotion manager limits (P2)
 
 
 def sim_description(arena: str) -> launch.LaunchDescription:
-    """Launch the fake robot and mission_nav with output to the fake robot."""
+    """
+    Launch the fake robot and mission_nav with output to the fake robot.
+
+    The arena's final cell is configured (final_cell fallback), as on the
+    robot until opening detection is reliable (owner, 2026-11-20).
+    """
+    import arenas
+    i, j = getattr(arenas, arena)().final_cell()
+    overrides = os.path.join(tempfile.mkdtemp(prefix='p3_sim_'),
+                             'mission_overrides.yaml')
+    with open(overrides, 'w') as f:
+        f.write('exploration:\n  ros__parameters:\n'
+                f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n')
     main = os.path.join(get_package_share_directory('lite3_mission'),
                         'launch', 'mission_nav.launch.py')
     return launch.LaunchDescription([
@@ -40,7 +53,8 @@ def sim_description(arena: str) -> launch.LaunchDescription:
             launch_arguments={
                 'robot_output': 'true', 'slice': 'false',
                 'locomotion_overrides':
-                    os.path.join(HERE, 'sim_locomotion.yaml')}.items()),
+                    os.path.join(HERE, 'sim_locomotion.yaml'),
+                'mission_overrides': overrides}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 

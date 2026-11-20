@@ -25,7 +25,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu
 from transfer_interfaces.msg import MotionSimpleCMD
 
-from lite3_locomotion.core.gait import allowed, gait_code
+from lite3_locomotion.core.gait import allow_list_for, allowed, gait_codes
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
 
@@ -64,6 +64,8 @@ class LocomotionManagerNode(Node):
             'normal_gait_code': INTEGER,
             'terrain_gait_code': INTEGER,
             'allowed_codes': INTEGER_ARRAY,
+            'lab_ai_gait': BOOL,
+            'ai_step_delay_s': DOUBLE,
             'send_moving_mode': BOOL,
             'moving_mode_code': INTEGER,
             'heartbeat_enabled': BOOL,
@@ -83,7 +85,13 @@ class LocomotionManagerNode(Node):
         self._watchdog = Watchdog(p['watchdog_timeout_s'])
         self._stopped = StoppedDetector(p['stopped_speed_mps'],
                                         p['stopped_hold_s'])
-        self._allow = list(p['allowed_codes'])
+        self._allow = allow_list_for(p['allowed_codes'], p['lab_ai_gait'])
+        self._pending_codes: List[int] = []
+        self._step_timer = None
+        if p['lab_ai_gait']:
+            self.get_logger().warn('lab_ai_gait ON: gait requests use the AI '
+                                   'state (lab only; not competition-legal '
+                                   'outside the stairs cells)')
         self._cmd: Velocity = ZERO
         self._on_terrain = False
         self._tof: Optional[List[List[float]]] = None
@@ -180,6 +188,28 @@ class LocomotionManagerNode(Node):
         self._gait_pub.publish(MotionSimpleCMD(cmd_code=code, size=0, type=0))
         return True
 
+    def _queue_codes(self, codes: List[int]) -> None:
+        """Send the remaining codes one per ai_step_delay_s."""
+        self._pending_codes = list(codes)
+        if self._step_timer is not None:
+            self._step_timer.cancel()
+            self._step_timer = None
+        if self._pending_codes:
+            self._step_timer = self.create_timer(
+                self._params['ai_step_delay_s'], self._send_next_code)
+
+    def _send_next_code(self) -> None:
+        if self._pending_codes and not self._command_is_zero(self._now()):
+            self.get_logger().error('gait sequence dropped: robot commanded '
+                                    'to move (C4)')
+            self._pending_codes = []
+        if not self._pending_codes:
+            if self._step_timer is not None:
+                self._step_timer.cancel()
+                self._step_timer = None
+            return
+        self._send_code(self._pending_codes.pop(0))
+
     def _publish_heartbeat(self) -> None:
         self._send_code(self._params['heartbeat_code'])
 
@@ -193,18 +223,20 @@ class LocomotionManagerNode(Node):
         elif not (self._command_is_zero(t) and self._stopped.stopped(t)):
             response.error = ERR_NOT_STOPPED
         else:
-            code, error = gait_code(request.gait, p['normal_gait_code'],
-                                    p['terrain_gait_code'])
-            if code is None:
+            codes, error = gait_codes(request.gait, p['normal_gait_code'],
+                                      p['terrain_gait_code'],
+                                      p['lab_ai_gait'])
+            if not codes:
                 response.error = error
-            elif not allowed(code, self._allow) or (
+            elif not all(allowed(c, self._allow) for c in codes) or (
                     p['send_moving_mode'] and
                     not allowed(p['moving_mode_code'], self._allow)):
                 response.error = ERR_CODE_NOT_ALLOWED
             else:
-                if p['send_moving_mode']:
+                if p['send_moving_mode'] and not p['lab_ai_gait']:
                     self._send_code(p['moving_mode_code'])
-                response.success = self._send_code(code)
+                response.success = self._send_code(codes[0])
+                self._queue_codes(codes[1:])
         if response.success:
             self.get_logger().info(f'set_gait {request.gait}: sent')
         else:

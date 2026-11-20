@@ -39,6 +39,13 @@ locomotion_manager:
       - 553782286                   # 0x21020C0E soft emergency stop (manual)
       - 553716750                   # 0x21010C0E soft emergency stop (sdk_deploy)
       - 553910273                   # 0x21040001 heartbeat
+    # Lab-only AI gait (owner, 2026-11-20): GAIT_NORMAL and GAIT_TERRAIN enter
+    # the AI state and select the AI basic gait; adds AI enter/basic/exit to
+    # the allow-list. Off here; switched on only by a lab override file.
+    # Competition: AI gait only from the cell before to the cell after the
+    # stairs (organiser rule, spec 2.7).
+    lab_ai_gait: false
+    ai_step_delay_s: 1.0            # pause between enter AI and the AI gait code (UNVERIFIED)
     # Switchable until the lifted test decides (P2-D12).
     send_moving_mode: false
     moving_mode_code: 553716998     # 0x21010D06

@@ -66,6 +66,12 @@ def generate_launch_description() -> LaunchDescription:
                         'applied after locomotion.yaml (HUMAN-test settings '
                         'such as send_moving_mode); cannot enable robot output'),
         DeclareLaunchArgument(
+            'mission_overrides',
+            default_value=_config('lite3_mission', 'mission_nav.yaml'),
+            description='Extra parameter file for the lite3_mission nodes, '
+                        'applied after mission_nav.yaml (e.g. final_cell per '
+                        'arena)'),
+        DeclareLaunchArgument(
             'slam', default_value='true',
             description='Start slam_toolbox'),
         DeclareLaunchArgument(
@@ -85,8 +91,10 @@ def generate_launch_description() -> LaunchDescription:
         # robot_output comes last so an override file cannot enable output.
         extra = [LaunchConfiguration('locomotion_overrides'), robot_output] \
             if executable == 'locomotion_manager_node' else []
+        if package == 'lite3_mission':
+            extra = [LaunchConfiguration('mission_overrides')]
         if executable in ('exploration_node', 'mission_control_node'):
-            extra = [arena_yaml]
+            extra.append(arena_yaml)
         actions.append(Node(
             package=package,
             executable=executable,
