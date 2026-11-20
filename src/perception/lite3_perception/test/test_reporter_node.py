@@ -1,0 +1,325 @@
+"""
+P6 R3: reporter_node with scripted inputs, a mock VLM and dry_run scoring.
+
+Runs the reporter and a dry_run scoring_client in this process. The probe
+publishes the robot's pose on /tf, located detections, QR decodes and
+mission states, answers every SceneRequest like a backend (scripted per
+cell), and checks the TaskSubmission sequence, hints, attention requests
+and alerts. Nothing leaves the machine.
+"""
+
+import os
+import tempfile
+import threading
+import time
+
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import TransformStamped
+from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
+from lite3_perception.contract_qos import (
+    ALERTS, ATTENTION, HINTS, MISSION_STATE, REPORTS)
+from lite3_perception.internal_qos import INTERNAL, TASKS
+from lite3_perception.nodes.reporter_node import ReporterNode
+from lite3_perception.nodes.scoring_client_node import ScoringClientNode
+from lite3_perception_interfaces.msg import (
+    LocatedDetection, LocatedDetectionArray, QrDecode, SceneRequest,
+    SceneResult, TaskStatus, TaskSubmission)
+import pytest
+import rclpy
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+from vision_msgs.msg import Detection2DArray
+import yaml
+
+SHARE = get_package_share_directory('lite3_perception')
+BRINGUP = get_package_share_directory('lite3_bringup')
+PITCH = 1.02
+
+
+def _flatten(d, prefix=''):
+    for k, v in d.items():
+        if isinstance(v, dict):
+            yield from _flatten(v, f'{prefix}{k}.')
+        else:
+            yield f'{prefix}{k}', v
+
+
+def _params(node, **changes):
+    with open(os.path.join(SHARE, 'config', 'perception.yaml')) as f:
+        p = yaml.safe_load(f)[node]['ros__parameters']
+    if node == 'reporter':
+        with open(os.path.join(SHARE, 'config', 'cameras.yaml')) as f:
+            cams = yaml.safe_load(f)['/**']['ros__parameters']
+        for name in cams['cameras']['names']:
+            cams['cameras'][name]['image_topic'] = f'/rtest/{name}/image'
+            cams['cameras'][name]['transport'] = 'raw'
+        p.update(dict(_flatten(cams)))
+        p.update(competition_path=os.path.join(SHARE, 'config',
+                                               'competition.yaml'),
+                 arena_path=os.path.join(BRINGUP, 'config', 'arena.yaml'),
+                 map_topic='', detections_timeout_s=1.0)
+    p.update(changes)
+    return [Parameter(k, value=v) for k, v in p.items()]
+
+
+SCENES = {(1, 0): ('kitchen', ['food'], [], True),
+          (2, 0): ('market', [], [], True),
+          (3, 0): ('clinic', ['medical_kit'], ['high_voltage'], False)}
+
+
+class Rig:
+    def __init__(self, **changes):
+        tmp = tempfile.mkdtemp(prefix='p6_')
+        self.reporter = ReporterNode(parameter_overrides=_params(
+            'reporter', **changes))
+        self.scoring = ScoringClientNode(parameter_overrides=_params(
+            'scoring_client', competition_path=os.path.join(
+                SHARE, 'config', 'competition.yaml'), dry_run=True,
+            log_dir=tmp))
+        self.probe = rclpy.create_node('reporter_probe')
+        pr = self.probe
+        self.subs, self.status, self.hints, self.att = [], [], [], []
+        self.alerts, self.requests = [], []
+        pr.create_subscription(TaskSubmission, '/perception/task_submissions',
+                               self.subs.append, TASKS)
+        pr.create_subscription(TaskStatus, '/perception/task_status',
+                               self.status.append, TASKS)
+        pr.create_subscription(Hint, '/perception/hints', self.hints.append,
+                               HINTS)
+        pr.create_subscription(AttentionRequest, '/perception/attention',
+                               self.att.append, ATTENTION)
+        pr.create_subscription(String, '/perception/alerts',
+                               lambda m: self.alerts.append(m.data), ALERTS)
+        self.reports = {}
+        pr.create_subscription(
+            Report, '/reports',
+            lambda m: self.reports.__setitem__(m.task_id, m), REPORTS)
+        pr.create_subscription(SceneRequest, '/perception/scene_requests',
+                               self._answer, INTERNAL)
+        self.tf_pub = pr.create_publisher(TFMessage, '/tf', 10)
+        self.located = pr.create_publisher(
+            LocatedDetectionArray, '/perception/located', INTERNAL)
+        self.qr = pr.create_publisher(QrDecode, '/perception/qr', INTERNAL)
+        self.results = pr.create_publisher(
+            SceneResult, '/perception/scene_results', INTERNAL)
+        self.state = pr.create_publisher(MissionState, '/mission/state',
+                                         MISSION_STATE)
+        self.dets = {c: pr.create_publisher(
+            Detection2DArray, f'/perception/detections/{c}', INTERNAL)
+            for c in ('front', 'left', 'right')}
+        self.images = {c: pr.create_publisher(
+            Image, f'/rtest/{c}/image', qos_profile_sensor_data)
+            for c in ('front', 'left', 'right')}
+        self.ex = MultiThreadedExecutor()
+        for n in (self.reporter, self.scoring, pr):
+            self.ex.add_node(n)
+        threading.Thread(target=self.ex.spin, daemon=True).start()
+        self.t = 1000.0
+
+    def _answer(self, req):
+        self.requests.append(req)
+        cell = (req.cell_x, req.cell_y)
+        scene, objs, haz, person = SCENES.get(cell, ('none', [], [], False))
+        for backend in ('course', 'cloud'):
+            self.results.publish(SceneResult(
+                request_id=req.request_id, backend=backend,
+                cell_x=cell[0], cell_y=cell[1], success=True,
+                scene_type=scene, object_labels=objs, hazard_labels=haz,
+                printed_person_visible=person, confidence=0.9))
+
+    def pose(self, x, y):
+        # Stamped with the node clock, as TF is on the robot.
+        self.t = time.time()
+        tf = TransformStamped()
+        tf.header.frame_id = 'arena'
+        tf.child_frame_id = 'base_link'
+        tf.header.stamp.sec = int(self.t)
+        tf.header.stamp.nanosec = int((self.t % 1) * 1e9)
+        tf.transform.translation.x, tf.transform.translation.y = x, y
+        tf.transform.rotation.w = 1.0
+        self.tf_pub.publish(TFMessage(transforms=[tf]))
+        for cam, pub in self.images.items():
+            img = Image(height=48, width=64, encoding='mono8', step=64,
+                        data=bytes(range(64)) * 48)
+            img.header.stamp = tf.header.stamp
+            pub.publish(img)
+        time.sleep(0.21)                  # pose timer at 5 Hz
+
+    def drive(self, waypoints, step=0.1):
+        for (x0, y0), (x1, y1) in zip(waypoints, waypoints[1:]):
+            n = max(1, int(max(abs(x1 - x0), abs(y1 - y0)) / step))
+            for i in range(n + 1):
+                self.pose(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)
+
+    def survivor(self, xy, frames=4, camera='left', cls='survivor',
+                 valid=True, floor=None, score=0.8):
+        for i in range(frames):
+            arr = LocatedDetectionArray()
+            t = self.t + 0.05 * i
+            arr.header.stamp.sec = int(t)
+            arr.header.stamp.nanosec = int((t % 1) * 1e9)
+            d = LocatedDetection(camera=camera, class_name=cls, score=score,
+                                 has_position=True, valid=valid)
+            d.bbox.center.position.x, d.bbox.center.position.y = 300.0, 200.0
+            d.bbox.size_x = d.bbox.size_y = 80.0
+            d.position.x, d.position.y, d.position.z = xy[0], xy[1], 0.2
+            d.camera_position.x, d.camera_position.y = xy[0] - 0.6, xy[1]
+            if floor is not None:
+                d.has_floor_position = True
+                d.floor_position.x, d.floor_position.y = floor
+            arr.detections.append(d)
+            self.located.publish(arr)
+            time.sleep(0.05)
+
+    def by_task(self):
+        out = {}
+        for s in self.subs:
+            out.setdefault(s.task_id, []).append(s)
+        return out
+
+    def close(self):
+        self.ex.shutdown()
+        for n in (self.reporter, self.scoring, self.probe):
+            n.destroy_node()
+
+
+def wait(cond, timeout=6.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return cond()
+
+
+@pytest.fixture
+def make():
+    rclpy.init()
+    made = []
+
+    def build(**changes):
+        made.append(Rig(**changes))
+        return made[-1]
+    yield build
+    for r in made:
+        r.close()
+    rclpy.shutdown()
+
+
+@pytest.fixture
+def rig(make):
+    return make()
+
+
+def test_mission_sequence(rig):
+    """Queries, votes, submissions, FINISHING, dry_run statuses."""
+    r = rig
+    # Walk through cells (0,0) -> (1,0) -> (2,0) -> (3,0) along y = 0.
+    r.drive([(-0.2, 0.0), (1.02, 0.0)])
+    r.survivor((1.4, 0.3))                          # print in the kitchen
+    r.drive([(1.02, 0.0), (2.04, 0.0)])
+    r.survivor((2.4, -0.3))                         # print in the market
+    r.qr.publish(QrDecode(camera='left', text='My friend is in the market.'))
+    r.drive([(2.04, 0.0), (3.06, 0.0), (3.5, 0.0)])
+    assert wait(lambda: {(q.cell_x, q.cell_y) for q in r.requests} >=
+                {(1, 0), (2, 0), (3, 0)})
+    assert all(q.image.format == 'jpeg' and q.cameras for q in r.requests)
+    assert wait(lambda: set(r.by_task()) >= {'M01', 'M02', 'M03', 'M04',
+                                             'M05'})
+    subs = r.by_task()
+    assert (subs['M01'][-1].scene_type, subs['M01'][-1].label) == \
+        ('clinic', 'medical_kit')
+    assert (subs['M01'][-1].pos_x, subs['M01'][-1].pos_y) == \
+        pytest.approx((3.06, 0.0))
+    assert subs['M02'][-1].label == 'high_voltage'
+    assert (subs['M03'][-1].scene_type, subs['M03'][-1].pos_x) == \
+        ('kitchen', pytest.approx(1.02))
+    assert subs['M04'][-1].message == 'My friend is in the market.'
+    assert (subs['M05'][-1].scene_type, subs['M05'][-1].pos_x) == \
+        ('market', pytest.approx(2.04))
+    assert wait(lambda: all(r.reports.get(t) and r.reports[t].status ==
+                            Report.STATUS_DRY_RUN for t in subs))
+    # No repeats: one submission per task.
+    assert all(len(v) == 1 for v in r.by_task().values())
+
+
+def test_no_query_during_on_stairs(rig):
+    r = rig
+    r.state.publish(MissionState(state=MissionState.STATE_ON_STAIRS))
+    time.sleep(0.3)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.5, 0.0)])
+    time.sleep(0.5)
+    assert r.requests == []
+    r.state.publish(MissionState(state=MissionState.STATE_EXPLORING))
+    time.sleep(0.3)
+    r.drive([(1.5, 0.0), (2.04, 0.0), (2.5, 0.0)])
+    assert wait(lambda: any((q.cell_x, q.cell_y) == (2, 0)
+                            for q in r.requests))
+
+
+def test_finishing_submits_remaining(make):
+    """A weak candidate (0.5) is submitted only on FINISHING."""
+    r = make(w_course=0.5, scene_min_score=0.5)
+    r.results.publish(SceneResult(
+        request_id=99, backend='course', cell_x=7, cell_y=7, success=True,
+        scene_type='clinic', object_labels=[], hazard_labels=[],
+        printed_person_visible=True, confidence=0.9))
+    time.sleep(0.8)
+    assert r.subs == []                  # 0.5 < submit_threshold 1.0
+    r.state.publish(MissionState(state=MissionState.STATE_FINISHING))
+    assert wait(lambda: 'M05' in r.by_task())
+    s = r.by_task()['M05'][0]
+    assert s.scene_type == 'clinic'
+    assert (s.pos_x, s.pos_y) == pytest.approx((7.14, 7.14))
+    assert 'M03' not in r.by_task()      # no kitchen at all
+
+
+def test_hint_with_stable_id(rig):
+    r = rig
+    r.drive([(-0.2, 0.0), (0.0, 0.0)])
+    r.survivor((2.1, 0.0), frames=5, camera='front', cls='stairs',
+               floor=(1.7, 0.0))
+    assert wait(lambda: r.hints)
+    ids = {h.hint_id for h in r.hints}
+    assert len(ids) == 1
+    h = r.hints[0]
+    assert h.kind == Hint.KIND_STAIRS and (h.near_cell_x, h.near_cell_y) \
+        == (2, 0)
+
+
+def test_second_view_requested_and_cancelled(rig):
+    r = rig
+    SCENES[(1, 1)] = ('none', [], [], False)
+    # A survivor placed in (1, 0) while the robot passes it, but the VLM
+    # answers are scripted to be unresolved (low confidence).
+    r.drive([(-0.2, 0.0), (0.0, 0.0)])
+    r.results.publish(SceneResult(
+        request_id=500, backend='course', cell_x=4, cell_y=4, success=True,
+        scene_type='kitchen', object_labels=['food'], hazard_labels=[],
+        printed_person_visible=False, confidence=0.3))
+    r.survivor((4.1, 4.0))
+    r.drive([(0.0, 0.0), (1.02, 0.0), (1.6, 0.0)])
+    assert wait(lambda: any(a.type == AttentionRequest.TYPE_SECOND_VIEW
+                            and (a.cell_x, a.cell_y) == (4, 4)
+                            for a in r.att))
+    req = next(a for a in r.att if (a.cell_x, a.cell_y) == (4, 4))
+    r.results.publish(SceneResult(
+        request_id=501, backend='cloud', cell_x=4, cell_y=4, success=True,
+        scene_type='kitchen', object_labels=[], hazard_labels=[],
+        printed_person_visible=False, confidence=0.9))
+    assert wait(lambda: any(a.cancel and a.request_id == req.request_id
+                            for a in r.att))
+
+
+def test_detection_loss_alert_and_recovery(rig):
+    r = rig
+    r.dets['left'].publish(Detection2DArray())
+    time.sleep(1.6)
+    assert wait(lambda: any('left stopped' in a for a in r.alerts), 3.0)
+    r.dets['left'].publish(Detection2DArray())
+    assert wait(lambda: any('left resumed' in a for a in r.alerts), 3.0)
+    assert sum('left stopped' in a for a in r.alerts) == 1

@@ -1,0 +1,3 @@
+task_id,cell_i,cell_j,scene,label,message
+M04,,,,,My friend is in the market.
+M05,0,1,market,,

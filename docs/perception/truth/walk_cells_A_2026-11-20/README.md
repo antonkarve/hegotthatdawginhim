@@ -40,3 +40,17 @@ Fill in `items.csv` and `stops.csv` (Excel or Google Sheets; save as CSV). The a
 | `in_view` | Items in view: `id@camera`, plus `:distance_m` where the distance is known, separated by `;`. Example: `p7@front:0.5; p8@left:2.0` |
 | `size_cm`, `offset_m` | For `qr` stops: code size, and distance from the cell centre (0 at the centre) |
 | `notes` | Anything else |
+
+## tasks.csv: the expected answer per task in this layout
+
+| Column | Meaning |
+|---|---|
+| `task_id` | M01-M05, as in `competition.yaml` |
+| `cell_i`, `cell_j` | The answer's cell (blank for M04, whose position is not scored) |
+| `scene`, `label`, `message` | The expected `scene_type`, `label` and QR `message`; blank fields are not checked |
+
+A task with no row has no answer in this layout: any submission for it counts as wrong in the mission replay (P6 R5).
+
+## stops.csv: optional `mission_state` column
+
+For a crossing (stairs, terrain, curtain), put `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN` in a `mission_state` column; the mission replay injects that state on `/mission/state` for the stop's time. Leave it blank for stops where a feature is only in view. Walk A has none.

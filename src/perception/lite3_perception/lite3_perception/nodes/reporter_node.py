@@ -1,31 +1,67 @@
 """
-Reporter node (SPEC_PERCEPTION.md section 6.5). P0 stub.
+Reporter node (SPEC_PERCEPTION.md sections 6.5, 10 and 11).
 
-Loads and validates competition.yaml and the shared arena.yaml (exits if
-either is invalid), creates every publisher and subscription, and publishes
-one Report per task with STATUS_NONE plus the matching marker set (section
-11.5). Input callbacks are no-ops. When publish_fake_report is true, one task
-is shown as a DRY_RUN result in a fixed cell, for the P0 HUMAN gate only.
+The decision-maker of the section. It holds the per-cell map
+(core/cell_map.py) and every task (core/tasks.py):
+  - the robot's pose from TF drives the cell-query trigger
+    (core/cell_trigger.py); a query takes each camera's best frame near the
+    query moment from a gated frame ring (lowest IMU rate, then sharpness),
+    leaves out views that look through an opening (occupancy grid), and
+    sends one mosaic per cell (SceneRequest);
+  - SceneResults, persistent valid survivor detections and QR decodes are
+    votes; after each, the task book decides what to submit
+    (TaskSubmission); TaskStatus updates the reports;
+  - persistent stairs, terrain and curtain detections become hints;
+    cells left with votes but no scene get SECOND_VIEW requests;
+  - a camera whose detections stop for detections_timeout_s raises an
+    alert, and another when they resume.
+When publish_fake_report is true, one task is shown as a DRY_RUN result in
+a fixed cell, for the P0 HUMAN gate only; nothing else changes it then.
 """
 
-from typing import Dict, List
+import math
+import threading
+import time
+from collections import deque
+from typing import Dict, List, Optional
 
+import cv2
 from geometry_msgs.msg import Point
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_perception_interfaces.msg import (
     LocatedDetectionArray, QrDecode, SceneRequest, SceneResult, TaskStatus,
     TaskSubmission)
+from nav_msgs.msg import OccupancyGrid
+import numpy as np
+from rclpy.duration import Duration
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Imu
+from rclpy.qos import (
+    DurabilityPolicy, QoSProfile, qos_profile_sensor_data, ReliabilityPolicy)
+from rclpy.time import Time
+from sensor_msgs.msg import CompressedImage, Imu
 from std_msgs.msg import ColorRGBA, String
+from tf2_ros import Buffer, TransformException, TransformListener
+from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core.cell_map import CellMap, NONE_SCENE, Vote
+from lite3_perception.core.cell_trigger import CellTrigger
 from lite3_perception.core.cells import (
-    ArenaConfigError, cell_centre, load_cell_pitch)
+    ArenaConfigError, cell_centre, load_cell_pitch, point_target_cell, snap)
 from lite3_perception.core.competition import Competition, TaskTarget
+from lite3_perception.core.detection import RateGate
+from lite3_perception.core.frames import (
+    choose_frame, mosaic, OccGrid, RateRing, view_is_open)
+from lite3_perception.core.geometry import Box
+from lite3_perception.core.hints import (
+    FeatureSighting, HintTracker, Requests, second_view_cells)
+from lite3_perception.core.images import (
+    decode_compressed, decode_raw, ImageDecodeError)
+from lite3_perception.core.projection import make_transform
+from lite3_perception.core.tasks import Candidate, QrTally, TaskBook
+from lite3_perception.core.tracking import Tracker
 from lite3_perception.nodes._competition import load_or_exit
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
@@ -35,7 +71,14 @@ from lite3_perception.ros_params import (
 FAKE_REPORT_DETAIL = 'P0 fake report'
 MARKER_NS_SHAPE = 'tasks'
 MARKER_NS_TEXT = 'task_labels'
-
+NO_QUERY_STATES = (MissionState.STATE_ON_STAIRS,
+                   MissionState.STATE_ON_TERRAIN,
+                   MissionState.STATE_PUSHING_CURTAIN)
+HINT_KINDS = {'curtain': Hint.KIND_CURTAIN, 'stairs': Hint.KIND_STAIRS,
+              'uneven_terrain': Hint.KIND_UNEVEN_TERRAIN}
+# slam_toolbox publishes /map latched (transient local, reliable).
+MAP_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
 STATUS_NAMES = {
     Report.STATUS_NONE: 'none',
     Report.STATUS_PENDING: 'pending',
@@ -49,55 +92,110 @@ STATUS_COLOUR_PARAMS = {
     status: f'marker_colour_{name}' for status, name in STATUS_NAMES.items()}
 
 
+def _stamp(header) -> float:
+    return header.stamp.sec + header.stamp.nanosec * 1e-9
+
+
+def _image(msg):
+    if isinstance(msg, CompressedImage):
+        return decode_compressed(bytes(msg.data))
+    return decode_raw(bytes(msg.data), msg.width, msg.height, msg.step,
+                      msg.encoding)
+
+
+def _matrix(tf) -> np.ndarray:
+    t, q = tf.transform.translation, tf.transform.rotation
+    return make_transform([t.x, t.y, t.z], [q.x, q.y, q.z, q.w])
+
+
 class ReporterNode(Node):
     """Decision-maker of the perception section."""
 
-    def __init__(self) -> None:
-        super().__init__('reporter')
+    def __init__(self, **kwargs) -> None:
+        """Declare parameters, build the state, wire every topic."""
+        super().__init__('reporter', **kwargs)
         specs = {name: STRING for name in (
             'located_topic', 'qr_topic', 'scene_requests_topic',
             'scene_results_topic', 'task_submissions_topic',
             'task_status_topic', 'mission_state_topic', 'imu_topic',
             'map_topic', 'reports_topic', 'markers_topic', 'alerts_topic',
             'hints_topic', 'attention_topic', 'cell_map_topic',
-            'arena_frame', 'base_frame', 'competition_path', 'arena_path',
-            'mosaic_layout', 'fake_report_task_id')}
+            'detections_topic_prefix', 'arena_frame', 'base_frame',
+            'competition_path', 'arena_path', 'mosaic_layout',
+            'fake_report_task_id')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
-            'query_retreat_m', 'frame_buffer_s', 'frame_window_s',
-            'wall_max_range_m', 'cell_margin_threshold_m', 'cell_bias_m',
-            'corner_ambiguity_m', 'vlm_min_conf', 'w_course', 'w_cloud',
-            'w_local_survivor', 'persist_window_s', 'min_viewpoint_change_m',
-            'scene_min_score', 'overwrite_margin', 'hint_rate_hz',
-            'curtain_hint_min_score', 'request_ttl_s', 'item_min_score',
-            'submit_threshold', 'finishing_min_score', 'fake_report_score',
-            'marker_scale_m', 'marker_text_height_m',
+            'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
+            'frame_window_s', 'wall_max_range_m', 'cell_margin_threshold_m',
+            'cell_bias_m', 'corner_ambiguity_m', 'vlm_min_conf', 'w_course',
+            'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
+            'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
+            'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
+            'request_ttl_s', 'item_min_score', 'submit_threshold',
+            'finishing_min_score', 'detections_timeout_s',
+            'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'mosaic_max_width_px',
-            'mosaic_max_height_px', 'persist_frames', 'qr_approach_after',
-            'approach_priority', 'second_view_priority')})
+            'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
+            'qr_approach_after', 'approach_priority',
+            'second_view_priority')})
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
             'publish_fake_report')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
-        self._params = declare_typed(self, specs)
-        self._cameras = declare_cameras(self)
-        self._colours = {
-            status: self._colour(self._params[param])
-            for status, param in STATUS_COLOUR_PARAMS.items()
-        }
-        self._mission_state = MissionState.STATE_UNKNOWN
-
-        p = self._params
+        p = self._params = declare_typed(self, specs)
+        self._cameras = {c.name: c for c in declare_cameras(self)}
+        self._colours = {s: self._colour(p[n])
+                         for s, n in STATUS_COLOUR_PARAMS.items()}
         self._competition: Competition = load_or_exit(
             self, p['competition_path'])
-        self._cell_pitch = self._load_cell_pitch(p['arena_path'])
+        self._pitch = self._load_cell_pitch(p['arena_path'])
+        self._lock = threading.RLock()
+
+        # Decision state.
+        self._cmap = CellMap({'course': p['w_course'], 'cloud': p['w_cloud']},
+                             p['w_local_survivor'], p['vlm_min_conf'],
+                             p['scene_min_score'], p['overwrite_margin'],
+                             p['min_viewpoint_change_m'])
+        self._book = TaskBook(self._competition, p['item_min_score'],
+                              p['submit_threshold'], p['overwrite_margin'],
+                              p['finishing_min_score'],
+                              p['survivor_tasks_distinct_cells'])
+        self._qr = QrTally()
+        self._trigger = CellTrigger(
+            self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
+            p['query_retreat_m'], p['max_queries_per_cell'])
+        self._hints = HintTracker(
+            self._pitch, p['persist_frames'], p['persist_window_s'],
+            p['hint_rate_hz'], p['curtain_hint_min_score'],
+            p['corner_ambiguity_m'])
+        self._requests = Requests(p['request_ttl_s'], p['approach_priority'],
+                                  p['second_view_priority'])
+        self._trackers = {n: Tracker(p['track_iou'], p['persist_frames'],
+                                     p['persist_window_s'],
+                                     p['track_max_age_s'])
+                          for n in self._cameras}
+        self._frames = RateRing(p['frame_buffer_s'])
+        self._frame_gates = {n: RateGate(p['frame_buffer_hz'])
+                             for n in self._cameras}
+        self._imu = deque(maxlen=1000)
+        self._states = deque(maxlen=200)          # (t, state)
+        self._state = MissionState.STATE_UNKNOWN
+        self._finishing_done = False
+        self._grid: Optional[OccGrid] = None
+        self._robot = None                        # (t, x, y)
+        self._request_id = 0
+        self._last_detection: Dict[str, Optional[float]] = {
+            n: None for n in self._cameras}
+        self._lost = {n: False for n in self._cameras}
         self._reports: Dict[str, Report] = {
-            task.task_id: self._empty_report(task)
-            for task in self._competition.tasks
-        }
+            t.task_id: self._empty_report(t) for t in self._competition.tasks}
+        self._fake = p['publish_fake_report']
+
+        self._tf = Buffer(cache_time=Duration(seconds=30.0))
+        self._tf_listener = TransformListener(self._tf, self)
 
         self._reports_pub = self.create_publisher(
             Report, p['reports_topic'], contract_qos.REPORTS)
@@ -116,31 +214,40 @@ class ReporterNode(Node):
         self._submissions_pub = self.create_publisher(
             TaskSubmission, p['task_submissions_topic'], internal_qos.TASKS)
 
-        self._located_sub = self.create_subscription(
-            LocatedDetectionArray, p['located_topic'], self._on_located,
-            internal_qos.INTERNAL)
-        self._qr_sub = self.create_subscription(
-            QrDecode, p['qr_topic'], self._on_qr, internal_qos.INTERNAL)
-        self._scene_results_sub = self.create_subscription(
-            SceneResult, p['scene_results_topic'], self._on_scene_result,
-            internal_qos.INTERNAL)
-        self._task_status_sub = self.create_subscription(
-            TaskStatus, p['task_status_topic'], self._on_task_status,
-            internal_qos.TASKS)
-        self._imu_sub = self.create_subscription(
-            Imu, p['imu_topic'], self._on_imu, qos_profile_sensor_data)
-        self._image_subs = [
-            subscribe_image(self, cam, self._on_image)
-            for cam in self._cameras
-        ]
-        self._state_sub = self.create_subscription(
-            MissionState, p['mission_state_topic'], self._on_mission_state,
-            contract_qos.MISSION_STATE)
+        self.create_subscription(LocatedDetectionArray, p['located_topic'],
+                                 self._on_located, internal_qos.INTERNAL)
+        self.create_subscription(QrDecode, p['qr_topic'], self._on_qr,
+                                 internal_qos.INTERNAL)
+        self.create_subscription(SceneResult, p['scene_results_topic'],
+                                 self._on_scene_result, internal_qos.INTERNAL)
+        self.create_subscription(TaskStatus, p['task_status_topic'],
+                                 self._on_task_status, internal_qos.TASKS)
+        self.create_subscription(Imu, p['imu_topic'], self._on_imu,
+                                 qos_profile_sensor_data)
+        self.create_subscription(MissionState, p['mission_state_topic'],
+                                 self._on_mission_state,
+                                 contract_qos.MISSION_STATE)
+        if p['map_topic']:
+            self.create_subscription(OccupancyGrid, p['map_topic'],
+                                     self._on_map, MAP_QOS)
+        prefix = p['detections_topic_prefix']
+        for name in self._cameras:
+            self.create_subscription(
+                Detection2DArray, f'{prefix}/{name}',
+                self._detections_callback(name), internal_qos.INTERNAL)
+        self._image_subs = [subscribe_image(self, cam, self._image_callback(n))
+                            for n, cam in self._cameras.items()]
+        self.create_timer(1.0 / p['pose_rate_hz'], self._on_pose_timer)
+        self.create_timer(1.0, self._on_watchdog)
 
-        if p['publish_fake_report']:
+        if self._fake:
             self._apply_fake_report()
         self._publish_all()
-        self.get_logger().info('reporter stub started')
+        self.get_logger().info(
+            f'reporter started: {len(self._reports)} tasks, cell pitch '
+            f'{self._pitch} m, map {p["map_topic"] or "none"}')
+
+    # Start-up helpers ----------------------------------------------------
 
     def _load_cell_pitch(self, path: str) -> float:
         try:
@@ -148,7 +255,6 @@ class ReporterNode(Node):
         except ArenaConfigError as e:
             self.get_logger().fatal(f'invalid arena file: {e}')
             raise SystemExit(1) from e
-        self.get_logger().info(f'cell pitch {pitch} m')
         return pitch
 
     @staticmethod
@@ -158,7 +264,6 @@ class ReporterNode(Node):
         return ColorRGBA(r=rgba[0], g=rgba[1], b=rgba[2], a=rgba[3])
 
     def _empty_report(self, task: TaskTarget) -> Report:
-        """Report for a task with nothing found yet."""
         report = Report()
         report.header.frame_id = self._params['arena_frame']
         report.header.stamp = self.get_clock().now().to_msg()
@@ -172,18 +277,18 @@ class ReporterNode(Node):
         p = self._params
         task_id = p['fake_report_task_id']
         if task_id not in self._reports:
-            raise ValueError(
-                f'fake_report_task_id {task_id!r} is not a task in '
-                'competition.yaml')
+            raise ValueError(f'fake_report_task_id {task_id!r} is not a task '
+                             'in competition.yaml')
         cell = p['fake_report_cell']
         if len(cell) != 2:
             raise ValueError('fake_report_cell must be [cell_x, cell_y]')
-        task = next(t for t in self._competition.tasks if t.task_id == task_id)
-        x, y = cell_centre(cell[0], cell[1], self._cell_pitch)
-
+        task = next(t for t in self._competition.tasks
+                    if t.task_id == task_id)
+        x, y = cell_centre(cell[0], cell[1], self._pitch)
         report = self._reports[task_id]
         scenes = self._competition.vocab.scene_types
-        report.scene_type = task.scene_type if task.scene_type in scenes else ''
+        report.scene_type = task.scene_type if task.scene_type in scenes \
+            else ''
         report.label = task.label or ''
         report.has_cell = True
         report.cell_x, report.cell_y = cell[0], cell[1]
@@ -194,10 +299,365 @@ class ReporterNode(Node):
         self.get_logger().warn(
             f'fake report: {task_id} in cell ({cell[0]}, {cell[1]}), DRY_RUN')
 
+    # Inputs --------------------------------------------------------------
+
+    def _image_callback(self, camera: str):
+        def cb(msg) -> None:
+            stamp = _stamp(msg.header)
+            if self._frame_gates[camera].offer(stamp):
+                self._frames.put(camera, stamp, msg)
+        return cb
+
+    def _detections_callback(self, camera: str):
+        def cb(msg) -> None:
+            self._last_detection[camera] = time.monotonic()
+        return cb
+
+    def _on_imu(self, msg: Imu) -> None:
+        w = msg.angular_velocity
+        self._imu.append((_stamp(msg.header),
+                          math.sqrt(w.x * w.x + w.y * w.y + w.z * w.z)))
+
+    def _on_map(self, msg: OccupancyGrid) -> None:
+        o = msg.info.origin
+        yaw = 2.0 * math.atan2(o.orientation.z, o.orientation.w)
+        self._grid = OccGrid(msg.info.resolution, o.position.x, o.position.y,
+                             yaw, msg.info.width, msg.info.height,
+                             list(msg.data))
+        self._map_frame = msg.header.frame_id
+
+    def _on_mission_state(self, msg: MissionState) -> None:
+        t = self.get_clock().now().nanoseconds * 1e-9
+        self._state = msg.state
+        self._states.append((t, msg.state))
+        if msg.state == MissionState.STATE_FINISHING and \
+                not self._finishing_done:
+            self._finishing_done = True
+            self.get_logger().info('FINISHING: final submissions')
+            self._decide(finishing=True)
+
+    def _state_at(self, t: float) -> int:
+        state = MissionState.STATE_UNKNOWN
+        for ts, s in self._states:
+            if ts <= t:
+                state = s
+        return state if self._states else self._state
+
+    def _on_located(self, msg: LocatedDetectionArray) -> None:
+        dets = msg.detections
+        if not dets or self._fake:
+            return
+        camera = dets[0].camera
+        tracker = self._trackers.get(camera)
+        if tracker is None:
+            return
+        stamp = _stamp(msg.header)
+        boxes = [(d.class_name, Box(d.bbox.center.position.x,
+                                    d.bbox.center.position.y,
+                                    d.bbox.size_x, d.bbox.size_y))
+                 for d in dets]
+        p = self._params
+        now = self.get_clock().now().nanoseconds * 1e-9
+        changed = False
+        for d, a in zip(dets, tracker.update(stamp, boxes)):
+            if not a.persistent:
+                continue
+            cam = (d.camera_position.x, d.camera_position.y,
+                   d.camera_position.z)
+            if d.class_name == 'survivor':
+                if not (d.valid and d.has_position):
+                    continue
+                pos = (d.position.x, d.position.y, d.position.z)
+                cell = point_target_cell(pos, cam, self._pitch,
+                                         p['cell_margin_threshold_m'],
+                                         p['cell_bias_m'])
+                current = self._trigger.current
+                pass_id = current[1] if current else -1
+                robot = (self._robot[1], self._robot[2]) if self._robot \
+                    else (cam[0], cam[1])
+                with self._lock:
+                    changed |= self._cmap.add_local_survivor(cell, pass_id,
+                                                             robot)
+            elif d.class_name in HINT_KINDS:
+                pos = (d.position.x, d.position.y, d.position.z) \
+                    if d.has_position else None
+                floor = (d.floor_position.x, d.floor_position.y, 0.0) \
+                    if d.has_floor_position else None
+                hint = self._hints.add(FeatureSighting(
+                    stamp, d.class_name, d.score, pos, cam, floor), now)
+                if hint is not None:
+                    self._publish_hint(hint)
+        if changed:
+            self._decide()
+
+    def _on_qr(self, msg: QrDecode) -> None:
+        if not msg.text or self._fake:
+            return
+        with self._lock:
+            self._qr.add(msg.text)
+        self._decide()
+
+    def _on_scene_result(self, msg: SceneResult) -> None:
+        if not msg.success or self._fake:
+            return
+        vote = Vote(msg.scene_type, list(msg.object_labels),
+                    list(msg.hazard_labels), msg.printed_person_visible,
+                    msg.confidence)
+        with self._lock:
+            counted = self._cmap.add_vlm((msg.cell_x, msg.cell_y),
+                                         msg.backend, msg.request_id, vote)
+        if counted:
+            cell = (msg.cell_x, msg.cell_y)
+            if self._cmap.resolved(cell) not in (None,):
+                cancel = self._requests.satisfied('second_view', cell)
+                if cancel is not None:
+                    self._publish_request(cancel)
+            self._decide()
+            self._publish_cell_map()
+
+    def _on_task_status(self, msg: TaskStatus) -> None:
+        report = self._reports.get(msg.task_id)
+        if report is None or self._fake:
+            return
+        report.status = msg.status
+        report.detail = msg.detail
+        report.header.stamp = self.get_clock().now().to_msg()
+        self._publish_all()
+        if msg.status in (Report.STATUS_REJECTED, Report.STATUS_INVALID):
+            self.get_logger().error(f'{msg.task_id}: {msg.detail}')
+
+    # Decisions -----------------------------------------------------------
+
+    def _decide(self, finishing: bool = False) -> None:
+        with self._lock:
+            subs = self._book.decide(self._cmap, self._qr, finishing)
+            for task in self._competition.tasks:
+                cand = self._book.submitted.get(task.task_id) or \
+                    self._book.candidate(self._cmap, self._qr, task.task_id)
+                self._update_report(task.task_id, cand)
+        for c in subs:
+            self._submit(c)
+        if subs:
+            self._publish_all()
+
+    def _update_report(self, task_id: str, c: Optional[Candidate]) -> None:
+        report = self._reports[task_id]
+        if c is None:
+            return
+        report.scene_type = c.scene_type if c.scene_type != NONE_SCENE \
+            else ''
+        report.label = c.label
+        report.message = c.message
+        report.score = float(c.score)
+        report.has_cell = c.cell is not None
+        if c.cell is not None:
+            report.cell_x, report.cell_y = c.cell
+            x, y = c.pos(self._pitch)
+            report.position = Point(x=x, y=y, z=0.0)
+
+    def _submit(self, c: Candidate) -> None:
+        msg = TaskSubmission()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.task_id = c.task_id
+        msg.task_type = c.task_type
+        msg.scene_type = c.scene_type
+        msg.label = c.label
+        pos = c.pos(self._pitch)
+        msg.has_pos = pos is not None
+        if pos is not None:
+            msg.pos_x, msg.pos_y = pos
+        msg.message = c.message
+        msg.score = float(c.score)
+        self._submissions_pub.publish(msg)
+        report = self._reports[c.task_id]
+        report.status = Report.STATUS_PENDING
+        report.detail = ''
+        self.get_logger().info(
+            f'submit {c.task_id}: {c.scene_type} {c.label} {c.cell} '
+            f'{c.message!r} score {c.score:g}')
+
+    # Pose, queries, requests -----------------------------------------------
+
+    def _on_pose_timer(self) -> None:
+        if self._fake:
+            return
+        p = self._params
+        try:
+            tf = self._tf.lookup_transform(p['arena_frame'], p['base_frame'],
+                                           Time())
+        except TransformException:
+            return
+        t = _stamp(tf.header)
+        x, y = tf.transform.translation.x, tf.transform.translation.y
+        prev = self._trigger.current
+        self._robot = (t, x, y)
+        q = self._trigger.update(
+            t, x, y, resolved=lambda c: self._cmap.resolved(c) is not None,
+            allowed=lambda ft: self._state_at(ft) not in NO_QUERY_STATES)
+        if q is not None:
+            self._query(q)
+        now = self.get_clock().now().nanoseconds * 1e-9
+        current = self._trigger.current
+        if prev is not None and (current is None or current[0] != prev[0]):
+            self._left_cell(prev[0], snap((x, y), self._pitch), now)
+        self._requests.expire(now)
+
+    def _left_cell(self, cell, robot_cell, now: float) -> None:
+        with self._lock:
+            voted = [c for c in self._cmap.cells
+                     if self._cmap.has_item_votes(c)]
+            unresolved = [c for c in voted if self._cmap.resolved(c) is None]
+        for c in second_view_cells(voted, unresolved, robot_cell):
+            req = self._requests.ask('second_view', c, now,
+                                     'votes but no resolved scene')
+            if req is not None:
+                self._publish_request(req)
+
+    def _query(self, q) -> None:
+        p = self._params
+        views = []
+        for name in self._cameras:
+            cands = self._frames.around(name, q.t, p['frame_window_s'])
+            best = choose_frame(cands, list(self._imu),
+                                decode=lambda m: _image(m))
+            if best is None:
+                continue
+            stamp, msg = best
+            if p['exclude_open_views'] and self._view_open(name, msg,
+                                                           stamp):
+                self.get_logger().info(
+                    f'cell {q.cell}: {name} view open, left out')
+                continue
+            try:
+                views.append((name, _image(msg)))
+            except ImageDecodeError:
+                continue
+        tiles = mosaic(views, p['mosaic_layout'], p['mosaic_max_width_px'],
+                       p['mosaic_max_height_px'])
+        if not tiles:
+            self.get_logger().info(f'cell {q.cell}: no view, not queried')
+            return
+        for names, img in tiles:
+            self._request_id += 1
+            req = SceneRequest()
+            req.header.stamp = Time(seconds=q.t).to_msg()
+            req.header.frame_id = p['arena_frame']
+            req.request_id = self._request_id
+            req.cell_x, req.cell_y = q.cell
+            req.cameras = names
+            req.image.header = req.header
+            req.image.format = 'jpeg'
+            req.image.data = cv2.imencode(
+                '.jpg', img, [cv2.IMWRITE_JPEG_QUALITY,
+                              p['mosaic_jpeg_quality']])[1].tobytes()
+            self._scene_requests_pub.publish(req)
+            self.get_logger().info(
+                f'query cell {q.cell} ({q.reason}, {q.distance_m:.2f} m) '
+                f'request {self._request_id}: {names}')
+
+    def _view_open(self, camera: str, msg, stamp: float) -> bool:
+        """Return True if the camera looks through an opening (10.2)."""
+        if self._grid is None:
+            return False
+        frame = self._cameras[camera].optical_frame
+        try:
+            tf = self._tf.lookup_transform(
+                self._map_frame, frame, Time(seconds=stamp))
+        except TransformException:
+            return False
+        m = _matrix(tf)
+        axis = m[:3, 2]                         # optical z: viewing direction
+        yaw = math.atan2(axis[1], axis[0])
+        open_ = view_is_open(self._grid, m[0, 3], m[1, 3], yaw,
+                             self._params['wall_max_range_m'])
+        return bool(open_)
+
+    # Output ----------------------------------------------------------------
+
+    def _publish_hint(self, h) -> None:
+        msg = Hint()
+        msg.header.frame_id = self._params['arena_frame']
+        msg.header.stamp = Time(seconds=h.stamp).to_msg()
+        msg.hint_id = h.hint_id
+        msg.kind = HINT_KINDS[h.kind]
+        msg.near_cell_x, msg.near_cell_y = h.near
+        msg.far_cell_x, msg.far_cell_y = h.far
+        msg.position = Point(x=float(h.position[0]), y=float(h.position[1]),
+                             z=0.0)
+        msg.confidence = float(h.confidence)
+        self._hints_pub.publish(msg)
+
+    def _publish_request(self, r) -> None:
+        msg = AttentionRequest()
+        msg.header.frame_id = self._params['arena_frame']
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.request_id = r.request_id
+        msg.type = (AttentionRequest.TYPE_APPROACH if r.kind == 'approach'
+                    else AttentionRequest.TYPE_SECOND_VIEW)
+        msg.cancel = r.cancel
+        msg.has_target = True
+        msg.cell_x, msg.cell_y = r.cell
+        msg.has_point = r.point is not None
+        if r.point is not None:
+            msg.point = Point(x=r.point[0], y=r.point[1], z=r.point[2])
+        msg.priority = r.priority
+        msg.expires = Time(seconds=r.expires).to_msg()
+        msg.reason = r.reason
+        self._attention_pub.publish(msg)
+
+    def _on_watchdog(self) -> None:
+        now = time.monotonic()
+        timeout = self._params['detections_timeout_s']
+        for name, last in self._last_detection.items():
+            if last is None:
+                continue
+            lost = now - last > timeout
+            if lost != self._lost[name]:
+                self._lost[name] = lost
+                text = (f'reporter: detections from {name} stopped '
+                        f'(> {timeout:g} s)' if lost else
+                        f'reporter: detections from {name} resumed')
+                self._alert(text, error=lost)
+
+    def _alert(self, text: str, error: bool = True) -> None:
+        if error:
+            self.get_logger().error(text)
+        else:
+            self.get_logger().info(text)
+        self._alerts_pub.publish(String(data=text))
+
     def _publish_all(self) -> None:
         for report in self._reports.values():
             self._reports_pub.publish(report)
         self._markers_pub.publish(self._build_markers())
+
+    def _publish_cell_map(self) -> None:
+        p = self._params
+        array = MarkerArray()
+        clear = Marker()
+        clear.header.frame_id = p['arena_frame']
+        clear.action = Marker.DELETEALL
+        array.markers.append(clear)
+        with self._lock:
+            cells = list(self._cmap.cells.items())
+        for i, (cell, state) in enumerate(sorted(cells)):
+            m = Marker()
+            m.header.frame_id = p['arena_frame']
+            m.ns = 'cells'
+            m.id = i
+            m.type = Marker.TEXT_VIEW_FACING
+            m.action = Marker.ADD
+            x, y = cell_centre(cell[0], cell[1], self._pitch)
+            m.pose.position = Point(x=x, y=y, z=0.1)
+            m.pose.orientation.w = 1.0
+            m.scale.z = p['marker_text_height_m']
+            m.color = ColorRGBA(r=1.0, g=1.0, b=1.0, a=1.0)
+            items = ', '.join(k for k, v in state.items.items() if v > 0)
+            m.text = (f'{state.resolved or "?"}'
+                      + (f' [{items}]' if items else '')
+                      + (f' S{state.survivor:g}' if state.survivor else ''))
+            array.markers.append(m)
+        self._cell_map_pub.publish(array)
 
     def _build_markers(self) -> MarkerArray:
         """Full marker set: clear, then a shape and a label per located task."""
@@ -207,13 +667,11 @@ class ReporterNode(Node):
         clear.header.frame_id = p['arena_frame']
         clear.action = Marker.DELETEALL
         array.markers.append(clear)
-
         for index, task in enumerate(self._competition.tasks):
             report = self._reports[task.task_id]
             if not report.has_cell:
                 continue
             colour = self._colours[report.status]
-
             shape = Marker()
             shape.header = report.header
             shape.ns = MARKER_NS_SHAPE
@@ -224,7 +682,6 @@ class ReporterNode(Node):
             shape.pose.orientation.w = 1.0
             shape.scale.x = shape.scale.y = shape.scale.z = p['marker_scale_m']
             shape.color = colour
-
             text = Marker()
             text.header = report.header
             text.ns = MARKER_NS_TEXT
@@ -238,30 +695,8 @@ class ReporterNode(Node):
             text.scale.z = p['marker_text_height_m']
             text.color = colour
             text.text = f'{report.task_id}: {STATUS_NAMES[report.status]}'
-
             array.markers.extend([shape, text])
         return array
-
-    def _on_located(self, msg: LocatedDetectionArray) -> None:
-        pass
-
-    def _on_qr(self, msg: QrDecode) -> None:
-        pass
-
-    def _on_scene_result(self, msg: SceneResult) -> None:
-        pass
-
-    def _on_task_status(self, msg: TaskStatus) -> None:
-        pass
-
-    def _on_imu(self, msg: Imu) -> None:
-        pass
-
-    def _on_image(self, msg) -> None:
-        pass
-
-    def _on_mission_state(self, msg: MissionState) -> None:
-        self._mission_state = msg.state
 
 
 def main(args=None) -> None:

@@ -147,3 +147,32 @@ def test_arena_from_poses_median_and_round_trip():
                        arena, atol=1e-4)
     with pytest.raises(TruthError):
         arena_from_poses([], 0.34)
+
+
+def test_tasks_from_csv_and_validation():
+    from lite3_perception.core.truth import tasks_from_csv
+    rows = [{'task_id': 'M04', 'cell_i': '', 'cell_j': '', 'scene': '',
+             'label': '', 'message': 'Hi there.'},
+            {'task_id': 'M05', 'cell_i': '0', 'cell_j': '1',
+             'scene': 'market', 'label': '', 'message': ''}]
+    tasks = tasks_from_csv(rows)
+    assert tasks == {'M04': {'message': 'Hi there.'},
+                     'M05': {'cell': [0, 1], 'scene': 'market'}}
+    data = truth_data()
+    data['tasks'] = tasks
+    t = parse_truth(data, VOCAB, ['M04', 'M05'])
+    assert t.tasks['M05']['cell'] == (0, 1)
+    data['tasks'] = {'M05': {'scene': 'zoo'}}
+    with pytest.raises(TruthError, match='scene'):
+        parse_truth(data, VOCAB, ['M05'])
+
+
+def test_stop_mission_state():
+    rows = [stop(t_start_s=0, t_end_s=5, kind='stairs', cell_i=0, cell_j=2,
+                 mission_state='on_stairs')]
+    data = csv_to_truth(ITEMS, rows, 'b', 'A')
+    assert data['stops'][0]['mission_state'] == 'ON_STAIRS'
+    assert parse_truth(data, VOCAB).stops[0].mission_state == 'ON_STAIRS'
+    data['stops'][0]['mission_state'] = 'FLYING'
+    with pytest.raises(TruthError, match='mission_state'):
+        parse_truth(data, VOCAB)
