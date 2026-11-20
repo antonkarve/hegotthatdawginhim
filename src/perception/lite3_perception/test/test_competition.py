@@ -115,6 +115,9 @@ REJECTED = {
     'empty vocabulary': [('vocab.hazard_labels', [])],
     'empty group id': [('group_id', '')],
     'non-string group id': [('group_id', 123)],
+    'group id without PIN': [('group_id', 'group01')],
+    'group id with short PIN': [('group_id', 'group01_A7K')],
+    'group id with symbol in PIN': [('group_id', 'group01_A7-2')],
     'url without scheme': [('scoring.url', '192.168.10.141:8001')],
     'missing cloud key variable': [('vlm.cloud.api_key_env', None)],
 }
