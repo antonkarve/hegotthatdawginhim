@@ -6,3 +6,4 @@
 locomotion_manager:
   ros__parameters:
     lab_ai_gait: true
+    heartbeat_enabled: true         # the robot obeys velocity only with the 2 Hz heartbeat (P2 G3, 2026-11-20)

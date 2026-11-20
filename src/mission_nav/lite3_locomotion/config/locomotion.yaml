@@ -27,6 +27,7 @@ locomotion_manager:
     cmd_zero_tolerance: 0.001       # |command| below this counts as zero
     stopped_speed_mps: 0.03
     stopped_hold_s: 0.5
+    odom_speed_window_s: 0.5        # speed from pose change over this window (odometry twist holds its last value)
     # Motion-host codes (manual section 1.2; decimal, hex in comments).
     normal_gait_code: 553714432     # 0x21010300 REG flat-ground low speed
     terrain_gait_code: 553714689    # 0x21010401 RUG general obstacle (choice: P5)

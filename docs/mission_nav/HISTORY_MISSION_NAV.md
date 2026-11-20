@@ -575,3 +575,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: on the robot (commit `8f1aaa0`), the first question after step 1 failed with EOFError 0.12 s after its prompt; the script's safe stop ran before any motion (the owner had not yet sent `lite3_auto`). Cause, reproduced on the dev machine in a real terminal: Humble's `ros2 bag record` (rosbag2 0.15.16 on the robot, 0.15.17 here) takes over an inherited terminal for its keyboard controls, and `input()` then sees end of file. With stdin from /dev/null, input works. The `--auto-test` self-tests never asked a question after the recorder started, so they missed it.
 - Tests: real-terminal run (pty, typed answers, stand-in robot subscribers, `ROS_LOCALHOST_ONLY=1`, domain 89): steps 0-5 with every question answered; before the fix the same probe gave EOFError. `ament_flake8` clean.
 - Open: P2 G3 re-runs on this commit; tools change only, node code identical to `8f1aaa0`/`ba748b4`
+
+## 2026-11-20 | P2 | P2 G3 on the robot: results; unexpected walk; three fixes
+- By: Luke (ran G3 on the floor, commit `0ddc89d`); analysis and fixes by Claude Code (agent)
+- Results (`~/bags/robot_session_20261120/p2_g3/`, delays from `/joint_states`):
+  - Steps 4-7, heartbeat off: the robot did not move for teleop 0.1 m/s ("no change within 6 s"); lock and watchdog had nothing to stop.
+  - Step 8: every `set_gait` answered `not_stopped`, so no gait code was ever sent (RUG/REG untested). Cause: `/leg_odom2` twist was frozen at (-0.044, -0.039) m/s (0.059 planar) for 12.6 s while its pose moved 0.0000 m, and over the whole bag the twist is never exactly zero. The leg odometry holds its last twist when the robot stops.
+  - From the step 8 retry on, the heartbeat (`0x21040001`, 2 Hz) was sent. Steps 10, 11 and 13: the legs moved 0.03-0.08 s after teleop started.
+  - Stop codes: `0x21020C0E` (manual) sat the robot after it had walked about 1 s (2.3 s to still); `0x21010C0E` (`sdk_deploy`) sat it at once (0.95 s).
+  - Step 11: in manual mode the robot stepped in place for our teleop; the remote sticks also gave stepping in place.
+  - Step 13: launch stopped mid-motion; the robot stopped 1.68 s later, consistent with the motion host's heartbeat timeout.
+  - The owner reported that the robot "did not move in auto mode" during the tests where it should have walked forward.
+- After the session the robot started walking forward on its own and the owner stopped it with the remote E-stop. No publisher of ours (or anyone) on `/cmd_vel` or `/simple_cmd` on domain 9 afterwards (15 s watch); only `lite3_domain_bridge_9`. The bag shows our last `/cmd_vel` was 0.1 m/s forward, 0.39 s before step 13 stopped the launch, with no zero after it. Likely cause: the motion host held that velocity and acted on it later. What enabled motion at that moment is unknown: no heartbeat of ours was running, and the last code sent was manual mode `0x21010C02`.
+- Interpretation (P2-D12): the robot obeys `/cmd_vel` only while the 2 Hz heartbeat runs; moving mode untested (gaits never sent).
+- Fixes:
+  1. `locomotion_manager` publishes zero velocity `shutdown_zero_count` (5) times at `shutdown_zero_period_s` (0.05 s) on shutdown. Checked: launch stopped by SIGINT mid-stream at 0.1 m/s, last message 0.0 (before: 0.1). Deployed to both robot workspaces and rebuilt there (`00d11aa`).
+  2. Stop and stillness checks use speed from pose change over `odom_speed_window_s` (0.5 s), via the new `lite3_mission_nav_common/pose_speed.py`, in `locomotion_manager` (C4 gait rule) and `arena_frame` (stationary before `map -> arena`; would otherwise never publish on the robot). `odom_bridge` is unchanged: its gate test G7 checks the twist pass-through. `test_p2_mux.py` (G2/G6/G8) now moves the simulated pose as well as the twist. How "moving" is simulated changed; no criterion changed (flagged for owner review).
+  3. The heartbeat is on for robot sessions: the data session's part C passes a heartbeat override, and `lab_ai_gait.yaml` enables it. The config default stays false, so P2 G8 (exactly one gait code on the topic) is unaffected; owner decision on the default pending.
+- Tests: `lite3_mission_nav_common` 11 (5 new for `pose_speed`); `lite3_locomotion` 62, 0 failures; `sim_data_session --auto-test --parts C`: heartbeat codes published during the launch.
+- Open:
+  - P2 G3 not passed: the step 4-7 stop checks never saw motion, and the step 8 gaits were never sent. Re-run with the heartbeat on and these fixes.
+  - The unexpected walk: tell the lab staff and Group 10; power-cycle the robot before further motion tests.
+  - Cherry-pick the fixes to `mission_nav/p2-locomotion`.
