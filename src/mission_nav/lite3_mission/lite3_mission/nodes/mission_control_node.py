@@ -1,24 +1,48 @@
 """
-Mission control node (SPEC_MISSION_NAV.md section 5.1). P0 stub.
+Mission control node (SPEC_MISSION_NAV.md 5.1; PLAN_P3_MISSION_NAV.md task 8).
 
-Starts PAUSED with the pause lock set, and creates every subscription and
-client. Callbacks only log; nothing is acted on.
+Runs the state machine (core/state_machine.py), sets the twist_mux pause lock
+in PAUSED, and is the only Nav2 client (P3-D2): while EXPLORING it asks the
+exploration node for the next goal and sends it to Nav2; it accepts or
+declines attention requests (core/attention.py) and drives accepted detours
+(APPROACHING). Hints are stored and logged (core/hints.py); acting on them
+is P4/P5. Exploration complete returns to PAUSED (P6: FINISHING).
 """
 
+from typing import Optional
+
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import DOUBLE, STRING, declare_typed
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
-from lite3_mission_nav_interfaces.srv import SetGait
+from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+from tf2_ros import Buffer, TransformListener
 
+from lite3_mission.core.attention import (
+    ACCEPT, AttentionParams, AttentionPolicy, CANCEL_ACTIVE, Request)
+from lite3_mission.core.cells import load_cell_pitch
+from lite3_mission.core.frames import quat_from_rpy
+from lite3_mission.core.hints import Hint as PlainHint
+from lite3_mission.core.hints import HintStore
+from lite3_mission.core.state_machine import Event, MissionStateMachine
 from lite3_mission.core.states import ContractState
+from lite3_mission.nodes.tf_util import lookup_2d
 
 PAUSE_QOS_DEPTH = 1
+EXPLORE, DETOUR = 'explore', 'detour'
+
+
+def _seconds(stamp) -> float:
+    return stamp.sec + stamp.nanosec * 1e-9
 
 
 class MissionControlNode(Node):
@@ -26,7 +50,7 @@ class MissionControlNode(Node):
 
     def __init__(self) -> None:
         super().__init__('mission_control')
-        self._params = declare_typed(self, {
+        p = self._params = declare_typed(self, {
             'mission_state_topic': STRING,
             'pause_topic': STRING,
             'hints_topic': STRING,
@@ -36,22 +60,56 @@ class MissionControlNode(Node):
             'cross_stairs_action': STRING,
             'push_curtain_action': STRING,
             'set_gait_service': STRING,
+            'start_service': STRING,
+            'stop_service': STRING,
+            'next_goal_service': STRING,
+            'navigate_action': STRING,
+            'map_frame': STRING,
+            'footprint_frame': STRING,
+            'arena_frame': STRING,
+            'arena_yaml_path': STRING,
             'pause_publish_rate_hz': DOUBLE,
+            'loop_period_s': DOUBLE,
+            'goal_timeout_s': DOUBLE,
+            'next_goal_wait_s': DOUBLE,
             'detour_max_s': DOUBLE,
             'detour_budget_fraction': DOUBLE,
             'expected_run_s': DOUBLE,
+            'detour_path_factor': DOUBLE,
+            'nominal_speed_mps': DOUBLE,
+            'approach_distance_m': DOUBLE,
             'curtain_hint_max_age_s': DOUBLE,
         })
-        p = self._params
-        if p['pause_publish_rate_hz'] <= 0.0:
-            raise ValueError('pause_publish_rate_hz must be positive')
+        if p['pause_publish_rate_hz'] <= 0.0 or p['loop_period_s'] <= 0.0:
+            raise ValueError('pause_publish_rate_hz and loop_period_s > 0')
+        if not p['arena_yaml_path']:
+            raise ValueError('arena_yaml_path is empty (set by the launch)')
+        pitch = load_cell_pitch(p['arena_yaml_path'])
 
+        self._sm = MissionStateMachine()
+        self._attention = AttentionPolicy(AttentionParams(
+            p['detour_max_s'], p['detour_budget_fraction'],
+            p['expected_run_s'], p['detour_path_factor'],
+            p['nominal_speed_mps'], p['approach_distance_m'], pitch))
+        self._hints = HintStore(p['curtain_hint_max_age_s'])
+
+        # Nav2 goal bookkeeping: one goal at a time, tagged with a sequence
+        # number so callbacks of cancelled goals are ignored.
+        self._seq = 0
+        self._goal_handle = None
+        self._goal_purpose: Optional[str] = None
+        self._goal_sent_s = 0.0
+        self._pending_next_goal = False
+        self._last_outcome = NextGoal.Request.OUTCOME_NONE
+        self._wait_since_s: Optional[float] = None
+
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
         self._state_pub = self.create_publisher(
             MissionState, p['mission_state_topic'],
             contract_qos.MISSION_STATE)
         self._pause_pub = self.create_publisher(
             Bool, p['pause_topic'], PAUSE_QOS_DEPTH)
-
         self._hints_sub = self.create_subscription(
             Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
         self._attention_sub = self.create_subscription(
@@ -63,36 +121,277 @@ class MissionControlNode(Node):
         self._map_sub = self.create_subscription(
             OccupancyGrid, p['map_topic'], self._on_map,
             contract_qos.LATCHED)
-
         self._cross_stairs = ActionClient(
             self, CrossStairs, p['cross_stairs_action'])
         self._push_curtain = ActionClient(
             self, PushCurtain, p['push_curtain_action'])
         self._set_gait = self.create_client(SetGait, p['set_gait_service'])
+        self._nav = ActionClient(self, NavigateToPose, p['navigate_action'])
+        self._next_goal = self.create_client(
+            NextGoal, p['next_goal_service'])
+        self._start_srv = self.create_service(
+            Trigger, p['start_service'], self._on_start)
+        self._stop_srv = self.create_service(
+            Trigger, p['stop_service'], self._on_stop)
 
-        self._state = ContractState.PAUSED
         self._publish_state()
         self._pause_timer = self.create_timer(
             1.0 / p['pause_publish_rate_hz'], self._publish_pause)
         self._publish_pause()
-        self.get_logger().info('mission_control stub started (PAUSED)')
+        self._loop_timer = self.create_timer(p['loop_period_s'], self._loop)
+        self.get_logger().info('mission_control started (PAUSED)')
+
+    # State and lock
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _event(self, event: Event, why: str = '') -> None:
+        new = self._sm.handle(event)
+        if new is None:
+            return
+        self._publish_state()
+        self._publish_pause()
+        if why:
+            self.get_logger().info(f'{event.value}: {why}')
 
     def _publish_state(self) -> None:
         msg = MissionState()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.state = int(self._state)
+        msg.state = int(self._sm.state)
         self._state_pub.publish(msg)
-        self.get_logger().info(f'mission state: {self._state.name}')
+        self.get_logger().info(f'mission state: {self._sm.state.name}')
 
     def _publish_pause(self) -> None:
-        self._pause_pub.publish(Bool(data=True))
+        self._pause_pub.publish(Bool(data=self._sm.locked))
 
-    def _on_hint(self, msg: Hint) -> None:
-        self.get_logger().debug(f'hint kind={msg.kind}')
+    # Services
+
+    def _on_start(self, request: Trigger.Request,
+                  response: Trigger.Response) -> Trigger.Response:
+        p = self._params
+        if self._sm.state != ContractState.PAUSED:
+            response.message = f'not paused ({self._sm.state.name})'
+        elif lookup_2d(self._tf_buffer, p['map_frame'],
+                       p['arena_frame']) is None:
+            response.message = 'arena frame not published yet'
+        elif not self._nav.server_is_ready():
+            response.message = 'Nav2 navigate_to_pose not available'
+        elif not self._next_goal.service_is_ready():
+            response.message = 'exploration next_goal not available'
+        else:
+            self._last_outcome = NextGoal.Request.OUTCOME_NONE
+            self._wait_since_s = None
+            self._event(Event.START, 'start service')
+            response.success = True
+            response.message = 'exploring'
+            return response
+        self.get_logger().warn(f'start refused: {response.message}')
+        return response
+
+    def _on_stop(self, request: Trigger.Request,
+                 response: Trigger.Response) -> Trigger.Response:
+        self._cancel_goal()
+        self._attention.end_active(self._now())
+        self._event(Event.STOP, 'stop service')
+        response.success = True
+        response.message = 'paused'
+        return response
+
+    # Main loop
+
+    def _loop(self) -> None:
+        if not self._sm.driving:
+            return
+        now = self._now()
+        if self._goal_purpose is not None:
+            if now - self._goal_sent_s > self._params['goal_timeout_s']:
+                self.get_logger().warn(
+                    f'{self._goal_purpose} goal timed out after '
+                    f'{self._params["goal_timeout_s"]:.0f} s')
+                purpose = self._goal_purpose
+                self._cancel_goal()
+                self._goal_done(purpose, succeeded=False)
+            elif self._goal_purpose == DETOUR and \
+                    self._attention.active_expired(now):
+                self.get_logger().info('detour request expired')
+                self._cancel_goal()
+                self._goal_done(DETOUR, succeeded=False)
+            return
+        if self._sm.state == ContractState.EXPLORING and \
+                not self._pending_next_goal:
+            self._request_next_goal()
+
+    # Exploration goals
+
+    def _request_next_goal(self) -> None:
+        req = NextGoal.Request()
+        req.last_outcome = self._last_outcome
+        self._last_outcome = NextGoal.Request.OUTCOME_NONE
+        self._pending_next_goal = True
+        self._next_goal.call_async(req).add_done_callback(
+            self._on_next_goal)
+
+    def _on_next_goal(self, future) -> None:
+        self._pending_next_goal = False
+        if self._sm.state != ContractState.EXPLORING or \
+                self._goal_purpose is not None:
+            return
+        res = future.result()
+        if res is None:
+            self.get_logger().error('next_goal call failed')
+            return
+        now = self._now()
+        if res.kind == NextGoal.Response.KIND_WAIT:
+            if self._wait_since_s is None:
+                self._wait_since_s = now
+            elif now - self._wait_since_s > self._params['next_goal_wait_s']:
+                self._event(Event.FAULT, 'exploration not ready for '
+                            f'{self._params["next_goal_wait_s"]:.0f} s')
+            return
+        self._wait_since_s = None
+        if res.kind == NextGoal.Response.KIND_NONE:
+            self._event(Event.EXPLORATION_DONE, 'exploration complete')
+            return
+        self._send_goal(res.goal, EXPLORE)
+
+    # Nav2
+
+    def _send_goal(self, pose: PoseStamped, purpose: str) -> None:
+        self._seq += 1
+        seq = self._seq
+        self._goal_purpose = purpose
+        self._goal_sent_s = self._now()
+        self._goal_handle = None
+        goal = NavigateToPose.Goal()
+        goal.pose = pose
+        future = self._nav.send_goal_async(goal)
+        future.add_done_callback(lambda f: self._on_goal_response(f, seq))
+
+    def _on_goal_response(self, future, seq: int) -> None:
+        if seq != self._seq:
+            handle = future.result()
+            if handle is not None and handle.accepted:
+                handle.cancel_goal_async()
+            return
+        handle = future.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().warn('Nav2 rejected the goal')
+            self._goal_done(self._goal_purpose, succeeded=False)
+            return
+        self._goal_handle = handle
+        handle.get_result_async().add_done_callback(
+            lambda f: self._on_result(f, seq))
+
+    def _on_result(self, future, seq: int) -> None:
+        if seq != self._seq or self._goal_purpose is None:
+            return
+        result = future.result()
+        ok = result is not None and \
+            result.status == GoalStatus.STATUS_SUCCEEDED
+        self._goal_done(self._goal_purpose, succeeded=ok)
+
+    def _cancel_goal(self) -> None:
+        """Abandon the current goal without reporting an outcome."""
+        self._seq += 1
+        if self._goal_handle is not None:
+            self._goal_handle.cancel_goal_async()
+        self._goal_handle = None
+        self._goal_purpose = None
+
+    def _goal_done(self, purpose: Optional[str], succeeded: bool) -> None:
+        self._seq += 1
+        self._goal_handle = None
+        self._goal_purpose = None
+        if purpose == EXPLORE:
+            self._last_outcome = (NextGoal.Request.OUTCOME_REACHED
+                                  if succeeded else
+                                  NextGoal.Request.OUTCOME_FAILED)
+        elif purpose == DETOUR:
+            req = self._attention.end_active(self._now())
+            rid = req.request_id if req else '?'
+            result = 'reached' if succeeded else 'not reached'
+            self.get_logger().info(
+                f'detour {rid} ended ({result}); budget left '
+                f'{self._attention.remaining_s():.0f} s')
+            self._event(Event.DETOUR_ENDED)
+            self._try_queued()
+
+    # Attention requests
+
+    def _robot_in_arena(self):
+        p = self._params
+        t = lookup_2d(self._tf_buffer, p['arena_frame'], p['footprint_frame'])
+        return None if t is None else (t.x, t.y)
 
     def _on_attention(self, msg: AttentionRequest) -> None:
-        self.get_logger().debug(
-            f'attention request id={msg.request_id} type={msg.type}')
+        req = Request(msg.request_id, msg.type, msg.cancel, msg.has_target,
+                      (msg.cell_x, msg.cell_y), msg.has_point,
+                      (msg.point.x, msg.point.y), msg.priority,
+                      _seconds(msg.expires), msg.reason)
+        robot = self._robot_in_arena()
+        if robot is None and not req.cancel:
+            self.get_logger().info(
+                f'attention {req.request_id} declined: no arena pose')
+            return
+        decision = self._attention.offer(req, self._now(), robot or (0, 0),
+                                         self._sm.state)
+        self.get_logger().info(
+            f'attention {req.request_id} ({req.reason or "no reason"}): '
+            f'{decision.action}, {decision.reason}')
+        if decision.action == ACCEPT:
+            self._start_detour(decision.request, robot)
+        elif decision.action == CANCEL_ACTIVE:
+            self._cancel_goal()
+            self._goal_done(DETOUR, succeeded=False)
+
+    def _start_detour(self, req: Request, robot) -> None:
+        p = self._params
+        map_from_arena = lookup_2d(self._tf_buffer, p['map_frame'],
+                                   p['arena_frame'])
+        if map_from_arena is None:
+            self._attention.end_active(self._now())
+            return
+        if self._goal_purpose == EXPLORE:
+            self._cancel_goal()          # abandoned, not failed
+        x, y, yaw = self._attention.approach_pose(req, robot)
+        mx, my = map_from_arena.apply(x, y)
+        pose = PoseStamped()
+        pose.header.frame_id = p['map_frame']
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.pose.position.x, pose.pose.position.y = float(mx), float(my)
+        qx, qy, qz, qw = quat_from_rpy(0.0, 0.0, yaw + map_from_arena.yaw)
+        pose.pose.orientation.x, pose.pose.orientation.y = qx, qy
+        pose.pose.orientation.z, pose.pose.orientation.w = qz, qw
+        self._event(Event.DETOUR_ACCEPTED,
+                    f'detour {req.request_id} to cell {req.cell}')
+        self._send_goal(pose, DETOUR)
+
+    def _try_queued(self) -> None:
+        robot = self._robot_in_arena()
+        if robot is None:
+            return
+        d = self._attention.next_queued(self._now(), robot, self._sm.state)
+        if d is not None and d.action == ACCEPT:
+            self.get_logger().info(
+                f'attention {d.request.request_id}: accepted from queue')
+            self._start_detour(d.request, robot)
+
+    # Other inputs
+
+    def _on_hint(self, msg: Hint) -> None:
+        h = PlainHint(msg.hint_id, msg.kind,
+                      (msg.near_cell_x, msg.near_cell_y),
+                      (msg.far_cell_x, msg.far_cell_y),
+                      (msg.position.x, msg.position.y), msg.confidence,
+                      _seconds(msg.header.stamp))
+        result = self._hints.add(h)
+        if result == 'new':
+            self.get_logger().info(
+                f'hint {h.hint_id} kind {h.kind} at cell {h.near}'
+                f'{"" if h.near == h.far else f" -> {h.far}"}')
+        elif result not in ('updated', 'stale'):
+            self.get_logger().warn(f'hint {h.hint_id} ignored: {result}')
 
     def _on_report(self, msg: Report) -> None:
         self.get_logger().debug(
@@ -106,6 +405,7 @@ class MissionControlNode(Node):
         """Destroy the action clients, then the node."""
         self._cross_stairs.destroy()
         self._push_curtain.destroy()
+        self._nav.destroy()
         super().destroy_node()
 
 

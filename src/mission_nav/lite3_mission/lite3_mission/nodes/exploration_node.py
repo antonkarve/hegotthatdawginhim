@@ -18,18 +18,18 @@ from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import NextGoal
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
-from rclpy.time import Time
 from std_msgs.msg import ColorRGBA
-from tf2_ros import Buffer, TransformException, TransformListener
+from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from lite3_mission.core.cells import (
     CellParams, cell_centre, load_cell_pitch, side_segment)
 from lite3_mission.core.explore import (
     CELL, ExploreParams, Explorer, FAILED, Goal, REACHED)
-from lite3_mission.core.frames import quat_from_rpy, rpy_from_quat
+from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.walls import WallParams
+from lite3_mission.nodes.tf_util import lookup_2d
 
 MARKER_QUEUE_DEPTH = 1
 GREEN = ColorRGBA(r=0.1, g=0.8, b=0.1, a=0.5)
@@ -139,14 +139,7 @@ class ExplorationNode(Node):
         self._map_dirty = True
 
     def _lookup(self, parent: str, child: str) -> Optional[Transform2D]:
-        try:
-            t = self._tf_buffer.lookup_transform(parent, child, Time())
-        except TransformException:
-            return None
-        q = t.transform.rotation
-        _, _, yaw = rpy_from_quat((q.x, q.y, q.z, q.w))
-        return Transform2D(t.transform.translation.x,
-                           t.transform.translation.y, yaw)
+        return lookup_2d(self._tf_buffer, parent, child)
 
     def _pose(self) -> Optional[Tuple[float, float]]:
         p = self._params
