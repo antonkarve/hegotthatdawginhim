@@ -1202,3 +1202,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - The cause of the intermittent failure is UNVERIFIED. Leading hypothesis: the port 3 camera re-enumerates on the host shortly after boot, killing its container node after the check has passed.
   - The `ls -l` taken right after the next failure will confirm or rule this out.
+
+## 2026-11-20 | P2 | Recorded side images are greyscale (variant C)
+- By: Anton (rqt_image_view showed nothing on the NUC); Claude Code (agent)
+- Changed: none.
+- Why (verified fact): `/cam_right/image_raw/compressed` in `p2_calib_right_2026-11-20` has `format` `yuv422_yuy2; jpeg compressed mono8`. With `output_encoding: yuv422_yuy2`, compressed_image_transport writes greyscale JPEGs (1280 x 720 x 1 channel, about 180 KB each).
+  - **Effect on viewers:** `rqt_image_view` then tries to convert the decoded image back to `yuv422_yuy2`, fails, and shows nothing. `cv2.imdecode`, as in `core/images.decode_compressed`, decodes it as greyscale.
+  - **Effect on bags:** every side image recorded with variant C is greyscale; the session A overlays confirm it. Live, the detector gets colour from the raw topic. Bag replays (session B gates) would therefore give the detector and the VLM greyscale side images, unlike the live run.
+- Tests: decoded one message from the bag (shown above).
+- Open:
+  - **Decision for Anton before session B:** keep variant C (greyscale side images, which QR and calibration do not mind), or switch to C-rgb8 (colour, about 115% of one core for both drivers, H1). The C-rgb8 compressed format is UNVERIFIED (expected `rgb8; jpeg compressed bgr8`); check one message before relying on it.
+  - Viewing on the NUC: a cv2-based viewer of `/view/cam_<side>/image_raw/compressed` (from `bag_throttle.py --prefix /view --rate 5`) works where `rqt_image_view` does not.
