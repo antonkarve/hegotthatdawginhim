@@ -18,12 +18,12 @@
         transport: raw
         info_topic: /cam_left/camera_info
         optical_frame: cam_left_optical_frame
-        hfov_deg: 93.0      # cam_left.yaml at 1280x720 (calibrated 2026-11-20)
+        hfov_deg: 96.0      # cam_left.yaml at 1280x720 (calibrated 2026-11-20)
         detector_rate_hz: 3.0
       right:
         image_topic: /cam_right/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)
         transport: raw
         info_topic: /cam_right/camera_info
         optical_frame: cam_right_optical_frame
-        hfov_deg: 94.0      # cam_right.yaml at 1280x720 (calibrated 2026-11-20)
+        hfov_deg: 96.0      # cam_right.yaml, a copy of cam_left.yaml (2026-11-20)
         detector_rate_hz: 3.0

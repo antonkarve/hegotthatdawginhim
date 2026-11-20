@@ -447,17 +447,28 @@ Set `LAYOUT=A` (then `B`) in every terminal.
    ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher_$LAYOUT.log
    ```
 
-3. T2, the side cameras and their frames. Use the variant from session A (with C-rgb8, add `config:=$LOG/side_cameras_rgb8.yaml`, made as in A.3):
+3. T2, the side cameras and their frames, with **variant C-rgb8** (decided 2026-11-20). Variant C records greyscale side images; C-rgb8 records colour. Make the config once per session:
 
    ```bash
-   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras_$LAYOUT.log
+   sed 's/output_encoding: yuv422_yuy2/output_encoding: rgb8/' \
+     $(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml > $LOG/side_cameras_rgb8.yaml
+   ros2 launch lite3_perception side_cameras.launch.py config:=$LOG/side_cameras_rgb8.yaml 2>&1 | tee $LOG/side_cameras_$LAYOUT.log
    ```
 
-   Look for: `static_frames: 4 transforms ... measured: left, right`.
-4. T3, the stand-in arena frame. Wait 20 s after T1, then run, with `<H>` from the agent:
+   Look for:
+   - `static_frames: 4 transforms ... measured: left, right`;
+   - no `Unable to open camera calibration file` line;
+   - `performing possibly slow conversion: yuv422_yuy2 => rgb8` for each camera, which is expected with C-rgb8.
+
+   Once the recording (**Record**, below) is running, take one CPU reading in a spare terminal for the history. The 2026-11-20 test measured the drivers without any compressed subscriber, about 40% of a core each:
 
    ```bash
-   python3 src/perception/lite3_perception/tools/arena_frame.py --base-height <H> 2>&1 | tee $LOG/arena_frame_$LAYOUT.log
+   top -b -n 3 -d 2 | grep -E "v4l2|%Cpu" | tee $LOG/top_recording_$LAYOUT.txt
+   ```
+4. T3, the stand-in arena frame. Wait 20 s after T1, then run it with the standing base height, 0.34 m (floor bag, 2026-11-20):
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/arena_frame.py --base-height 0.34 2>&1 | tee $LOG/arena_frame_$LAYOUT.log
    ```
 
    Look for: `published map -> arena`. Keep it running.

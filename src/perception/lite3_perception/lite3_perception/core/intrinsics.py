@@ -115,7 +115,19 @@ def _rms(errors: Sequence[np.ndarray]) -> float:
 
 
 def _fit(model: str, obj: List[np.ndarray], img: List[np.ndarray],
-         size: Tuple[int, int]):
+         size: Tuple[int, int], fixed_d: Optional[np.ndarray] = None):
+    if fixed_d is not None:
+        # Only K is fitted, starting from a free fit of the same views.
+        k, _ = _fit('plumb_bob', obj, img, size)
+        flags = (cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_K1
+                 | cv2.CALIB_FIX_K2 | cv2.CALIB_FIX_K3
+                 | cv2.CALIB_FIX_TANGENT_DIST)
+        d0 = np.asarray(fixed_d, dtype=np.float64).reshape(1, 5).copy()
+        _, k, _, _, _ = cv2.calibrateCamera(
+            [o.astype(np.float32) for o in obj],
+            [i.astype(np.float32) for i in img], size, k, d0, flags=flags,
+            criteria=_CRITERIA)
+        return k, d0.ravel()
     if model == 'equidistant':
         # cv2.fisheye.calibrate from an identity K sometimes diverges, so it
         # starts from the pinhole fit of the same views.
@@ -156,19 +168,25 @@ def _errors(model: str, k: np.ndarray, d: np.ndarray, obj: List[np.ndarray],
 
 
 def calibrate(model: str, board: np.ndarray, views: Sequence[View],
-              width: int, height: int, test_every: int = 5) -> Calibration:
+              width: int, height: int, test_every: int = 5,
+              fixed_d: Optional[Sequence[float]] = None) -> Calibration:
     """
     Fit one model, holding out every test_every-th view for the test RMS.
 
     The test RMS is what models are compared on: a model with more
-    coefficients always fits its own views better.
+    coefficients always fits its own views better. With fixed_d (plumb_bob
+    only, five coefficients), the distortion is kept and only K is fitted:
+    for a unit of the same lens whose views do not reach the image corners.
     """
     if model not in MODELS:
         raise ValueError(f'unknown model {model!r}')
+    if fixed_d is not None and (model != 'plumb_bob' or len(fixed_d) != 5):
+        raise ValueError('fixed_d needs plumb_bob and five coefficients')
     train = [v for i, v in enumerate(views) if i % test_every]
     test = [v for i, v in enumerate(views) if not i % test_every]
     obj = [board] * len(train)
-    k, d = _fit(model, obj, [v.corners for v in train], (width, height))
+    k, d = _fit(model, obj, [v.corners for v in train], (width, height),
+                None if fixed_d is None else np.asarray(fixed_d, float))
     train_rms = _rms(_errors(model, k, d, obj, [v.corners for v in train]))
     test_rms = (_rms(_errors(model, k, d, [board] * len(test),
                              [v.corners for v in test]))

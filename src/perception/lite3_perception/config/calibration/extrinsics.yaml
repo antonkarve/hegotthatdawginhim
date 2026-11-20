@@ -14,24 +14,25 @@
 # midplane, 2.5 cm above the body top; the body top is 7 cm below the Livox
 # centre. Lens axes parallel to the body top, pointing straight out.
 #
-# Rotations refined 2026-11-20 on bag p2_overlay_2026-11-20 (8 frames, 4
-# poses) by aligning lidar depth edges with image edges (overlay.py --fit,
-# --times 5 12 25 30 45 52 65 70), with the provisional
-# intrinsics; translations kept from the tape. Right: lens about 5.5 deg up
-# and 2 deg rolled. Redo after re-calibrating intrinsics or moving a camera.
+# Rotations fitted 2026-11-20 on bag p2_overlay_2026-11-20 (8 frames, 4 poses)
+# by aligning lidar depth edges with image edges (overlay.py --fit --times
+# 5 12 25 30 45 52 65 70), with cam_left.yaml from p2_calib_left_2026-11-20_2
+# for both cameras; translations kept from the tape. Right: lens about 4 deg
+# up and 2 deg rolled. These are the pre-swap mounts: refit after the cameras
+# are moved, or after re-calibrating intrinsics.
 parent_frame: base_link
 cameras:
   left:
     frame: cam_left
     optical_frame: cam_left_optical_frame
     measured: true
-    source: tape xyz (Anton 2026-11-19); overlay rpy (2026-11-20)
-    xyz: [-0.038, 0.090, 0.080]
-    rpy_deg: [-1.0, -1.0, 88.5]
+    source: "tape xyz (Anton 2026-11-19); rpy fitted on p2_overlay_2026-11-20"
+    xyz: [-0.0380, 0.0900, 0.0800]
+    rpy_deg: [-0.25, -0.50, 88.75]
   right:
     frame: cam_right
     optical_frame: cam_right_optical_frame
     measured: true
-    source: tape xyz (Anton 2026-11-19); overlay rpy (2026-11-20)
-    xyz: [-0.038, -0.090, 0.080]
-    rpy_deg: [2.0, -5.5, -90.5]
+    source: "tape xyz (Anton 2026-11-19); rpy fitted on p2_overlay_2026-11-20"
+    xyz: [-0.0380, -0.0900, 0.0800]
+    rpy_deg: [1.75, -4.25, -90.50]

@@ -90,6 +90,10 @@ def main() -> int:
     parser.add_argument('--min-views', type=int, default=15)
     parser.add_argument('--model', choices=MODELS,
                         help='write this model instead of the automatic pick')
+    parser.add_argument('--distortion-from',
+                        help='camera_info YAML (plumb_bob) whose distortion '
+                        'is kept; only K is fitted. For a unit of the same '
+                        'lens whose bag does not reach the image corners')
     parser.add_argument('--out', help='camera_info YAML to write')
     parser.add_argument('--note', default='',
                         help='comment written at the top of the YAML')
@@ -143,10 +147,19 @@ def main() -> int:
               'decide the distortion model, so record again if you can')
 
     board = board_points(cols, rows, args.square)
+    fixed_d = None
+    if args.distortion_from:
+        with open(args.distortion_from, encoding='utf-8') as f:
+            src = yaml.safe_load(f)
+        if src['distortion_model'] != 'plumb_bob':
+            raise SystemExit('--distortion-from needs a plumb_bob file')
+        fixed_d = src['distortion_coefficients']['data']
+        print(f'distortion fixed from {args.distortion_from}: {fixed_d}')
     results = []
-    for model in MODELS:
+    for model in (['plumb_bob'] if fixed_d is not None else MODELS):
         try:
-            r = calibrate(model, board, views, width, height)
+            r = calibrate(model, board, views, width, height,
+                          fixed_d=fixed_d)
         except cv2.error as e:
             print(f'{model}: failed ({e.err})')
             continue

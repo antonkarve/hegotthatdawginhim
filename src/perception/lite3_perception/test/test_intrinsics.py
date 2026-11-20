@@ -103,6 +103,19 @@ def test_focal_length_recovered_within_one_percent(cam, model):
     assert cal.test_rms < 0.5
 
 
+def test_fixed_distortion_kept_and_focal_length_recovered():
+    views = _views(PINHOLE, 18, seed=5)
+    board = board_points(COLS, ROWS, SQUARE)
+    cal = calibrate('plumb_bob', board, views, PINHOLE.width, PINHOLE.height,
+                    fixed_d=PINHOLE.d)
+    assert cal.d == pytest.approx(PINHOLE.d)
+    assert cal.k[0, 0] == pytest.approx(PINHOLE.k[0, 0], rel=0.01)
+    assert cal.k[0, 2] == pytest.approx(PINHOLE.k[0, 2], abs=3.0)
+    with pytest.raises(ValueError):
+        calibrate('equidistant', board, views, PINHOLE.width, PINHOLE.height,
+                  fixed_d=PINHOLE.d)
+
+
 def test_choose_prefers_simple_model_unless_clearly_better():
     from lite3_perception.core.intrinsics import Calibration
     k, d = np.eye(3), np.zeros(5)

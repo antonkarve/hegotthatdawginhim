@@ -1213,3 +1213,54 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - **Decision for Anton before session B:** keep variant C (greyscale side images, which QR and calibration do not mind), or switch to C-rgb8 (colour, about 115% of one core for both drivers, H1). The C-rgb8 compressed format is UNVERIFIED (expected `rgb8; jpeg compressed bgr8`); check one message before relying on it.
   - Viewing on the NUC: a cv2-based viewer of `/view/cam_<side>/image_raw/compressed` (from `bag_throttle.py --prefix /view --rate 5`) works where `rqt_image_view` does not.
+
+## 2026-11-20 | P2 | Intrinsics from the new left bag for both cameras; mounts refitted; C-rgb8 for session B
+- By: Anton (bags, decisions); Claude Code (agent)
+- Changed:
+  - `cam_left.yaml`: from the new bag `p2_calib_left_2026-11-20_2`, which has the board over the whole image.
+  - `cam_right.yaml`: a copy of `cam_left.yaml`.
+  - `extrinsics.yaml`: rotations refitted with the new intrinsics.
+  - `core/intrinsics.py` and `calibrate_intrinsics.py`: `fixed_d` / `--distortion-from`, which fits K with the distortion kept. A test is in `test_intrinsics.py`.
+  - `SPEC_PERCEPTION.md` section 5 and `cameras.yaml`: side-camera field of view 96 deg.
+  - `PLAN_P2_PERCEPTION.md` B.4:
+    - variant C-rgb8 with its launch commands;
+    - a CPU reading during recording;
+    - base height 0.34 filled in.
+- Why:
+  - **New left bag:** 120 s. Its `metadata.yaml` was empty after zipping, so it was rebuilt with `ros2 bag reindex -s sqlite3`. The board was found in 1039 of 1115 frames sampled at 10 Hz and covers all 48 cells of the 8 x 6 grid. The default spread selection still gives only 14 views (15 needed), so `--views all-still` was used: 67 views.
+  - **New left fit, `plumb_bob`:**
+    - fx = fy 594.4, cx 658.7, cy 396.8; k1 -0.025 (barrel distortion);
+    - test RMS 0.43 px; `rational_polynomial` and `equidistant` were no better (0.428, 0.431);
+    - bootstrap std: fx 3.3, cx 1.6, cy 3.8 px, against 8.8, 9.9 and 4.9 for the first bag;
+    - field of view 96 deg.
+  - **The first left fit was wrong where it extrapolated:** k1 had the wrong sign (+0.041), the principal point was 14 px off, and rays in the corners were up to 3 deg off. Combining both left bags was rejected: it moved the edges by 0.7 deg towards the poorer first fit.
+  - **Right camera:** Anton suggested reusing the left calibration, since the cameras are the same model. Three options were compared by the mount-fit score on `p2_overlay_2026-11-20`, which uses the same images and edges for all three:
+
+    | Right camera calibration | Score | Fitted rpy (deg) | Single-frame fits |
+    |---|---|---|---|
+    | its own fit | 0.132 | 2.0, -5.5, -90.5 | |
+    | its own K, left distortion fixed (fx 585, cy 406) | 0.135 | -6.0, -9.5, -91.5 | spread up to 7 deg |
+    | **left copied as-is** | **0.142** | **1.75, -4.25, -90.5** | within about 1.5 deg, except one frame |
+
+    The right bag's central views cannot separate K from the distortion, so the left camera's full-coverage fit is the better estimate.
+  - **Mounts,** fitted with `overlay.py --fit --times 5 12 25 30 45 52 65 70 --write`:
+    - left [-0.25, -0.5, 88.75], score 0.097 to 0.107;
+    - right [1.75, -4.25, -90.5], score 0.129 to 0.142;
+    - translations from the tape.
+
+    These are the pre-swap mounts. After the cameras move to their final mounts, record a new overlay bag and refit.
+  - **C-rgb8 for session B (Anton's decision),** from test bag `p2_rgb8_test_2026-11-20` (logs in `docs/perception/logs/rgb8_test_2026-11-20/`):
+    - format `rgb8; jpeg compressed bgr8`, 3-channel colour, checked by eye;
+    - 62 Hz per camera, max gap 29 ms;
+    - JPEGs of 182-243 KB, about the size of the greyscale ones.
+
+    CPU was about 40% of a core per driver with no compressed subscriber (`top` ran before the recording). The JPEG cost during recording is not measured yet, so session B takes a reading.
+  - The driver log shows `Requesting format: 2592x1944 YUYV` before `1280x720`, so the full sensor mode is available. This is relevant to the open field-of-view question.
+- Tests:
+  - `colcon test --packages-select lite3_perception`: 271 tests, 0 failures, 2 skipped (the bag tests). The interfaces add 4 more, all passing.
+  - `test_fixed_distortion_kept_and_focal_length_recovered` passes.
+- Open:
+  - Optional: a right-camera checkerboard bag with full coverage, to replace the copy.
+  - Mount refit after the camera swap.
+  - CPU with C-rgb8 while recording.
+  - The bag-replay override of `camera_info` and camera TF, if the calibration changes after session B.
