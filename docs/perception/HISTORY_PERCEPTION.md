@@ -1383,3 +1383,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Q5 on the dev machine from the replay's stats: left 2.9 ms, right 2.8 ms, front 1.3 ms per frame; 1.9% of one core at the defaults (flag at 25%): pass.
   - Q6: the robot logs of 2026-11-20 (`zxing_group9`) show `Successfully installed zxing-cpp-3.1.1`, `Version: 3.1.1`, and `zxingcpp ok, numpy 1.21.5 cv2 4.5.4`: pass (ROBOT, run by Anton 2026-11-20).
 - Open: Q3 gate run on walk B (needs 10 cm and 15 cm codes at centre stops); the long-message reading range is a risk for M04 (spec 6.3).
+
+## 2026-11-21 | P3 | AUTO gate status
+- By: agent (Claude)
+- Changed: none (test run).
+- Why: P3 gate, on `3d36997` (branch `perception/p3-qr` on `perception/p2-fusion`).
+- Tests: Q7 regression: `colcon build` clean; `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 338 tests, 0 failures, 6 skipped (the bag tests, run separately: Q5 pass, Q3 development run on walk A as logged above). Q1, Q2, Q4, Q5, Q6, Q7: pass.
+- Open: **Q3 needs walk B**, so the P3 gate has not passed.
