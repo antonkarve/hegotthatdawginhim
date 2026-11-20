@@ -1400,3 +1400,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - S3 dry_run: pass. S4 start-up refusal: pass. S5 health transitions and a hanging probe: pass.
   - S7 regression: `colcon build` clean; `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 295 tests, 0 failures, 1 skipped. The skip is P1 G3 (`test_bag_rates.py`), run separately on `walk_cells_provisional_20261117` with a cameras file that subscribes to the bag's compressed side topics: pass, front 97%, left 100%, right 100% of target.
 - Open: S6 NET by Anton before 26 Nov (procedure in `PLAN_P5_PERCEPTION.md`); the branch must be pushed for the NUC to pull it.
+
+## 2026-11-21 | P4 | Scene query built; Gemini model chosen on walk A
+- By: agent (Claude)
+- Changed (branch `perception/p4-scene`, on `perception/p3-qr`, with the P5 commits cherry-picked so the stack has the scoring client; they are skipped as already applied when P5 reaches `main`):
+  - `core/validation.py` (new): reply validation (12.3), code fences unwrapped and flagged.
+  - `core/vlm_backends.py` (new): `CourseBackend` (multipart `/analyze`), `GeminiBackend` (REST, JSON schema, thinking level, usage), `ReplayBackend`, `CircuitBreaker` (probe and cooldown modes), `BackendWorker` (queue, one in flight, timeout and retry, dropped jobs answered with a failure), reply-file loading, cost estimate.
+  - `core/frames.py`: `mosaic()` (grid and per_camera within 1024 x 768) and `fit()`.
+  - `nodes/scene_query_node.py`: live, replay and disabled modes; one result per backend per request; breaker alerts; oversize images re-encoded.
+  - `config/prompts.yaml`: the cell prompt (10.3, with the lab's competition-context paragraph); `config/perception.yaml`: scene_query parameters; `config/competition.yaml`: provider gemini, model gemini-3.1-flash-lite.
+  - **Launch argument `vlm_mode`** (decision, safety and cost): `live` in `perception.launch.py`, `disabled` in `perception_bag.launch.py`, set to `disabled` by every launch test, so no test spends Gemini credit or waits on the course server; `vlm_replay_path` for replay.
+  - `tools/vlm_eval.py` (new): per-cell mosaics from a walk's stops, one backend and model, validation and accuracy against truth.yaml, reply file (the replay cache), a spend ledger with a budget stop.
+  - `docs/perception/truth/walk_cells_A_2026-11-20/vlm/`: the chosen model's walk A replies (cloud replay cache for P6 development) and summary.
+  - Tests: `test_validation.py` with `test/fixtures/vlm/`, `test_vlm_backends.py`, `test_frames.py`, `mock_vlm.py`, `test_scene_query_node.py`.
+  - Spec 12: Gemini request format (verified by a call), model table, layout, budget; 12.3 code fences; 12.4 dropped jobs, `vlm_mode`, oversize images. Plan: V3 procedure.
+- Why: plan P4. Model choice on walk A (11 stops, grid): see spec 12.2. gemini-3.1-flash-lite matches gemini-3.8-flash on scenes (8/11, market cell 3/3) at a quarter of the latency (1.4 s against 6 s; 3.8's p95 of 16 s exceeds the 8 s timeout) and a quarter of the price. The scene misses are views into the neighbouring market cell (open-view check, P6). Object accuracy cannot be judged on walk A: its truth lists no objects, and the models report food in the market cell.
+- Tests: `test_validation.py` 18, `test_vlm_backends.py` 18 (three runs), `test_frames.py`, `test_scene_query_node.py` 11 (two runs): pass.
+- Spend: US$0.063 on walk A (ledger `~/perception_logs/vlm_spend.jsonl`; all runs in `~/perception_logs/2026-11-21_P4_vlm/`).
+- Open: V3 (NET) by Anton, on walk A now and on walk B when it exists.
