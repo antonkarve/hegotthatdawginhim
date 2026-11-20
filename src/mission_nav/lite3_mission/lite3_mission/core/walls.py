@@ -1,0 +1,186 @@
+"""
+Cell-side wall model and outer-opening detection (P3-D4).
+
+ROS-free. Each side of each grid position near the start is read from the
+map as WALL, OPEN or UNKNOWN. The final cell's wall facing the drone target
+is not installed (booklet p. 8), so the outer wall has one opening.
+
+- A side is a suspected opening if it is OPEN, a side in line with it
+  (continuing the same wall) is a WALL, and the next clear_depth_cells
+  positions straight beyond it are observed and have no WALL side (open lab
+  floor). Exploration treats every
+  suspected opening as a virtual wall, so it never sends the robot out.
+- A suspected opening is confirmed if closing it alone leaves the start in
+  a region of at most max_arena_cells positions while the other side is
+  larger or reaches the edge of the search window, with UNKNOWN sides
+  counted as passable (so every other way out is a known wall). Size, not
+  enclosure, separates arena from outside, because the lab around the arena
+  has walls too. The outermost such cut (largest start region) is the
+  opening; its start region is the arena and the cell inside it is the
+  detected final cell. Once confirmed, the other suspected openings are
+  dropped.
+"""
+
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Set, Tuple
+
+import numpy as np
+
+from lite3_mission.core.cells import (
+    CellIndex, SideKey, side_between, side_cells, side_segment, sides_of)
+from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
+
+WALL, OPEN, UNKNOWN = 'wall', 'open', 'unknown'
+
+
+@dataclass(frozen=True)
+class WallParams:
+    """Side classification and opening detection parameters."""
+
+    pitch: float
+    band_m: float               # half-width of the band read across a side
+    end_margin_m: float         # ignore this much at each end (posts)
+    wall_min_frac: float        # share of along-samples occupied for WALL
+    open_min_frac: float        # share of along-samples clear for OPEN
+    window_cells: int           # search window half-size around the start
+    clear_depth_cells: int      # wall-free positions needed beyond an opening
+    max_arena_cells: int        # largest region accepted as the arena
+
+
+@dataclass
+class WallModel:
+    """Result of one analysis."""
+
+    states: Dict[SideKey, str]
+    suspected: List[SideKey] = field(default_factory=list)
+    opening: Optional[SideKey] = None
+    final_cell: Optional[CellIndex] = None
+    arena: Optional[Set[CellIndex]] = None
+
+    def exclusions(self) -> List[SideKey]:
+        """Sides exploration must treat as walls."""
+        return [self.opening] if self.opening else list(self.suspected)
+
+
+def window_positions(start: CellIndex, n: int) -> List[CellIndex]:
+    """Grid positions within n cells of the start (Chebyshev)."""
+    return [(start[0] + di, start[1] + dj)
+            for di in range(-n, n + 1) for dj in range(-n, n + 1)]
+
+
+def side_state(grid: Grid, free: np.ndarray, occ: np.ndarray,
+               map_from_arena: Transform2D, key: SideKey,
+               p: WallParams) -> str:
+    """Classify one side from the map."""
+    (x1, y1), (x2, y2) = side_segment(key, p.pitch)
+    length = p.pitch - 2.0 * p.end_margin_m
+    n_along = max(2, int(round(length / grid.resolution)) + 1)
+    n_across = max(1, int(round(2.0 * p.band_m / grid.resolution)) + 1)
+    along = np.linspace(p.end_margin_m, p.pitch - p.end_margin_m, n_along)
+    across = np.linspace(-p.band_m, p.band_m, n_across)
+    t, s = np.meshgrid(along, across, indexing='ij')
+    if key[0] == 'v':
+        ax, ay = x1 + s, y1 + t
+    else:
+        ax, ay = x1 + t, y1 + s
+    mx, my = map_from_arena.apply(ax, ay)
+    is_occ = grid.sample(occ, mx, my).any(axis=1)
+    is_free = grid.sample(free, mx, my).all(axis=1)
+    if np.mean(is_occ) >= p.wall_min_frac:
+        return WALL
+    if np.mean(is_free) >= p.open_min_frac:
+        return OPEN
+    return UNKNOWN
+
+
+def read_sides(grid: Grid, th: GridThresholds, map_from_arena: Transform2D,
+               p: WallParams, start: CellIndex = (0, 0)) -> Dict[SideKey, str]:
+    """Classify every side of every position in the window."""
+    free, occ = grid.free(th), grid.occupied(th)
+    keys = {s for c in window_positions(start, p.window_cells + 1)
+            for s in sides_of(c)}
+    return {k: side_state(grid, free, occ, map_from_arena, k, p)
+            for k in keys}
+
+
+def _n_walls(states: Dict[SideKey, str], c: CellIndex) -> int:
+    return sum(states.get(s) == WALL for s in sides_of(c))
+
+
+def _collinear(key: SideKey) -> List[SideKey]:
+    axis, i, j = key
+    return ([(axis, i, j - 1), (axis, i, j + 1)] if axis == 'v'
+            else [(axis, i - 1, j), (axis, i + 1, j)])
+
+
+def _suspected(states: Dict[SideKey, str], observed: Set[CellIndex],
+               p: WallParams) -> List[SideKey]:
+    out = []
+    for key, st in states.items():
+        if st != OPEN:
+            continue
+        if not any(states.get(k) == WALL for k in _collinear(key)):
+            continue
+        a, b = side_cells(key)
+        for inner, outer in ((a, b), (b, a)):
+            d = (outer[0] - inner[0], outer[1] - inner[1])
+            beyond = [(outer[0] + k * d[0], outer[1] + k * d[1])
+                      for k in range(p.clear_depth_cells)]
+            if all(c in observed and _n_walls(states, c) == 0
+                   for c in beyond):
+                out.append(key)
+                break
+    return sorted(out)
+
+
+def _region(states: Dict[SideKey, str], seed: CellIndex, origin: CellIndex,
+            n: int, closed: Optional[SideKey]
+            ) -> Tuple[Set[CellIndex], bool]:
+    """Return positions reachable from seed via non-WALL sides, and border hit."""
+    seen = {seed}
+    queue = deque([seed])
+    border = False
+    while queue:
+        c = queue.popleft()
+        if max(abs(c[0] - origin[0]), abs(c[1] - origin[1])) >= n:
+            border = True
+            continue
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nb = (c[0] + d[0], c[1] + d[1])
+            if nb in seen:
+                continue
+            key = side_between(c, nb)
+            if key == closed or states.get(key, UNKNOWN) == WALL:
+                continue
+            seen.add(nb)
+            queue.append(nb)
+    return seen, border
+
+
+def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
+            p: WallParams, start: CellIndex = (0, 0)) -> WallModel:
+    """Find suspected and confirmed openings, the arena and the final cell."""
+    model = WallModel(states, _suspected(states, observed, p))
+    best = None
+    n = p.window_cells
+    for key in model.suspected:
+        region, border = _region(states, start, start, n, key)
+        a, b = side_cells(key)
+        if border or (a in region) == (b in region):
+            continue
+        if len(region) > p.max_arena_cells:
+            continue
+        other, other_border = _region(
+            states, b if a in region else a, start, n, key)
+        if not other_border and len(other) <= p.max_arena_cells:
+            continue
+        if best is None or len(region) > len(best[1]):
+            best = (key, region)
+    if best is not None:
+        key, region = best
+        a, b = side_cells(key)
+        model.opening = key
+        model.arena = region
+        model.final_cell = a if a in region else b
+    return model

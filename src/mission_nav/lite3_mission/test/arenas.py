@@ -80,7 +80,7 @@ def render(spec: ArenaSpec, resolution: float = 0.05, margin_m: float = 3.0,
     px, py = grid.to_world(rows, cols)
     ax, ay = arena_in_world.inverse().apply(px, py)
     occ = np.zeros((h, w), dtype=bool)
-    t = max(wall_thickness_m, resolution) / 2.0
+    t = max(wall_thickness_m / 2.0, 0.6 * resolution)
     for s in spec.walls():
         (x1, y1), (x2, y2) = side_segment(s, p)
         occ |= ((ax >= min(x1, x2) - t) & (ax <= max(x1, x2) + t)

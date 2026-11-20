@@ -1,0 +1,101 @@
+"""Tests for core/walls.py: side states and outer-opening detection (G1)."""
+
+from arenas import (
+    ArenaSpec, arena_a, arena_b, arena_c, hide, hide_side, rect, render)
+from lite3_mission.core.cells import CellParams, free_fraction
+from lite3_mission.core.grid import GridThresholds, Transform2D
+from lite3_mission.core.walls import (
+    OPEN, UNKNOWN, WALL, WallParams, analyse, read_sides, window_positions)
+import numpy as np
+import pytest
+
+PITCH = 1.02
+TH = GridThresholds()
+WP = WallParams(pitch=PITCH, band_m=0.08, end_margin_m=0.1,
+                wall_min_frac=0.4, open_min_frac=0.6, window_cells=8,
+                clear_depth_cells=2, max_arena_cells=30)
+CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
+                reach_m=0.25, max_attempts=2)
+
+
+def _model(spec, tf=Transform2D(), grid=None):
+    grid = grid if grid is not None else render(spec, arena_in_world=tf)
+    states = read_sides(grid, TH, tf, WP)
+    free = grid.free(TH)
+    observed = {c for c in window_positions((0, 0), WP.window_cells + 1)
+                if free_fraction(grid, free, tf, c, CP) >= CP.min_free_frac}
+    return analyse(states, observed, WP), states
+
+
+def test_side_states_match_layout():
+    spec = arena_a()
+    _, states = _model(spec)
+    for s in spec.walls():
+        assert states[s] == WALL, s
+    assert states[spec.opening] == OPEN
+    assert states[('v', 1, 0)] == OPEN          # interior, no wall
+    assert states[('h', 1, 1)] == WALL          # outer wall, top of (1, 1)
+
+
+@pytest.mark.parametrize('spec_fn', [arena_a, arena_b, arena_c])
+@pytest.mark.parametrize('tf', [Transform2D(), Transform2D(0.7, -1.1, 0.4)])
+def test_opening_found_with_arena_and_final_cell(spec_fn, tf):
+    spec = spec_fn()
+    model, _ = _model(spec, tf)
+    assert model.opening == spec.opening
+    assert model.final_cell == spec.final_cell()
+    assert model.arena == set(spec.cells)
+    assert model.exclusions() == [spec.opening]
+
+
+def test_unknown_outer_wall_blocks_confirmation_but_still_excluded():
+    spec = arena_a()
+    grid = hide_side(render(spec), spec, ('h', 0, 1))   # top wall of (0, 1)
+    model, states = _model(spec, grid=grid)
+    assert states[('h', 0, 1)] == UNKNOWN
+    assert model.opening is None
+    assert model.final_cell is None
+    assert spec.opening in model.suspected
+    assert spec.opening in model.exclusions()
+
+
+def test_open_hall_interior_not_suspected():
+    spec = ArenaSpec(cells=rect(4, 4, 0, -1), opening=('v', 3, 0))
+    model, _ = _model(spec)
+    inside = [s for s in model.suspected
+              if all(c in spec.cells for c in
+                     [(s[1], s[2]), (s[1] + (s[0] == 'v'),
+                                     s[2] + (s[0] == 'h'))])]
+    assert inside == []
+    assert model.opening == spec.opening
+    assert model.final_cell == (3, 0)
+
+
+def test_missing_position_on_edge_not_mistaken():
+    spec = arena_c()                                  # notch at (2, 1)
+    model, _ = _model(spec)
+    assert (2, 1) not in model.arena
+    assert model.opening == spec.opening
+
+
+def test_no_opening_when_arena_fully_closed():
+    spec = arena_a()
+    closed = ArenaSpec(cells=spec.cells, opening=('v', 99, 99),
+                       interior_walls=spec.interior_walls)
+    model, _ = _model(closed)
+    assert model.opening is None
+
+
+def test_lab_floor_seen_only_through_the_opening():
+    # Outside the arena the map is unknown except a strip 2.5 cells deep
+    # straight out of the opening, as the lidar sees it through the gap.
+    spec = arena_a()                                  # opening east of (3, 1)
+    grid = render(spec)
+    rows, cols = np.mgrid[0:grid.shape[0], 0:grid.shape[1]]
+    x, y = grid.to_world(rows, cols)
+    inside = (x <= 3.6) & (x >= -0.6) & (y >= -1.6) & (y <= 1.6)
+    strip = (x > 3.4) & (x < 3.6 + 2.5 * PITCH) & (np.abs(y - PITCH) < 0.5)
+    model, _ = _model(spec, grid=hide(grid, inside | strip))
+    assert model.opening == spec.opening
+    assert model.final_cell == (3, 1)
+    assert model.arena == set(spec.cells)
