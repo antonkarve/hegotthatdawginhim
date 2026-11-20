@@ -1,0 +1,168 @@
+"""
+Synthetic cell arenas for the P3 tests (not collected by pytest).
+
+An arena is a set of 1.02 m cells with walls on every side between a cell and
+a non-cell (the outer wall), minus one outer opening, plus listed interior
+walls and props. It renders to an occupancy grid in a world frame, where the
+arena frame sits at `arena_in_world` (the start pose).
+"""
+
+from dataclasses import dataclass, field
+import math
+import os
+from typing import Dict, FrozenSet, Set, Tuple
+
+import numpy as np
+
+from lite3_mission.core.cells import side_cells, side_segment, sides_of
+from lite3_mission.core.grid import Grid, Transform2D
+
+PITCH = 1.02
+FREE, OCC, UNKNOWN = 0, 100, -1
+
+
+@dataclass
+class ArenaSpec:
+    """Cells, walls, opening and props of one arena."""
+
+    cells: FrozenSet[Tuple[int, int]]
+    opening: Tuple[str, int, int]               # outer side left open
+    interior_walls: Set[Tuple[str, int, int]] = field(default_factory=set)
+    props: Dict[Tuple[int, int], float] = field(default_factory=dict)
+    pitch: float = PITCH
+
+    def outer_sides(self) -> Set[Tuple[str, int, int]]:
+        """Sides between a cell and a non-cell."""
+        out = set()
+        for c in self.cells:
+            for s in sides_of(c):
+                a, b = side_cells(s)
+                if (a in self.cells) != (b in self.cells):
+                    out.add(s)
+        return out
+
+    def walls(self) -> Set[Tuple[str, int, int]]:
+        """Every side with a wall."""
+        return (self.outer_sides() - {self.opening}) | self.interior_walls
+
+    def final_cell(self) -> Tuple[int, int]:
+        """Return the cell inside the opening."""
+        a, b = side_cells(self.opening)
+        return a if a in self.cells else b
+
+
+def rect(nx: int, ny: int, x0: int = 0, y0: int = 0):
+    """Cells of an nx by ny block starting at (x0, y0)."""
+    return frozenset((x0 + i, y0 + j) for i in range(nx) for j in range(ny))
+
+
+def render(spec: ArenaSpec, resolution: float = 0.05, margin_m: float = 3.0,
+           wall_thickness_m: float = 0.04,
+           arena_in_world: Transform2D = Transform2D(),
+           lab_wall: bool = True) -> Grid:
+    """Fully known occupancy grid: arena walls, props, free lab floor."""
+    p = spec.pitch
+    xs = [i for i, _ in spec.cells]
+    ys = [j for _, j in spec.cells]
+    corners_a = [((min(xs) - 0.5) * p - margin_m, (min(ys) - 0.5) * p
+                  - margin_m), ((max(xs) + 0.5) * p + margin_m,
+                                (max(ys) + 0.5) * p + margin_m)]
+    cx = [corners_a[0][0], corners_a[1][0]]
+    cy = [corners_a[0][1], corners_a[1][1]]
+    wx, wy = arena_in_world.apply(
+        np.array([cx[0], cx[1], cx[0], cx[1]]),
+        np.array([cy[0], cy[0], cy[1], cy[1]]))
+    ox, oy = float(wx.min()), float(wy.min())
+    w = int(math.ceil((wx.max() - ox) / resolution))
+    h = int(math.ceil((wy.max() - oy) / resolution))
+    grid = Grid(np.full((h, w), FREE, dtype=np.int8), resolution, ox, oy)
+    rows, cols = np.mgrid[0:h, 0:w]
+    px, py = grid.to_world(rows, cols)
+    ax, ay = arena_in_world.inverse().apply(px, py)
+    occ = np.zeros((h, w), dtype=bool)
+    t = max(wall_thickness_m, resolution) / 2.0
+    for s in spec.walls():
+        (x1, y1), (x2, y2) = side_segment(s, p)
+        occ |= ((ax >= min(x1, x2) - t) & (ax <= max(x1, x2) + t)
+                & (ay >= min(y1, y2) - t) & (ay <= max(y1, y2) + t))
+    for (i, j), half in spec.props.items():
+        occ |= (np.abs(ax - i * p) <= half) & (np.abs(ay - j * p) <= half)
+    if lab_wall:
+        occ[[0, -1], :] = True
+        occ[:, [0, -1]] = True
+    grid.data[occ] = OCC
+    return grid
+
+
+def hide(grid: Grid, keep_known: np.ndarray) -> Grid:
+    """Copy of the grid with every pixel outside keep_known set unknown."""
+    data = grid.data.copy()
+    data[~keep_known] = UNKNOWN
+    return Grid(data, grid.resolution, grid.origin_x, grid.origin_y)
+
+
+def hide_side(grid: Grid, spec: ArenaSpec, side,
+              arena_in_world: Transform2D = Transform2D(),
+              band_m: float = 0.15) -> Grid:
+    """Copy of the grid with one side's band set unknown."""
+    (x1, y1), (x2, y2) = side_segment(side, spec.pitch)
+    rows, cols = np.mgrid[0:grid.shape[0], 0:grid.shape[1]]
+    px, py = grid.to_world(rows, cols)
+    ax, ay = arena_in_world.inverse().apply(px, py)
+    band = ((ax >= min(x1, x2) - band_m) & (ax <= max(x1, x2) + band_m)
+            & (ay >= min(y1, y2) - band_m) & (ay <= max(y1, y2) + band_m))
+    return hide(grid, ~band)
+
+
+def write_pgm(grid: Grid, path: str) -> str:
+    """Write the grid as a map_server PGM + YAML pair; return the YAML path."""
+    img = np.full(grid.shape, 205, dtype=np.uint8)
+    img[grid.data == FREE] = 254
+    img[grid.data == OCC] = 0
+    img = np.flipud(img)
+    pgm = path + '.pgm'
+    with open(pgm, 'wb') as f:
+        f.write(f'P5\n{img.shape[1]} {img.shape[0]}\n255\n'.encode())
+        f.write(img.tobytes())
+    yml = path + '.yaml'
+    with open(yml, 'w') as f:
+        f.write(f'image: {os.path.basename(pgm)}\nmode: trinary\n'
+                f'resolution: {grid.resolution}\n'
+                f'origin: [{grid.origin_x}, {grid.origin_y}, 0.0]\n'
+                'negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n')
+    return yml
+
+
+# Standard test arenas (under 20 cells, SPEC_MISSION_NAV.md 2.6).
+
+def arena_a() -> ArenaSpec:
+    """
+    Return a 4 x 3 block, opening east of (3, 1), interior walls.
+
+    Prop on (1, 0) blocks the centre but leaves room; prop on (2, 1) fills
+    the cell (no goal point).
+    """
+    return ArenaSpec(
+        cells=rect(4, 3, 0, -1),
+        opening=('v', 3, 1),
+        interior_walls={('v', 0, 0), ('h', 1, -1), ('h', 2, 0)},
+        props={(1, 0): 0.15, (2, 1): 0.3})
+
+
+def arena_b() -> ArenaSpec:
+    """L-shaped 4 x 4 minus a 2 x 2 corner (missing positions), opening north."""
+    cells = rect(4, 4, 0, 0) - rect(2, 2, 2, 2)
+    return ArenaSpec(
+        cells=frozenset(cells),
+        opening=('h', 0, 3),
+        interior_walls={('v', 1, 1), ('h', 2, 0)},
+        props={(3, 0): 0.35})
+
+
+def arena_c() -> ArenaSpec:
+    """5 x 3 minus (2, 1) on the east edge (a notch), opening south of (1, 0)."""
+    cells = rect(5, 3, -2, 0) - {(2, 1)}
+    return ArenaSpec(
+        cells=frozenset(cells),
+        opening=('h', 1, -1),
+        interior_walls={('v', -1, 1), ('v', 0, 2)})
