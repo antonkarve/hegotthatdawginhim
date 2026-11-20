@@ -28,7 +28,9 @@ def generate_test_description():
         get_package_share_directory('lite3_perception'),
         'launch', 'perception.launch.py')
     return LaunchDescription([
-        IncludeLaunchDescription(PythonLaunchDescriptionSource(launch_file)),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(launch_file),
+            launch_arguments={'dry_run': 'true'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 

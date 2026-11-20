@@ -35,7 +35,8 @@ def generate_test_description():
     return LaunchDescription([
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(launch_file),
-            launch_arguments={'publish_fake_report': 'true'}.items()),
+            launch_arguments={'publish_fake_report': 'true',
+                              'dry_run': 'true'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 

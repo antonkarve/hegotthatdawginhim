@@ -25,6 +25,7 @@ def generate_launch_description() -> LaunchDescription:
         LaunchConfiguration('publish_fake_report'), value_type=bool)
     publish_debug_image = ParameterValue(
         LaunchConfiguration('publish_debug_image'), value_type=bool)
+    dry_run = ParameterValue(LaunchConfiguration('dry_run'), value_type=bool)
     competition = {'competition_path': ParameterValue(
         LaunchConfiguration('competition_path'), value_type=str)}
 
@@ -60,6 +61,10 @@ def generate_launch_description() -> LaunchDescription:
             default_value=os.path.join(config, 'cameras.yaml'),
             description='Camera topics, transports and rates'),
         DeclareLaunchArgument(
+            'dry_run', default_value='false',
+            description='scoring_client validates and logs but sends '
+                        'nothing (bag replay, tests, practice runs)'),
+        DeclareLaunchArgument(
             'publish_debug_image', default_value='false',
             description='Detector publishes annotated images'),
         DeclareLaunchArgument(
@@ -78,5 +83,5 @@ def generate_launch_description() -> LaunchDescription:
             **competition,
             'arena_path': arena_path,
             'publish_fake_report': publish_fake_report}),
-        node('scoring_client', competition),
+        node('scoring_client', {**competition, 'dry_run': dry_run}),
     ])

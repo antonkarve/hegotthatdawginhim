@@ -36,12 +36,14 @@ TIMEOUT_S = 15.0
 
 @pytest.mark.rostest
 def generate_test_description():
-    """Launch perception.launch.py with default arguments."""
+    """Launch perception.launch.py with dry_run (nothing is sent)."""
     launch_file = os.path.join(
         get_package_share_directory('lite3_perception'),
         'launch', 'perception.launch.py')
     return LaunchDescription([
-        IncludeLaunchDescription(PythonLaunchDescriptionSource(launch_file)),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(launch_file),
+            launch_arguments={'dry_run': 'true'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 
@@ -92,7 +94,7 @@ class TestStubEndpoints(unittest.TestCase):
             self.assertEqual(r.error, 'not_implemented')
 
     def test_task_submission_gives_dry_run_status(self):
-        """The scoring_client stub answers with DRY_RUN and sends nothing."""
+        """With dry_run, scoring_client answers DRY_RUN and sends nothing."""
         statuses = []
         self.probe.create_subscription(
             TaskStatus, TASK_STATUS, statuses.append, TASKS)
