@@ -48,6 +48,6 @@ Repeat with the robot back on the start pose (relaunch Terminal 1 so the map and
 ## Known limits going in
 
 - Opening detection is advisory (configured `final_cell` wins); the virtual wall at a suspected opening is the only thing keeping exploration from sending the robot out through it. Watch the opening.
-- Footprint 0.57 x 0.36 m (owner's rough measurement); the data session's part M records it more exactly.
+- Footprint 0.57 x 0.39 m incl. legs (owner, data session 2026-11-20).
 - The detour estimate assumes 0.25 m/s (owner decision), so accepted detours take about 2.5 times the budgeted time.
 - No stairs, curtain or terrain behaviours yet (P4/P5); keep them out of the mock arena.

@@ -619,3 +619,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Raised tiles "up to 0.10 m" sit at the bottom edge of the 0.10-0.40 m slice: check in the B bag.
   - Part A and part C still to record.
   - Deploy these script fixes to the robot before the next session; the P2 branch needs them too.
+
+## 2026-11-20 | P3 | Footprint 0.57 x 0.39 m (measured with legs)
+- By: Luke ("use 0.39 m"); applied by Claude Code (agent)
+- Changed:
+  - `nav2.yaml` footprints ±0.285 x ±0.195 m;
+  - `robot_clearance_m` 0.34 → 0.35 m (corner radius 0.345 m);
+  - `fake_robot.py`, and the clearance in `sim_checks.py` and `test_explore.py`;
+  - spec, P3 plan, autonomous-run guide.
+- Why: the data session's part M measured 0.39 m width including the legs (the earlier 0.36 m was a rough figure).
+- Tests: core unit tests below. The simulation gate tests still need a re-run with this footprint.
+- Open: as before

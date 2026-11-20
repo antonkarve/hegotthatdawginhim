@@ -54,7 +54,7 @@ exploration:
     cell_inner_margin_m: 0.1        # goal points stay this far inside the cell boundary
     cell_min_free_frac: 0.25        # known-free share of a position's inner square to count as a cell
     max_goal_attempts: 2            # failed goals before a cell is blocked
-    robot_clearance_m: 0.34         # corner radius of the 0.57 x 0.36 m footprint (owner, roughly): fits in any heading
+    robot_clearance_m: 0.35         # corner radius (0.345 m) of the 0.57 x 0.39 m footprint incl. legs: fits in any heading
     side_band_m: 0.15               # half-width of the band read across a cell side (SLAM walls seen up to 7.5 cm off the grid in simulation)
     side_end_margin_m: 0.1          # ignore the post ends of a side
     wall_min_frac: 0.4              # occupied share of a side for WALL
