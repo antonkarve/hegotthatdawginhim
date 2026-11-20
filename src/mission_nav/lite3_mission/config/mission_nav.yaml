@@ -45,6 +45,17 @@ odom_bridge:
     warn_throttle_s: 5.0            # min interval between repeated warnings
     odom_queue_depth: 10            # /mission_nav/odom publisher depth
 
+arena_frame:
+  ros__parameters:
+    map_frame: map
+    footprint_frame: base_footprint
+    arena_frame: arena
+    odom_topic: /mission_nav/odom
+    stationary_speed_mps: 0.02      # planar speed below which the robot counts as still
+    stationary_hold_s: 1.0          # still for this long before map -> arena is taken
+    arena_wait_timeout_s: 30.0      # log an error if no arena frame by then (keeps waiting)
+    check_rate_hz: 5.0
+
 stairs_registry:
   ros__parameters:
     markers_topic: /mission_nav/stairs/markers
