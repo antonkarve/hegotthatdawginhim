@@ -6,3 +6,6 @@
 # system numpy 1.21.5 is kept; checked with system cv2 4.5.4 on 2026-11-17.
 openvino==2026.4.1
 openvino-telemetry==2025.2.0
+# zxing-cpp: QR finding and decoding (spec 6.3). Works with the system numpy
+# 1.21.5 and cv2 4.5.4 and replaces neither (evaluated 2026-11-17).
+zxing-cpp==3.1.1

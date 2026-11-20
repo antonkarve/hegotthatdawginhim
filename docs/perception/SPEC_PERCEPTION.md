@@ -349,7 +349,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Cost (estimate, UNVERIFIED):** 8.1 ms per 640 x 480 frame measured (2026-11-17), so about 25 ms per 1280 x 720 side frame, about 16% of one core at the defaults. Measured on the dev machine in P3 and on the NUC in P7; lower `scan_rate_hz` if needed.
 - **Stats:** every `stats_log_period_s`, per camera and path: frames decoded, decodes, ms per frame, frames dropped.
 - **Decoder:** zxing-cpp (`zxingcpp.read_barcodes`), pinned in `requirements.txt` as `zxing-cpp==3.1.1`, behind one function in `core/qr_decode.py` so it can be swapped. OpenCV `QRCodeDetector` is not used: the Ubuntu 22.04 apt OpenCV (4.5.4) is built without QUIRC, so it finds codes but never decodes them. Pip OpenCV wheels would shadow the system `cv2` for every Python process of the user and may need a newer numpy than Humble's. Evaluation in `HISTORY_PERCEPTION.md` (2026-11-17).
-- **Install on the robot (owner runs it once, at the start of P3; needs internet and `pip` on the robot, both UNVERIFIED):**
+- **Install on the robot, the workstation and the dev machine (owner runs it once, as early as possible; procedure "Early: zxing-cpp" in `PLAN_P2_PERCEPTION.md`; needs internet and `pip` on each machine, UNVERIFIED on the robot):**
 
   ```bash
   cd <workspace root on the robot>          # after pulling the branch that adds the pin
@@ -862,7 +862,7 @@ Every bag records the camera images and their `camera_info` as well as what it i
 
 **Recording sessions.** Two sessions replace the separate `walk_cells`, `people_outside` and `stairs_terrain_curtain` bags:
 
-- **Session A** (lab, about 30 min, robot standing or sitting, no arena): the task 5 bags of `PLAN_P2_PERCEPTION.md`, and the zxing-cpp install (P3 H2).
+- **Session A** (lab, about 30 min, robot standing or sitting, no arena): the task 5 bags of `PLAN_P2_PERCEPTION.md`. The zxing-cpp install (P3 H2) is done earlier, on the robot, the workstation and the dev machine.
 - **Session B** (practice arena, or the lab with marked cells, about 1.5 h): `walk_cells_A`, rearrange the props, then `walk_cells_B`. Walked by the owner with the remote in `lite3_manual`, with `lite3_launcher` running so that `/tf` is published, and `tools/arena_frame.py` for `map -> arena`. Recorded on the NUC.
 
 **Segments of each `walk_cells` walk**, in order, with times in `truth.yaml`:
@@ -911,7 +911,7 @@ tasks:                         # expected result per task in competition.yaml, f
   M01: {cell: [1, 0], scene: kitchen, label: medical_kit}
 ```
 
-Session B is recorded with the mounts, intrinsics and base height from session A already processed, so `walk_cells_A` and `walk_cells_B` carry located detections from live perception as well as raw sensors. Every gate below re-runs perception on the raw topics, so later code is tested on the same data.
+Session B is recorded with the mounts, intrinsics and base height from session A already processed. Perception runs only for a check before each walk, so the bags hold raw sensors, and every gate below runs perception on them. Later code is therefore tested on the same data. Side images are recorded at 10 Hz through `tools/bag_throttle.py` on `/bag/cam_<side>/image_raw/compressed`, and remapped back on replay, because full-rate side images do not fit on the NUC disk. Procedures: `PLAN_P2_PERCEPTION.md`, "Session A" and "Session B".
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
 | `walk_cells_provisional_20261117` (exists) | 158.5 s, recorded on the workstation over RI_network: front and both side cameras (compressed), Livox, `/imu/data` (105 Hz, robot clock), `/tf_static`; `/tf` empty (`lite3_manual`, no Nav2). Cameras not in final mounts; the left image is upside down. The robot falls over at 41.2 s and is carried to another cell, set down at 86.6 s. Segments: `docs/perception/logs/2026-11-17_P1_G3/bag_segments.yaml`. Good for P1 G3 (passed), side-camera detection trials (rotate the left image), P3 fixtures; not for anything in `arena` |
 | `depth_rgb_snapshots/` (exists) | 25 colour JPEGs, 640 x 480, no depth or timestamps. Image fixtures only (P1, P3, P4 prompt trials, P8) |
@@ -966,7 +966,7 @@ qr_reader node (full-frame scan as the main path, crop path, stamp-matched image
 | AUTO | QR stops: replay of `walk_cells_B` through detector and qr_reader against `truth.yaml` (`test_bag_qr.py`; was HUMAN "10 cm and 15 cm codes on a side wall", 2026-11-20) | Every 10 cm and 15 cm code decodes to its true text on each side camera from the centre stops, by the full-frame scan alone; off-centre results recorded; no decode gives a text that is not in `truth.yaml`. The bag's side images are JPEG while live ones are raw, so this is the harder case |
 | AUTO (added) | `launch_testing` for qr_reader on frames with codes, scripted detections and scripted `/mission/state` | Scan rates per camera within 10% of `scan_rate_hz`; no scans during ON_STAIRS or ON_TERRAIN while crops still decode; a code too small for the whole frame decodes through a crop with upscaling; with detections delayed 0.5 s, crops still decode (frames matched by stamp); a detection older than `image_buffer_s` is dropped and counted |
 | AUTO (added) | Scan cost on the dev machine, from the stats log of the bag replay | ms per frame recorded per camera; flagged if the scan would take more than 25% of one core at the default rates |
-| ROBOT | zxing-cpp installed on the robot with the command in 6.3 (session A; no motion) | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
+| ROBOT | zxing-cpp installed on the robot (procedure "Early: zxing-cpp" in `PLAN_P2_PERCEPTION.md`; no motion) | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
 
 ### P4. Scene query
 
