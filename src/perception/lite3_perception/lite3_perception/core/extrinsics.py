@@ -123,3 +123,41 @@ def static_frames(parent: str,
         frames.append(StaticFrame(m.frame, m.optical_frame, (0.0, 0.0, 0.0),
                                   optical_q))
     return frames
+
+
+def update_mount_text(text: str, name: str, xyz: Tuple[float, float, float],
+                      rpy_deg: Tuple[float, float, float],
+                      source: str) -> str:
+    """
+    Return extrinsics YAML text with one camera's mount replaced.
+
+    Sets measured, source, xyz and rpy_deg of camera `name` by editing those
+    lines only, so the file's comments survive. The result is validated.
+    """
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, ln in enumerate(lines)
+                  if ln.rstrip() == f'  {name}:'), None)
+    if start is None:
+        raise ExtrinsicsError(f'camera {name} not found')
+    values = {
+        'measured': 'true',
+        'source': yaml.safe_dump(source, default_style='"').strip(),
+        'xyz': '[' + ', '.join(f'{v:.4f}' for v in xyz) + ']',
+        'rpy_deg': '[' + ', '.join(f'{v:.2f}' for v in rpy_deg) + ']',
+    }
+    done = set()
+    for i in range(start + 1, len(lines)):
+        stripped = lines[i].strip()
+        if lines[i].startswith('  ') and not lines[i].startswith('    ') \
+                and stripped and not stripped.startswith('#'):
+            break                     # next camera
+        key = stripped.split(':', 1)[0]
+        if lines[i].startswith('    ') and key in values:
+            lines[i] = f'    {key}: {values[key]}\n'
+            done.add(key)
+    if done != set(values):
+        raise ExtrinsicsError(f'camera {name}: missing '
+                              f'{sorted(set(values) - done)}')
+    out = ''.join(lines)
+    parse(yaml.safe_load(out))
+    return out
