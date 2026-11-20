@@ -5,10 +5,11 @@ ROS-free. Each side of each grid position near the start is read from the
 map as WALL, OPEN or UNKNOWN. The final cell's wall facing the drone target
 is not installed (booklet p. 8), so the outer wall has one opening.
 
-- A side is a suspected opening if it is OPEN, a side in line with it
-  (continuing the same wall) is a WALL, and the next clear_depth_cells
-  positions straight beyond it are observed and have no WALL side (open lab
-  floor). Exploration treats every
+- A side is a suspected opening if it is OPEN, a wall continues from both
+  of its end posts (one of the other three sides meeting at each post is a
+  WALL: the outer wall goes on straight or turns a corner), and the next
+  clear_depth_cells positions straight beyond it are observed and have no
+  WALL side (open lab floor). Exploration treats every
   suspected opening as a virtual wall, so it never sends the robot out.
 - A suspected opening is confirmed if closing it alone leaves the start in
   a region of at most max_arena_cells positions while the other side is
@@ -108,10 +109,19 @@ def _n_walls(states: Dict[SideKey, str], c: CellIndex) -> int:
     return sum(states.get(s) == WALL for s in sides_of(c))
 
 
-def _collinear(key: SideKey) -> List[SideKey]:
+def _post_sides(a: int, b: int) -> List[SideKey]:
+    """Return the four sides meeting at the post ((a+0.5)p, (b+0.5)p)."""
+    return [('v', a, b), ('v', a, b + 1), ('h', a, b), ('h', a + 1, b)]
+
+
+def _end_posts(key: SideKey) -> List[Tuple[int, int]]:
     axis, i, j = key
-    return ([(axis, i, j - 1), (axis, i, j + 1)] if axis == 'v'
-            else [(axis, i - 1, j), (axis, i + 1, j)])
+    return [(i, j - 1), (i, j)] if axis == 'v' else [(i - 1, j), (i, j)]
+
+
+def _wall_at_both_ends(states: Dict[SideKey, str], key: SideKey) -> bool:
+    return all(any(states.get(s) == WALL for s in _post_sides(*post)
+                   if s != key) for post in _end_posts(key))
 
 
 def _suspected(states: Dict[SideKey, str], observed: Set[CellIndex],
@@ -120,7 +130,7 @@ def _suspected(states: Dict[SideKey, str], observed: Set[CellIndex],
     for key, st in states.items():
         if st != OPEN:
             continue
-        if not any(states.get(k) == WALL for k in _collinear(key)):
+        if not _wall_at_both_ends(states, key):
             continue
         a, b = side_cells(key)
         for inner, outer in ((a, b), (b, a)):
