@@ -6,9 +6,11 @@ import os
 
 import numpy as np
 import pytest
+import yaml
 
 from lite3_perception.core.extrinsics import (
-    ExtrinsicsError, load, OPTICAL_IN_MOUNT, parse, static_frames)
+    ExtrinsicsError, load, OPTICAL_IN_MOUNT, parse, static_frames,
+    update_mount_text)
 from lite3_perception.core.projection import (
     matrix_quaternion, quaternion_matrix, rpy_matrix)
 
@@ -104,3 +106,27 @@ def test_unmeasured_values_are_ignored():
 def test_missing_file_rejected(tmp_path):
     with pytest.raises(ExtrinsicsError):
         load(str(tmp_path / 'none.yaml'))
+
+
+def test_update_mount_text_keeps_comments_and_other_camera():
+    with open(SHIPPED, encoding='utf-8') as f:
+        text = f.read()
+    out = update_mount_text(text, 'right', (0.01, -0.1, 0.07),
+                            (1.5, -5.0, -91.0), 'overlay fit: test')
+    assert [ln for ln in text.splitlines() if ln.startswith('#')] == \
+        [ln for ln in out.splitlines() if ln.startswith('#')]
+    parent, mounts = parse(yaml.safe_load(out))
+    left_before = {m.name: m for m in parse(yaml.safe_load(text))[1]}['left']
+    by_name = {m.name: m for m in mounts}
+    assert by_name['left'] == left_before
+    right = by_name['right']
+    assert right.measured and right.source == 'overlay fit: test'
+    assert right.xyz == pytest.approx((0.01, -0.1, 0.07))
+    assert right.rpy_deg == pytest.approx((1.5, -5.0, -91.0))
+
+
+def test_update_mount_text_unknown_camera():
+    with open(SHIPPED, encoding='utf-8') as f:
+        text = f.read()
+    with pytest.raises(ExtrinsicsError):
+        update_mount_text(text, 'rear', (0, 0, 0), (0, 0, 0), 'x')

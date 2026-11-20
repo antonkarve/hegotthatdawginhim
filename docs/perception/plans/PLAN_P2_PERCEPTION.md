@@ -87,6 +87,7 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
    - The tape measurements from task 5 go into `config/calibration/extrinsics.yaml`.
    - `nodes/static_frames_node.py` publishes `base_link -> cam_<side>` and `cam_<side> -> cam_<side>_optical_frame` from that file with one `StaticTransformBroadcaster`, and is started by `side_cameras.launch.py` (Q2). The YAML parsing is in `core/` with pytest, and `test_side_cameras_launch.py` gains the new node.
    - `tools/overlay.py <bag> --camera <name> [--extrinsics <yaml>]` draws accumulated lidar points, coloured by range, on camera frames from a bag. Its interactive mode adjusts the six mount values with keys and writes them back. It runs on the dev machine.
+   - Added 2026-11-20: `overlay.py --fit --times <still frames> [--fit-translation] [--write]` fits the mount without a display, by aligning lidar depth edges with image edges (`core/mount_fit.py`). It prints a fit for each frame alone as a consistency check, and writes `extrinsics.yaml` without losing its comments.
    - The same overlay is a debug topic of `lidar_fusion` (`publish_overlay`, off by default), for the check before each session (spec 9.1, step 3).
 8. **Stand-in `map -> arena`** (Q1).
    - `tools/arena_frame.py`. With the robot standing still on the start pose, it looks up `map -> base_link` once and publishes the static `map -> arena`. It keeps yaw only, and places z = 0 at `base_height_m` below `base_link`.
@@ -117,12 +118,12 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
 
 ## Files
 
-- `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking,fusion,intrinsics,tf_tree,overlay}.py` (new), `core/cells.py`
+- `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking,fusion,intrinsics,tf_tree,overlay,mount_fit}.py` (new), `core/cells.py`
 - `src/perception/lite3_perception/lite3_perception/nodes/lidar_fusion_node.py`
 - `src/perception/lite3_perception/config/{perception.yaml, calibration/cam_left.yaml, calibration/cam_right.yaml, calibration/extrinsics.yaml}`
 - `src/perception/lite3_perception/launch/side_cameras.launch.py`, `nodes/static_frames_node.py` (new), `core/extrinsics.py` (new), `setup.py` (entry point)
 - `src/perception/lite3_perception/tools/{calibrate_intrinsics,overlay,arena_frame,floor_height,located_report}.py` (new)
-- `src/perception/lite3_perception/test/{test_projection,test_geometry,test_cells,test_cloud,test_tracking,test_fusion,test_intrinsics,test_extrinsics,test_tf_tree,test_lidar_fusion_node,test_bag_located}.py`
+- `src/perception/lite3_perception/test/{test_projection,test_geometry,test_cells,test_cloud,test_tracking,test_fusion,test_intrinsics,test_extrinsics,test_mount_fit,test_overlay,test_tf_tree,test_lidar_fusion_node,test_bag_located}.py`
 - `src/perception/lite3_perception_interfaces/msg/LocatedDetection.msg`
 - `docs/perception/SPEC_PERCEPTION.md`, `docs/perception/HISTORY_PERCEPTION.md`, this plan
 - Shared, committed by Anton: `docs/SPEC.md` section 6 (frames table and 6.3, static TF sources)

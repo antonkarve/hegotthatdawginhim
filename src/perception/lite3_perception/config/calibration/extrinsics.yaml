@@ -15,7 +15,8 @@
 # centre. Lens axes parallel to the body top, pointing straight out.
 #
 # Rotations refined 2026-11-20 on bag p2_overlay_2026-11-20 (8 frames, 4
-# poses) by aligning lidar depth edges with image edges, with the provisional
+# poses) by aligning lidar depth edges with image edges (overlay.py --fit,
+# --times 5 12 25 30 45 52 65 70), with the provisional
 # intrinsics; translations kept from the tape. Right: lens about 5.5 deg up
 # and 2 deg rolled. Redo after re-calibrating intrinsics or moving a camera.
 parent_frame: base_link
@@ -33,4 +34,4 @@ cameras:
     measured: true
     source: tape xyz (Anton 2026-11-19); overlay rpy (2026-11-20)
     xyz: [-0.038, -0.090, 0.080]
-    rpy_deg: [2.0, -5.5, -90.25]
+    rpy_deg: [2.0, -5.5, -90.5]

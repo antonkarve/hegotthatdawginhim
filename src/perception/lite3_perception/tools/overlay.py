@@ -10,6 +10,13 @@ robot must be still for the tuning frames.
 Export overlays every 2 s:
   python3 tools/overlay.py ~/bags/p2_overlay_<date> --camera front --out /tmp/ov
 
+Fit a side-camera mount's rotation by aligning lidar depth edges with image
+edges, on frames where the robot stood still (no display needed):
+  python3 tools/overlay.py ~/bags/p2_overlay_<date> --camera right \
+      --calibration config/calibration/cam_right.yaml \
+      --fit --times 5 12 25 30 45 52 65 70 [--fit-translation] [--write] \
+      [--out /tmp/ov_fit]
+
 Tune a side-camera mount interactively (needs a display), then write it:
   python3 tools/overlay.py ~/bags/p2_overlay_<date> --camera left \
       --calibration config/calibration/cam_left.yaml --interactive
@@ -31,7 +38,11 @@ import yaml
 
 from lite3_perception.core.extrinsics import load as load_extrinsics
 from lite3_perception.core.extrinsics import static_frames
+from lite3_perception.core.extrinsics import update_mount_text
 from lite3_perception.core.images import decode_compressed, decode_raw
+from lite3_perception.core.mount_fit import (
+    alignment_score, edge_distance, fit_mount, lidar_edges,
+    optical_from_parent)
 from lite3_perception.core.overlay import draw_points
 from lite3_perception.core.projection import (
     apply, CameraModel, CameraModelError, make_transform)
@@ -178,6 +189,74 @@ def _mount_tree(base_tree, parent, mounts):
     return tree
 
 
+def _write_mount(path, name, xyz, rpy, source):
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(update_mount_text(text, name, xyz, rpy, source))
+    print(f'wrote {name}: xyz {[round(v, 4) for v in xyz]} rpy '
+          f'{[round(v, 2) for v in rpy]} to {path}')
+
+
+def _fit(args, base_tree, model, cloud_frame, t0, frames, parent, side):
+    t_parent_cloud = base_tree.lookup(parent, cloud_frame)
+    if t_parent_cloud is None:
+        print(f'no static TF from {cloud_frame} to {parent}', file=sys.stderr)
+        return 1
+    data = []
+    for s, img, pts in frames:
+        edges = apply(t_parent_cloud, lidar_edges(pts))
+        data.append((s - t0, edges, edge_distance(img)))
+        print(f'  frame {s - t0:6.1f} s: {pts.shape[0]} points, '
+              f'{edges.shape[0]} depth-edge points')
+
+    def score_on(subset):
+        frames_ = [(e, d) for _, e, d in subset]
+        return lambda t, r: alignment_score(
+            model, optical_from_parent(t, r), frames_, args.sigma)
+
+    def per_frame(t, r):
+        return ' '.join(f'{score_on([f])(t, r):.3f}' for f in data)
+
+    start_t, start_r = side.xyz, side.rpy_deg
+    print(f'start: xyz {list(start_t)} rpy {list(start_r)} score '
+          f'{score_on(data)(start_t, start_r):.4f}; per frame '
+          f'{per_frame(start_t, start_r)}')
+    fit = fit_mount(score_on(data), start_t, start_r,
+                    trans_steps_m=((0.02, 0.01, 0.005, 0.0025)
+                                   if args.fit_translation else None))
+    print(f'fit:   xyz {[round(v, 4) for v in fit.xyz]} rpy '
+          f'{[round(v, 2) for v in fit.rpy_deg]} score {fit.score:.4f}; '
+          f'per frame {per_frame(fit.xyz, fit.rpy_deg)}')
+    # Rotation fitted on each frame alone: the spread shows how well the
+    # data constrain each angle.
+    print('rotation fitted on each frame alone (consistency check):')
+    for f in data:
+        one = fit_mount(score_on([f]), fit.xyz, fit.rpy_deg,
+                        rot_steps_deg=(1.0, 0.5, 0.25))
+        print(f'  {f[0]:6.1f} s: rpy {[round(v, 2) for v in one.rpy_deg]}')
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        fitted = type(side)(side.name, side.frame, side.optical_frame, True,
+                            'fit', fit.xyz, fit.rpy_deg)
+        tree = _mount_tree(base_tree, parent, [fitted])
+        before = _mount_tree(base_tree, parent, [side])
+        for s, img, pts in frames:
+            pair = [_render(t, model, side.optical_frame, cloud_frame, s, img,
+                            pts, t0, label, args.max_depth)
+                    for t, label in ((before, 'start'), (tree, 'fit'))]
+            cv2.imwrite(os.path.join(
+                args.out, f'{args.camera}_fit_{s - t0:06.1f}s.jpg'),
+                np.hstack(pair))
+        print(f'wrote {len(frames)} start | fit overlays to {args.out}')
+    if args.write:
+        what = 'xyz and rpy' if args.fit_translation else 'rpy'
+        _write_mount(args.extrinsics, side.name, fit.xyz, fit.rpy_deg,
+                     f'{side.source}; {what} fitted on '
+                     f'{os.path.basename(os.path.normpath(args.bag))}')
+    return 0
+
+
 def main() -> int:
     """Export or tune overlays; exit 1 on missing data."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
@@ -198,6 +277,15 @@ def main() -> int:
                         help='depth (m) of the far end of the colour scale')
     parser.add_argument('--out', help='folder for exported overlays')
     parser.add_argument('--interactive', action='store_true')
+    parser.add_argument('--fit', action='store_true',
+                        help='fit the side-camera mount on the --times '
+                        'frames, which must be still')
+    parser.add_argument('--fit-translation', action='store_true',
+                        help='also fit xyz, within 5 cm of the file')
+    parser.add_argument('--sigma', type=float, default=3.0,
+                        help='edge-distance scale of the fit score (px)')
+    parser.add_argument('--write', action='store_true',
+                        help='write the fitted mount to --extrinsics')
     args = parser.parse_args()
 
     image_topic, info_topic, optical = CAMERAS[args.camera]
@@ -210,6 +298,13 @@ def main() -> int:
     side = next((m for m in mounts if m.optical_frame == optical), None)
     tree = _mount_tree(base_tree, parent, mounts)
 
+    if args.fit:
+        if side is None or not args.times:
+            print('--fit needs a side camera and --times (still frames)',
+                  file=sys.stderr)
+            return 1
+        return _fit(args, base_tree, model, cloud_frame, t0, frames, parent,
+                    side)
     if not args.interactive:
         if not args.out:
             print('give --out or --interactive', file=sys.stderr)
@@ -257,18 +352,9 @@ def main() -> int:
             target = xyz if group == 0 else rpy
             target[axis[ch.lower()]] += sign * unit * step
         elif ch == 'w':
-            with open(args.extrinsics, encoding='utf-8') as f:
-                text = yaml.safe_load(f)
-            cam = text['cameras'][side.name]
-            cam.update(measured=True, source='overlay',
-                       xyz=[round(v, 4) for v in xyz],
-                       rpy_deg=[round(v, 2) for v in rpy])
-            with open(args.extrinsics, 'w', encoding='utf-8') as f:
-                yaml.safe_dump(text, f, sort_keys=False,
-                               default_flow_style=None)
-            print(f'wrote {side.name}: xyz {cam["xyz"]} rpy {cam["rpy_deg"]} '
-                  f'to {args.extrinsics} (comments in the file are lost; '
-                  'restore them from git)')
+            _write_mount(args.extrinsics, side.name, xyz, rpy,
+                         f'overlay, interactive, on '
+                         f'{os.path.basename(os.path.normpath(args.bag))}')
     cv2.destroyAllWindows()
     return 0
 

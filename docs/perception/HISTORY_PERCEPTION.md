@@ -1141,3 +1141,37 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The rotations depend on the provisional intrinsics. Redo them after the checkerboard bags are re-recorded, or if a camera is moved.
   - The edge-alignment scorer is a scratch script, not in the repo. Promote it to `tools/` (with its scoring in `core/` and pytest) if it is to be reused.
   - Anton to confirm the refined mounts with the interactive overlay on a machine with a display, or with the `lidar_fusion` overlay topic before session B.
+
+## 2026-11-20 | P2 | Mount fit added to tools/overlay.py (task 7)
+- By: Anton (request); Claude Code (agent)
+- Changed:
+  - `core/mount_fit.py` (new): `lidar_edges`, `edge_distance`, `optical_from_parent`, `alignment_score` and `fit_mount`. This is the earlier scratch method, with a vectorised neighbour search: 30 nearest neighbours by direction within 0.7 deg.
+  - `tools/overlay.py --fit`, with the options:
+    - `--times` (still frames);
+    - `--fit-translation` (xyz within 5 cm, off by default);
+    - `--sigma`;
+    - `--write`;
+    - `--out`, for start and fit overlays side by side.
+  - The fit prints the score of each frame, and the rotation fitted on each frame alone as a consistency check.
+  - `core/extrinsics.py`: `update_mount_text` edits one camera's lines and keeps the file's comments. It is used by `--write` and by the interactive `w` key, which used to drop the comments.
+  - Tests: `test_mount_fit.py` (new) and two tests in `test_extrinsics.py`.
+  - `extrinsics.yaml`: right yaw -90.25 to -90.5 deg, the repo tool's result, so the file can be reproduced with one command. The header comment names the command.
+  - The plan's task 7 and file list.
+- Why:
+  - The mounts must be refitted after the checkerboard bags are re-recorded, and the dev machine has no display.
+  - **Test scene:** the synthetic test first drew lidar points as dots, which Canny turns into rings. The true mount then scored lower than one slightly off, so the test was wrong, not the fit. The scene now draws boards whose outlines are the lidar edges, as in a real scene.
+  - **Neighbour count:** 12 nearest neighbours missed 10-23% of the edges found by the radius search, and single-frame fits on the left camera's 5 s and 12 s frames then drifted to about -7 deg pitch. 30 neighbours restores the edge count and the consistency; 60 changes nothing.
+- Tests:
+  - `colcon test --packages-select lite3_perception`: 270 tests, 0 failures, 2 skipped (the bag tests). The interfaces add 4 more, all passing.
+  - End to end on `p2_overlay_2026-11-20`, starting from the tape mounts (about 10 s per camera):
+
+    | Camera | Fitted rpy (deg) | Score, tape to fit |
+    |---|---|---|
+    | left | -1.0, -1.0, 88.5 | 0.074 to 0.096 |
+    | right | 2.0, -5.5, -90.5 | 0.075 to 0.132 |
+
+  - Spread of the single-frame fits:
+    - left: within about 1.5 deg at 5-52 s;
+    - right: roll 0.5-3.75, pitch -5.25 to -6.75, yaw -89.5 to -92.
+  - The left camera's 65-70 s frames (a curtain, frame scores about 0.01) fit poorly and should be left out of future fits.
+- Open: the redo after re-recording is `overlay.py <bag> --camera <side> --calibration config/calibration/cam_<side>.yaml --fit --times <still frames> --write`.
