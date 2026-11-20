@@ -10,6 +10,7 @@ import math
 from typing import Optional
 
 from geometry_msgs.msg import TransformStamped
+from lite3_mission_nav_common.pose_speed import PoseSpeed
 from lite3_mission_nav_common.ros_params import DOUBLE, STRING, declare_typed
 from lite3_mission_nav_common.spin import run
 from nav_msgs.msg import Odometry
@@ -39,12 +40,14 @@ class ArenaFrameNode(Node):
             'stationary_hold_s': DOUBLE,
             'arena_wait_timeout_s': DOUBLE,
             'check_rate_hz': DOUBLE,
+            'odom_speed_window_s': DOUBLE,
         })
         p = self._params
         if p['check_rate_hz'] <= 0.0:
             raise ValueError('check_rate_hz must be positive')
         self._detector = StationaryDetector(
             p['stationary_speed_mps'], p['stationary_hold_s'])
+        self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
         self._stationary = False
         self._published = False
         self._start = self.get_clock().now()
@@ -59,10 +62,13 @@ class ArenaFrameNode(Node):
         self.get_logger().info('arena_frame waiting for a stationary robot')
 
     def _on_odom(self, msg: Odometry) -> None:
+        # Speed from pose change: the robot's odometry twist holds its last
+        # value when it stops (robot session 2026-11-20).
         t = self.get_clock().now().nanoseconds * 1e-9
-        v = msg.twist.twist.linear
-        speed = math.hypot(v.x, v.y)
-        self._stationary = self._detector.update(t, speed)
+        p = msg.pose.pose.position
+        speed = self._pose_speed.update(t, p.x, p.y)
+        if speed is not None:
+            self._stationary = self._detector.update(t, speed)
 
     def _lookup(self) -> Optional[TransformStamped]:
         p = self._params

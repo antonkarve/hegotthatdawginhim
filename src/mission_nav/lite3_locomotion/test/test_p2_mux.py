@@ -86,6 +86,7 @@ class TestMux(unittest.TestCase):
         cls.lock_pub = cls.node.create_publisher(Bool, '/mission_nav/pause', 10)
         cls.odom_pub = cls.node.create_publisher(
             Odometry, '/mission_nav/odom', 10)
+        cls.odom_x = 0.0
         cls.out = []
         cls.codes = []
         cls.node.create_subscription(
@@ -111,12 +112,19 @@ class TestMux(unittest.TestCase):
         sources = sources or {}
         end = time.monotonic() + duration_s
         next_pub = next_lock = 0.0
+        last = time.monotonic()
         while time.monotonic() < end:
             now = time.monotonic()
             if now >= next_pub:
                 for name, msg in sources.items():
                     self.pubs[name].publish(msg)
+                # The manager judges motion from pose change (the robot's
+                # twist holds its last value), so the pose moves at
+                # odom_speed; the twist field is filled as the robot does.
+                type(self).odom_x += odom_speed * (now - last)
+                last = now
                 odom = Odometry()
+                odom.pose.pose.position.x = type(self).odom_x
                 odom.twist.twist.linear.x = odom_speed
                 self.odom_pub.publish(odom)
                 next_pub = now + PUBLISH_PERIOD_S

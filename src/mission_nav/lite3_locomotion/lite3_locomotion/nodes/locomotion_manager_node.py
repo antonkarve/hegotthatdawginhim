@@ -16,6 +16,7 @@ from typing import List, Optional
 from geometry_msgs.msg import Twist
 from lite3_interfaces.msg import MissionState
 from lite3_mission_nav_common import contract_qos
+from lite3_mission_nav_common.pose_speed import PoseSpeed
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
@@ -77,6 +78,7 @@ class LocomotionManagerNode(Node):
             'tof_max_age_s': DOUBLE,
             'tof_rows': INTEGER_ARRAY,
             'shutdown_zero_count': INTEGER,
+            'odom_speed_window_s': DOUBLE,
             'shutdown_zero_period_s': DOUBLE,
         })
         p = self._params
@@ -88,6 +90,7 @@ class LocomotionManagerNode(Node):
         self._watchdog = Watchdog(p['watchdog_timeout_s'])
         self._stopped = StoppedDetector(p['stopped_speed_mps'],
                                         p['stopped_hold_s'])
+        self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
         self._allow = allow_list_for(p['allowed_codes'], p['lab_ai_gait'])
         self._pending_codes: List[int] = []
         self._step_timer = None
@@ -155,8 +158,13 @@ class LocomotionManagerNode(Node):
         self.get_logger().debug('imu sample')
 
     def _on_odom(self, msg: Odometry) -> None:
-        v = msg.twist.twist.linear
-        self._stopped.update(self._now(), math.hypot(v.x, v.y))
+        # Speed from pose change: the robot's odometry twist holds its last
+        # value when it stops (robot session 2026-11-20).
+        t = self._now()
+        p = msg.pose.pose.position
+        speed = self._pose_speed.update(t, p.x, p.y)
+        if speed is not None:
+            self._stopped.update(t, speed)
 
     def _on_state(self, msg: MissionState) -> None:
         self._on_terrain = msg.state == MissionState.STATE_ON_TERRAIN

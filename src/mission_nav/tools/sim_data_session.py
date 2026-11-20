@@ -103,8 +103,10 @@ class Session(base.Session):
         log_path = os.path.join(self.out, f'launch_{self.launch_count}.log')
         cmd = ['ros2', 'launch', 'lite3_mission', 'mission_nav.launch.py',
                'robot_output:=true', 'slam:=false', 'nav2:=false']
-        if overrides:
-            cmd.append(f'locomotion_overrides:={overrides}')
+        # The robot obeys velocity only while the 2 Hz heartbeat runs (P2 G3,
+        # 2026-11-20), so every launch here turns it on.
+        cmd.append('locomotion_overrides:='
+                   f'{overrides or self.heartbeat_overrides()}')
         self.launch = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=open(log_path, 'w'),
             stderr=subprocess.STDOUT, start_new_session=True)
@@ -119,6 +121,14 @@ class Session(base.Session):
                 break
             base.time.sleep(0.5)
         raise RuntimeError(f'launch not ready; see {log_path}')
+
+    def heartbeat_overrides(self) -> str:
+        """Write a locomotion_manager override that turns the heartbeat on."""
+        path = os.path.join(self.out, 'overrides_heartbeat.yaml')
+        with open(path, 'w') as f:
+            f.write('locomotion_manager:\n  ros__parameters:\n'
+                    '    heartbeat_enabled: true\n')
+        return path
 
     def close(self) -> None:
         """Stop spinning, wait for the spin thread, then shut ROS down."""

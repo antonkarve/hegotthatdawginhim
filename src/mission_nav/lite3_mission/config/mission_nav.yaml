@@ -99,6 +99,7 @@ arena_frame:
     stationary_hold_s: 1.0          # still for this long before map -> arena is taken
     arena_wait_timeout_s: 30.0      # log an error if no arena frame by then (keeps waiting)
     check_rate_hz: 5.0
+    odom_speed_window_s: 0.5        # speed from pose change (odometry twist holds its last value)
 
 stairs_registry:
   ros__parameters:
