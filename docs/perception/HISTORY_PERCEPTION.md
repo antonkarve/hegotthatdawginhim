@@ -1360,3 +1360,26 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Walk A annotations: p2 was not in the right camera's view at 69 s, so the valid right-camera track at (0.56, 1.43) is a false accept to explain in P2 tuning. The 79 s stop is kept as annotated (x 0.7, cell (0, 1)).
 - Tests: none.
 - Open: none.
+
+## 2026-11-21 | P3 | QR reader built (tasks 1-8)
+- By: agent (Claude)
+- Changed (branch `perception/p3-qr`, on `perception/p2-fusion`):
+  - `core/qr_decode.py` (new): zxing-cpp behind `decode()` (whole frame, 1x, optional count of undecoded finds) and `decode_crop()` (box plus margin, 1x then one cubic upscale).
+  - `core/qr_text.py` (new): first scene named in a message, whole words, case-insensitive, synonyms from `competition.yaml`.
+  - `core/frames.py` (new): `StampBuffer`, frames matched by image stamp.
+  - `core/detection.py`: `LatestSlots.clear()` and `wake()`.
+  - `nodes/qr_reader_node.py`: scan path (stamp-gated, newest wins, paused in ON_STAIRS and ON_TERRAIN), crop path (crops first, queue of 4, continues in every state), one worker thread, stats.
+  - **Decision (memory):** the buffer keeps only the frames the detector will process, by running its `RateGate` at the same rates; buffering every raw frame for 2 s would hold about 180 MB per side camera on the NUC.
+  - `config/perception.yaml`: qr_reader parameters.
+  - `tools/qr_fixtures.py` (new): scans a walk's QR stops offline and exports fixtures. `test/fixtures/qr/`: three frames and three crops of q1 from walk A (one per camera), checked by eye.
+  - `replay.py` records `/perception/qr` and keeps the launch log; `core/bag_eval.py` scores QR stops.
+  - Tests: `test_qr_decode.py`, `test_qr_text.py`, `test_qr_reader_node.py`, `test_bag_qr.py` (Q3, Q5), `test_bag_eval.py`.
+  - Spec 6.3: buffer design, verified `return_errors` behaviour, measured cost, reading range, parameters.
+  - `docs/perception/logs/2026-11-20_zxing_group9/`: the robot install logs (Q6 evidence).
+- Why: plan P3.
+- Tests:
+  - Q1 `test_qr_decode.py` (6 bag fixtures, generated codes with rotation, blur and JPEG, crop upscaling): pass. Q2 `test_qr_text.py`: pass. Q4 `test_qr_reader_node.py` (rates within 10% per camera, pause with crops continuing, small code by upscaled crop only, 0.5 s delayed detection matched by stamp, detection older than the buffer dropped and counted): pass.
+  - Q3 development run on walk A (not a gate run): q1 ("J") decoded at the 79 s (right, 16), 86-108 s (front, 9) and 114 s (left, 12) stops; not at 30.5 s (left, about 1.7 m) or 55 s. q3 (27-character message) never decoded. No wrong text in 141 decodes.
+  - Q5 on the dev machine from the replay's stats: left 2.9 ms, right 2.8 ms, front 1.3 ms per frame; 1.9% of one core at the defaults (flag at 25%): pass.
+  - Q6: the robot logs of 2026-11-20 (`zxing_group9`) show `Successfully installed zxing-cpp-3.1.1`, `Version: 3.1.1`, and `zxingcpp ok, numpy 1.21.5 cv2 4.5.4`: pass (ROBOT, run by Anton 2026-11-20).
+- Open: Q3 gate run on walk B (needs 10 cm and 15 cm codes at centre stops); the long-message reading range is a risk for M04 (spec 6.3).
