@@ -147,6 +147,9 @@ class Session(base.Session):
              *topics],
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True)
+        # Tracked in self.bag so safe_stop() also stops it on Ctrl-C or error
+        # (an interrupted part A once left its recorder running).
+        self.bag = proc
         self.event(name, 'bag_start', ' '.join(topics))
         self.wait(3.0)
         return proc

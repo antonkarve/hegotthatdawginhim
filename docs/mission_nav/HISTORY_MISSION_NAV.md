@@ -597,3 +597,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P2 G3 not passed: the step 4-7 stop checks never saw motion, and the step 8 gaits were never sent. Re-run with the heartbeat on and these fixes.
   - The unexpected walk: tell the lab staff and Group 10; power-cycle the robot before further motion tests.
   - Cherry-pick the fixes to `mission_nav/p2-locomotion`.
+
+## 2026-11-20 | P3 | Data session on the robot: M and B recorded; two session-script fixes
+- By: Luke (ran `sim_data_session.py --parts MBA` on `7c45cf8`); checks and fixes by Claude Code (agent)
+- Recorded on the robot (`~/sim_data_20261120/`, copied to `~/bags/sim_data_20261120/`):
+  - M answers:
+    - robot 0.57 m long, 0.39 m wide incl. legs standing;
+    - walls 0.56 m high, 0.02 m thick;
+    - gaps 0.10-0.15 m "at the sides adjacent to the corners of each cell, not always present";
+    - raised tiles "up to 0.10 m";
+    - layout "to be uploaded later";
+    - opening 1 m.
+  - B: manual walk, complete (metadata written, 345 751 messages, 753 MB zstd). Cells in order, with bottom left as the origin: 2,0 2,1 1,1 1,0 1,1 0,1 0,0.
+  - A: not recorded. The owner's ssh dropped when RI_network went down; the orphaned session was stopped by the agent, and no recorder was running.
+- Fixes in the session scripts (found while checking the interruption):
+  1. `sim_data_session.py`: every recorder is tracked in `self.bag`, so `safe_stop()` also stops a part A or B recorder on Ctrl-C or error (before: left running).
+  2. `p2_g3_session.py` `safe_stop()` (used by both scripts): the lock is published best effort. After Ctrl-C, rclpy's own handler has already shut the context down; the lock publish raised `RCLError: publisher's context is invalid` and aborted `safe_stop()` before the launch and the recorder were stopped. For P2 G3 that would have left robot output and the heartbeat running after a Ctrl-C. Now the launch (zero velocity at shutdown, heartbeat stops) and the recorder are always stopped.
+- Tests: `--auto-test --parts A` interrupted with SIGINT during the recording: before the fix the recorder stayed alive and `safe_stop` was never logged; after it, "lock not published: RCLError(...)" is printed, then `safe_stop` is logged and no recorder is left. `ament_flake8` clean.
+- Open:
+  - The footprint width measured with legs is 0.39 m (config: 0.36 m from the earlier rough figure). Decide which to use, then re-run the simulation gate tests.
+  - Raised tiles "up to 0.10 m" sit at the bottom edge of the 0.10-0.40 m slice: check in the B bag.
+  - Part A and part C still to record.
+  - Deploy these script fixes to the robot before the next session; the P2 branch needs them too.
