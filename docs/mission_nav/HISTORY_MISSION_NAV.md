@@ -412,3 +412,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   Verified for the plan: Nav2 1.1.20 packages installed (`dpkg -l`), including RPP, MPPI, NavFn, Smac, velocity smoother and behaviours; default parameters read from the installed `nav2_params.yaml`.
 - Tests: none (planning)
 - Open: owner approval of the P3 plan, including the three open choices in its last section; Lite 3 footprint UNVERIFIED (tape measurement before Nav2 config); P2 G3/G4 still pending
+
+## 2026-11-20 | P3 | P3 plan approved
+- By: Luke (in session); recorded by Claude Code (agent)
+- Changed: `plans/PLAN_P3_MISSION_NAV.md` status and footprint fact
+- Why: owner approved the plan and settled its open choices:
+  - P3-D4: build the outer-opening detection, with the `final_cell` fallback;
+  - P3-D5: Regulated Pure Pursuit, not MPPI;
+  - P3-D8: keep the closed-loop simulation and gate tests G5/G6.
+
+  Footprint 0.61 x 0.39 m assumed until measured (UNVERIFIED).
+- Tests: none
+- Open: footprint tape measurement before G4

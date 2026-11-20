@@ -2,7 +2,7 @@
 
 Branch: `mission_nav/p3-exploration`, stacked on `mission_nav/p2-locomotion` `c78322f` (P2 not yet merged; G3 and G4 pending). Rebased onto `main` once P2 merges.
 
-Status: draft of 2026-11-19, for owner approval. Owner override (2026-11-19, AGENTS.md 4.3.5): P3 AUTO work may start before the P2 gate passes and P2 merges. No P3 HUMAN test runs before P2 is merged.
+Status: approved by Luke on 2026-11-20 (P3-D1 to P3-D9; open choices: opening detection, RPP, simulation kept; footprint 0.61 x 0.39 m assumed until measured). Owner override (2026-11-19, AGENTS.md 4.3.5): P3 AUTO work may start before the P2 gate passes and P2 merges. No P3 HUMAN test runs before P2 is merged.
 
 ## Goal and scope
 
@@ -160,7 +160,7 @@ Full setup and commands are written into the robot-session guide before the sess
 
 ## Facts to verify
 
-- Lite 3 footprint (length and width) for the Nav2 footprint: UNVERIFIED. The simulator used 0.61 x 0.39 m. Measure with a tape before task 9.
+- Lite 3 footprint (length and width) for the Nav2 footprint: UNVERIFIED. Owner decision 2026-11-20: use 0.61 x 0.39 m (the simulator's value) until measured; re-check before G4.
 - Nav2 parameter names: taken from the installed Humble 1.1.20 `nav2_params.yaml`, not from Rolling docs.
 - Wall thickness and whether 0.35-0.5 m walls map as continuous lines at 0.05 m: UNVERIFIED (P1 G2 showed continuous lab walls, but not arena walls). Gaps would let NavFn plan through walls and break the wall model of P3-D4.
 - Nav2 RAM and CPU on the NUC: measured during G4.
