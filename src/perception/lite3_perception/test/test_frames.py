@@ -1,0 +1,52 @@
+"""P4: mosaics (core/frames.py); StampBuffer is covered by the qr_reader tests."""
+
+from lite3_perception.core.frames import mosaic
+import numpy as np
+import pytest
+
+
+def _views(*shapes):
+    return [(f'c{i}', np.full(s, 100 + i, np.uint8))
+            for i, s in enumerate(shapes)]
+
+
+@pytest.mark.parametrize('shapes', [
+    [(720, 1280, 3)],
+    [(720, 1280, 3), (480, 640, 3)],
+    [(720, 1280, 3), (480, 640, 3), (720, 1280, 3)],
+    [(2000, 3000, 3)] * 4,
+    [(480, 640)],                                   # grey is accepted
+])
+@pytest.mark.parametrize('layout', ['grid', 'per_camera'])
+def test_mosaic_within_limit_keeps_every_view(shapes, layout):
+    out = mosaic(_views(*shapes), layout)
+    assert sum(len(names) for names, _ in out) == len(shapes)
+    for names, img in out:
+        assert img.shape[1] <= 1024 and img.shape[0] <= 768
+        assert img.ndim == 3
+    if layout == 'grid':
+        assert len(out) == 1
+        assert out[0][0] == [f'c{i}' for i in range(len(shapes))]
+    else:
+        assert len(out) == len(shapes)
+
+
+def test_mosaic_keeps_aspect_and_order():
+    side, front = (720, 1280, 3), (480, 640, 3)
+    (names, img), = mosaic(_views(side, front, side), 'grid')
+    assert names == ['c0', 'c1', 'c2']
+    # 2 x 2 grid: c0 top left, c1 top right, c2 bottom left.
+    assert img[100, 100].tolist() == [100] * 3
+    assert img[100, 1024 - 150].tolist() == [101] * 3
+    assert img[768 - 100, 100].tolist() == [102] * 3
+
+
+def test_small_view_not_upscaled():
+    (names, img), = mosaic(_views((100, 200, 3)), 'grid')
+    assert img.shape == (100, 200, 3)
+
+
+def test_unknown_layout_and_empty():
+    assert mosaic([], 'grid') == []
+    with pytest.raises(ValueError):
+        mosaic(_views((10, 10, 3)), 'collage')

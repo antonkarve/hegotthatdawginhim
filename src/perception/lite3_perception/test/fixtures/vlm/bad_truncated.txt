@@ -1,0 +1,1 @@
+{"scene_type":"kitchen","object_labels":["utensils"],"hazard_labels":[],"printed_person

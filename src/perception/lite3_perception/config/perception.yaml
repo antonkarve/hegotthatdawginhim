@@ -70,13 +70,19 @@ scene_query:
   ros__parameters:
     scene_requests_topic: /perception/scene_requests
     scene_results_topic: /perception/scene_results
+    alerts_topic: /perception/alerts
     backends: [course, cloud]
+    backend_mode: live                                # live | replay | disabled; set by the launch argument vlm_mode
+    replay_path: ""                                   # reply file for replay (tools/vlm_eval.py), launch argument vlm_replay_path
     max_queue: 3                                      # per backend, oldest dropped first
-    timeout_s: 8.0
+    timeout_s: 8.0                                    # per attempt (read timeout)
     retries: 1
     fail_limit: 3                                     # consecutive failures before the breaker opens
     course_probe_period_s: 5.0                        # GET /health while open
+    course_connect_timeout_s: 5.0                     # as the lab client
     cloud_cooldown_s: 10.0                            # then one request through
+    cloud_thinking_level: MINIMAL                     # Gemini thinkingConfig.thinkingLevel; "" to omit
+    cloud_url: ""                                     # "" = Gemini's generateContent URL; tests point it at a mock
 
 reporter:
   ros__parameters:

@@ -26,6 +26,10 @@ def generate_launch_description() -> LaunchDescription:
     publish_debug_image = ParameterValue(
         LaunchConfiguration('publish_debug_image'), value_type=bool)
     dry_run = ParameterValue(LaunchConfiguration('dry_run'), value_type=bool)
+    vlm = {'backend_mode': ParameterValue(LaunchConfiguration('vlm_mode'),
+                                          value_type=str),
+           'replay_path': ParameterValue(
+               LaunchConfiguration('vlm_replay_path'), value_type=str)}
     competition = {'competition_path': ParameterValue(
         LaunchConfiguration('competition_path'), value_type=str)}
 
@@ -61,6 +65,13 @@ def generate_launch_description() -> LaunchDescription:
             default_value=os.path.join(config, 'cameras.yaml'),
             description='Camera topics, transports and rates'),
         DeclareLaunchArgument(
+            'vlm_mode', default_value='live',
+            description='scene_query backends: live, replay (bag tests, '
+                        'with vlm_replay_path) or disabled (nothing sent)'),
+        DeclareLaunchArgument(
+            'vlm_replay_path', default_value='',
+            description='Reply file for vlm_mode replay'),
+        DeclareLaunchArgument(
             'dry_run', default_value='false',
             description='scoring_client validates and logs but sends '
                         'nothing (bag replay, tests, practice runs)'),
@@ -77,7 +88,7 @@ def generate_launch_description() -> LaunchDescription:
         node('lidar_fusion'),
         node('qr_reader'),
         node('scene_query', {
-            **competition,
+            **competition, **vlm,
             'prompts_path': os.path.join(config, 'prompts.yaml')}),
         node('reporter', {
             **competition,

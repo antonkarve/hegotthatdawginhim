@@ -36,7 +36,8 @@ def generate_test_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(launch_file),
             launch_arguments={'publish_fake_report': 'true',
-                              'dry_run': 'true'}.items()),
+                              'dry_run': 'true',
+                              'vlm_mode': 'disabled'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 

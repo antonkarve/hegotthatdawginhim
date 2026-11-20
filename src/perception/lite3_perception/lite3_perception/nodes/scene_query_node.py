@@ -1,61 +1,212 @@
 """
-Scene query node (SPEC_PERCEPTION.md section 6.4). P0 stub.
+Scene query node (SPEC_PERCEPTION.md sections 6.4 and 12).
 
-Answers every SceneRequest with one failed SceneResult per backend
-(error "not_implemented"). No HTTP calls are made.
+The only client of the VLM backends. Every SceneRequest goes to each
+configured backend through its own BackendWorker (thread, queue, one
+request in flight, timeout and retries, circuit breaker), and each backend
+publishes its own SceneResult as soon as it has one. HTTP never runs on the
+executor thread.
+
+backend_mode: live (the run), replay (bag tests: recorded replies from
+replay_path, logged at WARN), or disabled (launch tests and bag replays
+without a cache: every request fails at once, nothing is sent).
 """
+
+import os
+import threading
+from typing import Dict
+
+import cv2
+import numpy as np
 
 from lite3_perception_interfaces.msg import SceneRequest, SceneResult
 from rclpy.node import Node
+from std_msgs.msg import String
+import yaml
 
-from lite3_perception import internal_qos
+from lite3_perception import contract_qos, internal_qos
+from lite3_perception.core import vlm_backends as vb
+from lite3_perception.core.frames import fit
+from lite3_perception.core.validation import validate_reply
 from lite3_perception.nodes._competition import load_or_exit
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
     DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_typed)
 
-NOT_IMPLEMENTED = 'not_implemented'
+MODES = ('live', 'replay', 'disabled')
+MAX_W, MAX_H = 1024, 768          # course server limit (spec 12.1)
+
+
+def within_limit(jpeg: bytes, quality: int = 90) -> bytes:
+    """Return the JPEG, re-encoded smaller if it exceeds 1024 x 768."""
+    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    if img is None or (img.shape[1] <= MAX_W and img.shape[0] <= MAX_H):
+        return jpeg
+    small = fit(img, MAX_W, MAX_H)
+    return cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY,
+                                        quality])[1].tobytes()
 
 
 class SceneQueryNode(Node):
     """The only client of the VLM backends."""
 
-    def __init__(self) -> None:
-        super().__init__('scene_query')
-        self._params = declare_typed(self, {
+    def __init__(self, **kwargs) -> None:
+        """Load prompts and backends; start one worker per backend."""
+        super().__init__('scene_query', **kwargs)
+        p = self._params = declare_typed(self, {
             'scene_requests_topic': STRING,
             'scene_results_topic': STRING,
+            'alerts_topic': STRING,
             'competition_path': STRING,
             'prompts_path': STRING,
             'backends': STRING_ARRAY,
+            'backend_mode': STRING,
+            'replay_path': STRING,
             'max_queue': INTEGER,
             'timeout_s': DOUBLE,
             'retries': INTEGER,
             'fail_limit': INTEGER,
             'course_probe_period_s': DOUBLE,
+            'course_connect_timeout_s': DOUBLE,
             'cloud_cooldown_s': DOUBLE,
+            'cloud_thinking_level': STRING,
+            'cloud_url': STRING,
         })
-        p = self._params
-        self._competition = load_or_exit(self, p['competition_path'])
+        self._competition = comp = load_or_exit(self, p['competition_path'])
+        mode = p['backend_mode']
+        if mode not in MODES or set(p['backends']) - {'course', 'cloud'}:
+            self.get_logger().fatal(
+                f'backend_mode must be one of {MODES} and backends a subset '
+                'of [course, cloud]')
+            raise SystemExit(1)
+        with open(p['prompts_path'], encoding='utf-8') as f:
+            template = yaml.safe_load(f)['cell_prompt']
+        if not template.strip():
+            self.get_logger().fatal('prompts.yaml: cell_prompt is empty')
+            raise SystemExit(1)
+        self._prompt = vb.build_prompt(template, comp.vocab)
         self._results_pub = self.create_publisher(
             SceneResult, p['scene_results_topic'], internal_qos.INTERNAL)
-        self._requests_sub = self.create_subscription(
-            SceneRequest, p['scene_requests_topic'], self._on_request,
-            internal_qos.INTERNAL)
-        self.get_logger().info('scene_query stub started')
+        self._alerts_pub = self.create_publisher(
+            String, p['alerts_topic'], contract_qos.ALERTS)
+        self._workers: Dict[str, vb.BackendWorker] = {}
+        self._disabled: Dict[str, str] = {}
+        replies = {}
+        if mode == 'replay':
+            replies = vb.load_replay_file(p['replay_path'])
+            self.get_logger().warn(
+                f'REPLAY backends from {p["replay_path"]}: no VLM is queried')
+        for name in p['backends']:
+            if mode == 'disabled':
+                self._disabled[name] = 'backend disabled (backend_mode)'
+                continue
+            backend = self._make_backend(name, mode, replies)
+            if backend is None:
+                continue
+            breaker = (vb.CircuitBreaker(p['fail_limit'], 'probe',
+                                         p['course_probe_period_s'])
+                       if name == 'course' else
+                       vb.CircuitBreaker(p['fail_limit'], 'cooldown',
+                                         p['cloud_cooldown_s']))
+            self._workers[name] = vb.BackendWorker(
+                backend, self._prompt, p['timeout_s'], p['retries'],
+                p['max_queue'], breaker, self._on_result, self._on_breaker)
+        self._lock = threading.Lock()
+        self.create_subscription(SceneRequest, p['scene_requests_topic'],
+                                 self._on_request, internal_qos.INTERNAL)
+        self.get_logger().info(
+            f'scene_query started ({mode}): ' + ', '.join(
+                f'{n} {"on" if n in self._workers else "off"}'
+                for n in p['backends']))
+
+    def _make_backend(self, name, mode, replies):
+        p, comp = self._params, self._competition
+        if mode == 'replay':
+            return vb.ReplayBackend(name, replies.get(name, {}))
+        if name == 'course':
+            return vb.CourseBackend(comp.course_vlm_url, comp.group_id,
+                                    p['course_connect_timeout_s'])
+        key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+        if not key:
+            self._disabled[name] = (f'no API key in '
+                                    f'${comp.cloud_vlm.api_key_env}')
+            self._alert(f'scene_query: cloud backend off: '
+                        f'{self._disabled[name]}')
+            return None
+        return vb.GeminiBackend(
+            comp.cloud_vlm.model, key, vb.response_schema(comp.vocab),
+            p['cloud_thinking_level'], p['cloud_url'] or vb.GEMINI_URL)
+
+    # Executor thread -----------------------------------------------------
 
     def _on_request(self, msg: SceneRequest) -> None:
-        for backend in self._params['backends']:
-            result = SceneResult()
-            result.header.stamp = self.get_clock().now().to_msg()
-            result.request_id = msg.request_id
-            result.backend = backend
-            result.cell_x = msg.cell_x
-            result.cell_y = msg.cell_y
-            result.success = False
-            result.error = NOT_IMPLEMENTED
-            result.scene_type = 'none'
-            self._results_pub.publish(result)
+        jpeg = within_limit(bytes(msg.image.data))
+        cell = (msg.cell_x, msg.cell_y)
+        for name in self._params['backends']:
+            if name in self._disabled:
+                self._publish(msg.request_id, cell, name, msg.header,
+                              vb.RawReply(False,
+                                          error=self._disabled[name]), 0)
+                continue
+            self._workers[name].submit(vb.Job(msg.request_id, cell, jpeg,
+                                              msg.header))
+
+    # Worker threads ------------------------------------------------------
+
+    def _on_result(self, result: vb.Result) -> None:
+        job = result.job
+        self._publish(job.request_id, job.cell, result.backend, job.meta,
+                      result.reply, result.attempts)
+
+    def _publish(self, request_id, cell, backend, header, reply, attempts):
+        out = SceneResult()
+        out.header.stamp = header.stamp if header is not None else \
+            self.get_clock().now().to_msg()
+        out.request_id = request_id
+        out.backend = backend
+        out.cell_x, out.cell_y = cell
+        out.latency_s = float(reply.latency_s)
+        out.raw_json = reply.text
+        out.scene_type = 'none'
+        if not reply.ok:
+            out.success = False
+            out.error = reply.error
+        else:
+            parsed, err, fenced = validate_reply(reply.text,
+                                                 self._competition.vocab)
+            if fenced:
+                self.get_logger().info(
+                    f'{backend}: reply wrapped in a code fence, unwrapped')
+            if parsed is None:
+                out.success = False
+                out.error = f'invalid reply: {err}'
+            else:
+                out.success = True
+                out.scene_type = parsed.scene_type
+                out.object_labels = list(parsed.object_labels)
+                out.hazard_labels = list(parsed.hazard_labels)
+                out.printed_person_visible = parsed.printed_person_visible
+                out.qr_visible = parsed.qr_visible
+                out.confidence = parsed.confidence
+                out.evidence = parsed.evidence
+        if not out.success:
+            self.get_logger().warn(
+                f'{backend} request {request_id} cell {cell}: {out.error} '
+                f'(attempts {attempts})', throttle_duration_sec=2.0)
+        self._results_pub.publish(out)
+
+    def _on_breaker(self, backend: str, change: str) -> None:
+        self._alert(f'scene_query: {backend} circuit breaker {change}')
+
+    def _alert(self, text: str) -> None:
+        self.get_logger().error(text)
+        self._alerts_pub.publish(String(data=text))
+
+    def destroy_node(self) -> None:
+        """Stop the workers."""
+        for w in getattr(self, '_workers', {}).values():
+            w.close()
+        super().destroy_node()
 
 
 def main(args=None) -> None:

@@ -1,0 +1,1 @@
+{"scene_type":"market","object_labels":["food","water"],"hazard_labels":[],"printed_person_visible":true,"qr_visible":true,"confidence":0.82,"evidence":"Toy fruit stall with price tags and bottled water."}
