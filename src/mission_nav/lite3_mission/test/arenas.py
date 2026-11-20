@@ -156,7 +156,14 @@ def arena_b() -> ArenaSpec:
         cells=frozenset(cells),
         opening=('h', 0, 3),
         interior_walls={('v', 1, 1), ('h', 2, 0)},
-        props={(3, 0): 0.35})
+        props={(0, 2): 0.15})
+
+
+def arena_b_pocket() -> ArenaSpec:
+    """Return arena_b with a prop closing the way into (2, 1) and (3, 1)."""
+    spec = arena_b()
+    spec.props = {(3, 0): 0.35}
+    return spec
 
 
 def arena_c() -> ArenaSpec:
@@ -166,3 +173,22 @@ def arena_c() -> ArenaSpec:
         cells=frozenset(cells),
         opening=('h', 1, -1),
         interior_walls={('v', -1, 1), ('v', 0, 2)})
+
+
+def reveal(truth: Grid, known: np.ndarray, x: float, y: float,
+           max_range_m: float = 8.0, n_rays: int = 720) -> np.ndarray:
+    """Add what a 2D lidar at map (x, y) sees of the truth grid to known."""
+    known = known.copy()
+    step = truth.resolution / 2.0
+    ranges = np.arange(0.0, max_range_m, step)
+    angles = np.linspace(-math.pi, math.pi, n_rays, endpoint=False)
+    px = x + np.outer(np.cos(angles), ranges)
+    py = y + np.outer(np.sin(angles), ranges)
+    rows, cols = truth.to_pixel(px, py)
+    inside = truth.inside(rows, cols)
+    occ = np.zeros(rows.shape, dtype=bool)
+    occ[inside] = truth.data[rows[inside], cols[inside]] == OCC
+    blocked = np.cumsum(occ, axis=1)
+    visible = inside & ((blocked == 0) | (occ & (blocked == 1)))
+    known[rows[visible], cols[visible]] = True
+    return known

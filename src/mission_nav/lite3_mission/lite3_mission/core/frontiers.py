@@ -25,6 +25,7 @@ class Frontier:
     centroid: Point                 # map frame
     size_m: float                   # pixel count times resolution
     goal: Optional[Point] = None    # map frame, None if no safe reachable pixel
+    pixels: Optional[np.ndarray] = None     # (n, 2) row/col of the group
 
 
 def frontier_mask(grid: Grid, th: GridThresholds) -> np.ndarray:
@@ -72,7 +73,8 @@ def find_frontiers(grid: Grid, th: GridThresholds,
         if size < min_size_m:
             continue
         x, y = grid.to_world(g[:, 0], g[:, 1])
-        out.append(Frontier((float(np.mean(x)), float(np.mean(y))), size))
+        out.append(Frontier((float(np.mean(x)), float(np.mean(y))), size,
+                            pixels=g))
     return out
 
 
