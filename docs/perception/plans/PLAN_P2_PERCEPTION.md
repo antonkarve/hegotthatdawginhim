@@ -430,7 +430,13 @@ Set `LAYOUT=A` (then `B`) in every terminal.
 
 **Start**, with the robot **standing still on the start cell (0, 0), facing +x**. The SLAM origin and the arena frame both come from this pose, so do not move the robot until the recording has started and the first 20 s have passed.
 
-1. Start the robot's drivers as usual.
+1. Start the robot's drivers as usual. Check the side-camera devices before launching anything:
+
+   ```bash
+   ls -l /dev/camera1 /dev/camera2
+   ```
+
+   Both must show `crw-rw-rw-`. If one shows `c---------`, its container node is dead, and relaunching will not help. Turn off the whole robot (not just the NUC) and wait; then turn the robot on, and wait before turning on the NUC. Then check again. Details: `notes/2026-11-17_side_camera_integration.md` section 2.
 2. T1, the navigation stack (this publishes `/tf`):
 
    ```bash
