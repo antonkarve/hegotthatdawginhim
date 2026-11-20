@@ -1,0 +1,26 @@
+# PROVISIONAL (2026-11-20): bag p2_calib_left_2026-11-20, all still views 0.5 s apart.
+# The board never reached the image corners, so distortion there is extrapolated.
+# Re-record with the board in all four corners and along the edges, then rerun.
+image_width: 1280
+image_height: 720
+camera_name: cam_left
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [604.8310821864156, 0.0, 644.2355334720062, 0.0, 605.4152298692156, 394.5085781901905,
+    0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.04131242778968194, -0.05190244407211854, 0.005349298485004989, -0.0035628938098998587,
+    0.01679063069542784]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [604.8310821864156, 0.0, 644.2355334720062, 0.0, 0.0, 605.4152298692156, 394.5085781901905,
+    0.0, 0.0, 0.0, 1.0, 0.0]
