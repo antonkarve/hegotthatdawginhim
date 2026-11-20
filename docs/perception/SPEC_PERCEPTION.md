@@ -96,6 +96,7 @@ src/perception/
         validation.py               VLM reply validation
         scoring.py                  payload building, pre-send validation, response parsing
         truth.py                    bag ground truth (truth.yaml) for bag-replay gate tests (15)
+        qr_sheet.py                 QR codes for printed test sheets (tools/make_qr_sheet.py)
     config/
       competition.yaml              group ID, servers, vocabularies, task targets
       perception.yaml               node parameters
@@ -115,7 +116,7 @@ src/perception/
                                     topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py,
                                     detect_bag.py; P2: calibrate_intrinsics.py, overlay.py,
                                     arena_frame.py, floor_height.py, located_report.py;
-                                    P4: vlm_eval.py)
+                                    bag_throttle.py, make_qr_sheet.py; P4: vlm_eval.py)
     test/
   lite3_perception_interfaces/      ament_cmake; perception-internal types
     msg/LocatedDetection.msg
@@ -345,7 +346,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Threads:** decoding runs on one worker thread, never on the executor. Each camera has one pending-frame slot for the scan, newest wins, and the crop path has a short queue (`crop_queue` 4, oldest dropped). Crops are taken first, because they come from a detection that saw a code.
 - **Mission state:** the scan pauses during `ON_STAIRS` and `ON_TERRAIN`, to free CPU, and because frames taken while the body pitches are unusable. Crops continue.
 - **Image buffer:** full-resolution frames are kept in a ring buffer per camera for `image_buffer_s` (2.0) and matched to a detection by its header stamp, never by arrival order. Detections can arrive hundreds of milliseconds after their frame, especially from a workstation detector (6.8). A detection whose frame has left the buffer is dropped and counted in the stats log.
-- **APPROACH before P8:** without a `qr_code` class there is no box to call too small, so no APPROACH request (10.7). zxing-cpp may be able to report codes it found but could not decode (an option for returning errors in `read_barcodes`; UNVERIFIED, check in P3). If it can, those could feed APPROACH before P8. That is a later decision, not part of P3.
+- **APPROACH before P8:** without a `qr_code` class there is no box to call too small, so no APPROACH request (10.7). zxing-cpp 3.1.1 has `read_barcodes(..., return_errors=True)`, which returns codes it found but could not decode (option checked 2026-11-20). Whether it reports codes that are too small to decode is UNVERIFIED; check it in P3 on the QR stops. If it can, those could feed APPROACH before P8. That is a later decision, not part of P3.
 - **Cost (estimate, UNVERIFIED):** 8.1 ms per 640 x 480 frame measured (2026-11-17), so about 25 ms per 1280 x 720 side frame, about 16% of one core at the defaults. Measured on the dev machine in P3 and on the NUC in P7; lower `scan_rate_hz` if needed.
 - **Stats:** every `stats_log_period_s`, per camera and path: frames decoded, decodes, ms per frame, frames dropped.
 - **Decoder:** zxing-cpp (`zxingcpp.read_barcodes`), pinned in `requirements.txt` as `zxing-cpp==3.1.1`, behind one function in `core/qr_decode.py` so it can be swapped. OpenCV `QRCodeDetector` is not used: the Ubuntu 22.04 apt OpenCV (4.5.4) is built without QUIRC, so it finds codes but never decodes them. Pip OpenCV wheels would shadow the system `cv2` for every Python process of the user and may need a newer numpy than Humble's. Evaluation in `HISTORY_PERCEPTION.md` (2026-11-17).
@@ -1062,7 +1063,7 @@ Timing (revised 2026-11-20): session A as soon as the robot is available; P5's N
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
 - Cloud VLM latency and rate limits from RI_network and over the hotspot.
 - Compute fallback (6.8): the workstation's CPU and the detector rates on it; relay bandwidth and detection latency over RI_network's Wi-Fi; JPEG size of relay frames.
-- CPU of qr_reader's full-frame scan on the NUC (6.3), and whether zxing-cpp can report codes it found but could not decode.
+- CPU of qr_reader's full-frame scan on the NUC (6.3), and whether `return_errors` reports codes too small to decode.
 
 ---
 

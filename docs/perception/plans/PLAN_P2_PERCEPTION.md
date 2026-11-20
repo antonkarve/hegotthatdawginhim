@@ -111,8 +111,8 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
     - pytest for `truth.py` on a fixture file.
 13. **Before session A:** add `zxing-cpp==3.1.1` to `requirements.txt` (spec 6.3), the same version the early install uses. Push the branch and name the commit to use.
 14. **Before session B:**
-    - `tools/bag_throttle.py`: republishes a topic at a lower rate under `/bag/<topic>`, gated on header stamps, for recording only (session B, "Disk").
-    - `tools/make_qr_sheet.py`: prints QR codes with given texts at 10 cm and 15 cm on A4, as PDF, with zxing-cpp's writer. The texts come from the layout plan in session B.
+    - Done 2026-11-20: `tools/bag_throttle.py`: republishes a topic at a lower rate under `/bag/<topic>`, gated on header stamps, for recording only (session B, "Disk").
+    - Done 2026-11-20: `tools/make_qr_sheet.py` (with `core/qr_sheet.py`): prints QR codes with given texts at 10 cm and 15 cm on A4, as PDF, with zxing-cpp's writer. The texts come from the layout plan in session B.
     - Process the session A bags: intrinsics (task 6), mounts refined on the overlay bag with Anton (task 7, interactive mode, needs a display), the standing base height `<H>` from `floor_height.py` checked against the tape (0.35 m). Commit, push, and name the commit for session B.
 
 ## Files

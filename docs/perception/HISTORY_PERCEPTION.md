@@ -990,3 +990,26 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Push the branch before session A.
   - `EXTRA_TOPICS` from Luke.
   - UNVERIFIED: `pip` and internet on the robot; `/map` published by `lite3_launcher`; bag size per walk.
+
+## 2026-11-20 | P2 | Task 14 (part): bag_throttle and make_qr_sheet tools
+- By: Claude Code (agent)
+- Changed:
+  - New `tools/bag_throttle.py`.
+  - New `tools/make_qr_sheet.py` and `core/qr_sheet.py`, with `test/test_qr_sheet.py`.
+  - Spec sections 3, 6.3 and 16; plan task 14.
+- Why:
+  - **bag_throttle:** it republishes topics under `/bag/...`, gated on header stamps with the detector's `RateGate`. Messages pass through serialized and unchanged, so the cost is small and the stamps, frame IDs and JPEG bytes are exactly as the camera sent them. It subscribes best effort, which matches either publisher, and publishes reliable, so `ros2 bag record` keeps every throttled frame.
+  - **make_qr_sheet:** one code per A4 page, drawn as vector rectangles, so the size is exact at any printer resolution. The size excludes the quiet zone, and the page has a dashed cut line that keeps the 4-module quiet zone. A 5 cm scale bar checks that the printer did not rescale. Every page is decoded back with zxing-cpp before the PDF is written. It runs on the dev machine and needs matplotlib (system 3.5.1) and zxing-cpp.
+  - **zxing-cpp fact:** 3.1.1 has `read_barcodes(..., return_errors=True)`. The spec's UNVERIFIED note on APPROACH before P8 now covers only whether it reports codes too small to decode.
+  - **Test fix:** a module-level `pytest.importorskip` made pytest collect no tests at all in this package's run (exit code 5), so the QR sheet tests use a `skipif` marker instead.
+- Tests:
+  - **bag_throttle, live** on an isolated domain: a fake 30 Hz 150 KB `CompressedImage` stream came out at 10.03 Hz (`topic_rate.py`: 121 messages in 12 s, median 100 ms, max gap 133 ms), with stamps unchanged. Stats: in 598, out 200 after 20 s.
+  - **make_qr_sheet**, with zxing-cpp 3.1.1 installed only into a scratch folder:
+    - two pages, 10 cm and 15 cm, both decoded back;
+    - MediaBox 595.28 x 841.89 pt, which is exactly A4;
+    - code width measured on a 200 dpi rendering: 9.99 cm and 15.0 cm.
+  - **pytest:** `test_qr_sheet.py`, 5 passed with zxing-cpp; flake8 and pep257 pass.
+  - **`colcon test`** (lite3_perception and its interfaces): 262 tests, 0 failures, 7 skipped. The skips are the 5 QR sheet tests (zxing-cpp is not installed system-wide on the dev machine yet) and the 2 bag tests.
+- Open:
+  - Recordings with bag_throttle are replayed with `--remap /bag/cam_<side>/image_raw/compressed:=/cam_<side>/image_raw/compressed`. The bag tests need that option before session B's bags are used.
+  - The QR texts for layouts A and B, from Anton's layout plan.
