@@ -117,9 +117,13 @@ class Explorer:
         return self.final_cell_override
 
     def allowed(self, idx: CellIndex) -> bool:
-        """Return whether a position may be a goal (in the arena once known)."""
-        if self.model is not None and self.model.arena is not None:
-            return idx in self.model.arena
+        """
+        Return whether a position may be a goal.
+
+        Any position in the window: the virtual walls at suspected openings
+        keep the robot inside, and a wrong confirmed opening must not shrink
+        the cells to cover.
+        """
         return True
 
     # Goal choice

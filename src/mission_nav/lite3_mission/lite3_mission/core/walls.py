@@ -18,8 +18,8 @@ is not installed (booklet p. 8), so the outer wall has one opening.
   enclosure, separates arena from outside, because the lab around the arena
   has walls too. The outermost such cut (largest start region) is the
   opening; its start region is the arena and the cell inside it is the
-  detected final cell. Once confirmed, the other suspected openings are
-  dropped.
+  detected final cell. Every suspected opening stays excluded even after a
+  confirmation, since a wrong confirmation must never open a way out.
 """
 
 from collections import deque
@@ -60,8 +60,8 @@ class WallModel:
     arena: Optional[Set[CellIndex]] = None
 
     def exclusions(self) -> List[SideKey]:
-        """Sides exploration must treat as walls."""
-        return [self.opening] if self.opening else list(self.suspected)
+        """Return the sides exploration must treat as walls."""
+        return list(self.suspected)
 
 
 def window_positions(start: CellIndex, n: int) -> List[CellIndex]:
