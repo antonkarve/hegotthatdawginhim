@@ -1440,3 +1440,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `test_validation.py` 18, `test_vlm_backends.py` 18 (three runs), `test_frames.py`, `test_scene_query_node.py` 11 (two runs): pass.
 - Spend: US$0.063 on walk A (ledger `~/perception_logs/vlm_spend.jsonl`; all runs in `~/perception_logs/2026-11-21_P4_vlm/`).
 - Open: V3 (NET) by Anton, on walk A now and on walk B when it exists.
+
+## 2026-11-21 | P4 | AUTO gate status
+- By: agent (Claude)
+- Changed: `nodes/scene_query_node.py`: an empty or undecodable request image no longer crashes the node (found by the P0 endpoint test, which sends an empty image); test added.
+- Why: P4 gate, on `dfcad30` (branch `perception/p4-scene`).
+- Tests: V1 `test_validation.py`: pass. V2 `test_scene_query_node.py` (each backend its own result; a slow backend does not delay the other; timeout, one retry, failure; course breaker opens after 3 failures and closes by probe; cloud breaker cooldown trial; images within 1024 x 768; one request in flight per backend): pass. V4 replay mode: pass. V5 regression: `colcon test`: 462 tests, 0 failures, 6 skipped (bag tests).
+- Open: **V3 (NET) by Anton**; the P4 gate has not passed until it does.
