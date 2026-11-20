@@ -1389,3 +1389,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: plan P5. Decisions within the plan: the first health result alerts only if unhealthy (avoids a start-up alert on every launch); a qr result may carry `scene_type` and `pos` or `null`, as in the booklet's M04 example.
 - Tests: `test_scoring.py` and `test_competition.py` 80 passed; `test_scoring_client_node.py` 17 passed; `score_check.py` run end to end against the mock (9 exchanges logged).
 - Open: S6 (NET) before 26 Nov; `requests` on the NUC UNVERIFIED (S6 step checks it).
+
+## 2026-11-21 | P5 | AUTO gate tests passed; S6 (NET) pending
+- By: agent (Claude)
+- Changed: none (test run).
+- Why: P5 gate, AUTO part, on `e86cd29` (branch `perception/p5-scoring`, on `main` f8d9976; main has not moved).
+- Tests:
+  - S1 `test_scoring.py`: pass (booklet p. 12 payloads match as text).
+  - S2 `test_scoring_client_node.py` (accepted, rejected 200/4xx, timeout, 5xx, unparseable, supersede, never resend, one in flight, log, invalid, practice feedback): pass.
+  - S3 dry_run: pass. S4 start-up refusal: pass. S5 health transitions and a hanging probe: pass.
+  - S7 regression: `colcon build` clean; `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 295 tests, 0 failures, 1 skipped. The skip is P1 G3 (`test_bag_rates.py`), run separately on `walk_cells_provisional_20261117` with a cameras file that subscribes to the bag's compressed side topics: pass, front 97%, left 100%, right 100% of target.
+- Open: S6 NET by Anton before 26 Nov (procedure in `PLAN_P5_PERCEPTION.md`); the branch must be pushed for the NUC to pull it.
