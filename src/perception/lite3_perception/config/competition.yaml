@@ -3,7 +3,7 @@
 # booklet example missions (p. 12) until the final tasks are released.
 # Validated at start-up by core/competition.py.
 
-group_id: "group00_XXXX"            # TODO(perception): registered ID
+group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
 scoring:
   url: http://192.168.10.141:8001/task_report
 vlm:
