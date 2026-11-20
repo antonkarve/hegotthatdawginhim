@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""
+Robot data for realistic mission_nav simulation, guided and recorded.
+
+Run by the owner on the Group 9 computer (ROBOT_SESSION_SIM_DATA.md). Three
+parts, each optional (--parts):
+
+- A  static: robot standing on the mock arena's start pose, 30 s, full
+     lidar. No commands from us.
+- B  manual walk: the owner drives the robot with the vendor remote through
+     every cell of the mock arena, full lidar. Our software sends nothing
+     (launch not started). For offline replay of SLAM, the height slice and
+     exploration on real arena scans.
+- C  command response, open floor: short moves at 0.1 m/s and 0.4 rad/s
+     through our stack (mission_nav launch with robot output, twist_mux,
+     locomotion manager), in the normal gait and then, if unlocked, the lab AI
+     gait. For the simulated robot's delay, speed and turn rate. Needs P2 G3
+     passed. The owner confirms clear space before every move; Ctrl-C stops
+     everything (teleop off, lock on, launch stopped).
+
+Every action is logged with wall time in events.csv; the owner's typed
+answers too. Bags use zstd file compression.
+
+    source install/setup.bash
+    python3 src/mission_nav/tools/sim_data_session.py --out ~/sim_data --parts ABC
+"""
+
+import argparse
+import datetime
+import os
+import subprocess
+import sys
+
+from geometry_msgs.msg import Twist
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import p2_g3_session as base  # noqa: E402
+
+LIDAR_TOPICS = ['/livox/points', '/livox/imu', '/imu/data', '/leg_odom',
+                '/leg_odom2', '/joint_states', '/tf', '/tf_static',
+                '/us_publisher/ultrasound_distance']
+CMD_TOPICS = ['/cmd_vel', '/simple_cmd', '/cmd_vel/teleop', '/cmd_vel/mux',
+              '/mission_nav/pause', '/mission_nav/odom', '/mission/state',
+              '/rosout']
+STATIC_S = 30.0
+MOVE_S = 4.0                     # 0.4 m at 0.1 m/s, 1.6 rad at 0.4 rad/s
+SETTLE_S = 3.0                   # still before and after each move
+# (name, forward m/s, lateral m/s, turn rad/s); all within the P2 limits
+MOVES = [('forward 0.1', 0.1, 0.0, 0.0),
+         ('turn left 0.4', 0.0, 0.0, 0.4),
+         ('turn right 0.4', 0.0, 0.0, -0.4),
+         ('forward 0.05', 0.05, 0.0, 0.0),
+         ('arc 0.1 / 0.2', 0.1, 0.0, 0.2)]
+AI_OVERRIDES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', 'lite3_locomotion',
+    'config', 'lab_ai_gait.yaml')
+AI_EXIT_CODE = 0x2101052B
+
+
+class Driver(base.Driver):
+    """Streams an arbitrary teleop twist instead of a fixed forward speed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.twist = Twist()
+
+    def _tick(self) -> None:
+        if self.teleop_on:
+            self._teleop.publish(self.twist)
+        if self.lock_release_on:
+            self._lock.publish(base.Bool(data=False))
+
+
+class Session(base.Session):
+    """The three parts of the data session."""
+
+    def __init__(self, out: str, auto: bool, time_scale: float) -> None:
+        # Same set-up as base.Session, with the twist driver.
+        self.out = out
+        self.auto = auto
+        self.scale = time_scale
+        self.floor = True
+        self.move_s = MOVE_S
+        self.observe_s = base.OBSERVE_FLOOR_S
+        self.launch = None
+        self.bag = None
+        self.launch_count = 0
+        self._csv_file = open(os.path.join(out, 'events.csv'), 'w',
+                              newline='')
+        self._csv = base.csv.writer(self._csv_file)
+        self._csv.writerow(['wall_time', 'step', 'kind', 'detail'])
+        base.rclpy.init()
+        self.driver = Driver()
+        self._executor = base.SingleThreadedExecutor()
+        self._executor.add_node(self.driver)
+        self._spin = base.threading.Thread(target=self._executor.spin,
+                                           daemon=True)
+        self._spin.start()
+
+    def start_launch(self, overrides=None) -> None:
+        """Start mission_nav with robot output, without SLAM or Nav2."""
+        self.launch_count += 1
+        log_path = os.path.join(self.out, f'launch_{self.launch_count}.log')
+        cmd = ['ros2', 'launch', 'lite3_mission', 'mission_nav.launch.py',
+               'robot_output:=true', 'slam:=false', 'nav2:=false']
+        if overrides:
+            cmd.append(f'locomotion_overrides:={overrides}')
+        self.launch = subprocess.Popen(
+            cmd, stdout=open(log_path, 'w'), stderr=subprocess.STDOUT,
+            start_new_session=True)
+        end = base.time.monotonic() + base.LAUNCH_READY_TIMEOUT_S
+        while base.time.monotonic() < end:
+            with open(log_path) as f:
+                if base.ENABLED_LINE in f.read():
+                    self.event('setup', 'launch_ready',
+                               f'launch_{self.launch_count} {overrides or ""}')
+                    return
+            if self.launch.poll() is not None:
+                break
+            base.time.sleep(0.5)
+        raise RuntimeError(f'launch not ready; see {log_path}')
+
+    def close(self) -> None:
+        """Stop spinning, wait for the spin thread, then shut ROS down."""
+        self._executor.shutdown()
+        self._spin.join(timeout=2.0)
+        self.driver.destroy_node()
+        base.rclpy.shutdown()
+        self._csv_file.close()
+
+    def record(self, name: str, topics) -> subprocess.Popen:
+        """Start a compressed bag of the given topics."""
+        log = open(os.path.join(self.out, f'{name}_record.log'), 'w')
+        proc = subprocess.Popen(
+            ['ros2', 'bag', 'record', '-o', os.path.join(self.out, name),
+             '--compression-mode', 'file', '--compression-format', 'zstd',
+             *topics],
+            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.event(name, 'bag_start', ' '.join(topics))
+        self.wait(3.0)
+        return proc
+
+    def part_a(self) -> None:
+        """Standing still on the start pose."""
+        self.event('A', 'step', 'static scan on the start pose')
+        self.pause_for('A', 'Robot standing on the mock arena start pose, '
+                            'facing the marked forward direction, nobody '
+                            'inside the arena.')
+        bag = self.record('A_static', LIDAR_TOPICS)
+        self.wait(STATIC_S)
+        self._stop(bag)
+        self.event('A', 'bag_stop')
+
+    def part_b(self) -> None:
+        """Owner drives through every cell with the remote."""
+        self.event('B', 'step', 'manual walk through the mock arena')
+        self.pause_for('B', 'Robot on the start pose again, in manual mode '
+                            '(lite3_manual), remote in hand.')
+        bag = self.record('B_walk', LIDAR_TOPICS)
+        print('  Walk slowly (about the 0.1-0.3 m/s the robot will use) '
+              'through every cell, passing near each centre; stop 2 s in '
+              'each cell; go into the final cell and face the opening, '
+              'without leaving; come back to the start. About 4 min.',
+              flush=True)
+        self.pause_for('B', 'Walk finished, robot standing still.')
+        self.wait(2.0)
+        self._stop(bag)
+        self.event('B', 'bag_stop')
+        self.ask('B', 'Order of cells visited (e.g. 0,0 1,0 1,1 ...)?', '')
+
+    def move(self, step: str, name: str, vx: float, vy: float,
+             wz: float) -> None:
+        """One clear-space-checked move of MOVE_S, then a stop."""
+        self.pause_for(step, f'{name}: at least {base.CLEAR_AHEAD_M} m clear '
+                             'around the robot? Reposition with the remote if '
+                             'needed.')
+        self.wait(SETTLE_S)
+        self.driver.twist = Twist()
+        self.driver.twist.linear.x = vx
+        self.driver.twist.linear.y = vy
+        self.driver.twist.angular.z = wz
+        self.driver.lock_release_on = True
+        self.driver.teleop_on = True
+        self.event(step, 'cmd_start', f'{name}: vx {vx} vy {vy} wz {wz}')
+        self.wait(MOVE_S)
+        self.driver.teleop_on = False
+        self.event(step, 'cmd_stop', name)
+        self.wait(SETTLE_S)
+        self.driver.set_lock()
+
+    def responses(self, label: str) -> None:
+        """All moves in the current gait."""
+        for name, vx, vy, wz in MOVES:
+            self.move(f'C-{label}', name, vx, vy, wz)
+        self.ask(f'C-{label}', 'Anything unexpected (drift, delay, stumble)?',
+                 '')
+
+    def part_c(self) -> None:
+        """Command response through our stack, normal gait then AI."""
+        self.event('C', 'step', 'command response on open floor')
+        for q in ['P2 G3 passed (stop path checked)? (y/n)',
+                  f'Open flat floor, {base.CLEAR_AHEAD_M} m clear all round, '
+                  'nobody within 1 m? (y/n)',
+                  'Remote in hand, ready to E-stop? (y/n)']:
+            if not self.ask('C', q, 'y').lower().startswith('y'):
+                print('Skipping part C: precondition not met.')
+                return
+        bag = self.record('C_response', LIDAR_TOPICS + CMD_TOPICS)
+        try:
+            self.start_launch()
+            self.check_robot_link()
+            self.pause_for('C', 'Run lite3_auto in another window.')
+            self.driver.lock_release_on = True
+            self.wait(base.STILL_S)
+            result = self.driver.set_gait(0)
+            self.event('C-normal', 'set_gait', f'0 (REG low) -> {result}')
+            self.responses('normal')
+            self.stop_launch()
+
+            if self.ask('C', 'AI mode unlocked on this robot (App)? Run the AI '
+                             'part? (y/n)', 'n').lower().startswith('y'):
+                self.start_launch(os.path.abspath(AI_OVERRIDES))
+                self.check_robot_link()
+                self.driver.lock_release_on = True
+                self.wait(base.STILL_S)
+                result = self.driver.set_gait(0)
+                self.event('C-ai', 'set_gait', f'0 (lab AI) -> {result}')
+                self.wait(base.STILL_S)
+                self.ask('C-ai', 'Does the App show the AI state? (y/n)', 'n')
+                self.responses('ai')
+                self.driver._code.publish(base.MotionSimpleCMD(
+                    cmd_code=AI_EXIT_CODE, size=0, type=0))
+                self.event('C-ai', 'code', 'exit AI 0x2101052B')
+                self.wait(base.STILL_S)
+                self.stop_launch()
+        finally:
+            self.driver.teleop_on = False
+            self.driver.set_lock()
+            self.stop_launch()
+            self._stop(bag)
+            self.event('C', 'bag_stop')
+        self.pause_for('C', 'Run lite3_manual.')
+
+    def measurements(self) -> None:
+        """Hand measurements the simulation needs."""
+        self.event('M', 'step', 'hand measurements')
+        for q in ['Robot length, nose to tail incl. legs, standing (m)?',
+                  'Robot width incl. legs, standing (m)?',
+                  'Mock arena wall height (m) and thickness (m)?',
+                  'Mock arena layout: cells present (i,j list), final cell, '
+                  'interior walls, props (or photo file name)?',
+                  'Opening width at the final cell (m)?']:
+            self.ask('M', q, '')
+
+
+def main() -> int:
+    """Run the chosen parts."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument('--out', default=None)
+    ap.add_argument('--parts', default='MABC',
+                    help='any of M (measurements), A, B, C; default MABC')
+    ap.add_argument('--auto-test', action='store_true',
+                    help='agent self-test only; refused unless '
+                         'ROS_LOCALHOST_ONLY=1')
+    args = ap.parse_args()
+    if args.auto_test and os.environ.get('ROS_LOCALHOST_ONLY') != '1':
+        print('--auto-test needs ROS_LOCALHOST_ONLY=1 (never on the robot)')
+        return 2
+    stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+    out = os.path.expanduser(args.out or f'~/sim_data_{stamp}')
+    os.makedirs(out, exist_ok=True)
+    session = Session(out, args.auto_test, 0.1 if args.auto_test else 1.0)
+    session.event('setup', 'parts', args.parts)
+    try:
+        for part in args.parts.upper():
+            {'M': session.measurements, 'A': session.part_a,
+             'B': session.part_b, 'C': session.part_c}[part]()
+    except KeyboardInterrupt:
+        session.event('end', 'interrupted')
+    except Exception as exc:          # stop safely on any failure, then report
+        session.event('end', 'error', repr(exc))
+        raise
+    finally:
+        session.safe_stop()
+        session.close()
+    print(f'\nSession folder: {out}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
