@@ -471,3 +471,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Core unit tests: 73 passed.
 - Why: the opening detector reads cell sides from a SLAM map, which is noisy (walls up to 7.5 cm off the grid, the map's edge row missing). Each refinement fixed the case it was aimed at, but runs still vary.
 - Open: owner decision on how to proceed (detection versus the `final_cell` fallback; G6's final-cell criterion); P3 gate not passed
+
+## 2026-11-20 | P3 | Owner decisions for the first autonomous run; lab AI gait switch; final-cell fallback
+- By: Luke (decisions in session); implemented by Claude Code (agent)
+- Decisions:
+  1. **Gait:** the AI gait for lab runs only, behind a switch (owner reports it stable on all terrain). `lab_ai_gait` (default false) makes GAIT_NORMAL and GAIT_TERRAIN send enter AI, then the AI basic gait after `ai_step_delay_s`. Only AI enter, basic and exit join the allow-list, and only with the switch on; AI jump, stand, extreme speed and actions stay on the fixed deny-list. Lab override file: `lite3_locomotion/config/lab_ai_gait.yaml`. The organiser rule for competition is unchanged (spec 2.7). P2 G9's "AI codes refused in P2" now holds for the default configuration; approved with this decision (AGENTS.md 4.4), and tests added for both settings.
+  2. **Safety:** P2 G3 and G4 run before any autonomous run.
+  3. **Final cell:** the configured `final_cell` fallback wins over detection, and a disagreement is logged. Detection stays as advice and for the virtual walls. G6's final-cell check now uses the configured value; approved criterion change (AGENTS.md 4.4). New launch argument `mission_overrides`; template `lite3_mission/config/arena_lab.yaml`.
+  4. **Detours:** the estimate keeps `nominal_speed_mps` 0.25, although the robot moves at 0.1 m/s.
+- Added: `plans/ROBOT_SESSION_AUTONOMOUS.md` (AI-code check on the floor, then the autonomous run; what to record).
+- Tests:
+  - `test_gait.py`: 36 passed, including 3 new lab-switch tests.
+  - `lite3_locomotion`: 62 tests, 0 failures.
+  - Live check, isolated domain: `set_gait {gait: 0}` with the switch on published `0x21010528`, then `0x2101052A`.
+- Open: the AI unlock and codes on our robot (UNVERIFIED until Step 1 of the session guide); simulation reliability of coverage (next entry)
