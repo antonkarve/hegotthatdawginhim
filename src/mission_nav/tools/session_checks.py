@@ -17,6 +17,11 @@ import sys
 from typing import List, Tuple
 
 REQUIRED_PACKAGES = ['slam_toolbox', 'pointcloud_to_laserscan', 'twist_mux']
+# Needed only for the autonomous run (P3), not for P1/P2 or the data session.
+NAV2_PACKAGES = ['nav2_controller', 'nav2_planner', 'nav2_behaviors',
+                 'nav2_bt_navigator', 'nav2_velocity_smoother',
+                 'nav2_lifecycle_manager', 'nav2_navfn_planner',
+                 'nav2_regulated_pure_pursuit_controller', 'nav2_msgs']
 ROBOT_TOPICS = ['/livox/points', '/livox/imu', '/imu/data', '/leg_odom2',
                 '/tf_static']
 # The command topics appear on domain 9 only once something here publishes
@@ -91,6 +96,9 @@ def main() -> int:
     for p in REQUIRED_PACKAGES:
         check(f'package {p}', p in pkgs, 'installed' if p in pkgs else
               'missing (needs sudo apt: ask Luke first)')
+    missing_nav2 = [p for p in NAV2_PACKAGES if p not in pkgs]
+    note(f'[{"PASS" if not missing_nav2 else "WARN"}] Nav2 for the autonomous '
+         f'run: {"installed" if not missing_nav2 else "missing " + ", ".join(missing_nav2)}')
     iface = sh(['ros2', 'interface', 'show',
                 'transfer_interfaces/msg/MotionSimpleCMD'])
     fields = [ln.strip() for ln in iface.splitlines() if ln.strip()]
