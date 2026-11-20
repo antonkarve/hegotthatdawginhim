@@ -534,3 +534,8 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: replaces the assumed 0.61 x 0.39 m (UNVERIFIED since 2026-11-20). Still a rough figure: part M of the data session records length and width with the legs at stance.
 - Tests: core unit tests 74 passed. The simulation tests (G5, G6) have not been re-run with the new footprint: TODO at the next gate run.
 - Open: as in the previous entry
+
+## 2026-11-20 | P3 | arena_c repeat loop: no goal failure in 3 runs
+- By: Claude Code (agent)
+- Tests: `arena_c` closed loop, three runs with bags (commit `b3d87d3` code, old footprint 0.61 x 0.39 m, final cell configured). No Nav2 goal failed in any run, so the "0 poses / failure_tolerance" failure was not captured again. The failure stays intermittent (two of the last nine `arena_c` runs). Bags were not kept.
+- Open: re-run G5/G6 with the 0.57 x 0.36 m footprint at the next gate run. If the dead-end failure recurs, try `failure_tolerance` about 1.0 s.
