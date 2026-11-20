@@ -11,6 +11,7 @@ into request images within the course server's 1024 x 768.
 import math
 import threading
 from collections import deque
+from dataclasses import dataclass
 from typing import Any, Deque, Dict, List, Optional, Sequence, Tuple
 
 import cv2
@@ -111,3 +112,118 @@ def mosaic(views: Sequence[Tuple[str, np.ndarray]], layout: str,
         y0 = sum(row_h[:r]) + pad * r + (row_h[r] - t.shape[0]) // 2
         canvas[y0:y0 + t.shape[0], x0:x0 + t.shape[1]] = t
     return [([n for n, _ in views], canvas)]
+
+
+# Frame choice and the open-view check (spec 10.2, P6) ----------------------
+
+class RateRing:
+    """
+    Per-camera ring of (stamp, item) over window_s of image time.
+
+    Unlike StampBuffer it answers time-window queries; the caller gates
+    what it puts in (a few frames per second), so raw frames do not fill
+    memory.
+    """
+
+    def __init__(self, window_s: float) -> None:
+        """Create empty rings."""
+        self._window = window_s
+        self._items: Dict[str, Deque[Tuple[float, Any]]] = {}
+        self._lock = threading.Lock()
+
+    def put(self, camera: str, stamp: float, item: Any) -> None:
+        """Add an item; drop items older than the window."""
+        with self._lock:
+            q = self._items.setdefault(camera, deque())
+            if q and stamp < q[-1][0]:
+                q.clear()
+            q.append((stamp, item))
+            while q and q[0][0] < stamp - self._window:
+                q.popleft()
+
+    def around(self, camera: str, t: float, half_window: float
+               ) -> List[Tuple[float, Any]]:
+        """Items with |stamp - t| <= half_window; the oldest kept if none."""
+        with self._lock:
+            q = list(self._items.get(camera, ()))
+        hits = [(s, i) for s, i in q if abs(s - t) <= half_window]
+        if hits or not q:
+            return hits
+        # The moment has left the buffer: use the oldest frames (10.1).
+        return [q[0]] if q[0][0] > t else []
+
+
+def angular_rate_at(imu: Sequence[Tuple[float, float]], t: float) -> float:
+    """|omega| of the IMU sample nearest t; 0 with no samples."""
+    if not imu:
+        return 0.0
+    return min(imu, key=lambda s: abs(s[0] - t))[1]
+
+
+def sharpness(img: np.ndarray) -> float:
+    """Variance of the Laplacian (higher is sharper)."""
+    gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def choose_frame(candidates: Sequence[Tuple[float, Any]],
+                 imu: Sequence[Tuple[float, float]],
+                 decode=lambda item: item) -> Optional[Tuple[float, Any]]:
+    """
+    Pick the frame with the lowest IMU angular rate, then sharpness (10.2).
+
+    candidates: (stamp, item); decode(item) gives the image, called only
+    to break ties.
+    """
+    if not candidates:
+        return None
+    rates = [(round(angular_rate_at(imu, s), 3), s, i)
+             for s, i in candidates]
+    best_rate = min(r for r, _, _ in rates)
+    tied = [(s, i) for r, s, i in rates if r == best_rate]
+    if len(tied) == 1:
+        return tied[0]
+    return max(tied, key=lambda si: sharpness(decode(si[1])))
+
+
+@dataclass(frozen=True)
+class OccGrid:
+    """An occupancy grid (nav_msgs/OccupancyGrid values, row-major)."""
+
+    resolution: float
+    origin_x: float
+    origin_y: float
+    origin_yaw: float
+    width: int
+    height: int
+    data: Sequence[int]
+
+
+def view_is_open(grid: OccGrid, x: float, y: float, yaw: float,
+                 max_range_m: float, occupied: int = 50) -> Optional[bool]:
+    """
+    Whether a camera at (x, y) looking along yaw sees no wall (10.2).
+
+    Ray-casts in the grid's frame for max_range_m; True if no occupied
+    cell lies on the ray (the view looks through an opening), False if one
+    does, None if the camera is outside the grid (cannot tell).
+    """
+    c, s = math.cos(-grid.origin_yaw), math.sin(-grid.origin_yaw)
+    gx0 = c * (x - grid.origin_x) - s * (y - grid.origin_y)
+    gy0 = s * (x - grid.origin_x) + c * (y - grid.origin_y)
+    a = yaw - grid.origin_yaw
+    step = grid.resolution / 2.0
+    n = int(max_range_m / step) + 1
+    inside_once = False
+    for k in range(n + 1):
+        d = k * step
+        gx, gy = gx0 + d * math.cos(a), gy0 + d * math.sin(a)
+        i, j = int(gx / grid.resolution), int(gy / grid.resolution)
+        if not (0 <= i < grid.width and 0 <= j < grid.height):
+            if k == 0:
+                return None
+            break
+        inside_once = True
+        if grid.data[j * grid.width + i] >= occupied:
+            return False
+    return True if inside_once else None
