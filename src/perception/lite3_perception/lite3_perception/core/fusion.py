@@ -2,22 +2,27 @@
 Locate one camera frame's detections with the lidar (spec 6.2, 8.3, 8.4, 9).
 
 ROS-free. The node supplies the camera model, the transform from the camera's
-optical frame to arena at the image stamp, and the accumulated lidar points
-already in the optical frame; this module does the rest.
+optical frame to arena at the image stamp, the accumulated lidar points
+already in the optical frame and, for the blind-zone fallback (spec 9.4),
+a wall ray-cast on the map; this module does the rest.
 """
 
 from dataclasses import dataclass
 import math
-from typing import FrozenSet, List, Optional, Sequence, Tuple
+from typing import Callable, FrozenSet, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from lite3_perception.core.geometry import (
     Box, check_survivor, nearest_cluster, points_in_box, survivor_top_height)
 from lite3_perception.core.projection import (
-    apply, apply_ray, CameraModel, floor_hit, horizontal_distance)
+    apply, apply_ray, CameraModel, floor_hit, height_at_range,
+    horizontal_distance)
 
 Point3 = Tuple[float, float, float]
+# (x, y, yaw, max_range_m) in arena -> distance to the first wall on the
+# map, math.inf if none within max_range_m, None if unknown.
+WallRay = Callable[[float, float, float, float], Optional[float]]
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,10 @@ class FusionParams:
     height_check_classes: FrozenSet[str]
     floor_ray_classes: FrozenSet[str]
     floor_point_classes: FrozenSet[str]
+    blind_zone_classes: FrozenSet[str] = frozenset()
+    blind_zone_max_range_m: float = 0.0
+    blind_zone_range_margin_m: float = 0.0
+    blind_zone_wall_backoff_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,7 @@ class Located:
     floor_position: Point3
     valid: bool
     reject_reason: str
+    blind_zone: bool = False      # placed by the blind-zone fallback
 
 
 _ZERO = (0.0, 0.0, 0.0)
@@ -72,14 +82,52 @@ def _floor_point(camera: CameraModel, t_arena_opt: np.ndarray,
     return floor_hit(origin, direction)
 
 
+def _blind_zone(det: Detection, camera: CameraModel,
+                t_arena_opt: np.ndarray, walls: WallRay,
+                params: FusionParams) -> Optional[Tuple[np.ndarray, float]]:
+    """
+    Position and wall range of a low, close target the lidar cannot see.
+
+    The box's bottom edge is at or above the floor, so the floor hit of
+    its bottom-centre ray bounds the target's horizontal distance. Within
+    blind_zone_max_range_m, the first map wall along the box-centre bearing
+    inside that bound (plus a margin) is taken as the wall the target is
+    on; the position is backed off from it towards the camera so the cell
+    bias keeps it on the camera's side. None if any step fails.
+    """
+    floor = _floor_point(camera, t_arena_opt, det.box)
+    if floor is None:
+        return None
+    origin = t_arena_opt[:3, 3]
+    bound = horizontal_distance(origin, floor)
+    if bound > params.blind_zone_max_range_m:
+        return None
+    o, d = apply_ray(t_arena_opt, np.zeros(3),
+                     camera.pixel_ray(det.box.cx, det.box.cy))
+    if math.hypot(d[0], d[1]) < 1e-9:
+        return None
+    yaw = math.atan2(d[1], d[0])
+    wall = walls(float(o[0]), float(o[1]), yaw,
+                 bound + params.blind_zone_range_margin_m)
+    if wall is None or not math.isfinite(wall):
+        return None
+    r = max(wall - params.blind_zone_wall_backoff_m, 0.0)
+    z = height_at_range(o, d, wall)
+    position = np.array([o[0] + r * math.cos(yaw), o[1] + r * math.sin(yaw),
+                         z if z is not None else 0.0])
+    return position, wall
+
+
 def locate_frame(detections: Sequence[Detection], camera: CameraModel,
                  t_arena_opt: np.ndarray, points_opt: np.ndarray,
-                 params: FusionParams) -> List[Located]:
+                 params: FusionParams,
+                 walls: Optional[WallRay] = None) -> List[Located]:
     """
     Locate every detection of one camera frame.
 
     points_opt is the accumulated cloud in the camera's optical frame
-    (N x 3); it is projected once for all detections.
+    (N x 3); it is projected once for all detections. walls, if given,
+    enables the blind-zone fallback for blind_zone_classes.
     """
     camera_position = t_arena_opt[:3, 3]
     if detections and points_opt.shape[0]:
@@ -88,13 +136,13 @@ def locate_frame(detections: Sequence[Detection], camera: CameraModel,
         uv = np.zeros((0, 2))
         in_front = np.zeros(0, dtype=bool)
     return [_locate_one(d, camera, t_arena_opt, points_opt, uv, in_front,
-                        camera_position, params) for d in detections]
+                        camera_position, params, walls) for d in detections]
 
 
 def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
                 points_opt: np.ndarray, uv: np.ndarray, in_front: np.ndarray,
-                camera_position: np.ndarray,
-                params: FusionParams) -> Located:
+                camera_position: np.ndarray, params: FusionParams,
+                walls: Optional[WallRay] = None) -> Located:
     position: Optional[np.ndarray] = None
     floor: Optional[np.ndarray] = None
     if det.class_name in params.floor_ray_classes or \
@@ -111,6 +159,13 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         if cluster is not None:
             position = apply(t_arena_opt, cluster.mean(axis=0)[None, :])[0]
 
+    blind = None
+    if position is None and walls is not None and \
+            det.class_name in params.blind_zone_classes:
+        blind = _blind_zone(det, camera, t_arena_opt, walls, params)
+        if blind is not None:
+            position = blind[0]
+
     range_m = (horizontal_distance(camera_position, position)
                if position is not None else math.nan)
     top_height = math.nan
@@ -118,7 +173,9 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     if det.class_name in params.height_check_classes:
         origin, direction = apply_ray(t_arena_opt, np.zeros(3),
                                       camera.pixel_ray(*det.box.top_centre()))
-        top_height = survivor_top_height(origin, direction, range_m)
+        # A blind-zone target is on the wall: check its height there.
+        top_height = survivor_top_height(
+            origin, direction, blind[1] if blind is not None else range_m)
         valid, reason = check_survivor(top_height,
                                        params.survivor_max_top_height_m)
 
@@ -133,4 +190,5 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         floor_position=_xyz(floor) if floor is not None else _ZERO,
         valid=valid,
         reject_reason=reason,
+        blind_zone=blind is not None,
     )

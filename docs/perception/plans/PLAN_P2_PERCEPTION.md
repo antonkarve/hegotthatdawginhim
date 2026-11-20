@@ -116,6 +116,10 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
     - Done 2026-11-20: `tools/make_qr_sheet.py` (with `core/qr_sheet.py`): prints QR codes with given texts at 10 cm and 15 cm on A4, as PDF, with zxing-cpp's writer. The texts come from the layout plan in session B.
     - Process the session A bags: intrinsics (task 6), mounts refined on the overlay bag with Anton (task 7, interactive mode, needs a display), the standing base height `<H>` from `floor_height.py` checked against the tape (0.35 m). Commit, push, and name the commit for session B.
 
+15. **Blind-zone fallback for survivors** (added 2026-11-21, asked by Anton after the walk A run; spec 9.4).
+    - A survivor with no lidar cluster, whose box-bottom ray meets the floor within `blind_zone_max_range_m` (1.2), is placed on the first `/map` wall along its box-centre bearing, searched up to that floor bound plus `blind_zone_range_margin_m` (0.15), and backed off `blind_zone_wall_backoff_m` (0.1) towards the camera. The height check uses the wall range. No wall in reach, or no map: no position, as before.
+    - Tested first on walk A: the right-camera p1 at 53-66 s (no lidar points) gets 40 positions, all in its true cell (1, 1) with the margin bias, all valid; no other detection is placed by it.
+
 ## Files
 
 - `src/perception/lite3_perception/lite3_perception/core/{projection,geometry,cloud,tracking,fusion,intrinsics,tf_tree,overlay,mount_fit}.py` (new), `core/cells.py`

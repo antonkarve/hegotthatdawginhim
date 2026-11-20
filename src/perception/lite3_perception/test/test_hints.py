@@ -2,7 +2,7 @@
 
 import cv2
 from lite3_perception.core.frames import (
-    choose_frame, OccGrid, RateRing, view_is_open)
+    choose_frame, first_occupied, OccGrid, RateRing, view_is_open)
 from lite3_perception.core.hints import (
     FeatureSighting, HintTracker, Requests, second_view_cells)
 import numpy as np
@@ -115,3 +115,11 @@ def test_open_view_check():
     assert view_is_open(g, 0.0, 0.0, 3.1416, 0.8) is True   # open behind
     assert view_is_open(g, 0.0, 0.0, 0.0, 0.3) is True      # wall too far
     assert view_is_open(g, 5.0, 5.0, 0.0, 0.8) is None      # off the map
+
+
+def test_first_occupied_distance():
+    g = _grid()
+    assert abs(first_occupied(g, 0.0, 0.0, 0.0, 0.8) - 0.5) <= 0.025
+    assert first_occupied(g, 0.0, 0.0, 3.1416, 0.8) == float('inf')
+    assert first_occupied(g, 0.0, 0.0, 0.0, 0.3) == float('inf')
+    assert first_occupied(g, 5.0, 5.0, 0.0, 0.8) is None
