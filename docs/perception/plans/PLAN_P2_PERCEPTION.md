@@ -78,7 +78,7 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
    4. Record the checkerboard bags `p2_calib_<side>_<date>`: a checkerboard moved through each side camera's whole field of view, near and far, tilted.
    5. Record a static overlay bag `p2_overlay_<date>`, for tuning the mounts offline (task 7).
 
-   The procedure is in "Procedures" below.
+   The procedure is "Session A" under Procedures below.
 6. **Intrinsics** (Q3).
    - `tools/calibrate_intrinsics.py <bag> --camera left|right --board 7x9 --square 0.020` runs on the dev machine. It picks sharp, well-spread checkerboard views, then fits `plumb_bob`, `rational_polynomial` and `equidistant`, and prints the reprojection error of each. It writes `config/calibration/cam_<side>.yaml` in `camera_info` format with the chosen model.
    - The choice of model is recorded in the history.
@@ -105,6 +105,15 @@ The geometry comes first (tasks 1-4, all AUTO-testable on the dev machine). It r
     - It tracks detections per camera with `core/tracking.py`, then counts persistent tracks and how many of their detections have a position. It passes when at least 80% do (Q5 defines "persistent").
     - It skips with a clear message if the bag or model is missing; a skip does not pass the gate.
 11. **Docs:** spec sections 3, 4, 6.2, 9 and 16; the history per task; the gate entry.
+12. **Bag ground truth and the H2/H3 tests** (added 2026-11-20, bag-first testing).
+    - `core/truth.py` loads `truth.yaml` (format in spec section 15) and checks it against `competition.yaml`: known scenes and labels, cells in range, and segments in order and within the bag.
+    - `test/test_bag_cells.py` (H2) and `test/test_bag_people.py` (H3), with the pass criteria in the gate table. Both use `core/tracking.py`, like G3.
+    - pytest for `truth.py` on a fixture file.
+13. **Before session A:** add `zxing-cpp==3.1.1` to `requirements.txt` (spec 6.3), the same version the early install uses. Push the branch and name the commit to use.
+14. **Before session B:**
+    - `tools/bag_throttle.py`: republishes a topic at a lower rate under `/bag/<topic>`, gated on header stamps, for recording only (session B, "Disk").
+    - `tools/make_qr_sheet.py`: prints QR codes with given texts at 10 cm and 15 cm on A4, as PDF, with zxing-cpp's writer. The texts come from the layout plan in session B.
+    - Process the session A bags: intrinsics (task 6), mounts refined on the overlay bag with Anton (task 7, interactive mode, needs a display), the standing base height `<H>` from `floor_height.py` checked against the tape (0.35 m). Commit, push, and name the commit for session B.
 
 ## Files
 
@@ -137,15 +146,46 @@ G1-G3 and H1-H3 are copied from spec section 15, P2. G4-G7 are added.
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
-H1-H3 were re-tagged on 2026-11-20 (spec section 15, bag-first testing): H1 is REVIEW, and H2 and H3 are AUTO against the bag's `truth.yaml`. Their IDs are kept. All of them, and G3, run on `walk_cells_B`, recorded in session B (spec section 15, Bags). The "Session 2" procedure below is superseded by session B: its setup and launch steps still apply, but the walk follows the segments in the spec, twice (layouts A and B), and the owner writes a `truth.yaml` per bag. H3 also covers the 2-3 m prints left open by P1 H3.
+H1-H3 were re-tagged on 2026-11-20 (spec section 15, bag-first testing): H1 is REVIEW, and H2 and H3 are AUTO against the bag's `truth.yaml`. Their IDs are kept. All of them, and G3, run on `walk_cells_B`, recorded in session B (spec section 15, Bags). The procedures are "Session A" and "Session B" under Procedures below. They replace the earlier "Task 5" and "Session 2" procedures. H3 also covers the 2-3 m prints left open by P1 H3.
 
 New code for H2 and H3: `core/truth.py`, `test/test_bag_cells.py`, `test/test_bag_people.py`.
 
 ## Procedures
 
-### Task 5: robot-side preparation (practice arena)
+### Early: zxing-cpp on the robot, the workstation and the dev machine (P3 H2)
 
-This session needs only what is already on `main`: the side-camera launch and the measurement tools. No P2 code runs on the robot yet, and nothing commands motion. The robot stays in `lite3_manual`, standing or sitting as each step says, and is moved by hand or with the handheld remote.
+Run this as soon as possible, on each machine, before session A if you can. It does not need the branch, nothing else depends on it, and nothing moves. It needs internet and `pip` on each machine (UNVERIFIED on the robot). `--user` installs into `~/.local` without `sudo` and shadows no system module. The version matches the pin in `requirements.txt` (task 13).
+
+On each machine, from any directory:
+
+```bash
+LOG=~/perception_logs/$(date +%F)_zxing_$(hostname) && mkdir -p $LOG
+python3 -m pip install --user zxing-cpp==3.1.1 2>&1 | tee $LOG/pip_install.txt
+python3 -m pip show zxing-cpp 2>&1 | tee $LOG/zxing_show.txt          # expect Version: 3.1.1
+python3 -c "import zxingcpp, numpy, cv2; print('zxingcpp ok, numpy', numpy.__version__, 'cv2', cv2.__version__)" 2>&1 | tee $LOG/zxing_import.txt
+```
+
+Pass, on each machine:
+- `Version: 3.1.1`;
+- the import line prints `zxingcpp ok`, with the system numpy 1.21.5 and cv2 4.5.4, so nothing was shadowed.
+
+On the robot, this is the P3 H2 gate test (ROBOT, no motion). If `pip` or the internet is missing there, note the error and tell me; the other machines can go ahead.
+
+**The workstation also needs the detector runtime** for the compute fallback (spec 6.8). Once the branch is pulled there, install the whole file:
+
+```bash
+cd ~/hegotthatdawginhim && python3 -m pip install --user -r src/perception/lite3_perception/requirements.txt
+```
+
+**Report back:** copy each `$LOG` folder into `docs/perception/logs/<date>_zxing/<machine>/`, or paste the three outputs.
+
+### Session A: lab preparation (task 5)
+
+About 30 minutes, in the lab. No arena or marked cells needed. This session needs:
+- the branch `perception/p2-fusion` at the commit the agent names (task 13);
+- the side-camera launch and the measurement tools.
+
+Nothing commands motion. The robot stays in `lite3_manual`, standing or sitting as each step says, and is moved by hand or with the handheld remote.
 
 Bring:
 
@@ -158,7 +198,7 @@ First, measure the printed squares with the ruler: 8 squares along the short sid
 **Logs.** Everything on the NUC goes into one folder:
 
 ```bash
-LOG=~/perception_logs/$(date +%F)_P2_prep && mkdir -p $LOG ~/bags && echo $LOG
+LOG=~/perception_logs/$(date +%F)_P2_sessionA && mkdir -p $LOG ~/bags && echo $LOG
 ```
 
 Your notes and photos go into a folder of the same name on your laptop.
@@ -167,22 +207,23 @@ Every NUC terminal starts with:
 
 ```bash
 export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-LOG=~/perception_logs/$(date +%F)_P2_prep && mkdir -p $LOG ~/bags
+LOG=~/perception_logs/$(date +%F)_P2_sessionA && mkdir -p $LOG ~/bags
 ```
 
-**Setup**, once, in a NUC terminal. P1 is merged and the branch is deleted, so the NUC moves to `main`:
+**Setup**, once, in a NUC terminal:
 
 ```bash
-git fetch --prune origin && git checkout main && git pull --ff-only
-git rev-parse --short HEAD | tee $LOG/commit.txt
+git fetch --prune origin && git checkout perception/p2-fusion && git pull --ff-only
+git rev-parse --short HEAD | tee $LOG/commit.txt     # must be the commit the agent named
 colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+df -h ~ | tee $LOG/disk_before.txt
 ```
 
 Start the robot's drivers (Orbbec, Livox, robot bridge) as usual.
 
-#### 5.1 Side-camera mounts (tape)
+#### A.1 Side-camera mounts (tape)
 
-For **each** side camera, measure the centre of the lens **relative to the Livox**, along the robot's body axes. The robot must be level, standing on a flat floor.
+Done on 2026-11-19 (tentative values in `extrinsics.yaml`). Re-measure only if a camera has been moved since then. If so, measure as follows. For **each** side camera, measure the centre of the lens **relative to the Livox**, along the robot's body axes. The robot must be level, standing on a flat floor.
 
 - `x`: forward, in cm (positive if the lens is in front of the Livox's centre);
 - `y`: left, in cm (positive to the robot's left);
@@ -191,13 +232,9 @@ For **each** side camera, measure the centre of the lens **relative to the Livox
 - `pitch`: degrees below horizontal, positive pointing down;
 - `roll`: degrees, if the camera is visibly tilted, else 0.
 
-For the Livox's centre, use the middle of its round body, at the height of the middle of its window band. Take one photo of each camera from the side and one from the front, with the tape visible.
+For the Livox's centre, use the middle of its round body, at the height of the middle of its window band. Take one photo of each camera from the side and one from the front, with the tape visible, and write the numbers in `notes.md` on your laptop.
 
-The robot's `/tf_static` gives the Livox's position from `base_link`, so I convert these to `base_link` values. Exact to 1-2 cm and a few degrees is enough; the overlay (task 7) refines them.
-
-Write the numbers in `notes.md` on your laptop.
-
-#### 5.2 Floor bag for the base height
+#### A.2 Floor bag for the base height
 
 Robot **standing**, still, on flat floor, with nothing within 1 m of it. In a NUC terminal:
 
@@ -205,11 +242,9 @@ Robot **standing**, still, on flat floor, with nothing within 1 m of it. In a NU
 ros2 bag record -o ~/bags/p2_floor_$(date +%F) --duration 15 /livox/points /tf_static
 ```
 
-Also tape-measure, for a cross-check, the height of the Livox's centre above the floor, and the height of the top of the robot's body. Note them in `notes.md`.
+From this bag I fit the floor plane in the Livox's frame, which gives the standing `base_link` height that `tools/arena_frame.py` needs. The tape gave 0.35 m (2026-11-19); the fit cross-checks it.
 
-From this bag I fit the floor plane in the Livox's frame. With `base_link -> livox_frame`, that gives the standing `base_link` height that `tools/arena_frame.py` needs (Q1).
-
-#### 5.3 Compressed side images
+#### A.3 Compressed side images
 
 Terminal 1:
 
@@ -224,12 +259,21 @@ python3 src/perception/lite3_perception/tools/topic_rate.py /cam_left/image_raw/
 grep -c 'receive: n=[1-9]' $LOG/check_compressed.txt
 ```
 
-- If the count is `2`, both compressed streams work: use **variant C** (compressed) below.
-- If it is `0` or `1`, check `$LOG/side_cameras.log` for conversion errors and use **variant R** (raw) below.
+- If the count is `2`, both compressed streams work with `yuv422_yuy2`: use **variant C** below and in session B.
+- If it is `0` or `1`, check `$LOG/side_cameras.log` for conversion errors. Then restart terminal 1 with `rgb8` output, which compressed correctly in `walk_cells_provisional_20261117`, and repeat the check. If it now gives `2`, use **variant C-rgb8** for the rest of this session and in session B:
 
-Leave terminal 1 running for 5.4 and 5.5.
+  ```bash
+  sed 's/output_encoding: yuv422_yuy2/output_encoding: rgb8/' \
+    $(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml > $LOG/side_cameras_rgb8.yaml
+  ros2 launch lite3_perception side_cameras.launch.py config:=$LOG/side_cameras_rgb8.yaml 2>&1 | tee $LOG/side_cameras.log
+  ```
 
-#### 5.4 Checkerboard bag (intrinsics)
+  `rgb8` costs about 115% of one core for both drivers. That is acceptable while recording, with no detector running.
+- If neither works, use **variant R** (raw) for A.4 and A.5 only, and tell me before session B: raw side images do not fit on the disk for the session B walks.
+
+Leave terminal 1 running for A.4 and A.5.
+
+#### A.4 Checkerboard bags (intrinsics)
 
 Robot sitting or standing still. One camera at a time: first left, then right. Each recording lasts about 90 s.
 
@@ -241,7 +285,7 @@ How to move the board:
 - **stop for about 1 s** at each pose; the tool picks still, sharp frames;
 - avoid glare on the paper, and keep your fingers off the squares.
 
-Variant C, in terminal 2 (repeat with `right`):
+Variant C or C-rgb8, in terminal 2 (repeat with `right`):
 
 ```bash
 SIDE=left
@@ -257,11 +301,11 @@ ros2 bag record -o ~/bags/p2_calib_${SIDE}_$(date +%F) /cam_${SIDE}/image_raw /c
 
 Stop each recording with Ctrl-C.
 
-#### 5.5 Static overlay bag (extrinsics)
+#### A.5 Static overlay bag (extrinsics)
 
-Robot **standing** still, at 4 poses, about 15 s each. At each pose, each side camera and the front camera should see walls, boxes or props with sharp vertical edges, 1-3 m away. Arena corners and props at different distances are best. Move the robot between poses with the remote, and wait until it is still before the next pose's 15 s starts.
+Robot **standing** still, at 4 poses, about 15 s each. At each pose, each side camera and the front camera should see walls, boxes or props with sharp vertical edges, 1-3 m away. Room corners and props at different distances are best. Move the robot between poses with the remote, and wait until it is still before the next pose's 15 s starts.
 
-Record the whole sequence in one bag, in terminal 2. Variant C:
+Record the whole sequence in one bag, in terminal 2. Variant C or C-rgb8:
 
 ```bash
 ros2 bag record -o ~/bags/p2_overlay_$(date +%F) \
@@ -273,57 +317,99 @@ ros2 bag record -o ~/bags/p2_overlay_$(date +%F) \
 
 Variant R: the same command with `/cam_left/image_raw` and `/cam_right/image_raw` in place of the compressed side topics (about 110 MB/s, so keep the whole recording under about 90 s).
 
-Note the time (or the bag time from `ros2 bag info`) of each pose in `notes.md`, with what each camera sees.
+Note the time of each pose (from a stopwatch started with the recording) in `notes.md`, with what each camera sees.
 
-#### 5.6 Wrap up
+#### A.6 zxing-cpp on the robot
+
+If the robot install in "Early: zxing-cpp" above has not been done yet, do it now, in a NUC terminal, with the commands given there.
+
+#### A.7 Wrap up
 
 Stop terminal 1. In a NUC terminal:
 
 ```bash
-for b in ~/bags/p2_*_$(date +%F); do ros2 bag info $b | grep -E 'Duration|Messages|Topic' ; done 2>&1 | tee $LOG/bag_info.txt
+for b in ~/bags/p2_*_$(date +%F); do ros2 bag info $b | grep -E 'Duration|Bag size|Messages|Topic' ; done 2>&1 | tee $LOG/bag_info.txt
 du -sh ~/bags/p2_*_$(date +%F) | tee -a $LOG/bag_info.txt
+df -h ~ | tee $LOG/disk_after.txt
 ```
 
 **Report back:**
 
-- Copy the bags to the dev machine's workspace `bags/` folder, the same way as before (through the workstation).
-- Copy `$LOG` into `docs/perception/logs/<date>_P2_prep/nuc/`, and your `notes.md` and photos into `.../laptop/`.
-- Tell me the variant you used (C or R) and the true square size.
+- Copy the bags to the dev machine's workspace `bags/` folder, the same way as before (through the workstation). Once they are copied and checked, delete them from the NUC to free disk for session B.
+- Copy `$LOG` into `docs/perception/logs/<date>_P2_sessionA/nuc/`, and your `notes.md` and photos into `.../laptop/`.
+- Tell me the variant you used (C, C-rgb8 or R) and the true square size.
 
-`walk_cells` and the H1-H3 gate tests come in a later session. They need `tools/arena_frame.py` and `lidar_fusion`, which are not written yet, and cells marked on the floor.
+### Session B: walk_cells_A and walk_cells_B (practice arena)
 
-### Session 2: walk_cells bag and gate tests H1-H3 (practice arena)
+The two bags that the P2-P6 gates run on (spec section 15, Bags). About 1.5 hours:
+- layout A: setup about 20 minutes, walk about 10;
+- rearranging to layout B: about 20 minutes, then its walk, about 10;
+- wrap up.
 
-This session comes after the agent has processed the task 5 bags:
-- side-camera calibrations in `config/calibration/cam_<side>.yaml`;
-- mounts in `extrinsics.yaml` (`measured: true`);
-- the standing base height `<H>`.
+People: Anton driving, one helper with a stopwatch and the notes, and one or two people who stand outside the arena for the people stops (about 5 minutes per walk).
 
-The branch is pushed for this session, and the agent names the commit to test.
+**Before the session (agent, task 14):**
+- the session A bags are processed: `cam_left.yaml` and `cam_right.yaml`, the mounts refined on the overlay bag, and the base height `<H>`;
+- `tools/bag_throttle.py` exists;
+- the QR sheets are printed;
+- the branch is pushed, and I name the commit;
+- Luke has said which mission_nav topics to add (`EXTRA_TOPICS` below; empty if none).
 
 No step commands motion. The robot stays in `lite3_manual` throughout and is walked only with the handheld remote. Send no Nav2 goals and do not touch the gamepad's LB button.
 
-**Setup in the arena:**
+**Bring:**
+- masking tape and a tape measure;
+- at least 10 printed survivors (6 for the walls, 4 for the people stops);
+- the QR sheets: one 10 cm and one 15 cm code per layout, with the texts from the layout plan below;
+- props for all five scenes, all five object labels and all five hazard signs (`competition.yaml` vocab);
+- a phone with a stopwatch;
+- the laptop, with `truth_A.yaml` and `truth_B.yaml` started from the template in spec section 15.
 
-1. **Mark the cell grid.** Cell centres are 1.02 m apart (`docs/SPEC.md` 6.2). Choose the start cell (0, 0) and the forward direction +x; +y is to the robot's left. Tape a small cross on each cell centre you will use, and a line or arrow for +x at the start cell.
-2. **Place printed survivors** on walls, for H2 and H3:
-   - at least 6 prints, on walls of different cells, some low on 0.35 m walls and some on taller panels;
-   - for H3, also prints at about 0.5, 1, 2 and 3 m from where the robot will stand.
+#### B.1 Layout plan
 
-   Write each print's cell, or its distance for H3, in `notes.md`, as a table: print, wall, cell (i, j), distance. This table is the ground truth.
-3. **For H3,** one or two people stand outside the arena, behind a low wall, at 1-8 m from the robot, and stay in view of the cameras for a minute at each robot pose.
+Each layout uses the cells the arena has. A 3 x 3 grid or larger is enough. Draw each layout on paper before placing anything, and photograph the drawing.
 
-**Logs:** one folder on the NUC.
+Each layout must have:
+
+- **All five scenes**, one per cell (`kitchen`, `market`, `workshop`, `clinic`, `cleaning_room`), in different cells in A and B. At least one more cell has no scene (`none`, a corridor).
+- **Objects and hazard signs** in the scene cells: every object label and every hazard label at least once over the two layouts, so each can be checked.
+- **The tasks in `competition.yaml` solvable**, so the P6 mission replay can check them:
+  - M01: a `medical_kit` in one scene cell;
+  - M02: a `high_voltage` sign in one scene cell;
+  - M03: a survivor print in the `kitchen`;
+  - M04: a QR code on a side wall of the kitchen;
+  - M05: the kitchen's QR text names a scene, for example "Another survivor is in the clinic", and that cell has a survivor print.
+
+  The second QR code goes on a side wall of another cell with a survivor, with a text that names a scene too. QR codes go only on side walls of cells with survivors (`docs/SPEC.md` 1). One code is 10 cm and the other 15 cm.
+- **Survivor prints:** at least 6 on walls, over at least 4 cells. Put some low on 0.35 m walls and some on taller panels, and put some on walls between cells, since those test the margin bias.
+- **One cell with its centre blocked** by props, so the robot cannot get within 0.25 m of it.
+- **Stairs, a terrain cell and a curtain**, where the arena has them. They stay where they are between layouts.
+- **People stops:** two places from which a low outer wall is in view, with prints set at 0.5, 1, 2 and 3 m from where the robot will stand.
+
+Between A and B, move every scene, object, hazard sign, print and QR code to a different cell, and change the QR texts (print both sets in advance).
+
+#### B.2 Ground truth
+
+While setting up each layout, the helper fills `truth_<layout>.yaml` on the laptop:
+- `cells`: every cell used, with its scene, objects, hazards, survivor prints and QR text;
+- `prints`: each print's cell, wall and height;
+- `tasks`: the expected answer for M01-M05.
+
+Photograph each cell from above or from its entrance, and each print and QR code in place. The time fields are filled during the walk from the stopwatch. They need to be right to about 5 s, since I refine the stops from the robot's odometry.
+
+#### B.3 Logs and terminals
+
+One folder on the NUC for the session:
 
 ```bash
-LOG=~/perception_logs/$(date +%F)_P2_gate && mkdir -p $LOG ~/bags && echo $LOG
+LOG=~/perception_logs/$(date +%F)_P2_sessionB && mkdir -p $LOG ~/bags && echo $LOG
 ```
 
 Every NUC terminal starts with:
 
 ```bash
 export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-LOG=~/perception_logs/$(date +%F)_P2_gate && mkdir -p $LOG ~/bags
+LOG=~/perception_logs/$(date +%F)_P2_sessionB && mkdir -p $LOG ~/bags
 ```
 
 **Setup on the NUC**, once:
@@ -332,83 +418,119 @@ LOG=~/perception_logs/$(date +%F)_P2_gate && mkdir -p $LOG ~/bags
 git fetch --prune origin && git checkout perception/p2-fusion && git pull --ff-only
 git rev-parse --short HEAD | tee $LOG/commit.txt     # must be the commit the agent named
 colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+df -h ~ | tee $LOG/disk_before.txt                   # need at least 14 GB free
 ```
 
-**Start**, with the robot **standing still on the start cell (0, 0), facing +x**. The SLAM origin and the arena frame are both taken from this pose, so do not move the robot until step 4.
+**Disk.** `walk_cells_provisional_20261117` was 4.5 GB for 158 s, about 28 MB/s, mostly the side cameras at 30-50 Hz. At that rate two 10-minute walks would need about 34 GB, and the NUC has about 18 GB free. So the side images are recorded through `tools/bag_throttle.py` at 10 Hz, which is enough for every use: the detector runs at 3 Hz, the QR scan at 3 Hz, and frame selection uses a 0.5 s window. Estimate: about 11 MB/s, so about 7 GB per walk (UNVERIFIED; check the size of walk A before walk B).
+
+#### B.4 Each walk (repeat for A, then B)
+
+Set `LAYOUT=A` (then `B`) in every terminal.
+
+**Start**, with the robot **standing still on the start cell (0, 0), facing +x**. The SLAM origin and the arena frame both come from this pose, so do not move the robot until the recording has started and the first 20 s have passed.
 
 1. Start the robot's drivers as usual.
 2. T1, the navigation stack (this publishes `/tf`):
 
    ```bash
-   ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher.log
+   ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher_$LAYOUT.log
    ```
 
-3. T2, the side cameras and their frames:
+3. T2, the side cameras and their frames. Use the variant from session A (with C-rgb8, add `config:=$LOG/side_cameras_rgb8.yaml`, made as in A.3):
 
    ```bash
-   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras.log
+   ros2 launch lite3_perception side_cameras.launch.py 2>&1 | tee $LOG/side_cameras_$LAYOUT.log
    ```
 
    Look for: `static_frames: 4 transforms ... measured: left, right`.
-4. T3, the stand-in arena frame. Wait 20 s after T1 first, then run, with `<H>` from the agent:
+4. T3, the stand-in arena frame. Wait 20 s after T1, then run, with `<H>` from the agent:
 
    ```bash
-   python3 src/perception/lite3_perception/tools/arena_frame.py --base-height <H> 2>&1 | tee $LOG/arena_frame.log
+   python3 src/perception/lite3_perception/tools/arena_frame.py --base-height <H> 2>&1 | tee $LOG/arena_frame_$LAYOUT.log
    ```
 
    Look for: `published map -> arena`. Keep it running.
-5. T4, perception:
+5. T4, the throttles for the side images. Keep them running:
 
    ```bash
-   ros2 launch lite3_perception perception.launch.py 2>&1 | tee $LOG/perception.log
+   python3 src/perception/lite3_perception/tools/bag_throttle.py /cam_left/image_raw/compressed /cam_right/image_raw/compressed --rate 10 2>&1 | tee $LOG/throttle_$LAYOUT.log
    ```
 
-6. T5, check that positions come through. Wait 30 s, then:
+6. T5, a check of everything before recording. Perception runs only for this check, then stops, so its CPU does not compete with the recording:
 
    ```bash
-   python3 src/perception/lite3_perception/tools/topic_rate.py /perception/located /tf /cam_left/image_raw/compressed /cam_right/image_raw/compressed --duration 10 2>&1 | tee $LOG/check_rates.txt
-   grep 'lidar_fusion:' $LOG/perception.log | tail -n 3
+   ros2 launch lite3_perception perception.launch.py > $LOG/perception_check_$LAYOUT.log 2>&1 &
+   sleep 40
+   python3 src/perception/lite3_perception/tools/topic_rate.py /perception/located /tf /map /bag/cam_left/image_raw/compressed /bag/cam_right/image_raw/compressed /camera/color/image_raw/compressed /livox/points /imu/data --duration 10 2>&1 | tee $LOG/check_rates_$LAYOUT.txt
+   grep 'lidar_fusion:' $LOG/perception_check_$LAYOUT.log | tail -n 2 | tee -a $LOG/check_rates_$LAYOUT.txt
+   kill %1; wait
    ```
 
    Look for:
-   - `/perception/located` at about 16 Hz in total;
+   - `/perception/located` at about 16 Hz;
    - `/tf` at about 60 Hz;
-   - after about 30 s, a `lidar_fusion:` stats line with `no_arena_tf 0` and `no_camera_info 0`.
+   - `/map` publishing at all (its rate is low);
+   - both `/bag/...` side topics at about 10 Hz;
+   - a `lidar_fusion:` line with `no_arena_tf 0` and `no_camera_info 0`.
 
-**Record**, in T5, from the NUC (variant C topics; with variant R, use `/cam_left/image_raw` and `/cam_right/image_raw`). Stop with Ctrl-C at the end of the walk:
+   If any check fails, stop and tell me before recording.
+
+**Record**, in T5. The helper starts the stopwatch when the recording starts:
 
 ```bash
-ros2 bag record -o ~/bags/walk_cells_$(date +%F) \
+EXTRA_TOPICS=""                 # mission_nav topics from Luke, space-separated
+ros2 bag record -o ~/bags/walk_cells_${LAYOUT}_$(date +%F) \
   /camera/color/image_raw/compressed /camera/color/camera_info \
-  /cam_left/image_raw/compressed /cam_left/camera_info \
-  /cam_right/image_raw/compressed /cam_right/camera_info \
-  /livox/points /tf /tf_static \
-  /perception/detections/front /perception/detections/left /perception/detections/right \
-  /perception/located /perception/debug/rejected
+  /bag/cam_left/image_raw/compressed /cam_left/camera_info \
+  /bag/cam_right/image_raw/compressed /cam_right/camera_info \
+  /livox/points /tf /tf_static /imu/data /map /fastlio/odometry /leg_odom $EXTRA_TOPICS
 ```
 
-**The walk**, about 4 minutes, with the remote. Note in `notes.md` the bag time (from the recording's start) of each stop:
+**The walk**, about 10 minutes, in this order. The helper writes the stopwatch time at the start and end of each item into the `segments` of `truth_<layout>.yaml` (or on paper, copied in afterwards):
 
-1. **H1 stops:** stand still for 10 s at 3 places where walls and props with clear edges are 1-3 m away on the front and both sides.
-2. **H2:** visit at least 4 different cells with prints on their walls. At each, stand still near the cell's centre for 5 s, turned so that the prints are in view of a camera. Note the cell you stood in.
-3. **H3:** stand still for 60 s at 2 poses where the people outside the arena and the 0.5-3 m prints are in view. Note which camera sees what.
-4. Walk the rest normally between cells, passing near each cell centre. This is the G3 data.
+1. **Start:** 20 s still on the start pose.
+2. **Overlay stops:** 3 stops of 10 s, where walls and props with clear edges are 1-3 m away on the front and both sides.
+3. **Survivor stops:** for each cell with prints on its walls, stand still near the centre for 5 s, turned so the prints are in view. Note the cell, and which camera sees which print if it is clear.
+4. **QR stops:** in each of the two QR cells:
+   1. stand at the centre with the code's wall on the robot's left for 5 s;
+   2. turn on the spot until the wall is on the right, and wait 5 s;
+   3. move about 0.4 m off centre, along the wall, and repeat both sides.
+   Note cell, camera side, code size and offset for each stop.
+5. **Scene cells:** walk through every scene cell, passing as close to its centre as the props allow, at normal speed, without stopping. Include the blocked-centre cell.
+6. **People stops:** at each of the two places, 60 s still, while the people stand behind the low wall at 1-8 m. Note which camera sees the people and which prints.
+7. **Features**, where the arena has them:
+   - **Stairs:** approach them head on and cross them, if you can do that safely with the remote; otherwise approach to the first step and back off.
+   - **Terrain:** cross the terrain cell slowly.
+   - **Curtain:** approach the curtain from one side, then from the other.
 
-**Wrap up:** stop T5 (the recording), then T4 to T1, in that order. Then:
+   Note the start and end time of each crossing. On replay, `/mission/state` is injected from these times.
+8. **The rest:** about a minute of normal walking through the remaining cells, passing near each centre.
+9. Stand still, then stop the recording (Ctrl-C).
+
+**After each walk:** stop T4, T3, T2 and T1, in that order. Then:
 
 ```bash
-ros2 bag info ~/bags/walk_cells_$(date +%F) | tee $LOG/bag_info.txt
+ros2 bag info ~/bags/walk_cells_${LAYOUT}_$(date +%F) | tee $LOG/bag_info_$LAYOUT.txt
+df -h ~ | tee -a $LOG/bag_info_$LAYOUT.txt
 ```
 
-**Report back:**
-- Copy the bag to the dev machine's `bags/` folder.
-- Copy `$LOG` into `docs/perception/logs/<date>_P2_gate/nuc/`, and `notes.md` (ground-truth table and stop times) and any photos into `.../laptop/`.
+Before walk B, check that the free disk is at least 1.5 times the size of walk A. If it is not, copy walk A off the NUC first, or shorten walk B's "rest" item.
 
-The agent then evaluates, and reports each result for your judgement:
-- **G3:** `test_bag_located.py` on the bag.
-- **H1:** overlays from the H1 stops.
-- **H2:** the cells of the persistent survivor detections at the H2 stops, against the ground-truth table.
-- **H3:** whether the people's detections were rejected and every print at 0.5-3 m accepted.
+Then rearrange to layout B (B.1), fill `truth_B.yaml` (B.2), put the robot back on the start pose, and repeat B.4 with `LAYOUT=B`. SLAM and the arena frame restart from the start pose, so each bag starts on its own.
+
+#### B.5 Report back
+
+- Copy both bags to the dev machine's `bags/` folder.
+- Copy `$LOG` into `docs/perception/logs/<date>_P2_sessionB/nuc/`.
+- Put `truth_A.yaml`, `truth_B.yaml`, the layout drawings and the photos into `.../laptop/`.
+
+Then I:
+- check both truth files with `core/truth.py`, and refine the segment times from the odometry;
+- tune on `walk_cells_A`;
+- run G3, H2 and H3 on `walk_cells_B`, and export the H1 overlays from its overlay stops for your judgement;
+- report each result.
+
+The same bags then serve the P3-P6 gates, P8 training (A) and evaluation (B), and Luke's P7 test on bags.
 
 ## Bags needed
 
@@ -416,9 +538,11 @@ All recorded on the NUC, with the camera image topics (spec 15, Bags):
 
 | Bag | For | Contents |
 |---|---|---|
-| `calib_sides_<date>` | Task 6 | Side-camera images and `camera_info`, with a checkerboard moved through each camera's view |
-| `walk_cells` | G3, H1 tuning, P6 | All cameras, `/livox/points`, `/tf`, `/tf_static` and `map -> arena` from `tools/arena_frame.py`, recorded while walking through marked cells with printed survivors on walls and props. Starts with the robot standing still on the start pose |
-| `people_outside` | H3 | Real people behind low walls at 1-8 m, printed survivors at 0.5, 1, 2 and 3 m |
+| `p2_calib_left_<date>`, `p2_calib_right_<date>` | Task 6 (session A) | Side-camera images and `camera_info`, with a checkerboard moved through each camera's view |
+| `p2_floor_<date>` | Base height (session A) | `/livox/points` and `/tf_static`, robot standing still |
+| `p2_overlay_<date>` | Task 7 (session A) | All cameras, `/livox/points`, `/tf_static`, at 4 still poses |
+| `walk_cells_A_<date>` | Tuning; P8 training (session B) | The comprehensive walk, layout A, with `truth_A.yaml` (spec 15) |
+| `walk_cells_B_<date>` | G3, H1-H3; later P3-P6 gates and P8 evaluation (session B) | The same walk, layout B, with `truth_B.yaml`. Held out: never tuned or trained on |
 
 ## Facts to verify
 

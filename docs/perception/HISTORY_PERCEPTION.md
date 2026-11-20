@@ -968,3 +968,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P3 gate tests added: scan rates and pause by mission state, small codes through crops, scan cost.
   - UNVERIFIED: whether zxing-cpp can report codes it found but could not decode. Check in P3; if it can, it could drive APPROACH before P8 (a later decision).
   - UNVERIFIED: scan CPU on the NUC (P7).
+
+## 2026-11-20 | P2 | Session A and B procedures; zxing-cpp pinned and installed early
+- By: Anton (request); Claude Code (agent)
+- Changed:
+  - `PLAN_P2_PERCEPTION.md`:
+    - The "Task 5" and "Session 2" procedures are replaced by "Session A" (lab, task 5 bags) and "Session B" (the `walk_cells_A` and `walk_cells_B` walks).
+    - A new step "Early: zxing-cpp" installs it on the robot, the workstation and the dev machine.
+    - New tasks 12-14: `core/truth.py` and the H2/H3 tests; the zxing pin and pushing the branch; `tools/bag_throttle.py`, `tools/make_qr_sheet.py`, and processing the session A bags.
+    - The bags table is updated.
+  - `requirements.txt`: `zxing-cpp==3.1.1`.
+  - `SPEC_PERCEPTION.md` section 15 (sessions, side images throttled to 10 Hz in the bags, P3 H2 row) and 6.3 (install).
+- Why:
+  - **Disk:** `walk_cells_provisional_20261117` recorded about 28 MB/s, mostly side images at 30-50 Hz. Two 10-minute walks would then need about 34 GB, and the NUC has about 18 GB free. At 10 Hz the side images still cover every use: detector 3 Hz, QR scan 3 Hz, frame selection in a 0.5 s window. Estimate: about 7 GB per walk (UNVERIFIED).
+  - **Layouts and the tasks:** each layout holds all five scenes, and the example tasks in `competition.yaml` are solvable in it. The kitchen has a survivor and a QR code whose text names the second survivor's scene. So the P6 mission replay can check M01-M05.
+  - **Perception during the walks:** it runs only for a check before each walk, so its CPU does not compete with the recording. The gates run perception on the raw topics anyway.
+  - **zxing-cpp early:** Anton installs it on all three machines early, so P3 does not wait for a robot session. The install uses the pinned version directly, so it does not need the branch. The workstation also installs the whole `requirements.txt`, for the detector runtime of the compute fallback.
+- Tests: none (documentation and a pin; nothing installed by the agent).
+- Open:
+  - Write `tools/bag_throttle.py` and `tools/make_qr_sheet.py` before session B.
+  - Push the branch before session A.
+  - `EXTRA_TOPICS` from Luke.
+  - UNVERIFIED: `pip` and internet on the robot; `/map` published by `lite3_launcher`; bag size per walk.
