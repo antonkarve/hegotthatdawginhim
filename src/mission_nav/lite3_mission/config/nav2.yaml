@@ -3,7 +3,7 @@
 # Planner NavFn, controller Regulated Pure Pursuit, behaviours backup and wait
 # only (no spin), velocity smoother into /cmd_vel/nav (twist_mux priority 10).
 # Speed: a steady 0.1 m/s while moving (owner, 2026-11-20).
-# Footprint 0.61 x 0.39 m (owner assumption 2026-11-20; UNVERIFIED).
+# Footprint 0.57 x 0.36 m, length x width (owner, roughly, 2026-11-20).
 # use_sim_time is set by the launch file.
 
 bt_navigator:
@@ -120,7 +120,7 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      footprint: "[[0.305, 0.195], [0.305, -0.195], [-0.305, -0.195], [-0.305, 0.195]]"
+      footprint: "[[0.285, 0.18], [0.285, -0.18], [-0.285, -0.18], [-0.285, 0.18]]"
       # Static layer: the lidar never sees low walls behind the robot (spec 2.11).
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       static_layer:
@@ -154,7 +154,7 @@ global_costmap:
       robot_base_frame: base_footprint
       resolution: 0.05
       track_unknown_space: true
-      footprint: "[[0.305, 0.195], [0.305, -0.195], [-0.305, -0.195], [-0.305, 0.195]]"
+      footprint: "[[0.285, 0.18], [0.285, -0.18], [-0.285, -0.18], [-0.285, 0.18]]"
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"

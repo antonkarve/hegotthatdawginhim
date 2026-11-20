@@ -9,7 +9,7 @@ Written for the owner at the robot. Goal: record what the agent needs to make th
 | A | 30 s standing on the mock arena start pose, full lidar | How SLAM and the height slice see low arena walls; wall offsets; the map edge (all three caused simulation failures) | `sim_data_session.py`, part A |
 | B | You drive through every cell with the remote, full lidar | Offline replay of SLAM, the wall model, opening detection and goal choice on a real arena; odometry drift while walking | part B |
 | C | Our velocity commands on open floor: forward, turns, an arc, at 0.1 m/s and 0.4 rad/s, in the normal gait and the lab AI gait | Delay, achieved speed, turn rate and stopping distance for the fake robot | part C (needs P2 G3 passed) |
-| M | Robot length and width with legs; wall height and thickness; arena layout; opening width | Footprint for Nav2 and the goal clearance (0.61 x 0.39 m is assumed); a synthetic copy of the mock arena | part M (typed answers), plus photos |
+| M | Robot length and width with legs; wall height and thickness; arena layout; opening width | Footprint for Nav2 and the goal clearance (0.57 x 0.36 m roughly, owner; confirm with legs at stance); a synthetic copy of the mock arena | part M (typed answers), plus photos |
 | — | P2 G3 and G4 results | Gate P2; the stop path must be checked before part C | `p2_g3_session.py --floor` |
 
 Priority if time is short: P2 G3, then B, M, A, then C. B is the most valuable single recording.

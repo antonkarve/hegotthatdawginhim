@@ -9,7 +9,7 @@ from sim_helpers import (
 # Must match config/mission_nav.yaml (exploration).
 CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
                 reach_m=0.25, max_attempts=2)
-CLEARANCE_M = 0.36
+CLEARANCE_M = 0.34
 
 
 def run_and_check(test, arena_name: str, check_first_goal: bool) -> None:

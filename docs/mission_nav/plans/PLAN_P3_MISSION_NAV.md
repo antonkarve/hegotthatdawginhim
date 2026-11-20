@@ -160,7 +160,7 @@ Full setup and commands are written into the robot-session guide before the sess
 
 ## Facts to verify
 
-- Lite 3 footprint (length and width) for the Nav2 footprint: UNVERIFIED. Owner decision 2026-11-20: use 0.61 x 0.39 m (the simulator's value) until measured; re-check before G4.
+- Lite 3 footprint: 0.57 x 0.36 m (length x width), owner's rough measurement, 2026-11-20 (first assumed 0.61 x 0.39 m). Part M of the data session records it with legs.
 - Nav2 parameter names: taken from the installed Humble 1.1.20 `nav2_params.yaml`, not from Rolling docs.
 - Wall thickness and whether 0.35-0.5 m walls map as continuous lines at 0.05 m: UNVERIFIED (P1 G2 showed continuous lab walls, but not arena walls). Gaps would let NavFn plan through walls and break the wall model of P3-D4.
 - Nav2 RAM and CPU on the NUC: measured during G4.
@@ -176,7 +176,7 @@ Full setup and commands are written into the robot-session guide before the sess
 - **Test length:** G6 runs in real time (about 3-6 min per arena). The suite already uses `--executor sequential`. G6 runs on its own `ROS_DOMAIN_ID` like the other launch tests.
 - **CPU:** Nav2 plus slam_toolbox plus the fake robot on the dev machine is fine. On the NUC, Nav2 is new load next to perception.
 - **SLAM map origin vs arena:** the map origin is the SLAM start pose. If slam_toolbox starts before the robot is placed, `map -> arena` absorbs the offset only if the robot is stationary on the start pose when `arena_frame` fires. The procedure starts the launch with the robot already on the start pose.
-- **Narrow passages:** inflation radius vs 1 m doorways with a 0.39 m-wide robot. Too much inflation closes doorways for the planner, too little scrapes walls. Starting value 0.25 m, tuned in G4.
+- **Narrow passages:** inflation radius vs 1 m doorways with a 0.36 m-wide robot. Too much inflation closes doorways for the planner, too little scrapes walls. Starting value 0.25 m, tuned in G4.
 - **Open (owner):**
   - P3-D4 approach vs starting with the `final_cell` fallback only;
   - P3-D5 RPP vs MPPI;
