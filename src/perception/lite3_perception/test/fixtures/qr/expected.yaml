@@ -1,0 +1,10 @@
+# QR fixtures for P3 Q1: frames and crops from the QR stops of
+# walk_cells_A_2026-11-20 (q1, 10 cm, text "J"), exported with
+# tools/qr_fixtures.py and checked by eye (2026-11-21). Frames are the bag's
+# JPEG images (side cameras: 1280 x 720 colour, throttled; front 640 x 480).
+q1_front_0099.7s_frame.jpg: J
+q1_front_0099.7s_crop.jpg: J
+q1_left_0114.1s_frame.jpg: J
+q1_left_0114.1s_crop.jpg: J
+q1_right_0079.1s_frame.jpg: J
+q1_right_0079.1s_crop.jpg: J
