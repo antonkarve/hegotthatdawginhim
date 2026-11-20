@@ -56,12 +56,16 @@ def generate_launch_description() -> LaunchDescription:
             'slam', default_value='true',
             description='Start the height slice and slam_toolbox'),
     ]
+    arena_yaml = {'arena_yaml_path': os.path.join(
+        get_package_share_directory('lite3_bringup'), 'config', 'arena.yaml')}
     robot_output = {'robot_output_enabled': ParameterValue(
         LaunchConfiguration('robot_output'), value_type=bool)}
     for package, executable, config in NODES:
         # robot_output comes last so an override file cannot enable output.
         extra = [LaunchConfiguration('locomotion_overrides'), robot_output] \
             if executable == 'locomotion_manager_node' else []
+        if executable == 'exploration_node':
+            extra = [arena_yaml]
         actions.append(Node(
             package=package,
             executable=executable,

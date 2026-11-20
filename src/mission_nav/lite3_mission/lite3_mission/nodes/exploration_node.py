@@ -1,37 +1,299 @@
 """
-Exploration node (SPEC_MISSION_NAV.md section 5.2). P0 stub.
+Exploration node (SPEC_MISSION_NAV.md 5.2; PLAN_P3_MISSION_NAV.md task 6).
 
-Subscribes to the map. Its interface to mission control depends on the
-exploration method (O4) and is added in P3.
+Keeps the explorer (core/explore.py) up to date from /map, the arena frame
+and the robot pose, and answers /mission_nav/next_goal for mission control.
+It never sends goals to Nav2 itself (P3-D2).
 """
 
+import time
+from typing import Optional, Tuple
+
+from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import Point, PoseStamped
 from lite3_mission_nav_common import contract_qos
-from lite3_mission_nav_common.ros_params import DOUBLE, STRING, declare_typed
+from lite3_mission_nav_common.ros_params import (
+    BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
+from lite3_mission_nav_interfaces.srv import NextGoal
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
+from rclpy.time import Time
+from std_msgs.msg import ColorRGBA
+from tf2_ros import Buffer, TransformException, TransformListener
+from visualization_msgs.msg import Marker, MarkerArray
+
+from lite3_mission.core.cells import (
+    CellParams, cell_centre, load_cell_pitch, side_segment)
+from lite3_mission.core.explore import (
+    CELL, ExploreParams, Explorer, FAILED, Goal, REACHED)
+from lite3_mission.core.frames import quat_from_rpy, rpy_from_quat
+from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
+from lite3_mission.core.walls import WallParams
+
+MARKER_QUEUE_DEPTH = 1
+GREEN = ColorRGBA(r=0.1, g=0.8, b=0.1, a=0.5)
+YELLOW = ColorRGBA(r=0.9, g=0.8, b=0.1, a=0.5)
+RED = ColorRGBA(r=0.9, g=0.1, b=0.1, a=0.5)
+BLUE = ColorRGBA(r=0.1, g=0.3, b=0.9, a=0.9)
 
 
 class ExplorationNode(Node):
-    """Chooses the next exploration goal."""
+    """Chooses the next exploration goal on request."""
 
     def __init__(self) -> None:
         super().__init__('exploration')
-        self._params = declare_typed(self, {
+        p = self._params = declare_typed(self, {
             'map_topic': STRING,
-            'min_frontier_size_m': DOUBLE,
+            'next_goal_service': STRING,
+            'markers_topic': STRING,
+            'map_frame': STRING,
+            'footprint_frame': STRING,
+            'arena_frame': STRING,
+            'arena_yaml_path': STRING,
+            'pose_rate_hz': DOUBLE,
+            'map_update_period_s': DOUBLE,
+            'free_max': INTEGER,
+            'occupied_min': INTEGER,
             'cell_turn_rad': DOUBLE,
             'cell_reach_m': DOUBLE,
-            'goal_timeout_s': DOUBLE,
+            'cell_inner_margin_m': DOUBLE,
+            'cell_min_free_frac': DOUBLE,
+            'max_goal_attempts': INTEGER,
+            'robot_clearance_m': DOUBLE,
+            'side_band_m': DOUBLE,
+            'side_end_margin_m': DOUBLE,
+            'wall_min_frac': DOUBLE,
+            'open_min_frac': DOUBLE,
+            'arena_window_cells': INTEGER,
+            'opening_clear_depth_cells': INTEGER,
+            'max_arena_cells': INTEGER,
+            'min_frontier_size_m': DOUBLE,
+            'frontier_search_m': DOUBLE,
+            'frontier_penalty_m': DOUBLE,
+            'frontier_max_attempts': INTEGER,
+            'frontier_memory_m': DOUBLE,
+            'robot_search_m': DOUBLE,
+            'virtual_wall_half_m': DOUBLE,
+            'final_cell_set': BOOL,
+            'final_cell': INTEGER_ARRAY,
         })
+        if not p['arena_yaml_path']:
+            raise ValueError('arena_yaml_path is empty (set by the launch)')
+        if p['pose_rate_hz'] <= 0.0 or p['map_update_period_s'] <= 0.0:
+            raise ValueError('pose_rate_hz and map_update_period_s > 0')
+        if p['cell_turn_rad'] != 0.0:
+            self.get_logger().warn('cell_turn_rad is not implemented (P3)')
+        pitch = load_cell_pitch(p['arena_yaml_path'])
+        override = None
+        if p['final_cell_set']:
+            if len(p['final_cell']) != 2:
+                raise ValueError('final_cell must be [i, j]')
+            override = (int(p['final_cell'][0]), int(p['final_cell'][1]))
+        self._explorer = Explorer(
+            ExploreParams(
+                cells=CellParams(pitch, p['cell_inner_margin_m'],
+                                 p['cell_min_free_frac'], p['cell_reach_m'],
+                                 p['max_goal_attempts']),
+                walls=WallParams(pitch, p['side_band_m'],
+                                 p['side_end_margin_m'], p['wall_min_frac'],
+                                 p['open_min_frac'], p['arena_window_cells'],
+                                 p['opening_clear_depth_cells'],
+                                 p['max_arena_cells']),
+                thresholds=GridThresholds(p['free_max'], p['occupied_min']),
+                clearance_m=p['robot_clearance_m'],
+                min_frontier_size_m=p['min_frontier_size_m'],
+                frontier_search_m=p['frontier_search_m'],
+                frontier_penalty_m=p['frontier_penalty_m'],
+                frontier_max_attempts=p['frontier_max_attempts'],
+                frontier_memory_m=p['frontier_memory_m'],
+                robot_search_m=p['robot_search_m'],
+                virtual_wall_half_m=p['virtual_wall_half_m']),
+            final_cell_override=override)
+        self._pitch = pitch
+        self._map: Optional[OccupancyGrid] = None
+        self._map_dirty = False
+        self._map_ready = False
+        self._last_goal: Optional[Goal] = None
+        self._last_opening = None
+
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
         self._map_sub = self.create_subscription(
-            OccupancyGrid, self._params['map_topic'], self._on_map,
+            OccupancyGrid, p['map_topic'], self._on_map,
             contract_qos.LATCHED)
-        self.get_logger().info('exploration stub started')
+        self._markers = self.create_publisher(
+            MarkerArray, p['markers_topic'], MARKER_QUEUE_DEPTH)
+        self._srv = self.create_service(
+            NextGoal, p['next_goal_service'], self._on_next_goal)
+        self._pose_timer = self.create_timer(
+            1.0 / p['pose_rate_hz'], self._on_pose_timer)
+        self._map_timer = self.create_timer(
+            p['map_update_period_s'], self._update_map)
+        self.get_logger().info(f'exploration started (cell pitch {pitch} m)')
+
+    # Inputs
 
     def _on_map(self, msg: OccupancyGrid) -> None:
+        self._map = msg
+        self._map_dirty = True
+
+    def _lookup(self, parent: str, child: str) -> Optional[Transform2D]:
+        try:
+            t = self._tf_buffer.lookup_transform(parent, child, Time())
+        except TransformException:
+            return None
+        q = t.transform.rotation
+        _, _, yaw = rpy_from_quat((q.x, q.y, q.z, q.w))
+        return Transform2D(t.transform.translation.x,
+                           t.transform.translation.y, yaw)
+
+    def _pose(self) -> Optional[Tuple[float, float]]:
+        p = self._params
+        t = self._lookup(p['map_frame'], p['footprint_frame'])
+        return None if t is None else (t.x, t.y)
+
+    def _update_map(self) -> None:
+        if not self._map_dirty or self._map is None:
+            return
+        p = self._params
+        arena = self._lookup(p['map_frame'], p['arena_frame'])
+        if arena is None:
+            return
+        m = self._map
+        grid = Grid.from_flat(m.info.width, m.info.height,
+                              m.info.resolution, m.info.origin.position.x,
+                              m.info.origin.position.y, m.data)
+        t0 = time.monotonic()
+        self._explorer.update_map(grid, arena)
+        self._map_dirty = False
+        self._map_ready = True
         self.get_logger().debug(
-            f'map {msg.info.width}x{msg.info.height}')
+            f'map update {grid.shape} in {time.monotonic() - t0:.2f} s')
+        model = self._explorer.model
+        if model.opening != self._last_opening:
+            self._last_opening = model.opening
+            if model.opening is not None:
+                self.get_logger().info(
+                    f'outer opening found at {model.opening}; final cell '
+                    f'{model.final_cell}; arena {len(model.arena)} cells')
+        self._publish_markers()
+
+    def _on_pose_timer(self) -> None:
+        if not self._map_ready:
+            return
+        pose = self._pose()
+        if pose is None:
+            return
+        for idx in self._explorer.observe_pose(*pose):
+            self.get_logger().info(
+                f'cell {idx} passed ({len(self._explorer.book.passed)} '
+                f'passed, {len(self._explorer.remaining())} left)')
+
+    # Service
+
+    def _on_next_goal(self, request: NextGoal.Request,
+                      response: NextGoal.Response) -> NextGoal.Response:
+        if self._last_goal is not None and \
+                request.last_outcome != NextGoal.Request.OUTCOME_NONE:
+            outcome = REACHED if request.last_outcome == \
+                NextGoal.Request.OUTCOME_REACHED else FAILED
+            self._explorer.report(self._last_goal, outcome)
+            if outcome == FAILED:
+                self.get_logger().warn(
+                    f'{self._last_goal.kind} goal in cell '
+                    f'{self._last_goal.cell} failed')
+        self._last_goal = None
+        self._update_map()
+        pose = self._pose()
+        if not self._map_ready or pose is None or \
+                not self._explorer.can_plan(*pose):
+            response.kind = NextGoal.Response.KIND_WAIT
+            return response
+        goal = self._explorer.next_goal(*pose)
+        if goal is None:
+            response.kind = NextGoal.Response.KIND_NONE
+            self.get_logger().info(
+                f'exploration complete: {len(self._explorer.book.passed)} '
+                f'cells passed, {len(self._explorer.book.blocked)} blocked, '
+                f'final cell {self._explorer.final_cell}')
+            return response
+        self._last_goal = goal
+        response.kind = (NextGoal.Response.KIND_CELL if goal.kind == CELL
+                         else NextGoal.Response.KIND_FRONTIER)
+        response.goal = self._pose_msg(goal.x, goal.y, goal.yaw)
+        response.cell_x, response.cell_y = goal.cell
+        self.get_logger().info(
+            f'next goal: {goal.kind} in cell {goal.cell}, '
+            f'{goal.cost_m:.1f} m away')
+        return response
+
+    def _pose_msg(self, x: float, y: float, yaw: float) -> PoseStamped:
+        msg = PoseStamped()
+        msg.header.frame_id = self._params['map_frame']
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.position.x = x
+        msg.pose.position.y = y
+        qx, qy, qz, qw = quat_from_rpy(0.0, 0.0, yaw)
+        msg.pose.orientation.x = qx
+        msg.pose.orientation.y = qy
+        msg.pose.orientation.z = qz
+        msg.pose.orientation.w = qw
+        return msg
+
+    # Debug markers
+
+    def _publish_markers(self) -> None:
+        ex = self._explorer
+        arena_frame = self._params['arena_frame']
+        out = MarkerArray()
+        clear = Marker()
+        clear.action = Marker.DELETEALL
+        out.markers.append(clear)
+        cells = Marker()
+        cells.header.frame_id = arena_frame
+        cells.ns, cells.id, cells.type = 'cells', 0, Marker.CUBE_LIST
+        cells.scale.x = cells.scale.y = self._pitch * 0.8
+        cells.scale.z = 0.02
+        cells.pose.orientation.w = 1.0
+        cells.lifetime = Duration()
+        for idx, goal in ex.book.goals.items():
+            if not ex.book.is_cell(idx) or not ex.allowed(idx):
+                continue
+            x, y = cell_centre(idx, self._pitch)
+            cells.points.append(Point(x=x, y=y, z=0.0))
+            if idx in ex.book.passed:
+                cells.colors.append(GREEN)
+            elif idx in ex.book.blocked or goal is None:
+                cells.colors.append(RED)
+            else:
+                cells.colors.append(YELLOW)
+        out.markers.append(cells)
+        if ex.model is not None:
+            lines = Marker()
+            lines.header.frame_id = arena_frame
+            lines.ns, lines.id, lines.type = 'openings', 1, Marker.LINE_LIST
+            lines.scale.x = 0.06
+            lines.pose.orientation.w = 1.0
+            lines.color = BLUE if ex.model.opening else RED
+            for key in ex.model.exclusions():
+                (x1, y1), (x2, y2) = side_segment(key, self._pitch)
+                lines.points += [Point(x=x1, y=y1, z=0.1),
+                                 Point(x=x2, y=y2, z=0.1)]
+            out.markers.append(lines)
+        if ex.final_cell is not None:
+            text = Marker()
+            text.header.frame_id = arena_frame
+            text.ns, text.id, text.type = 'final', 2, Marker.TEXT_VIEW_FACING
+            x, y = cell_centre(ex.final_cell, self._pitch)
+            text.pose.position.x, text.pose.position.y = x, y
+            text.pose.position.z = 0.3
+            text.pose.orientation.w = 1.0
+            text.scale.z = 0.25
+            text.color = BLUE
+            text.text = 'FINAL'
+            out.markers.append(text)
+        self._markers.publish(out)
 
 
 def main(args=None) -> None:

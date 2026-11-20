@@ -23,10 +23,38 @@ mission_control:
 exploration:
   ros__parameters:
     map_topic: /map
-    min_frontier_size_m: 0.3        # TODO(mission_nav): tune in P3
-    cell_turn_rad: 0.0              # no turn at cell centres by default (SPEC 7.3 cell coverage)
-    cell_reach_m: 0.25              # pass within this distance of each cell centre (SPEC 7.3)
-    goal_timeout_s: 60.0            # TODO(mission_nav): tune in P3
+    next_goal_service: /mission_nav/next_goal
+    markers_topic: /mission_nav/exploration/markers
+    map_frame: map
+    footprint_frame: base_footprint
+    arena_frame: arena
+    arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
+    pose_rate_hz: 5.0               # passed-cell check rate
+    map_update_period_s: 1.0        # at most one map analysis per period
+    free_max: 25                    # occupancy <= this is free (map_server convention)
+    occupied_min: 65                # occupancy >= this is occupied
+    cell_turn_rad: 0.0              # no turn at cell centres by default (SPEC 7.3); not implemented
+    cell_reach_m: 0.25              # pass within this distance of each cell goal point (SPEC 7.3)
+    cell_inner_margin_m: 0.1        # goal points stay this far inside the cell boundary
+    cell_min_free_frac: 0.25        # known-free share of a position's inner square to count as a cell
+    max_goal_attempts: 2            # failed goals before a cell is blocked
+    robot_clearance_m: 0.22         # half of the 0.39 m body width plus margin (width UNVERIFIED)
+    side_band_m: 0.08               # half-width of the band read across a cell side
+    side_end_margin_m: 0.1          # ignore the post ends of a side
+    wall_min_frac: 0.4              # occupied share of a side for WALL
+    open_min_frac: 0.6              # clear share of a side for OPEN
+    arena_window_cells: 8           # cells searched around the start
+    opening_clear_depth_cells: 2    # wall-free positions beyond an opening (lab floor)
+    max_arena_cells: 30             # largest region accepted as the arena (owner: under 20 cells)
+    min_frontier_size_m: 0.3
+    frontier_search_m: 0.5          # goal search radius around a frontier
+    frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties
+    frontier_max_attempts: 2        # failures before a frontier is dropped
+    frontier_memory_m: 0.3          # radius of a dropped or visited frontier
+    robot_search_m: 0.5             # find a safe pixel this close to the robot
+    virtual_wall_half_m: 0.08       # half-thickness of the wall painted across an opening
+    final_cell_set: false           # fallback (SPEC section 10): true to use final_cell
+    final_cell: [0, 0]              # [i, j] in arena cells; only if final_cell_set
 
 odom_bridge:
   ros__parameters:
