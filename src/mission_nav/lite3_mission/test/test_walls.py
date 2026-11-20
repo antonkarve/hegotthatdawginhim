@@ -99,3 +99,13 @@ def test_lab_floor_seen_only_through_the_opening():
     assert model.opening == spec.opening
     assert model.final_cell == (3, 1)
     assert model.arena == set(spec.cells)
+
+
+def test_side_inside_final_cell_not_suspected():
+    # (1, 0) in arena_c is the final cell: its north side has open lab floor
+    # two positions beyond it (through the opening), but no wall continues
+    # from its west end post, so it is not an opening.
+    spec = arena_c()
+    model, _ = _model(spec)
+    assert ('h', 1, 0) not in model.suspected
+    assert spec.opening in model.suspected
