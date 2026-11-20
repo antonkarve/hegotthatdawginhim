@@ -1466,3 +1466,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Wrong: **M04 submitted "J"** (q1's one-letter text; q3, the real message, never decodes in the bag: spec 6.3); **(0, 0) resolved market**: the start cell's side view sees the market over a low wall, which an occupancy-grid ray cast cannot catch.
   - Fixed during the runs: the probe's `/clock` subscription (bag play publishes it best effort), and an empty `vlm_replay_path` launch argument.
 - Open: R4 is the existing contract QoS test; R5 gate run on walk B; R6 (NET); the low-wall see-through issue and M04 picking any decoded text need decisions (reported to Anton).
+
+## 2026-11-21 | P6 | AUTO gate status
+- By: agent (Claude)
+- Changed: none (test run).
+- Why: P6 gate, on `3bb70e6` (branch `perception/p6-reporter`).
+- Tests: R1 (`test_cell_map.py`, `test_tasks.py`), R2 (`test_cell_trigger.py`), R3 (`test_reporter_node.py`: mission sequence through dry_run scoring, no query in ON_STAIRS, FINISHING submits a weak candidate, hint with a stable id, SECOND_VIEW issued and cancelled, detection-loss alert and recovery), R4 (`test_contract.py`, contract QoS): pass. R7 regression: `colcon test`: 506 tests, 0 failures, 7 skipped (the bag tests, run separately: R5 development runs as logged above).
+- Open: **R5 needs walk B and a VLM cache recorded from the reporter's own mosaics; R6 (NET)**. The P6 gate has not passed.
+- Cloud spend so far: about US$0.07 of S$13.20 (ledger US$0.063 plus the live replay, which the node does not log).
