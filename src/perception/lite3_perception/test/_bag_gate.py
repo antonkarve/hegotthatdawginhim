@@ -1,4 +1,4 @@
-"""Shared set-up for the truth.yaml bag gate tests (P2 H2, H3)."""
+"""Shared set-up for the truth.yaml bag gate tests (P2 H2, H3; P3 Q3)."""
 
 import os
 
@@ -14,31 +14,49 @@ ARENA_YAML = os.path.join(get_package_share_directory('lite3_bringup'),
                           'config', 'arena.yaml')
 
 
-def gate_setup(gate: str):
-    """(bag, truth, records, tracking, pitch, threshold, bias) or skip."""
-    from lite3_perception.replay import cached_replay
+def _truth_or_skip(gate: str):
+    """Load the bag's truth.yaml, or skip with the reason."""
     bag = os.environ.get('LITE3_BAG_WALK_CELLS', '')
     truth_path = os.environ.get('LITE3_TRUTH', '')
     if not bag or not os.path.isdir(bag):
         pytest.skip(f'set LITE3_BAG_WALK_CELLS to the walk_cells bag '
-                    f'(a skip does not pass the P2 gate, {gate})')
+                    f'(a skip does not pass the gate, {gate})')
     if not truth_path:
         truth_path = os.path.join(bag, 'truth.yaml')
     if not os.path.isfile(truth_path):
         pytest.skip(f'set LITE3_TRUTH to the bag\'s truth.yaml '
-                    f'(a skip does not pass the P2 gate, {gate})')
+                    f'(a skip does not pass the gate, {gate})')
     comp = load_competition(os.path.join(SHARE, 'config', 'competition.yaml'))
     truth = load_truth(truth_path, comp.vocab, [t.task_id for t in comp.tasks])
     if truth.layout != 'B':
         print(f'NOTE: layout {truth.layout}: a development run, not a gate '
               f'run (gates run on walk_cells_B, spec 15)')
+    return truth
+
+
+def _replay(truth):
+    from lite3_perception.replay import cached_replay
+    return cached_replay(os.environ['LITE3_BAG_WALK_CELLS'], truth.arena,
+                         os.environ.get('LITE3_REPLAY_CACHE', ''))
+
+
+def gate_setup(gate: str):
+    """(truth, located records, tracking, pitch, threshold, bias) or skip."""
+    truth = _truth_or_skip(gate)
     with open(os.path.join(SHARE, 'config', 'perception.yaml')) as f:
         p = yaml.safe_load(f)['reporter']['ros__parameters']
     tracking = dict(iou_threshold=p['track_iou'],
                     persist_frames=p['persist_frames'],
                     persist_window_s=p['persist_window_s'],
                     max_age_s=p['track_max_age_s'])
-    records = cached_replay(bag, truth.arena,
-                            os.environ.get('LITE3_REPLAY_CACHE', ''))
+    records, _ = _replay(truth)
     return (truth, records, tracking, load_cell_pitch(ARENA_YAML),
             p['cell_margin_threshold_m'], p['cell_bias_m'])
+
+
+def qr_setup(gate: str):
+    """(truth, QR records, launch log path or '') or skip."""
+    truth = _truth_or_skip(gate)
+    _, qr = _replay(truth)
+    cache = os.environ.get('LITE3_REPLAY_CACHE', '')
+    return truth, qr, (cache + '.launch.log') if cache else ''

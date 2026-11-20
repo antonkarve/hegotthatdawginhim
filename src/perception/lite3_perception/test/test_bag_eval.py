@@ -82,3 +82,29 @@ def test_people_false_track_missed_and_unchecked():
     (r,) = people_outside(truth([s]), records, TRACKING, PITCH, 0.15, 0.3)
     assert r.unchecked_prints == ['p1@left']
     assert [t.camera for t in r.false_tracks] == ['front']
+
+
+def test_qr_stops_sightings_and_wrong_texts():
+    from lite3_perception.core.bag_eval import QrRecord, qr_stops
+    items = {'q1': {'list': 'qr_codes', 'id': 'q1', 'cell': [0, 1],
+                    'text': 'J', 'size_cm': 10.0},
+             'q2': {'list': 'qr_codes', 'id': 'q2', 'cell': [0, 1],
+                    'text': 'In the market', 'size_cm': 15.0}}
+    t = Truth(bag='b', layout='A', cells={}, items=items, stops=(
+        Stop(t=(10, 12), kinds=('qr',), cell=(0, 1), xy=None,
+             cameras=('left',), in_view=(Seen('q1', 'left'),
+                                         Seen('q2', 'right'))),
+        Stop(t=(20, 22), kinds=('qr',), cell=(0, 1), xy=None,
+             cameras=('left',), in_view=(Seen('q1', 'left'),),
+             offset_m=0.4)))
+    recs = [QrRecord(11.0, 'left', 'J', (0, 0, 1, 1)),
+            QrRecord(11.5, 'left', 'J', (0, 0, 1, 1)),
+            QrRecord(11.6, 'right', 'In the', (0, 0, 1, 1)),
+            QrRecord(30.0, 'front', 'J', (0, 0, 1, 1))]
+    sightings, wrong = qr_stops(t, recs)
+    by = {(s.code_id, s.stop_t): s for s in sightings}
+    assert by[('q1', (10, 12))].decodes == 2 and by[('q1', (10, 12))].centre
+    assert not by[('q2', (10, 12))].found
+    assert by[('q2', (10, 12))].size_cm == 15.0
+    assert not by[('q1', (20, 22))].centre
+    assert dict(wrong) == {'In the': 1}
