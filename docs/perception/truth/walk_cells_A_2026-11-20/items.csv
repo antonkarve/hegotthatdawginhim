@@ -1,0 +1,8 @@
+id,kind,cell_i,cell_j,x_m,y_m,wall,height_m,size_cm,label_or_text,scene,centre_blocked,notes
+EXAMPLE-p1,print,1,0,,,+y,0.35,,,,,survivor print low on the wall; delete example rows
+EXAMPLE-q1,qr,1,1,,,-y,0.30,10,Second survivor in the clinic,,,
+EXAMPLE-s1,scene,2,1,,,,,,,market,no,
+EXAMPLE-o1,object,2,1,2.10,1.25,,,,food,market,,on the stall
+EXAMPLE-h1,hazard,2,1,,,+x,0.40,,fire,market,,sign on the wall
+EXAMPLE-b1,obstacle,3,0,3.00,0.10,,,,box,,,blocks the centre
+EXAMPLE-st,stairs,2,2,,,,,,,,,
