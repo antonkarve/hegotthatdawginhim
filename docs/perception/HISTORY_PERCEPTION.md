@@ -1316,3 +1316,29 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `test/test_truth.py`: 14 passing. flake8 and pep257 clean.
   - Converter on walk A: re-zeroed SLAM vs annotation at the 5 stops before 76.6 s: 0.00, 0.15, 0.21, 0.23, 0.26 m (annotations are rough). One check: the stop at 79 s gives x 0.7 in cell (0, 1), whose edge is at 0.51 (asked Anton).
 - Open: no `tasks` answers for walk A; no distances in `in_view` (H3 needs them in walk B); `bag_video.py` still shows the recorded arena.
+
+## 2026-11-21 | P2 | H2/H3 replay harness; first development run on walk A
+- By: agent (Claude)
+- Changed: `core/bag_eval.py` (new: persistent survivor tracks per stop, H2 per-print results, H3 per-stop results), `lite3_perception/replay.py` (new: plays a bag through `perception_bag.launch.py` with the bag's compressed side topics, relays `/tf_static` with the truth.yaml arena in place of the recorded one, records `/perception/located`, JSON-lines cache), `test/test_bag_cells.py` (H2), `test/test_bag_people.py` (H3), `test/_bag_gate.py`, `test/test_bag_eval.py`.
+- Why: plan task 12. The tests print "development run" for any layout other than B; gate runs are on walk B.
+- Tests: `test_bag_eval.py` 4 passing; lint clean. Development run on walk A (stops before 76.6 s only; 1774 located detections):
+  - **H2:** 3 of 7 prints in view found in their true cell (p2, p3 at 55-65 s on the left; p3 at 69-73.5 s on the front), 3 prints over 2 cells (the gate needs 6 over 4). Misses:
+    - at 30.5 and 42 s, the left camera's survivor detections are the people about 2.2-2.5 m away (top heights 1.0-1.4 m, correctly rejected), so p1 and p2 were not detected by the COCO model;
+    - p1 on the right at 55-65 s was detected (30 detections) but never positioned: low (0.2 m) and about 0.5 m away, in the lidar's near blind zone (spec 9.5).
+  - **H3:** people behind the low walls were rejected by the height check at every stop. One valid right-camera track at 69 s, at (0.56, 1.43) and 0.8 m range, matches no print annotated for the right camera at that stop; it is near p2 and q1, so it may be an unannotated view of p2 (asked Anton). No print distances are annotated, so H3 cannot be judged on walk A.
+  - **Height check on prints:** p3's front-camera detections at 69-73.5 s have a median top height of 0.61 m, against the 0.6 m threshold, so 32 of 43 were rejected. Tuning `survivor_max_top_height_m` (or finding a height bias) is P2 tuning on walk A.
+- Open: the right-camera blind zone; detector recall on prints (P8); the top-height bias.
+
+## 2026-11-21 | P3-P6 | Plans drafted; early start approved; course VLM and scoring facts verified
+- By: agent (Claude), with Anton
+- Changed:
+  - `plans/PLAN_P3_PERCEPTION.md`, `PLAN_P4_PERCEPTION.md`, `PLAN_P5_PERCEPTION.md`, `PLAN_P6_PERCEPTION.md` (new, drafts for approval).
+  - Spec 12.1: the course server API, verified from the Session 6 handout and its lab files (`client.py`, `prompt.txt`): `POST <url>/analyze`, multipart `group_id`, `prompt`, `image`; reply and error formats. Spec 12.2: provider Gemini, budget. Spec 13.3: accepted and rejected bodies from booklet p. 10.
+- Why:
+  - **Early start (owner override of AGENTS.md 4.3 step 5):** Anton approved starting P3-P6 before the P2 gate has passed and merged (2026-11-21), since walk B arrives next week and may use new mounts.
+  - Order: P5 first (its NET test must run before 26 Nov), then P3, P4, P6. P5 branches from `main`; P3, P4 and P6 stack on `perception/p2-fusion`.
+  - Registered group ID `group09_80ob` (Anton). The repository is private (anonymous GitHub request: 404, 2026-11-21), so it goes in `competition.yaml` as the spec says.
+  - Cloud provider Gemini (Anton); development budget S$6.20 in Google AI Studio. The key is in `~/.config/lite3/cloud_vlm.env` (outside the repo, mode 600) and works: the model list was read on 2026-11-21 (no charge). Candidate models for P4 come from that list.
+  - The handout and booklet PDFs are kept in `bags/refs/` (git-ignored), moved there from `docs/perception/notes/`.
+- Tests: none.
+- Open: approval of the four plans; the P4 code-fence decision; the walk A task answers (P6); people in mosaics sent to Gemini (P4).

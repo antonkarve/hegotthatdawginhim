@@ -698,18 +698,19 @@ Whether submissions still count after the robot reaches the final cell is an ope
 
 ### 12.1 Course server
 
-From the Session 6 lab handout (`ROS_Lab_Session6.pdf`, not in this repo) and the booklet:
+From the Session 6 lab handout (`ROS_Lab_Session6.pdf`) and its `client.py` and `prompt.txt` (lab files zip, linked on handout p. 4), and the booklet (verified 2026-11-21; the PDFs are kept outside git, in `bags/refs/`):
 
-- `GET /health` returns status and the model name (gpt-6.1-terra).
-- Images larger than 1024 x 768 are rejected with HTTP 413.
-- One query at a time per group; about 3-4 s per query in the lab. The group ID must match the one used for scoring (booklet p. 9).
-- The answer is a JSON string in the response's `result` field. Answers can vary between identical requests.
+- `GET /health` returns `{"status": "ok", "openai_configured": true, "model": "gpt-6.1-terra"}`.
+- **Query:** `POST <url>/analyze`, multipart form: fields `group_id` and `prompt` (UTF-8 text), file field `image` (filename and MIME type, e.g. `image/jpeg`). The lab client uses a 5 s connect timeout and a 75 s read timeout.
+- **Reply** (HTTP 200): `{"success": true, "group_id", "request_id", "result", "processing_time_s"}`. `result` is the model's answer as a string; with a JSON prompt it is a JSON object encoded as a string, parsed with `json.loads`. Answers can vary between identical requests.
+- **Errors:** an HTTP error status with `{"success": false, "group_id", "request_id", "error": {"code", "message"}}`. Images larger than 1024 x 768 (width x height) give HTTP 413, code `image_dimensions_exceeded`. A `Retry-After` header may be present (the lab client prints it); which errors carry it is UNVERIFIED.
+- One query at a time per group; about 3-4 s per query in the lab (handout: 2.9-4.1 s client-side). The group ID is the registered one used for scoring (booklet p. 9), e.g. `group01_A7K2`.
 - The server needs internet access itself (coordinators).
-- Query endpoint path and request format: TODO(perception): copy from the lab handout.
+- The lab's example prompt asks for JSON only, with a competition-context paragraph ("props may be miniature, toy, cardboard or printed; interpret them as the real objects they represent"); our prompt (10.3) reuses that paragraph.
 
 ### 12.2 Cloud backend
 
-- Provider and model: TODO(perception), chosen in P4 between a Gemini and a Claude model by latency and accuracy on prop photos, measured from RI_network. Model names, rate limits and latency are UNVERIFIED until then.
+- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK). The model is chosen in P4 by latency, accuracy and cost on walk A mosaics; model names, prices, rate limits and latency are UNVERIFIED until then. Development budget: the S$6.20 of credit in Google AI Studio (2026-11-21), shared by P4 evaluation and P6 replays.
 - Same prompt and schema as the course server. API key from the environment variable in `competition.yaml`.
 - No concurrency limit from the organisers; still one request in flight to keep behaviour predictable.
 
@@ -753,7 +754,7 @@ Before sending, the payload is checked against the vocabularies in `competition.
 
 **Practice-mode feedback.** Until the competition, the server also returns true or false for each evaluated field, checked against the booklet's example missions (p. 12). If present, the client parses it, logs it, and copies it into the task's `Report.detail` for the debug display (e.g. `practice: scene_type=true pos=false`). It never changes the status or any decision, and the client must work unchanged when it is absent, as it will be during the competition. Field names UNVERIFIED; parse defensively.
 
-How the server signals a rejection (HTTP 200 with `"status": "rejected"`, or a 4xx code) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
+Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "accepted", "group_id": "group01", "task_id": "M01", "message": "Submission recorded"}`; rejected `{"status": "rejected", "group_id", "task_id", "reason": "Invalid scene_type"}`. The returned `group_id` omits the PIN on purpose. Which HTTP status code comes with a rejection (200 or 4xx) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
 
 ### 13.4 Other
 
