@@ -1169,3 +1169,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - UNVERIFIED cause: the port 3 camera not ready, or re-enumerating, at container start. Staff could confirm it on the host with `dmesg`.
   - The required wait times are not measured.
   - If it recurs after a full power cycle, swap the cameras between ports 1 and 3 to tell a port or mapping fault from a camera or cable fault.
+
+## 2026-11-20 | P2 | Session B: read-write camera check before launch
+- By: Anton (request, tests on the robot); Claude Code (agent)
+- Changed: `PLAN_P2_PERCEPTION.md` session B, B.4 step 1. The device check runs immediately before the side-camera launch, opens both devices read-write, and says what to save if the launch still fails.
+- Why:
+  - After a full power cycle, `ls -l` and a read-only open of `/dev/camera2` passed, but `side_cameras.launch.py` still logged `Permission denied` for it. `v4l2_camera` opens devices read-write, so a read-only open is not a sufficient check.
+  - The failure could not be reproduced afterwards. Started alone, `v4l2_camera_node` on `/dev/camera2` opened the device and streamed.
+- Tests: none (procedure).
+- Open:
+  - The cause of the intermittent failure is UNVERIFIED. Leading hypothesis: the port 3 camera re-enumerates on the host shortly after boot, killing its container node after the check has passed.
+  - The `ls -l` taken right after the next failure will confirm or rule this out.

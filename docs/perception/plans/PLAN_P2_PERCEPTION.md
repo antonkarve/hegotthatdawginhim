@@ -430,13 +430,17 @@ Set `LAYOUT=A` (then `B`) in every terminal.
 
 **Start**, with the robot **standing still on the start cell (0, 0), facing +x**. The SLAM origin and the arena frame both come from this pose, so do not move the robot until the recording has started and the first 20 s have passed.
 
-1. Start the robot's drivers as usual. Check the side-camera devices before launching anything:
+1. Start the robot's drivers as usual. Immediately before step 3, check that both side-camera devices open read-write, as `v4l2_camera` opens them (a read-only open can succeed when the driver's open fails):
 
    ```bash
    ls -l /dev/camera1 /dev/camera2
+   for c in 1 2; do python3 -c "import os; os.close(os.open('/dev/camera$c', os.O_RDWR)); print('camera$c opens read-write')"; done
    ```
 
-   Both must show `crw-rw-rw-`. If one shows `c---------`, its container node is dead, and relaunching will not help. Turn off the whole robot (not just the NUC) and wait; then turn the robot on, and wait before turning on the NUC. Then check again. Details: `notes/2026-11-17_side_camera_integration.md` section 2.
+   - **Pass:** both show `crw-rw-rw-` and both print `opens read-write`.
+   - **Dead node:** if one shows `c---------`, relaunching will not help. Turn off the whole robot (not just the NUC) and wait; then turn the robot on, and wait before turning on the NUC. Then check again. Details: `notes/2026-11-17_side_camera_integration.md` section 2.
+   - **Launch fails after a pass:** if step 3 still logs `Permission denied` on opening a device, run the `ls -l` line again at once, before restarting anything, and save its output to `$LOG/camera_nodes_$LAYOUT.txt`. A device that is `c---------` again dropped off the bus between the check and the launch.
+   - Stop any single-camera test node (Ctrl-C) before step 3, or the device is busy.
 2. T1, the navigation stack (this publishes `/tf`):
 
    ```bash
