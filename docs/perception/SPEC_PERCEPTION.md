@@ -44,7 +44,7 @@ Out of scope (mission_nav): SLAM, exploration, path planning, motion, stairs and
 
 Two evidence paths feed one per-cell map:
 
-1. **Local, always on.** The detector and lidar fusion place survivors, QR codes, curtains, stairs and terrain in cells. QR codes are decoded with OpenCV.
+1. **Local, always on.** The detector and lidar fusion place survivors, QR codes, curtains, stairs and terrain in cells. QR codes are found and decoded with zxing-cpp (6.3).
 2. **VLM, per cell.** When the robot first passes near a cell's centre, the reporter sends one request built from the cameras' views of that cell. `scene_query` sends it to the course VLM and the cloud VLM in parallel; each answer is a set of votes for that cell.
 
 The reporter turns the per-cell map into results for M01-M05 (section 11) and hands them to `scoring_client`, which delivers them (section 13).
@@ -334,17 +334,20 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 ### 6.3 qr_reader
 
-- **Purpose:** decode QR codes.
-- **Subscribes:** `/perception/detections/<camera>`, camera images at full resolution.
+- **Purpose:** find and decode QR codes.
+- **Subscribes:** camera images at full resolution, `/perception/detections/<camera>`, `/mission/state`.
 - **Publishes:** `/perception/qr`.
-- **Behaviour:** when a `qr_code` detection arrives, crop the box (with margin) from the full-resolution image and decode it in grayscale with **zxing-cpp**:
-  1. decode the crop at 1x;
-  2. if that fails, upscale it 2x (cubic) and try once more;
-  3. if that fails, try the full frame once.
+- **Two paths** (decided 2026-11-20). **zxing-cpp** both finds and decodes codes in a whole frame, so reading codes does not depend on the detector:
+  1. **Full-frame scan (main path).** Each camera in `scan_cameras` is gated on image stamps at its rate in `scan_rate_hz`, with the detector's `RateGate`, so live and bag replay behave the same. Each gated frame is decoded whole, in grayscale, at 1x. Defaults: left and right 3 Hz, front 1 Hz. QR codes are on the side walls of rooms (`docs/SPEC.md` 1), which the side cameras face from inside the cell.
+  2. **Crop path (small codes, from P8).** When a `qr_code` detection arrives, its box (with `crop_margin`) is cropped from the matching full-resolution frame and decoded at 1x. If that fails, the crop is upscaled `crop_upscale` times (2, cubic) and decoded once more. This reads codes too small to decode in the whole frame. A detection's frame is not scanned whole again if the scan already decoded it. The COCO model has no `qr_code` class, so this path is idle until the P8 model.
 
-  Publish each successful decode; repeats are allowed.
+  The bbox of a scan decode is the axis-aligned box of zxing-cpp's corner points, in source-image pixels. Publish each successful decode from either path; repeats are allowed.
+- **Threads:** decoding runs on one worker thread, never on the executor. Each camera has one pending-frame slot for the scan, newest wins, and the crop path has a short queue (`crop_queue` 4, oldest dropped). Crops are taken first, because they come from a detection that saw a code.
+- **Mission state:** the scan pauses during `ON_STAIRS` and `ON_TERRAIN`, to free CPU, and because frames taken while the body pitches are unusable. Crops continue.
 - **Image buffer:** full-resolution frames are kept in a ring buffer per camera for `image_buffer_s` (2.0) and matched to a detection by its header stamp, never by arrival order. Detections can arrive hundreds of milliseconds after their frame, especially from a workstation detector (6.8). A detection whose frame has left the buffer is dropped and counted in the stats log.
-- **Full-frame scan:** for each camera in `full_frame_cameras` (`[left, right]`), when no `qr_code` detection has arrived for that camera within the last `1 / full_frame_hz` seconds, the newest frame is decoded whole, at most `full_frame_hz` (1) times per second. This is how QR codes are read while the detector has no `qr_code` class (the COCO model, until P8). After P8 it remains a safety net for codes the detector misses. Its CPU cost on the NUC is measured in P3.
+- **APPROACH before P8:** without a `qr_code` class there is no box to call too small, so no APPROACH request (10.7). zxing-cpp may be able to report codes it found but could not decode (an option for returning errors in `read_barcodes`; UNVERIFIED, check in P3). If it can, those could feed APPROACH before P8. That is a later decision, not part of P3.
+- **Cost (estimate, UNVERIFIED):** 8.1 ms per 640 x 480 frame measured (2026-11-17), so about 25 ms per 1280 x 720 side frame, about 16% of one core at the defaults. Measured on the dev machine in P3 and on the NUC in P7; lower `scan_rate_hz` if needed.
+- **Stats:** every `stats_log_period_s`, per camera and path: frames decoded, decodes, ms per frame, frames dropped.
 - **Decoder:** zxing-cpp (`zxingcpp.read_barcodes`), pinned in `requirements.txt` as `zxing-cpp==3.1.1`, behind one function in `core/qr_decode.py` so it can be swapped. OpenCV `QRCodeDetector` is not used: the Ubuntu 22.04 apt OpenCV (4.5.4) is built without QUIRC, so it finds codes but never decodes them. Pip OpenCV wheels would shadow the system `cv2` for every Python process of the user and may need a newer numpy than Humble's. Evaluation in `HISTORY_PERCEPTION.md` (2026-11-17).
 - **Install on the robot (owner runs it once, at the start of P3; needs internet and `pip` on the robot, both UNVERIFIED):**
 
@@ -356,7 +359,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   ```
 
   `--user` installs into `~/.local` without `sudo` and adds no module that shadows a system one. Dev machines run the same command.
-- **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH), `image_buffer_s` (2.0), `full_frame_cameras` (`[left, right]`), `full_frame_hz` (1.0).
+- **Parameters:** `scan_cameras` (`[front, left, right]`), `scan_rate_hz` (front 1.0, left 3.0, right 3.0), `crop_margin` (0.2), `crop_upscale` (2.0), `crop_queue` (4), `min_box_px` (40; below this the reporter may request APPROACH), `image_buffer_s` (2.0), `stats_log_period_s` (30).
 - QR codes are 10-15 cm. Reading them from inside the cell, near its centre, is expected to work; revisit if testing shows otherwise.
 
 ### 6.4 scene_query
@@ -426,7 +429,7 @@ ros2 launch lite3_perception perception_workstation.launch.py
 
 - **Same commit on both machines.** Both launch files log `git rev-parse --short HEAD`. The detector publishes its commit as a read-only parameter `build_commit`; image_relay reads it at startup and raises an alert on `/perception/alerts` on a mismatch or if it cannot read it within 10 s.
 - **Latency** is measured on the NUC: the arrival time of a detection minus its image stamp, both on the NUC's clock, so no clock sync is needed. lidar_fusion and qr_reader log its median and p95. Everything else uses image stamps, so correctness does not depend on the workstation's clock.
-- **Link loss:** detections stop, so local survivor votes, QR decoding of detected codes and hints stop. The VLM path and the full-frame QR scan (6.3) continue, and the reporter's detection-loss alert (6.5) fires. A local standby detector with automatic failover is deferred (section 17).
+- **Link loss:** detections stop, so local survivor votes, hints and the QR crop path stop. The VLM path and the QR full-frame scan (6.3), which reads most codes, continue, and the reporter's detection-loss alert (6.5) fires. A local standby detector with automatic failover is deferred (section 17).
 - **Hint age:** mission_nav acts only on curtain hints under about 1 s old (`docs/SPEC.md` 7.3). The offload latency comes out of that budget; mission_nav is told when this mode is used.
 - **DDS over Wi-Fi:** the large messages are the relay images, best effort, keep last 1. Detections are small and reliable. The interface restriction for DDS on the robot is the shared TODO in `docs/SPEC.md` section 3.
 - Workstation CPU and whether OpenVINO meets the detector rates on it: UNVERIFIED; OpenVINO cannot use its NVIDIA GPU, so it runs on the CPU (benchmark before P7).
@@ -440,7 +443,7 @@ ros2 launch lite3_perception perception_workstation.launch.py
 | Our class | Meaning | Used for |
 |---|---|---|
 | `survivor` | printed picture of a person | survivor votes (section 10.4) |
-| `qr_code` | printed QR code | cropping for qr_reader; APPROACH requests |
+| `qr_code` | printed QR code | upscaled crops for codes too small to decode in the whole frame (6.3); APPROACH requests |
 | `curtain` | hanging curtain | hint to mission_nav |
 | `stairs` | staircase | hint to mission_nav |
 | `uneven_terrain` | rubble-like cell | hint to mission_nav |
@@ -954,14 +957,15 @@ Intrinsics, extrinsics in the URDF, lidar_fusion, height check, `cells.py` (bias
 
 ### P3. QR
 
-qr_reader node (stamp-matched image buffer, full-frame scan, 6.3); QR message parsing for scene names.
+qr_reader node (full-frame scan as the main path, crop path, stamp-matched image buffer, 6.3); QR message parsing for scene names. The crop path is tested with scripted detections, since the COCO model has no `qr_code` class.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | qr_reader on fixture images (crops and frames from the QR stops of `walk_cells_A`, plus generated codes) | All fixture codes decode to the expected text |
 | AUTO | `pytest` for `qr_text.py` | Scene names and synonyms found; text with no scene returns none |
-| AUTO | QR stops: replay of `walk_cells_B` through detector and qr_reader against `truth.yaml` (`test_bag_qr.py`; was HUMAN "10 cm and 15 cm codes on a side wall", 2026-11-20) | Every 10 cm and 15 cm code decodes to its true text on each side camera from the centre stops; off-centre results recorded. The bag's side images are JPEG while live ones are raw, so this is the harder case |
-| AUTO (added) | `launch_testing` for qr_reader with detections delayed 0.5 s after their frames | Codes still decode (frames matched by stamp); a detection older than `image_buffer_s` is dropped and counted |
+| AUTO | QR stops: replay of `walk_cells_B` through detector and qr_reader against `truth.yaml` (`test_bag_qr.py`; was HUMAN "10 cm and 15 cm codes on a side wall", 2026-11-20) | Every 10 cm and 15 cm code decodes to its true text on each side camera from the centre stops, by the full-frame scan alone; off-centre results recorded; no decode gives a text that is not in `truth.yaml`. The bag's side images are JPEG while live ones are raw, so this is the harder case |
+| AUTO (added) | `launch_testing` for qr_reader on frames with codes, scripted detections and scripted `/mission/state` | Scan rates per camera within 10% of `scan_rate_hz`; no scans during ON_STAIRS or ON_TERRAIN while crops still decode; a code too small for the whole frame decodes through a crop with upscaling; with detections delayed 0.5 s, crops still decode (frames matched by stamp); a detection older than `image_buffer_s` is dropped and counted |
+| AUTO (added) | Scan cost on the dev machine, from the stats log of the bag replay | ms per frame recorded per camera; flagged if the scan would take more than 25% of one core at the default rates |
 | ROBOT | zxing-cpp installed on the robot with the command in 6.3 (session A; no motion) | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
 
 ### P4. Scene query
@@ -1058,7 +1062,7 @@ Timing (revised 2026-11-20): session A as soon as the robot is available; P5's N
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
 - Cloud VLM latency and rate limits from RI_network and over the hotspot.
 - Compute fallback (6.8): the workstation's CPU and the detector rates on it; relay bandwidth and detection latency over RI_network's Wi-Fi; JPEG size of relay frames.
-- CPU of qr_reader's full-frame scan on the NUC (6.3).
+- CPU of qr_reader's full-frame scan on the NUC (6.3), and whether zxing-cpp can report codes it found but could not decode.
 
 ---
 

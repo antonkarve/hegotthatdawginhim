@@ -970,3 +970,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `lite3_bringup` must pass `compute` and `detector_model` through when it includes `perception.launch.py`: a shared change, to propose then.
   - Tell Luke: offload latency comes out of the curtain hint's 1 s budget.
   - UNVERIFIED: the workstation's CPU for the detector, relay bandwidth and latency over Wi-Fi.
+
+## 2026-11-20 | P3 | QR: full-frame scan is the main path
+- By: Anton (decision); Claude Code (agent)
+- Changed: `SPEC_PERCEPTION.md`:
+  - 6.3 rewritten: the full-frame scan is the main path, and crops are the secondary path for small codes. New parameters: `scan_cameras`, `scan_rate_hz`, `crop_upscale`, `crop_queue`, `stats_log_period_s`. `full_frame_cameras` and `full_frame_hz` are removed.
+  - Section 2: QR codes are decoded with zxing-cpp, not OpenCV (a stale line).
+  - 6.8 (link loss), the class table in 7, and the P3 scope and gate tests updated. Section 16 has a new check.
+- Why:
+  - zxing-cpp finds codes in a whole frame as well as decoding them, so QR reading needs no detector class. Before, qr_reader decoded only when a `qr_code` detection arrived, so it depended on the P8 model and on the detector link (6.8).
+  - Now each camera is scanned at a stamp-gated rate: left and right 3 Hz, front 1 Hz. QR codes are on the side walls of rooms. The `qr_code` class adds upscaled crops for codes too small for the whole frame, and APPROACH requests, both from P8.
+  - Dropped from the old crop retry order: step 3 ("try the full frame once"), since the scan covers it.
+  - Cost estimate, from the 2026-11-17 evaluation: 8.1 ms per 640 x 480 frame, so about 25 ms per side frame, about 16% of one core at the defaults (UNVERIFIED).
+  - Alternatives rejected:
+    - Keeping detections as the trigger: QR reading would wait for P8 and stop when the link to a workstation detector drops.
+    - OpenCV `QRCodeDetector`: no QUIRC in the apt build (2026-11-17 entry).
+- Tests: none (documentation).
+- Open:
+  - P3 gate tests added: scan rates and pause by mission state, small codes through crops, scan cost.
+  - UNVERIFIED: whether zxing-cpp can report codes it found but could not decode. Check in P3; if it can, it could drive APPROACH before P8 (a later decision).
+  - UNVERIFIED: scan CPU on the NUC (P7).
