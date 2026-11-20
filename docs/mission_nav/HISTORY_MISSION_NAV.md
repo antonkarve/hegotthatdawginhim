@@ -539,3 +539,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - By: Claude Code (agent)
 - Tests: `arena_c` closed loop, three runs with bags (commit `b3d87d3` code, old footprint 0.61 x 0.39 m, final cell configured). No Nav2 goal failed in any run, so the "0 poses / failure_tolerance" failure was not captured again. The failure stays intermittent (two of the last nine `arena_c` runs). Bags were not kept.
 - Open: re-run G5/G6 with the 0.57 x 0.36 m footprint at the next gate run. If the dead-end failure recurs, try `failure_tolerance` about 1.0 s.
+
+## 2026-11-20 | P3 | Arena facts: 0.56 m walls, raised terrain tiles, wall gaps
+- By: Luke (facts in session, rough); recorded by Claude Code (agent)
+- Facts:
+  - walls about 0.56 m high;
+  - terrain cells can have a base 0.10-0.15 m high, other cells are at ground level;
+  - the robot may start on a raised tile ("not guaranteed");
+  - some wall sections leave 0.10-0.15 m gaps between them.
+- Consequences:
+  1. The walls are above the lidar (about 0.47 m), so it no longer sees over them. The D1 assumption is superseded, and the map's outer edge is the walls (the map-edge padding of 2026-11-20 covers that).
+  2. The slice (0.10-0.30 m) maps a raised tile as an obstacle whenever the robot stands 0.10-0.15 m lower, which would keep exploration out of terrain cells (20 points, coverage). Proposed 0.20-0.35 m: works for a ground-level or a raised start; walls still in band (their top is about 0.41 m above a raised tile); hides objects under 0.20 m (ToF, P4). Asked twice. Owner did not approve a change yet and was unsure about the start tile. Held until the arena recordings.
+  3. Wall gaps: too narrow for the robot (0.36 m wide). Nav2's inflation closes them. The side classifier ignores the post ends, and 15 cm cannot make a side OPEN. But exploration's frontier connectivity uses unexpanded free space, so lab floor seen through a gap could count as a reachable frontier and cost a wasted trip. Proposed fix (not made): test connectivity on free space shrunk by the robot's half-width (0.18 m).
+  4. `arena` z = 0 is the start surface, which may be a raised tile 0.10-0.15 m above the ground (`docs/SPEC.md` 6.1 says "the floor"). Relevant to perception's height check.
+- Changed: `sim_data_session.py` part M asks about wall gaps and raised tiles (is the start raised?); part B now steps up and down every raised tile, to record whether leg odometry z follows the ground under the feet. Data session guide (mock arena with about 0.56 m walls, raised tiles, the gaps) and spec 2.2 (facts, consequences, proposals) updated.
+- Proposed shared change (for Luke and Anton; not made), `docs/SPEC.md` section 3 "Arena (team observations and assumptions)":
+  - replace "walls about 0.35-0.5 m tall, so people outside the arena are visible over them" with "walls about 0.56 m tall, above the lidar (about 0.47 m) and the front camera, so people outside are mostly hidden except through gaps and the opening (owner, 2026-11-20)";
+  - add "Some cells (uneven terrain) have a base 0.10-0.15 m above the others; the robot may start on one";
+  - add "Wall sections may leave gaps of 0.10-0.15 m between them".
+
+  Section 6.1 would note that `arena` z = 0 is the start surface, which may be a raised tile.
+- Tests: `sim_data_session.py` lint clean
+- Open: slice decision after parts A/B; frontier-gap fix (owner OK); the shared SPEC proposal
