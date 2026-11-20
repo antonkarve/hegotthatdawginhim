@@ -1051,3 +1051,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Luke to confirm or extend the list.
   - UNVERIFIED: `compressedDepth` on the robot.
+
+## 2026-11-20 | P2 | Standing base height from the session A floor bag
+- By: Anton (bag); Claude Code (agent)
+- Changed: none in code. `<H>` for session B (`tools/arena_frame.py --base-height`, `LITE3_BASE_HEIGHT`) is 0.34 m.
+- Why:
+  - `tools/floor_height.py bags/p2_floor_2026-11-20 --every 1`: 191 scans (19 s, about 20 000 points each), with `base_link -> livox_frame` from the bag's `/tf_static` at [0.187, 0, 0.125] and pitched 15 deg.
+  - The floor plane is 0.340 m below `base_link`, tilted 0.5 deg. It holds 43% of the candidate points (0.6-3 m radius, below `base_link`), with an inlier residual std of 5.7 mm. The other planes listed are small, tilted 3-8 deg, and near `base_link` height, so they are clutter, not floor.
+  - Stability: four 48-scan windows give 0.340-0.342 m, RANSAC seeds 0.341 m, and radius bands 0.340-0.347 m.
+  - The tape gave 0.35 m (2026-11-19). The fit is used because it is repeatable to a few mm, and the 1 cm gap is within tape error.
+  - The floor is seen only 1.4-2.5 m ahead, because the Livox is pitched down. The height at `base_link` is extrapolated from there, but a small error in the Livox pitch moves it by only about 0.19 m x the error (2 mm per degree), because the plane is anchored at the Livox.
+- Tests: `floor_height.py` as above, plus a scratch check of time windows, seeds, radius bands and the z histogram (peak at -0.36 to -0.34 m).
+- Open:
+  - The 0.5 deg tilt is either the body standing slightly nose-up or a 0.5 deg error in the Livox pitch in `/tf_static`. The floor bag cannot tell them apart. `arena_frame.py` keeps yaw only, so this has no effect there; the overlay bag (task 7) may show it.
