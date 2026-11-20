@@ -561,3 +561,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   Section 6.1 would note that `arena` z = 0 is the start surface, which may be a raised tile.
 - Tests: `sim_data_session.py` lint clean
 - Open: slice decision after parts A/B; frontier-gap fix (owner OK); the shared SPEC proposal
+
+## 2026-11-20 | P3 | Slice 0.10-0.40 m (owner); laptop simulation script
+- By: Luke (decision in session: "0.10 - 0.40 for now, subject to change after recording more data"); applied by Claude Code (agent)
+- Changed: `config/slice.yaml` `max_height` 0.30 → 0.40 m (`min_height` stays 0.10 m); spec 2.2 and 5.4. New `tools/sim_run.sh`: closed-loop simulation on the laptop (fake robot plus mission_nav, domain 88, start called automatically, log lines followed; RViz in another terminal).
+- Why: the walls are about 0.56 m, so the band can go higher; raised tiles still map as obstacles from below, to be revisited with the arena recordings.
+- Tests: P1 G1 (`test_p1_bag_replay`) and G9 (`test_p1_pause`) passed with the new band. `sim_run.sh` tried for 150 s on `arena_a`: it started after 4 s, passed cells, and stopped cleanly on Ctrl-C (after a cleanup fix).
+- Open: as before
