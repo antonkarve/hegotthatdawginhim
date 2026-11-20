@@ -1327,3 +1327,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton's top-up.
 - Tests: none.
 - Open: plan approval still pending.
+
+## 2026-11-21 | P3-P6 | Plans approved
+- By: Anton
+- Changed: `PLAN_P3_PERCEPTION.md`, `PLAN_P4_PERCEPTION.md`, `PLAN_P5_PERCEPTION.md`, `PLAN_P6_PERCEPTION.md` approved as written.
+- Why / decisions:
+  - P4 code fences: a reply wrapped in one Markdown code fence is unwrapped before validation and the unwrap is logged (the agent's recommendation; spec 12.3 to be updated in P4).
+  - P4: sending walk A mosaics that show team members to Gemini is acceptable.
+  - P6: walk A expected answers confirmed: M04 "My friend is in the market."; M05 survivor in cell (0, 1), pos [0.0, 1.02]; M01-M03 have no answer in layout A.
+  - Walk A annotations: p2 was not in the right camera's view at 69 s, so the valid right-camera track at (0.56, 1.43) is a false accept to explain in P2 tuning. The 79 s stop is kept as annotated (x 0.7, cell (0, 1)).
+- Tests: none.
+- Open: none.
