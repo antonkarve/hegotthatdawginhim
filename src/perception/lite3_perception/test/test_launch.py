@@ -30,7 +30,8 @@ def generate_test_description():
     return LaunchDescription([
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(launch_file),
-            launch_arguments={'dry_run': 'true'}.items()),
+            launch_arguments={'dry_run': 'true',
+                              'vlm_mode': 'disabled'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 

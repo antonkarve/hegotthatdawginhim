@@ -10,8 +10,8 @@ vlm:
   course:
     url: http://192.168.10.141:8000
   cloud:
-    provider: TODO                  # chosen in P4
-    model: TODO
+    provider: gemini                # Anton, 2026-11-21
+    model: gemini-3.5-flash-lite    # provisional; chosen in P4 on walk A (vlm_eval.py)
     api_key_env: CLOUD_VLM_API_KEY
 
 vocab:                              # booklet v5.1, p. 11

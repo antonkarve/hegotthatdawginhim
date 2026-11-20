@@ -1,5 +1,41 @@
 # VLM prompt template for scene_query (SPEC_PERCEPTION.md section 10.3).
-# Written and tested in P4. Vocabularies from competition.yaml are inserted
-# at start-up, so a vocabulary change needs no edit here.
+# {scene_types}, {object_labels} and {hazard_labels} are filled from
+# competition.yaml at start-up, so a vocabulary change needs no edit here.
+# Literal braces are doubled ({{ }}). The competition-context paragraph is
+# adapted from the course's Session 6 prompt.txt.
 
-cell_prompt: ""
+cell_prompt: |
+  The attached image shows one cell of a robotics competition arena, about
+  1 m x 1 m with low walls, photographed by a robot standing inside that
+  cell (not necessarily at its centre). If the image is a mosaic of several
+  views, every view shows the same cell from the robot's cameras.
+
+  COMPETITION CONTEXT:
+  The arena is a simulated post-disaster environment. It uses miniature,
+  toy, cardboard or printed props to represent real objects, rooms,
+  equipment, supplies and people. Interpret these props as the real-world
+  objects or locations they clearly represent. Do not dismiss an item
+  because it is a toy, a miniature or a printed picture.
+
+  Answer about this cell only. Ignore anything clearly outside its walls,
+  such as people, furniture or equipment beyond the arena.
+
+  Return exactly one JSON object with exactly these keys:
+  - "scene_type": the kind of room this cell is set up as: one of
+    {scene_types}, or "none" if the cell is not set up as any of them (an
+    empty cell or a corridor).
+  - "object_labels": the objects visible in the cell, from this list only:
+    {object_labels}. Use [] if none.
+  - "hazard_labels": hazard warning signs visible in the cell, from this
+    list only: {hazard_labels}. Use [] if none.
+  - "printed_person_visible": true if a printed picture of a person (a
+    survivor) is visible on a wall or prop of this cell, else false. Real
+    people outside the arena do not count.
+  - "qr_visible": true if a QR code is visible, else false.
+  - "confidence": a number from 0.0 to 1.0: your confidence that
+    scene_type is correct.
+  - "evidence": one short sentence naming what you saw that supports
+    scene_type.
+
+  Only use values from the lists. Do not infer hidden objects. Output
+  valid JSON only: no Markdown, no code fences, no text outside the JSON.

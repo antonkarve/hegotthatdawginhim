@@ -1,0 +1,1 @@
+{"scene_type":"bedroom","object_labels":[],"hazard_labels":[],"printed_person_visible":false,"qr_visible":false,"confidence":0.7,"evidence":"Bed."}

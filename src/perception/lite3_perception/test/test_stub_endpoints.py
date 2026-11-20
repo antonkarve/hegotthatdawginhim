@@ -43,7 +43,8 @@ def generate_test_description():
     return LaunchDescription([
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(launch_file),
-            launch_arguments={'dry_run': 'true'}.items()),
+            launch_arguments={'dry_run': 'true',
+                              'vlm_mode': 'disabled'}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
 
@@ -91,7 +92,7 @@ class TestStubEndpoints(unittest.TestCase):
         for r in results:
             self.assertEqual((r.request_id, r.cell_x, r.cell_y), (42, 2, -1))
             self.assertFalse(r.success)
-            self.assertEqual(r.error, 'not_implemented')
+            self.assertIn('disabled', r.error)
 
     def test_task_submission_gives_dry_run_status(self):
         """With dry_run, scoring_client answers DRY_RUN and sends nothing."""

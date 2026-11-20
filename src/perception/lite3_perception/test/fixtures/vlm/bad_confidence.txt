@@ -1,0 +1,1 @@
+{"scene_type":"kitchen","object_labels":[],"hazard_labels":[],"printed_person_visible":false,"qr_visible":false,"confidence":1.4,"evidence":"Stove."}

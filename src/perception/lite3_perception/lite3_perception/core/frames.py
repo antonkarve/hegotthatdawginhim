@@ -1,15 +1,20 @@
 """
-Frame buffers matched by image stamp (spec 6.3; extended in P4 and P6).
+Frame buffers matched by image stamp, and request mosaics (spec 6.3, 10.2).
 
-ROS-free and thread-safe. A StampBuffer keeps items per camera for a time
+ROS-free. A StampBuffer (thread-safe) keeps items per camera for a time
 window, measured in image stamps (so bag replay and live behave the same),
 and finds them by stamp, never by arrival order: detections can arrive
-hundreds of milliseconds after their frame.
+hundreds of milliseconds after their frame. mosaic() tiles a cell's views
+into request images within the course server's 1024 x 768.
 """
 
+import math
 import threading
 from collections import deque
-from typing import Any, Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Sequence, Tuple
+
+import cv2
+import numpy as np
 
 STAMP_TOLERANCE_S = 1e-4
 
@@ -47,3 +52,62 @@ class StampBuffer:
         """Total items kept, over all cameras."""
         with self._lock:
             return sum(len(q) for q in self._items.values())
+
+
+# Mosaics (spec 10.2, P4) ---------------------------------------------------
+
+def fit(img: np.ndarray, max_w: int, max_h: int) -> np.ndarray:
+    """Scale an image down (never up) to fit max_w x max_h, keeping aspect."""
+    h, w = img.shape[:2]
+    scale = min(max_w / w, max_h / h, 1.0)
+    if scale >= 1.0:
+        return img
+    size = (max(1, int(w * scale)), max(1, int(h * scale)))
+    return cv2.resize(img, size, interpolation=cv2.INTER_AREA)
+
+
+def grid_shape(n: int) -> Tuple[int, int]:
+    """Rows and columns for n views: one row up to 2, then 2 x 2, ..."""
+    if n <= 2:
+        return 1, max(n, 1)
+    cols = int(math.ceil(math.sqrt(n)))
+    return int(math.ceil(n / cols)), cols
+
+
+def mosaic(views: Sequence[Tuple[str, np.ndarray]], layout: str,
+           max_w: int = 1024, max_h: int = 768, pad: int = 4,
+           background: int = 40) -> List[Tuple[List[str], np.ndarray]]:
+    """
+    Tile camera views into request images within max_w x max_h (10.2).
+
+    layout 'grid': one image with every view, each scaled to its tile and
+    centred, in the given order; 'per_camera': one image per view. Returns
+    (camera names, BGR image) per request image; [] for no views.
+    """
+    views = [(n, img if img.ndim == 3 else cv2.cvtColor(img,
+                                                        cv2.COLOR_GRAY2BGR))
+             for n, img in views]
+    if not views:
+        return []
+    if layout == 'per_camera':
+        return [([n], fit(img, max_w, max_h)) for n, img in views]
+    if layout != 'grid':
+        raise ValueError(f'unknown mosaic layout {layout!r}')
+    if len(views) == 1:
+        return [([views[0][0]], fit(views[0][1], max_w, max_h))]
+    rows, cols = grid_shape(len(views))
+    tile_w = (max_w - pad * (cols - 1)) // cols
+    tile_h = (max_h - pad * (rows - 1)) // rows
+    tiles = [fit(img, tile_w, tile_h) for _, img in views]
+    # Shrink the canvas to the tiles actually used.
+    col_w = [max(t.shape[1] for t in tiles[c::cols]) for c in range(cols)]
+    row_h = [max(t.shape[0] for t in tiles[r * cols:(r + 1) * cols])
+             for r in range(rows)]
+    canvas = np.full((sum(row_h) + pad * (rows - 1),
+                      sum(col_w) + pad * (cols - 1), 3), background, np.uint8)
+    for i, t in enumerate(tiles):
+        r, c = divmod(i, cols)
+        x0 = sum(col_w[:c]) + pad * c + (col_w[c] - t.shape[1]) // 2
+        y0 = sum(row_h[:r]) + pad * r + (row_h[r] - t.shape[0]) // 2
+        canvas[y0:y0 + t.shape[0], x0:x0 + t.shape[1]] = t
+    return [([n for n, _ in views], canvas)]

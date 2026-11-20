@@ -32,6 +32,13 @@ def generate_launch_description() -> LaunchDescription:
             description='Camera topics, transports and rates (e.g. a '
                         'bag-specific copy with compressed side cameras)'),
         DeclareLaunchArgument(
+            'vlm_mode', default_value='disabled',
+            description='scene_query: disabled by default for replay; '
+                        'replay with vlm_replay_path; live only on purpose'),
+        DeclareLaunchArgument(
+            'vlm_replay_path', default_value='',
+            description='Reply file for vlm_mode replay'),
+        DeclareLaunchArgument(
             'dry_run', default_value='true',
             description='scoring_client sends nothing (default for replay)'),
         DeclareLaunchArgument(
@@ -55,6 +62,8 @@ def generate_launch_description() -> LaunchDescription:
                 'cameras_path': LaunchConfiguration('cameras_path'),
                 'perception_path': LaunchConfiguration('perception_path'),
                 'dry_run': LaunchConfiguration('dry_run'),
+                'vlm_mode': LaunchConfiguration('vlm_mode'),
+                'vlm_replay_path': LaunchConfiguration('vlm_replay_path'),
             }.items(),
         ),
     ])
