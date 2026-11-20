@@ -353,7 +353,7 @@ People: Anton driving, one helper with a stopwatch and the notes, and one or two
 - `tools/bag_throttle.py` exists;
 - the QR sheets are printed;
 - the branch is pushed, and I name the commit;
-- Luke has said which mission_nav topics to add (`EXTRA_TOPICS` below; empty if none).
+- mission_nav's topics: `EXTRA_TOPICS` below is proposed from Luke's branch `mission_nav/p3-exploration` (2026-11-19), pending his confirmation (see "Topics for mission_nav" below).
 
 No step commands motion. The robot stays in `lite3_manual` throughout and is walked only with the handheld remote. Send no Nav2 goals and do not touch the gamepad's LB button.
 
@@ -464,6 +464,8 @@ Set `LAYOUT=A` (then `B`) in every terminal.
    python3 src/perception/lite3_perception/tools/topic_rate.py /perception/located /tf /map /bag/cam_left/image_raw/compressed /bag/cam_right/image_raw/compressed /camera/color/image_raw/compressed /livox/points /imu/data --duration 10 2>&1 | tee $LOG/check_rates_$LAYOUT.txt
    grep 'lidar_fusion:' $LOG/perception_check_$LAYOUT.log | tail -n 2 | tee -a $LOG/check_rates_$LAYOUT.txt
    kill %1; wait
+   ros2 topic list -t > $LOG/topic_list_$LAYOUT.txt     # for Luke: App topic names (MANUAL detection)
+   python3 src/perception/lite3_perception/tools/topic_rate.py /leg_odom2 /livox/imu /joint_states --duration 5 2>&1 | tee -a $LOG/check_rates_$LAYOUT.txt
    ```
 
    Look for:
@@ -478,7 +480,7 @@ Set `LAYOUT=A` (then `B`) in every terminal.
 **Record**, in T5. The helper starts the stopwatch when the recording starts:
 
 ```bash
-EXTRA_TOPICS=""                 # mission_nav topics from Luke, space-separated
+EXTRA_TOPICS="/leg_odom2 /livox/imu /joint_states"   # mission_nav, proposed; add /mission_nav/tof if Luke's ToF node runs
 ros2 bag record -o ~/bags/walk_cells_${LAYOUT}_$(date +%F) \
   /camera/color/image_raw/compressed /camera/color/camera_info \
   /bag/cam_left/image_raw/compressed /cam_left/camera_info \
@@ -531,6 +533,26 @@ Then I:
 - report each result.
 
 The same bags then serve the P3-P6 gates, P8 training (A) and evaluation (B), and Luke's P7 test on bags.
+
+#### Topics for mission_nav (proposed 2026-11-20, pending Luke)
+
+Proposed from Luke's branch `mission_nav/p3-exploration` (2026-11-19: `remappings.yaml`, `mission_nav.yaml`, spec sections 2 and 7), because Luke could not be asked before the session. His stack rebuilds everything it publishes (`/mission_nav/scan`, `/mission_nav/odom`, its own `/map`, `odom` and `map` frames) from these inputs:
+
+| Topic | Used by mission_nav for | In the record list |
+|---|---|---|
+| `/livox/points` | Height slice to `/mission_nav/scan`, then SLAM | Already |
+| `/imu/data` | `odom_bridge`: body roll and pitch | Already |
+| `/tf_static` | `base_link -> livox_frame` and the camera frames | Already |
+| `/leg_odom2` | `odom_bridge`: leg odometry (his code uses `/leg_odom2`, not `/leg_odom`) | `EXTRA_TOPICS` |
+| `/livox/imu` | Read in his code (tilt and clock work) | `EXTRA_TOPICS` |
+| `/joint_states` | Not used yet; cheap, and the only record of leg state | `EXTRA_TOPICS` |
+| `/mission_nav/tof` | Stairs line-up and checks (his P4) | Add to `EXTRA_TOPICS` only if his ToF node runs by the session; it was a stub on 2026-11-19 |
+
+Also for Luke:
+- `topic_list_<layout>.txt` in the session log, for the App topic names his P3 plan needs (MANUAL detection).
+- Not recorded: front depth. His stairs check and optional depth costmap may want it, but raw depth is most of a bag's size. If he asks for it, it would go through `bag_throttle.py` at 5 Hz as `/camera/depth/image_raw/compressedDepth` with `/camera/depth/camera_info`. Whether the robot publishes `compressedDepth` is UNVERIFIED.
+- **Replaying with his stack:** the recorded `/tf` holds `lite3_launcher`'s `map -> odom` and `odom -> base_link`, which his stack publishes itself. He replays with `--remap /tf:=/tf_launcher`, so there is only one source of each transform. Perception's replays use `/tf` as recorded.
+
 
 ## Bags needed
 

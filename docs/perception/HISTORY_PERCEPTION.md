@@ -1035,3 +1035,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Recordings with bag_throttle are replayed with `--remap /bag/cam_<side>/image_raw/compressed:=/cam_<side>/image_raw/compressed`. The bag tests need that option before session B's bags are used.
   - The QR texts for layouts A and B, from Anton's layout plan.
+
+## 2026-11-20 | P2 | Session B: mission_nav topics proposed
+- By: Anton (request); Claude Code (agent)
+- Changed: `PLAN_P2_PERCEPTION.md`, session B:
+  - `EXTRA_TOPICS` set to `/leg_odom2 /livox/imu /joint_states`, plus `/mission_nav/tof` if Luke's ToF node runs;
+  - a rate check of those topics and a `ros2 topic list -t` capture before each walk;
+  - a new subsection, "Topics for mission_nav".
+- Why:
+  - Luke was not available, so the list is proposed from his branch `mission_nav/p3-exploration` (2026-11-19). His stack's inputs are `/livox/points`, `/imu/data`, `/leg_odom2`, `/livox/imu` and `/tf_static`, and it rebuilds its scan, odometry, map and frames from them. `/joint_states` is added because it is cheap.
+  - Front depth is left out because of its size, until he asks; a throttled `compressedDepth` option is noted.
+  - The topic list gives him the App topic names his P3 plan needs.
+  - The recorded `/tf` from `lite3_launcher` would duplicate his `map -> odom` and `odom -> base_link`, so he replays with `/tf` remapped away.
+- Tests: none (documentation).
+- Open:
+  - Luke to confirm or extend the list.
+  - UNVERIFIED: `compressedDepth` on the robot.
