@@ -1108,3 +1108,36 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - On the robot: `v4l2-ctl -d /dev/camera1 --list-formats-ext`, and one frame at 1280 x 720 against one at full resolution, to see whether 720p is a crop.
   - **Proposal for `docs/SPEC.md` (shared; needs both owners):** the side-camera row (section 3, sensors) and the cell-coverage row (section 7, the interface contract) say 110 deg, and about 290 deg of total coverage. Measured at 1280 x 720, the total is about 70 + 93 + 94 = 257 deg. To do: change "110 deg" to "about 93 deg at 1280 x 720 (calibrated 2026-11-20)" and "about 290 deg" to "about 257 deg". Mission_nav to judge whether the no-turn default still holds.
+
+## 2026-11-20 | P2 | Side-camera mount rotations refined on the overlay bag (task 7)
+- By: Anton (bag, request); Claude Code (agent)
+- Changed:
+  - `config/calibration/extrinsics.yaml`: rpy, with xyz kept from the tape:
+
+    | Camera | Tape rpy (deg) | Refined rpy (deg) |
+    |---|---|---|
+    | left | 0, 0, 90 | -1.0, -1.0, 88.5 |
+    | right | 0, 0, -90 | 2.0, -5.5, -90.25 |
+
+  - `core/overlay.py`: `draw_points` crashed (OpenCV assertion) when no point fell inside the image. It now returns the image unchanged. New `test_overlay.py`.
+- Why:
+  - **Deviation from the plan:** the dev machine has no display (no DISPLAY or WAYLAND_DISPLAY in WSL), so `overlay.py --interactive` could not run. Instead, a scratch script scored a mount by how well lidar depth edges land on image edges.
+    - **Lidar edges:** points with a neighbour within about 0.7 deg that is more than 0.25 m farther away.
+    - **Image edges:** Canny edges, then a distance transform.
+    - **Score:** the mean of exp(-d / 3 px) over the projected edge points.
+    - **Search:** coordinate search from coarse to fine (2 to 0.25 deg).
+    - **Data:** 8 frames, at 5, 12, 25, 30, 45, 52, 65 and 70 s, covering the bag's 4 poses, with 0.5 s of scans accumulated per frame.
+  - **Translation kept from the tape:** also fitting xyz (+-5 cm) improved the score by less than 1% (left 0.0952 to 0.0964, right 0.1318 to 0.1331). Translation is weakly constrained at 1-3 m, so the tape values were kept.
+  - **Consistency:** each frame fitted alone gives a similar rotation.
+    - Left: roll -0.5 to -2, pitch 0 to -1.5, yaw 87-88.75. One outlier: 70 s, at -3.75, -3, 87.
+    - Right: roll 1.25-5.75, pitch -5.5 to -7.5, yaw -90.5 to -91.75. Roll is the least constrained.
+  - **Right camera:** its lens points about 5.5 deg up and is rolled about 2 deg. That matters: at 2 m, 5.5 deg moves a point by about 19 cm.
+  - **Visual check** (overlays at 5, 25, 45 and 65 s, tape against refined):
+    - right, 5 s: the near band now sits on the board's top edge, where it was above it;
+    - right, 65 s: the band now follows the OSB wall's slanted top edge, where it was above it and flatter;
+    - left: small changes; the board-top band at 45 s fits slightly better.
+- Tests: `colcon test --packages-select lite3_perception`: 265 tests, 0 failures, 2 skipped (the bag tests).
+- Open:
+  - The rotations depend on the provisional intrinsics. Redo them after the checkerboard bags are re-recorded, or if a camera is moved.
+  - The edge-alignment scorer is a scratch script, not in the repo. Promote it to `tools/` (with its scoring in `core/` and pytest) if it is to be reused.
+  - Anton to confirm the refined mounts with the interactive overlay on a machine with a display, or with the `lidar_fusion` overlay topic before session B.

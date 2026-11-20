@@ -19,6 +19,8 @@ def draw_points(img_bgr: np.ndarray, uv: np.ndarray, depth: np.ndarray,
     d = depth[ok]
     inside = (px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)
     px, d = px[inside], d[inside]
+    if not len(d):
+        return out
     level = np.clip(255 - d / max_depth_m * 255, 0, 255).astype(np.uint8)
     colours = cv2.applyColorMap(level.reshape(-1, 1), cv2.COLORMAP_JET)
     # Far points first, so near ones stay on top.
