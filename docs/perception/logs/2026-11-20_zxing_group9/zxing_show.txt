@@ -1,0 +1,10 @@
+Name: zxing-cpp
+Version: 3.1.1
+Summary: Python bindings for the zxing-cpp barcode library
+Home-page: 
+Author: 
+Author-email: zxing-cpp community <zxingcpp@gmail.com>
+License: 
+Location: /home/user/.local/lib/python3.10/site-packages
+Requires: 
+Required-by: 

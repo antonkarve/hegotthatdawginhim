@@ -34,7 +34,7 @@ class StampBuffer:
                 q.popleft()
 
     def get(self, camera: str, stamp: float) -> Optional[Any]:
-        """The item with this stamp, or None if it is not (or no longer) kept."""
+        """Return the item with this stamp, or None if it is not kept."""
         with self._lock:
             for s, item in reversed(self._items.get(camera, ())):
                 if abs(s - stamp) <= STAMP_TOLERANCE_S:

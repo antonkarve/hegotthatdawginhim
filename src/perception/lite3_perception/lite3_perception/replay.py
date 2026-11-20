@@ -18,7 +18,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import TransformStamped
@@ -29,10 +29,10 @@ import rosbag2_py
 from tf2_msgs.msg import TFMessage
 import yaml
 
-from lite3_perception.core.bag_eval import Record
+from lite3_perception.core.bag_eval import QrRecord, Record
 from lite3_perception.core.projection import matrix_quaternion
 from lite3_perception.internal_qos import INTERNAL
-from lite3_perception_interfaces.msg import LocatedDetectionArray
+from lite3_perception_interfaces.msg import LocatedDetectionArray, QrDecode
 
 SHARE = get_package_share_directory('lite3_perception')
 READY_TIMEOUT_S = 90.0
@@ -91,46 +91,61 @@ def _record(d, bag_start: float) -> Record:
         top_height_m=float(d.top_height_m))
 
 
-def save_records(path: str, records: List[Record]) -> None:
-    """Write records as JSON lines."""
+def save_records(path: str, records: List[Record],
+                 qr: Optional[List[QrRecord]] = None) -> None:
+    """Write located and QR records as JSON lines, tagged by kind."""
     with open(path, 'w') as f:
         for r in records:
-            f.write(json.dumps(r.__dict__) + '\n')
+            f.write(json.dumps({'kind': 'located', **r.__dict__}) + '\n')
+        for q in qr or []:
+            f.write(json.dumps({'kind': 'qr', **q.__dict__}) + '\n')
 
 
-def load_records(path: str) -> List[Record]:
-    """Read records written by save_records."""
-    out = []
+def load_replay(path: str) -> Tuple[List[Record], List[QrRecord]]:
+    """Read records written by save_records (untagged lines are located)."""
+    located, qr = [], []
     with open(path) as f:
         for line in f:
             d = json.loads(line)
+            kind = d.pop('kind', 'located')
+            if kind == 'qr':
+                d['box'] = tuple(d['box'])
+                qr.append(QrRecord(**d))
+                continue
             for k in ('box', 'position', 'camera_position'):
                 d[k] = tuple(d[k])
-            out.append(Record(**d))
-    return out
+            located.append(Record(**d))
+    return located, qr
 
 
-def replay_located(bag: str, arena: Optional[np.ndarray],
-                   log=print) -> List[Record]:
+def load_records(path: str) -> List[Record]:
+    """Read the located records written by save_records."""
+    return load_replay(path)[0]
+
+
+def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
+               launch_log: str = '') -> Tuple[List[Record], List[QrRecord]]:
     """
-    Play the bag through perception; return its located detections.
+    Play the bag through perception; return located detections and decodes.
 
     arena: map -> arena (4 x 4) replacing the bag's, or None to keep it.
     Times are bag seconds from the start of the recording, as truth.yaml.
+    launch_log: file for the launch output (node logs, stats lines).
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
     tmp = tempfile.mkdtemp(prefix='lite3_replay_')
     cameras = bag_cameras_yaml(bag, os.path.join(tmp, 'cameras.yaml'))
+    out = open(launch_log, 'w') if launch_log else subprocess.DEVNULL
     launch = subprocess.Popen(
         ['ros2', 'launch', 'lite3_perception', 'perception_bag.launch.py',
          f'cameras_path:={cameras}'],
-        start_new_session=True, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL)
+        start_new_session=True, stdout=out, stderr=subprocess.STDOUT)
     play = None
     rclpy.init()
     node = rclpy.create_node('lite3_replay_probe')
     records: List[Record] = []
+    qr: List[QrRecord] = []
     statics = {}
     static_pub = node.create_publisher(TFMessage, '/tf_static', STATIC_QOS)
 
@@ -147,6 +162,14 @@ def replay_located(bag: str, arena: Optional[np.ndarray],
     def on_located(msg):
         records.extend(_record(d, bag_start) for d in msg.detections)
 
+    def on_qr(msg):
+        s = msg.header.stamp
+        b = msg.bbox
+        qr.append(QrRecord(
+            t=s.sec + s.nanosec * 1e-9 - bag_start, camera=msg.camera,
+            text=msg.text, box=(b.center.position.x, b.center.position.y,
+                                b.size_x, b.size_y)))
+
     try:
         if arena is not None:
             tf = TransformStamped()
@@ -162,6 +185,7 @@ def replay_located(bag: str, arena: Optional[np.ndarray],
         node.create_subscription(TFMessage, BAG_STATIC, on_static, STATIC_QOS)
         node.create_subscription(LocatedDetectionArray, '/perception/located',
                                  on_located, INTERNAL)
+        node.create_subscription(QrDecode, '/perception/qr', on_qr, INTERNAL)
         deadline = time.monotonic() + READY_TIMEOUT_S
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.2)
@@ -186,19 +210,33 @@ def replay_located(bag: str, arena: Optional[np.ndarray],
     finally:
         _stop(play)
         _stop(launch)
+        if launch_log:
+            out.close()
         node.destroy_node()
         rclpy.shutdown()
     records.sort(key=lambda r: r.t)
-    return records
+    qr.sort(key=lambda r: r.t)
+    return records, qr
+
+
+def replay_located(bag: str, arena: Optional[np.ndarray],
+                   log=print) -> List[Record]:
+    """Play the bag through perception; return its located detections."""
+    return replay_bag(bag, arena, log)[0]
 
 
 def cached_replay(bag: str, arena: Optional[np.ndarray], cache: str,
-                  log=print) -> List[Record]:
-    """replay_located, cached in the file cache (reused if it exists)."""
+                  log=print) -> Tuple[List[Record], List[QrRecord]]:
+    """
+    replay_bag, cached in the file cache (reused if it exists).
+
+    The launch output goes next to the cache as <cache>.launch.log.
+    """
     if cache and os.path.isfile(cache):
         log(f'using cached replay {cache}')
-        return load_records(cache)
-    records = replay_located(bag, arena, log)
+        return load_replay(cache)
+    records, qr = replay_bag(bag, arena, log,
+                             cache + '.launch.log' if cache else '')
     if cache:
-        save_records(cache, records)
-    return records
+        save_records(cache, records, qr)
+    return records, qr

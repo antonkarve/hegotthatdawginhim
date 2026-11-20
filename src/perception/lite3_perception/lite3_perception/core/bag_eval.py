@@ -211,3 +211,66 @@ def people_outside(truth: Truth, records: Sequence[Record], tracking: Dict,
                      if p.distance_m is None]
         out.append(PeopleResult(stop.t, false, missed, unchecked, tracks))
     return out
+
+
+# QR stops (P3 Q3) ------------------------------------------------------------
+
+@dataclass(frozen=True)
+class QrRecord:
+    """One QrDecode, as plain values."""
+
+    t: float                      # image stamp, bag seconds
+    camera: str
+    text: str
+    box: Tuple[float, float, float, float]
+
+
+@dataclass
+class QrSighting:
+    """Q3: one code in view of one camera at one stop."""
+
+    stop_t: Tuple[float, float]
+    code_id: str
+    camera: str
+    size_cm: Optional[float]
+    offset_m: Optional[float]     # None or 0: a centre stop
+    decodes: int
+    texts: Counter
+
+    @property
+    def centre(self) -> bool:
+        """Taken from the cell centre (offset 0 or not given)."""
+        return not self.offset_m
+
+    @property
+    def found(self) -> bool:
+        """At least one decode of the true text."""
+        return self.decodes > 0
+
+
+def qr_stops(truth: Truth, records: Sequence[QrRecord]
+             ) -> Tuple[List[QrSighting], Counter]:
+    """
+    Q3: decodes per code in view at each stop, and every wrong text.
+
+    A sighting counts the decodes of the code's true text by its camera
+    inside the stop. Wrong texts are decodes, anywhere in the bag, whose
+    text is no code in truth.yaml.
+    """
+    texts = {i: it['text'] for i, it in truth.items.items()
+             if it['list'] == 'qr_codes'}
+    out = []
+    for stop in truth.stops:
+        for seen in stop.in_view:
+            if seen.id not in texts:
+                continue
+            inside = [r for r in records if r.camera == seen.camera
+                      and stop.t[0] <= r.t <= stop.t[1]]
+            right = sum(1 for r in inside if r.text == texts[seen.id])
+            size = stop.size_cm or truth.items[seen.id].get('size_cm')
+            out.append(QrSighting(stop.t, seen.id, seen.camera, size,
+                                  stop.offset_m, right,
+                                  Counter(r.text for r in inside)))
+    known = set(texts.values())
+    wrong = Counter(r.text for r in records if r.text not in known)
+    return out, wrong
