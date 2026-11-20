@@ -1,0 +1,213 @@
+"""
+Score a bag replay's located detections against truth.yaml (P2 H2, H3).
+
+ROS-free. The replay (lite3_perception/replay.py) records every
+LocatedDetection as a Record; this module tracks them per camera with the
+reporter's persistence rules, as the reporter will, and checks the survivor
+stops (H2) and people stops (H3) of a Truth.
+
+A track's cell is the most common target cell (margin bias, then snap,
+spec 8.1) over its positioned, valid detections inside the stop.
+"""
+
+import math
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from lite3_perception.core.cells import point_target_cell
+from lite3_perception.core.geometry import Box
+from lite3_perception.core.tracking import Tracker
+from lite3_perception.core.truth import Stop, Truth
+
+Cell = Tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Record:
+    """One LocatedDetection, as plain values."""
+
+    t: float                      # image stamp, bag seconds
+    camera: str
+    class_name: str
+    box: Tuple[float, float, float, float]     # cx, cy, w, h (pixels)
+    has_position: bool
+    position: Tuple[float, float, float]
+    camera_position: Tuple[float, float, float]
+    range_m: float
+    valid: bool
+    reject_reason: str = ''
+    top_height_m: float = float('nan')
+
+
+@dataclass
+class TrackSummary:
+    """One persistent track's detections inside one stop."""
+
+    camera: str
+    track_id: int
+    class_name: str
+    detections: int = 0
+    positioned: int = 0
+    valid: int = 0
+    cells: Counter = field(default_factory=Counter)
+    ranges: List[float] = field(default_factory=list)
+    positions: List[Tuple[float, float]] = field(default_factory=list)
+    reasons: Counter = field(default_factory=Counter)
+
+    @property
+    def is_valid(self) -> bool:
+        """Return True if most of its detections passed the height check."""
+        return self.valid * 2 > self.detections
+
+    @property
+    def cell(self) -> Optional[Cell]:
+        """Most common target cell of its valid positioned detections."""
+        return self.cells.most_common(1)[0][0] if self.cells else None
+
+    @property
+    def range_m(self) -> float:
+        """Median horizontal range; NaN if never positioned."""
+        if not self.ranges:
+            return math.nan
+        values = sorted(self.ranges)
+        return values[len(values) // 2]
+
+    @property
+    def xy(self) -> Optional[Tuple[float, float]]:
+        """Median position of its valid positioned detections."""
+        if not self.positions:
+            return None
+        xs = sorted(p[0] for p in self.positions)
+        ys = sorted(p[1] for p in self.positions)
+        return xs[len(xs) // 2], ys[len(ys) // 2]
+
+
+def persistent_tracks(records: Sequence[Record], tracking: Dict,
+                      stop: Stop, pitch: float, threshold_m: float,
+                      bias_m: float, class_name: str = 'survivor'
+                      ) -> List[TrackSummary]:
+    """
+    Summarise persistent class_name tracks with detections in the stop.
+
+    Tracking runs over all records (time order) so that tracks started
+    before the stop keep their persistence, but only detections stamped in
+    the stop are summarised.
+    """
+    trackers: Dict[str, Tracker] = {}
+    summaries: Dict[Tuple[str, int], TrackSummary] = {}
+    frames: Dict[Tuple[str, float], List[Record]] = {}
+    for r in records:
+        if r.t > stop.t[1]:
+            break
+        frames.setdefault((r.camera, r.t), []).append(r)
+    for (camera, t), dets in sorted(frames.items(), key=lambda kv: kv[0][1]):
+        tracker = trackers.setdefault(camera, Tracker(**tracking))
+        assigned = tracker.update(t, [(d.class_name, Box(*d.box))
+                                      for d in dets])
+        if t < stop.t[0]:
+            continue
+        for d, a in zip(dets, assigned):
+            if not a.persistent or d.class_name != class_name:
+                continue
+            s = summaries.setdefault((camera, a.track_id), TrackSummary(
+                camera, a.track_id, d.class_name))
+            s.detections += 1
+            s.valid += int(d.valid)
+            if not d.valid:
+                s.reasons[d.reject_reason] += 1
+            if d.has_position:
+                s.positioned += 1
+                if d.valid:
+                    s.cells[point_target_cell(d.position, d.camera_position,
+                                              pitch, threshold_m,
+                                              bias_m)] += 1
+                    s.positions.append(d.position[:2])
+                    s.ranges.append(d.range_m)
+    return sorted(summaries.values(), key=lambda s: (s.camera, s.track_id))
+
+
+@dataclass
+class PrintResult:
+    """H2: one print in view at one survivor stop."""
+
+    stop_t: Tuple[float, float]
+    print_id: str
+    camera: str
+    true_cell: Cell
+    found: bool
+    track_cells: List[Optional[Cell]]
+    note: str = ''
+
+
+def survivor_cells(truth: Truth, records: Sequence[Record], tracking: Dict,
+                   pitch: float, threshold_m: float, bias_m: float
+                   ) -> List[PrintResult]:
+    """H2: for each print in view at each survivor stop, a matching track."""
+    out = []
+    for stop in truth.stops_of('survivor'):
+        if not truth.pose_valid(stop.t[1]):
+            continue
+        tracks = persistent_tracks(records, tracking, stop, pitch,
+                                   threshold_m, bias_m)
+        for seen in stop.in_view:
+            item = truth.items[seen.id]
+            if item['list'] != 'prints':
+                continue
+            cell = tuple(item['cell'])
+            mine = [t for t in tracks if t.camera == seen.camera
+                    and t.is_valid]
+            found = any(t.cell == cell for t in mine)
+            out.append(PrintResult(stop.t, seen.id, seen.camera, cell, found,
+                                   [t.cell for t in mine]))
+    return out
+
+
+@dataclass
+class PeopleResult:
+    """H3: one people stop."""
+
+    stop_t: Tuple[float, float]
+    false_tracks: List[TrackSummary]      # valid tracks matching no print
+    missed_prints: List[str]              # prints at 0.5-3 m without a track
+    unchecked_prints: List[str]           # prints in view without a distance
+    tracks: List[TrackSummary]
+
+
+def people_outside(truth: Truth, records: Sequence[Record], tracking: Dict,
+                   pitch: float, threshold_m: float, bias_m: float,
+                   range_tol_m: float = 0.3) -> List[PeopleResult]:
+    """
+    H3: at each people stop, valid tracks must all be prints in view.
+
+    A valid track matches a print seen by the same camera whose true
+    distance is within range_tol_m of the track's median range. A print
+    without a distance matches any valid track on its camera, and is listed
+    as unchecked: the gate needs the distances.
+    """
+    out = []
+    for stop in truth.stops_of('people'):
+        if not truth.pose_valid(stop.t[1]):
+            continue
+        tracks = persistent_tracks(records, tracking, stop, pitch,
+                                   threshold_m, bias_m)
+        prints = [s for s in stop.in_view
+                  if truth.items[s.id]['list'] == 'prints']
+        false, matched = [], set()
+        for t in tracks:
+            if not t.is_valid:
+                continue
+            hits = [p for p in prints if p.camera == t.camera and (
+                p.distance_m is None or (not math.isnan(t.range_m) and abs(
+                    t.range_m - p.distance_m) <= range_tol_m))]
+            if hits:
+                matched.update(p.id + '@' + p.camera for p in hits)
+            else:
+                false.append(t)
+        missed = [p.id + '@' + p.camera for p in prints
+                  if p.distance_m is not None and 0.5 <= p.distance_m <= 3.0
+                  and p.id + '@' + p.camera not in matched]
+        unchecked = [p.id + '@' + p.camera for p in prints
+                     if p.distance_m is None]
+        out.append(PeopleResult(stop.t, false, missed, unchecked, tracks))
+    return out
