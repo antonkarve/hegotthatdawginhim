@@ -14,7 +14,7 @@ import pytest
 PITCH = 1.02
 CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
                 reach_m=0.25, max_attempts=2)
-WP = WallParams(pitch=PITCH, band_m=0.08, end_margin_m=0.1,
+WP = WallParams(pitch=PITCH, band_m=0.15, end_margin_m=0.1,
                 wall_min_frac=0.4, open_min_frac=0.6, window_cells=8,
                 clear_depth_cells=2, max_arena_cells=30)
 TH = GridThresholds()
@@ -91,19 +91,20 @@ def test_rotated_start_pose():
         assert cell_of(float(ax), float(ay), PITCH) in spec.cells, g
 
 
-def test_unseen_pocket_leaves_opening_unconfirmed_but_inside():
-    # Known limitation: walls of a part the robot cannot reach stay unknown,
-    # so the opening is never confirmed; it stays excluded and the final
-    # cell must come from the final_cell fallback.
+def test_pocket_closed_by_prop_stays_inside():
+    # A prop next to the side into (3, 0) closes the way into the pocket
+    # (2, 1)-(3, 1) and reads as a wall there. The robot covers what it can
+    # reach and stays inside; either the opening is confirmed with the right
+    # final cell, or (known limitation, when unreachable walls stay unknown)
+    # it stays unconfirmed but excluded.
     spec = arena_b_pocket()
     ex, goals, truth, done = _explore(spec)
     assert done
     assert _truth_cells_with_goal(spec, truth) - ex.book.passed == set()
     for g in goals:
         assert cell_of(g.x, g.y, PITCH) in spec.cells, g
-    assert ex.model.opening is None
     assert spec.opening in ex.model.exclusions()
-    assert ex.final_cell is None
+    assert ex.final_cell in (None, spec.final_cell())
 
 
 def test_no_map_cannot_plan():

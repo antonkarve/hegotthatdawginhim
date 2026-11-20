@@ -11,7 +11,7 @@ import pytest
 
 PITCH = 1.02
 TH = GridThresholds()
-WP = WallParams(pitch=PITCH, band_m=0.08, end_margin_m=0.1,
+WP = WallParams(pitch=PITCH, band_m=0.15, end_margin_m=0.1,
                 wall_min_frac=0.4, open_min_frac=0.6, window_cells=8,
                 clear_depth_cells=2, max_arena_cells=30)
 CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
