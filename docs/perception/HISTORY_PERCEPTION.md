@@ -1094,3 +1094,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Re-record `p2_calib_<side>` with the board held still in all four corners and along every edge, then rerun with the default `--views spread` and remove the PROVISIONAL note.
   - Detections near the image corners get the least accurate rays until then.
+
+## 2026-11-20 | P2 | Side-camera field of view measured: 93-94 deg, not 110
+- By: Anton (request); Claude Code (agent)
+- Changed:
+  - `SPEC_PERCEPTION.md` section 5, side-camera rows: 93 deg (left) and 94 deg (right) at 1280 x 720.
+  - `config/cameras.yaml`: `hfov_deg` 93.0 and 94.0, from 110.0.
+- Why:
+  - **Measured:** the horizontal field of view in the provisional intrinsics is 93.0 deg (left) and 93.4 deg (right). It is the angle between the rays of the left and right edge pixels after undistortion.
+  - **Reliable:** the board reached x = 28-1178 px horizontally, so the edges are measured, not extrapolated. The models agree to 0.3 deg there, and the focal-length bootstrap std of 1-1.5% gives about +-1 deg. 110 deg would need fx of about 450 px instead of 600, which the 0.22-0.26 px reprojection error rules out.
+  - **Likely cause** (UNVERIFIED): the OG05B10 is 2592 x 1944. If the 1280 x 720 mode scales a 1920-wide window of the sensor, the full-width field of view would be 2 atan(1296 / (605 x 1.5)) = 110 deg, matching the team figure. Otherwise the 110 deg is a diagonal or catalogue figure.
+- Tests: none (documentation and a parameter; no code or test reads `hfov_deg` yet).
+- Open:
+  - On the robot: `v4l2-ctl -d /dev/camera1 --list-formats-ext`, and one frame at 1280 x 720 against one at full resolution, to see whether 720p is a crop.
+  - **Proposal for `docs/SPEC.md` (shared; needs both owners):** the side-camera row (section 3, sensors) and the cell-coverage row (section 7, the interface contract) say 110 deg, and about 290 deg of total coverage. Measured at 1280 x 720, the total is about 70 + 93 + 94 = 257 deg. To do: change "110 deg" to "about 93 deg at 1280 x 720 (calibrated 2026-11-20)" and "about 290 deg" to "about 257 deg". Mission_nav to judge whether the no-turn default still holds.
