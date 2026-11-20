@@ -126,18 +126,20 @@ G1-G3 and H1-H3 are copied from spec section 15, P2. G4-G7 are added.
 |---|---|---|---|
 | G1 | AUTO | `pytest` for projection, height check and floor ray on synthetic geometry with known answers (`test_projection.py`, `test_geometry.py`) | All pass |
 | G2 | AUTO | `pytest` for `cells.py`: snapping, margin bias on both axes and both sides, curtain near/far pairs, corner ambiguity (`test_cells.py`) | All pass |
-| G3 | AUTO | Bag replay of `walk_cells` (`test_bag_located.py`) | >= 80% of persistent detections get a position (target) |
+| G3 | AUTO | Bag replay of `walk_cells_B` (`test_bag_located.py`) | >= 80% of persistent detections get a position (target) |
 | G4 | AUTO (added) | P1 regression: `colcon build --packages-up-to lite3_perception`, then `colcon test --packages-select lite3_perception lite3_perception_interfaces` | Build exit 0 with no warnings; all tests pass, lint included |
 | G5 | AUTO (added) | `test_lidar_fusion_node.py` | Position within 2 cm of the synthetic answer; person above the wall rejected; no position after `tf_wait_s` without TF |
 | G6 | AUTO (added) | `test_cloud.py`, `test_tracking.py` | All pass |
 | G7 | AUTO (added) | `test_intrinsics.py` | Focal length within 1% on synthetic boards |
-| H1 | HUMAN | Overlay of projected lidar points on each camera | Points line up with edges of props and walls |
-| H2 | HUMAN | Printed survivors on the walls of marked cells in the lab, robot at several cells | Every survivor assigned to the correct cell (target) |
-| H3 | HUMAN | `people_outside` bag or live | All real people rejected; all printed survivors at 0.5-3 m accepted |
+| H1 | REVIEW | Overlays of projected lidar points on each camera at the overlay stops of `walk_cells_B` | Anton judges that points line up with edges of props and walls |
+| H2 | AUTO | Survivor cells: `test_bag_cells.py` on `walk_cells_B` against `truth.yaml` | Every print in the survivor stops has a valid persistent track assigned to its true cell (target); at least 6 prints over at least 4 cells |
+| H3 | AUTO | People outside: `test_bag_people.py` on `walk_cells_B` against `truth.yaml` | Every valid survivor track matches a print in view (same camera, range within 0.3 m of its true distance); every print at 0.5-3 m has a valid track |
 
 AUTO tests run with `ROS_LOCALHOST_ONLY=1` and a domain other than 9.
 
-H1-H3 are run in "Session 2" under Procedures: they are recorded in one walk through the practice arena and evaluated by the agent from the bag, then judged by Anton. H3 also covers the 2-3 m prints left open by P1 H3.
+H1-H3 were re-tagged on 2026-11-20 (spec section 15, bag-first testing): H1 is REVIEW, and H2 and H3 are AUTO against the bag's `truth.yaml`. Their IDs are kept. All of them, and G3, run on `walk_cells_B`, recorded in session B (spec section 15, Bags). The "Session 2" procedure below is superseded by session B: its setup and launch steps still apply, but the walk follows the segments in the spec, twice (layouts A and B), and the owner writes a `truth.yaml` per bag. H3 also covers the 2-3 m prints left open by P1 H3.
+
+New code for H2 and H3: `core/truth.py`, `test/test_bag_cells.py`, `test/test_bag_people.py`.
 
 ## Procedures
 

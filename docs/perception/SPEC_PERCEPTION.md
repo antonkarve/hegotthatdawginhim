@@ -68,6 +68,7 @@ src/perception/
         reporter_node.py
         scoring_client_node.py
         static_frames_node.py       side-camera mount frames (docs/SPEC.md 6.3)
+        image_relay_node.py         rate-gated JPEG frames for a workstation detector (6.7)
       core/                         ROS-free logic, unit-tested with pytest
         competition.py              load and validate competition.yaml
         projection.py               camera models (pinhole, fisheye), transforms, pixel and floor rays
@@ -94,6 +95,7 @@ src/perception/
         vlm_backends.py             course and cloud backends, prompts, circuit breaker
         validation.py               VLM reply validation
         scoring.py                  payload building, pre-send validation, response parsing
+        truth.py                    bag ground truth (truth.yaml) for bag-replay gate tests (15)
     config/
       competition.yaml              group ID, servers, vocabularies, task targets
       perception.yaml               node parameters
@@ -103,7 +105,8 @@ src/perception/
       classes.yaml                  model class -> our class mapping
       prompts.yaml                  VLM prompt templates
     launch/
-      perception.launch.py          all perception nodes
+      perception.launch.py          all perception nodes; compute:=onboard|workstation (6.8)
+      perception_workstation.launch.py  the detector alone, on the workstation (6.8)
       side_cameras.launch.py        both side-camera drivers
       perception_bag.launch.py      same, with use_sim_time for bag replay
     models/                         exported OpenVINO models (*_openvino/, committed); .pt gitignored
@@ -111,7 +114,8 @@ src/perception/
                                     (export_detector.py, check_parity.py, models.yaml,
                                     topic_rate.py, proc_monitor.py, side_check.py, bag_rates.py,
                                     detect_bag.py; P2: calibrate_intrinsics.py, overlay.py,
-                                    arena_frame.py, floor_height.py, located_report.py)
+                                    arena_frame.py, floor_height.py, located_report.py;
+                                    P4: vlm_eval.py)
     test/
   lite3_perception_interfaces/      ament_cmake; perception-internal types
     msg/LocatedDetection.msg
@@ -220,7 +224,8 @@ Topics inside the section:
 
 | Topic | Type | From | To |
 |---|---|---|---|
-| `/perception/detections/<camera>` | `vision_msgs/Detection2DArray` | detector | lidar_fusion, qr_reader |
+| `/perception/detections/<camera>` | `vision_msgs/Detection2DArray` | detector | lidar_fusion, qr_reader, reporter (loss alert) |
+| `/perception/relay/<camera>/compressed` | `sensor_msgs/CompressedImage` (JPEG) | image_relay (`compute:=workstation` only) | detector on the workstation |
 | `/perception/located` | `LocatedDetectionArray` | lidar_fusion | reporter |
 | `/perception/qr` | `QrDecode` | qr_reader | reporter |
 | `/perception/scene_requests` | `SceneRequest` | reporter | scene_query |
@@ -232,7 +237,7 @@ Topics inside the section:
 | `/perception/debug/<camera>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | detector (if enabled) | debugging over Wi-Fi |
 | `/perception/debug/cell_map` | `visualization_msgs/MarkerArray` | reporter | debugging only |
 
-Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20.
+Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20. The exception is the relay topics: best effort, keep last 1, so a slow link drops frames instead of stalling.
 
 Contract topics (`/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/mission/state`) are defined in `docs/SPEC.md` section 7.
 
@@ -301,6 +306,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Purpose:** closed-set object detection on all three cameras.
 - **Subscribes:** camera images per `cameras.yaml`; `/mission/state`.
 - **Publishes:** `/perception/detections/<camera>` (`vision_msgs/Detection2DArray`, class ids are our class names), one message per processed frame, empty ones included. `header` is the image header; boxes are in source-image pixels; `id` is empty.
+- **Box scale:** boxes are in the pixels of the camera's `camera_info` resolution. If a received image is smaller than that (a downscaled relay frame, 6.7), the boxes are scaled up to it, so lidar_fusion and qr_reader never see the difference.
 - **Behaviour:**
   - Each camera is processed at its own rate, gated on image stamps (`RateGate`, phase-locked, so live and bag replay behave the same). Frames are dropped, never queued: each camera has one pending-frame slot, newest wins.
   - One worker thread decodes, runs inference and publishes, taking the oldest pending frame first; the executor thread only gates frames.
@@ -318,7 +324,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Built in-house**, using `ultralytics_ros`'s `tracker_with_cloud_node` as a reference only.
 - **Parameters:**
   - `cloud_topic`, `arena_frame`, and `fixed_frame` (`odom`; scans are accumulated in it);
-  - `cloud_accumulation_s` (0.3), `cloud_lookahead_s` (0.1) and `cloud_max_age_s` (1.0);
+  - `cloud_accumulation_s` (0.3), `cloud_lookahead_s` (0.1) and `cloud_max_age_s` (1.0; 2.0 with `compute:=workstation`, so detections that arrive late over the network still find their scans, 6.8);
   - `tf_wait_s` (0.3) and `process_period_s` (0.05);
   - `box_shrink` (0.1; the box's width and height are scaled by 1 - `box_shrink`), `cluster_tolerance_m` (0.1) and `min_cluster_points` (5);
   - `survivor_max_top_height_m` (0.6);
@@ -337,6 +343,8 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   3. if that fails, try the full frame once.
 
   Publish each successful decode; repeats are allowed.
+- **Image buffer:** full-resolution frames are kept in a ring buffer per camera for `image_buffer_s` (2.0) and matched to a detection by its header stamp, never by arrival order. Detections can arrive hundreds of milliseconds after their frame, especially from a workstation detector (6.8). A detection whose frame has left the buffer is dropped and counted in the stats log.
+- **Full-frame scan:** for each camera in `full_frame_cameras` (`[left, right]`), when no `qr_code` detection has arrived for that camera within the last `1 / full_frame_hz` seconds, the newest frame is decoded whole, at most `full_frame_hz` (1) times per second. This is how QR codes are read while the detector has no `qr_code` class (the COCO model, until P8). After P8 it remains a safety net for codes the detector misses. Its CPU cost on the NUC is measured in P3.
 - **Decoder:** zxing-cpp (`zxingcpp.read_barcodes`), pinned in `requirements.txt` as `zxing-cpp==3.1.1`, behind one function in `core/qr_decode.py` so it can be swapped. OpenCV `QRCodeDetector` is not used: the Ubuntu 22.04 apt OpenCV (4.5.4) is built without QUIRC, so it finds codes but never decodes them. Pip OpenCV wheels would shadow the system `cv2` for every Python process of the user and may need a newer numpy than Humble's. Evaluation in `HISTORY_PERCEPTION.md` (2026-11-17).
 - **Install on the robot (owner runs it once, at the start of P3; needs internet and `pip` on the robot, both UNVERIFIED):**
 
@@ -348,7 +356,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   ```
 
   `--user` installs into `~/.local` without `sudo` and adds no module that shadows a system one. Dev machines run the same command.
-- **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH).
+- **Parameters:** `crop_margin` (0.2), `min_box_px` (40; below this the reporter may request APPROACH), `image_buffer_s` (2.0), `full_frame_cameras` (`[left, right]`), `full_frame_hz` (1.0).
 - QR codes are 10-15 cm. Reading them from inside the cell, near its centre, is expected to work; revisit if testing shows otherwise.
 
 ### 6.4 scene_query
@@ -356,6 +364,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Purpose:** the only client of the VLM backends.
 - **Subscribes:** `/perception/scene_requests`. **Publishes:** `/perception/scene_results`.
 - **Behaviour:** every request goes to both backends independently (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread.
+- **Replay backend (bag tests only):** with `backend_mode: replay` and `replay_path` (a reply file saved by `tools/vlm_eval.py`), each backend answers from the recorded replies for the request's cell, in order (the n-th request for a cell gets the n-th recorded reply, the last one repeated), after the recorded latency. A cell with no recorded reply gets `success=false`. It is set only by test launch arguments, never in `perception.yaml`, and the node logs it at `WARN` at startup.
 
 ### 6.5 reporter
 
@@ -363,12 +372,64 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Subscribes:** `/perception/located`, `/perception/qr`, `/perception/scene_results`, `/perception/task_status`, camera images (frame buffers), `/imu/data` (sharpness), `/mission/state`, TF.
 - **Publishes:** `/perception/scene_requests`, `/perception/task_submissions`, `/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/perception/debug/cell_map`.
 - **Logic:** sections 10 and 11.
+- **Detection-loss alert:** if no message arrives on `/perception/detections/<camera>` for `detections_timeout_s` (3) per camera, raise one alert on `/perception/alerts` and log it at `ERROR`; raise one more when messages resume. Empty arrays count as messages, so this means the detector, or the link to it (6.8), has stopped. It applies in both compute modes.
 
 ### 6.6 scoring_client
 
 - **Purpose:** deliver task results to the scoring server. Transport only: it decides how to deliver, never what.
 - **Subscribes:** `/perception/task_submissions`. **Publishes:** `/perception/task_status`.
 - **Logic:** section 13.
+
+### 6.7 image_relay
+
+- **Purpose:** send the workstation detector only the frames it will process, compressed, so the side cameras' raw images (about 55 MB/s each) never cross Wi-Fi. Runs on the NUC, only with `compute:=workstation` (6.8).
+- **Subscribes:** camera images per `cameras.yaml` (the same topics and transports the onboard detector uses); `/mission/state`.
+- **Publishes:** `/perception/relay/<camera>/compressed` (`sensor_msgs/CompressedImage`, JPEG), header copied from the source image (stamp and optical frame unchanged). QoS best effort, keep last 1.
+- **Behaviour:**
+  - Gates each camera with the detector's `RateGate` and per-camera rates, including the reduced side rate on `ON_STAIRS` and `ON_TERRAIN`, so it sends what the detector would process and nothing more.
+  - Decodes (`core/images.py`), optionally downscales to `relay_max_width`, and encodes JPEG at `relay_jpeg_quality`. The front camera's existing JPEG is forwarded as is when no downscale is needed.
+  - One worker thread, one pending-frame slot per camera, newest wins (as the detector).
+  - Logs rates, bytes per second and encode time every `stats_log_period_s`.
+- **Parameters:** per-camera rates (the detector's, from the same YAML block), `relay_max_width` (0 = full resolution; 832 is the first fallback if the link is congested), `relay_jpeg_quality` (80), `stats_log_period_s` (30).
+- **Expected load (estimate, UNVERIFIED):** front 10 Hz at about 40 KB, sides 3 Hz at about 150 KB each at full resolution: about 1.3 MB/s in total; encoding about 10% of one NUC core.
+
+### 6.8 Compute placement
+
+The detector is the main CPU load (146% of one core of about 300% for perception, P1 H2). If the NUC cannot also run navigation, the detector moves to the workstation, which is on RI_network and in the same ROS domain. Only the detector moves:
+
+| Node | Where with `compute:=workstation` | Why |
+|---|---|---|
+| detector | workstation | The main CPU load; its input is cut to about 1.3 MB/s by image_relay |
+| image_relay | NUC (new) | Rate-gates and compresses frames before they cross Wi-Fi |
+| lidar_fusion | NUC | Would need `/livox/points` (about 5 MB/s) and TF over Wi-Fi |
+| qr_reader | NUC | Needs full-resolution frames; matches remote detections by stamp (6.3) |
+| reporter | NUC | Needs camera frame buffers for mosaics |
+| scene_query, scoring_client | NUC | I/O only; keep working if the workstation fails |
+| static_frames, side-camera drivers | NUC | Unchanged |
+
+**Launch.** One argument chooses the mode, before the run (no parameters change during a run):
+
+```bash
+# NUC: everything except the detector, plus image_relay
+ros2 launch lite3_perception perception.launch.py compute:=workstation
+# Workstation: the detector alone, reading /perception/relay/<camera>/compressed
+ros2 launch lite3_perception perception_workstation.launch.py
+```
+
+- `compute:=onboard` is the default and is today's behaviour.
+- `compute:=workstation` on the NUC drops the detector and starts image_relay, and sets lidar_fusion's `cloud_max_age_s` to 2.0 (6.2).
+- `perception_workstation.launch.py` starts the detector with the relay topics as its inputs (compressed transport) and the same `perception.yaml`.
+- `detector_model:=<dir under models/>` (both launch files) overrides `model_path`. The ladder, cheapest first: onboard FP32; onboard INT8 (`detector_model:=yolo11n_coco_416_int8_openvino`; 17 ms and 83% CPU against 35 ms and 146%, P1 H2, accuracy to be checked on the bags); workstation.
+- When `lite3_bringup` includes `perception.launch.py`, it must pass `compute` and `detector_model` through (a shared change, proposed when that include is written).
+
+**Rules and checks:**
+
+- **Same commit on both machines.** Both launch files log `git rev-parse --short HEAD`. The detector publishes its commit as a read-only parameter `build_commit`; image_relay reads it at startup and raises an alert on `/perception/alerts` on a mismatch or if it cannot read it within 10 s.
+- **Latency** is measured on the NUC: the arrival time of a detection minus its image stamp, both on the NUC's clock, so no clock sync is needed. lidar_fusion and qr_reader log its median and p95. Everything else uses image stamps, so correctness does not depend on the workstation's clock.
+- **Link loss:** detections stop, so local survivor votes, QR decoding of detected codes and hints stop. The VLM path and the full-frame QR scan (6.3) continue, and the reporter's detection-loss alert (6.5) fires. A local standby detector with automatic failover is deferred (section 17).
+- **Hint age:** mission_nav acts only on curtain hints under about 1 s old (`docs/SPEC.md` 7.3). The offload latency comes out of that budget; mission_nav is told when this mode is used.
+- **DDS over Wi-Fi:** the large messages are the relay images, best effort, keep last 1. Detections are small and reliable. The interface restriction for DDS on the robot is the shared TODO in `docs/SPEC.md` section 3.
+- Workstation CPU and whether OpenVINO meets the detector rates on it: UNVERIFIED; OpenVINO cannot use its NVIDIA GPU, so it runs on the CPU (benchmark before P7).
 
 ---
 
@@ -401,7 +462,7 @@ Scenes, objects and hazards are not detector classes; they come from the VLMs.
   - memory: 530 MB PSS for perception, side-camera drivers included;
   - CPU: about 300% of one core for perception, of which the detector takes 146%.
   INT8 takes 17 ms and 83% CPU, with its accuracy not yet checked. Details: `logs/2026-11-19_P1_H2/README.md`.
-- Emergency fallback: run the detector on the workstation (same node, `device` and topics unchanged). Depends on RI_network.
+- Fallback: run the detector on the workstation (`compute:=workstation`, section 6.8), after INT8 on the NUC. Depends on RI_network.
 
 ---
 
@@ -625,7 +686,7 @@ Whether submissions still count after the robot reaches the final cell is an ope
 - `/reports`: one `Report` per task in `competition.yaml`, republished whenever its hypothesis or status changes.
 - `/reports/markers`: one marker per task at its cell, coloured by status (accepted green, pending yellow, failing orange, rejected or invalid red, dry run grey).
 - `/perception/debug/cell_map`: each queried cell with its resolved scene and item labels.
-- `/perception/alerts`: one line per REJECTED or INVALID status (and per backend circuit-breaker change), also logged at `ERROR`. A rejection means our payload or vocabulary is wrong, so it needs fixing before the next run.
+- `/perception/alerts`: one line per REJECTED or INVALID status (and per backend circuit-breaker change, detection loss or resumption per camera (6.5), and commit mismatch between NUC and workstation (6.8)), also logged at `ERROR`. A rejection means our payload or vocabulary is wrong, so it needs fixing before the next run.
 
 ---
 
@@ -768,13 +829,21 @@ Work is split into phases. Each phase ends with a gate: a list of tests that mus
 Test types:
 
 - **AUTO**: runs in a terminal with a pass/fail result (`colcon build`, `colcon test`, `pytest`, `launch_testing`, bag-replay scripts with assertions). The agent runs these itself.
-- **HUMAN**: needs a person, the robot, a real server or a visual judgement. The agent writes the procedure (setup, steps, expected result, what to record), then stops and asks the owner to run it and report the result.
+- **HUMAN**: needs a person. From P2 on (decided 2026-11-20), every HUMAN test carries one of three tags, by what it needs:
+  - **ROBOT**: the robot powered, or walking. The only kind that costs robot time.
+  - **REVIEW**: the owner judges output the agent produced from a bag (overlays, debug images, tables). No robot.
+  - **NET**: a machine on RI_network (the course VLM, the scoring server, the workstation). No robot. The dev machine cannot reach RI_network, so the owner runs these.
+
+  All three follow `AGENTS.md` 4.3 for HUMAN tests: the agent writes the procedure, then the owner runs or judges it and reports back. P0 and P1 used the plain HUMAN tag and are kept as recorded.
+
+**Bag-first testing (decided 2026-11-20).** Robot time is short, so from P2 to P6 perception is tested against a set of recorded bags (Bags, below), and ROBOT tests are kept to the recording sessions, a few one-off checks, and P7 and P9. Where a ground truth can be written down, a bag test is AUTO and checks against `truth.yaml`. A visual judgement is REVIEW. What bags cannot test (the closed loop with mission_nav, CPU with both sections running, the competition layout) is tested in P7 and P9.
 
 Rules:
 
 - Gate tests may be added to, but not removed, weakened or skipped without the owner's approval, recorded in `docs/perception/HISTORY_PERCEPTION.md`.
 - Numeric pass criteria marked "(target)" are starting values; the owner may revise them after measurement.
 - Bag-replay AUTO tests take the bag path as an argument and skip with a clear message if the bag is missing; a skipped test does not pass a gate.
+- **Tune on layout A, gate on layout B.** Thresholds, weights and prompts are tuned, and the detector is trained, on `walk_cells_A` and other sessions only. Gate tests with a pass criterion on accuracy run on `walk_cells_B`, which is never used for tuning or training. If B has to be used for tuning (for example after a failed gate), that is logged, and a new held-out bag is needed before the gate counts.
 - Test fixtures small enough for git (a few PNGs, short JSON replies) live in `test/fixtures/`. Bags do not.
 - No test ever sends a non-dry-run submission to the real scoring server unless the owner runs it as a HUMAN test.
 
@@ -784,9 +853,62 @@ Every bag records the camera images and their `camera_info` as well as what it i
 
 | Bag | Contents |
 |---|---|
-| `walk_cells` | All cameras, lidar, TF, IMU while walking through cells with props, survivors, QR codes and hazard signs, passing as close to each cell centre as the props allow. Recorded with a navigation package running (`lite3_launcher`, or mission_nav's stack once it runs), so that `/tf` is published; `lite3_manual` is enough (section 16). `/tf` must have messages in the bag |
-| `people_outside` | Real people standing behind low walls at 1-8 m, plus printed survivors |
-| `stairs_terrain_curtain` | Approach and traversal of each, for hint testing |
+| `p2_calib_<side>_<date>`, `p2_floor_<date>`, `p2_overlay_<date>` (session A) | Checkerboard per side camera, standing floor, still overlay poses: PLAN_P2 task 5 |
+| `walk_cells_A_<date>` (session B) | The comprehensive walk, layout A, with its `truth.yaml` (segments below). For tuning and P8 training |
+| `walk_cells_B_<date>` (session B) | The same walk with the props rearranged into layout B, with its `truth.yaml`. Held out: gates only |
+
+**Recording sessions.** Two sessions replace the separate `walk_cells`, `people_outside` and `stairs_terrain_curtain` bags:
+
+- **Session A** (lab, about 30 min, robot standing or sitting, no arena): the task 5 bags of `PLAN_P2_PERCEPTION.md`, and the zxing-cpp install (P3 H2).
+- **Session B** (practice arena, or the lab with marked cells, about 1.5 h): `walk_cells_A`, rearrange the props, then `walk_cells_B`. Walked by the owner with the remote in `lite3_manual`, with `lite3_launcher` running so that `/tf` is published, and `tools/arena_frame.py` for `map -> arena`. Recorded on the NUC.
+
+**Segments of each `walk_cells` walk**, in order, with times in `truth.yaml`:
+
+1. **Start:** 20 s standing still on the start pose (arena frame, floor height).
+2. **Overlay stops:** 3 stops of 10 s with walls and props with clear edges at 1-3 m on the front and both sides (P2 H1).
+3. **Survivor stops:** at least 4 cells with prints on their walls, 5 s still near each centre with the prints in view; at least 6 prints in all, some low on 0.35 m walls (P2 H2).
+4. **People outside:** 2 poses of 60 s each, with one or two real people behind a low wall at 1-8 m and prints at 0.5, 1, 2 and 3 m (P2 H3).
+5. **QR stops:** 10 cm and 15 cm codes on side walls of two cells, each seen by each side camera from the cell centre (5 s still), then from about 0.4 m off centre. Code texts are written in the style expected for the competition and name a scene (P3).
+6. **Scene cells:** at least 5 cells set up as scenes with objects and hazard signs, all five scene types across A and B together, passed through near each centre; one cell with its centre blocked by props, passed at its closest approach (P4, P6).
+7. **Features:** approach and cross the stairs and a terrain cell, and approach a curtain from both sides (hints; P6 and P8). Times of each crossing are noted so `/mission/state` can be injected on replay.
+8. **The rest:** normal walking between cells, passing near each centre (G3 data).
+
+**Topics:** the camera topics above, `/livox/points`, `/tf`, `/tf_static`, `/imu/data`, `/map`, `/fastlio/odometry`, `/leg_odom`, plus `/perception/detections/<camera>`, `/perception/located` and `/perception/debug/rejected` when perception runs during the walk, plus mission_nav's topics if Luke asks for them, so the same bags serve P7.
+
+**`truth.yaml`**, one per `walk_cells` bag, written by the owner during setup and checked against photos of each cell. `core/truth.py` loads and validates it against `competition.yaml`:
+
+```yaml
+bag: walk_cells_B_20261123
+layout: B
+start_pose_note: "start cell taped, +x towards the stairs"
+cells:                         # every cell used, by index (docs/SPEC.md 6.2)
+  - cell: [1, 0]
+    scene: kitchen             # or none
+    objects: [food, utensils]
+    hazards: []
+    survivors: 1               # prints on this cell's walls
+    qr: "Second survivor in the clinic"   # text, or null
+    centre_blocked: false
+prints:                        # every printed survivor, for H2 and H3
+  - id: p1
+    cell: [1, 0]
+    wall: "+y"
+    height_m: 0.35
+people_stops:                  # H3 poses; prints in view with their true distances
+  - t: [182.0, 242.0]          # bag seconds from the start of the recording
+    people_cameras: [front]
+    prints: [{id: p7, camera: front, distance_m: 0.5}, {id: p8, camera: left, distance_m: 2.0}]
+segments:                      # bag seconds from the start of the recording
+  start: [0.0, 20.0]
+  overlay: [[25.0, 35.0], [41.0, 51.0], [60.0, 70.0]]
+  survivor_stops: [{t: [80.0, 85.0], cell: [1, 0]}]
+  qr_stops: [{t: [130.0, 135.0], cell: [1, 1], camera: left, size_cm: 10, offset_m: 0.0}]
+  features: [{t: [300.0, 330.0], kind: stairs, cell: [2, 1], mission_state: ON_STAIRS}]
+tasks:                         # expected result per task in competition.yaml, for this layout
+  M01: {cell: [1, 0], scene: kitchen, label: medical_kit}
+```
+
+Session B is recorded with the mounts, intrinsics and base height from session A already processed, so `walk_cells_A` and `walk_cells_B` carry located detections from live perception as well as raw sensors. Every gate below re-runs perception on the raw topics, so later code is tested on the same data.
 | `lite3_20261111_113754` (exists) | 101 s, **hand-carried** (robot not walking, `/tf` empty, odometry frozen). Front colour (compressed) and depth, Livox, IMUs, joint states, `/tf_static`; no side cameras, no cells or ground truth. Two printed survivors, one QR code, market stall, terrain blocks, stairs, people in the background. Good for P1 front-camera trials, P2 overlay and clustering in `base_link`, P3 fixtures and frame-selection trials; not for anything in `arena`. The QR code is a team-made placeholder from before booklet v5.1; its text says nothing about competition QR codes |
 | `walk_cells_provisional_20261117` (exists) | 158.5 s, recorded on the workstation over RI_network: front and both side cameras (compressed), Livox, `/imu/data` (105 Hz, robot clock), `/tf_static`; `/tf` empty (`lite3_manual`, no Nav2). Cameras not in final mounts; the left image is upside down. The robot falls over at 41.2 s and is carried to another cell, set down at 86.6 s. Segments: `docs/perception/logs/2026-11-17_P1_G3/bag_segments.yaml`. Good for P1 G3 (passed), side-camera detection trials (rotate the left image), P3 fixtures; not for anything in `arena` |
 | `depth_rgb_snapshots/` (exists) | 25 colour JPEGs, 640 x 480, no depth or timestamps. Image fixtures only (P1, P3, P4 prompt trials, P8) |
@@ -825,21 +947,22 @@ Intrinsics, extrinsics in the URDF, lidar_fusion, height check, `cells.py` (bias
 |---|---|---|
 | AUTO | `pytest` for projection, height check and floor ray on synthetic geometry with known answers | All pass |
 | AUTO | `pytest` for `cells.py`: snapping, margin bias on both axes and both sides, curtain near/far pairs, corner ambiguity | All pass |
-| AUTO | Bag replay of `walk_cells` | >= 80% of persistent detections get a position (target) |
-| HUMAN | Overlay of projected lidar points on each camera | Points line up with edges of props and walls |
-| HUMAN | Printed survivors on the walls of marked cells in the lab, robot at several cells | Every survivor assigned to the correct cell (target) |
-| HUMAN | `people_outside` bag or live | All real people rejected; all printed survivors at 0.5-3 m accepted |
+| AUTO | Bag replay of `walk_cells_B` (`test_bag_located.py`) | >= 80% of persistent detections get a position (target) |
+| REVIEW | Overlays of projected lidar points on each camera at the overlay stops of `walk_cells_B` (`tools/overlay.py`; was HUMAN, re-tagged 2026-11-20) | Owner judges that points line up with edges of props and walls |
+| AUTO | Survivor cells: replay of `walk_cells_B`, persistent survivor tracks at the survivor stops against `truth.yaml` (`test_bag_cells.py`; was HUMAN, 2026-11-20) | Every print in the survivor stops has a valid persistent track assigned to its true cell (target); at least 6 prints over at least 4 cells |
+| AUTO | People outside: replay of `walk_cells_B` at the people stops against `truth.yaml` (`test_bag_people.py`; was HUMAN, 2026-11-20) | Every valid survivor track matches a print in view (same camera, range within 0.3 m of its true distance), so no real person is accepted; every print at 0.5-3 m has a valid track |
 
 ### P3. QR
 
-qr_reader node; QR message parsing for scene names.
+qr_reader node (stamp-matched image buffer, full-frame scan, 6.3); QR message parsing for scene names.
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | qr_reader on fixture images | All fixture codes decode to the expected text |
+| AUTO | qr_reader on fixture images (crops and frames from the QR stops of `walk_cells_A`, plus generated codes) | All fixture codes decode to the expected text |
 | AUTO | `pytest` for `qr_text.py` | Scene names and synonyms found; text with no scene returns none |
-| HUMAN | 10 cm and 15 cm codes on a side wall, robot at the cell centre, each side camera | Decoded on every camera; record failures |
-| HUMAN | zxing-cpp installed on the robot with the command in 6.3 | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
+| AUTO | QR stops: replay of `walk_cells_B` through detector and qr_reader against `truth.yaml` (`test_bag_qr.py`; was HUMAN "10 cm and 15 cm codes on a side wall", 2026-11-20) | Every 10 cm and 15 cm code decodes to its true text on each side camera from the centre stops; off-centre results recorded. The bag's side images are JPEG while live ones are raw, so this is the harder case |
+| AUTO (added) | `launch_testing` for qr_reader with detections delayed 0.5 s after their frames | Codes still decode (frames matched by stamp); a detection older than `image_buffer_s` is dropped and counted |
+| ROBOT | zxing-cpp installed on the robot with the command in 6.3 (session A; no motion) | `pip show` reports 3.1.1 and `import zxingcpp` works on the robot |
 
 ### P4. Scene query
 
@@ -849,8 +972,9 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 |---|---|---|
 | AUTO | `pytest` for validation with good and malformed replies (fixtures) | All pass |
 | AUTO | Node against two mock HTTP servers (pytest fixtures) | Each backend publishes its own result; a slow backend does not delay the other; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight per backend |
-| HUMAN | Both real backends on RI_network with photos of our props arranged as cells | Valid JSON from both; record latency over at least 10 queries each and accuracy per scene; choose the cloud provider and the mosaic layout |
-| HUMAN | Dual-homed network (needs the shared network setup): cut RI_network's internet uplink during queries | Cloud queries continue through the hotspot; scoring server and laptop still reachable; record the switch-over time |
+| NET | Both real backends from a machine on RI_network, with `tools/vlm_eval.py` on per-cell mosaics built from the scene cells of `walk_cells_A` and `walk_cells_B` (was HUMAN "photos of our props", re-tagged 2026-11-20) | Valid JSON from both on >= 95% of queries; latency (median, p95) recorded over at least 10 queries each; scene, object and hazard accuracy per backend recorded on `walk_cells_B`; the cloud provider, prompt and mosaic layout chosen on `walk_cells_A` and logged; every reply saved as a fixture (the VLM cache for P6) |
+
+The dual-homed network test moved to P7 (2026-11-20): it needs the robot's second interface, and the circuit-breaker AUTO tests cover the perception side.
 
 ### P5. Scoring client
 
@@ -861,48 +985,56 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 | AUTO | `dry_run` | Nothing sent; DRY_RUN status; log written |
 | AUTO | Start-up check (13.4) | Node exits with an error when `dry_run` is false and the group ID is the placeholder; starts with `dry_run` true, or with a non-placeholder ID |
 | AUTO | Health probe against the mock server | Healthy and unhealthy transitions raise one alert each; a failing probe does not delay a queued submission |
-| HUMAN | Against the real scoring server in practice mode (before 26 Nov), with the registered group ID | `GET :8001/health` returns 200 and its body is recorded; the booklet example payloads (p. 12) are accepted and all fields come back true; a deliberately invalid `scene_type` is rejected; `pos` off by 0.4 m on one axis comes back true and off by 0.6 m false; record the exact response format, including the true/false fields and how a rejection is signalled |
+| NET | Against the real scoring server in practice mode, from the laptop, with the registered group ID. **Must run before 26 Nov**, when practice mode ends; run it as early as possible, since it fixes the response parser | `GET :8001/health` returns 200 and its body is recorded; the booklet example payloads (p. 12) are accepted and all fields come back true; a deliberately invalid `scene_type` is rejected; `pos` off by 0.4 m on one axis comes back true and off by 0.6 m false; record the exact response format, including the true/false fields and how a rejection is signalled |
 
 ### P6. Reporter
 
-Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tasks, overwrite rule, final submissions, hints, requests, debug display.
+Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tasks, overwrite rule, final submissions, hints, requests, debug display, detection-loss alert.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
 | AUTO | `pytest` for the cell-query trigger (10.1) on synthetic pose tracks | A pass through the centre queries at the 0.25 m point; a pass that never comes within 0.25 m (blocked centre) queries once at its closest approach, with frames from that moment; one query per pass; no query outside the inner region; `max_queries_per_cell` respected |
-| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; requests issued and cancelled |
+| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption |
 | AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
-| HUMAN | `walk_cells` replay with both real backends, `dry_run` scoring, display on the laptop | Correct scene per cell and correct result per task; record any wrong submission and the time to first submission |
+| AUTO | Mission replay: all perception nodes on `walk_cells_B`, the `replay` VLM backend serving the P4 cache, `/mission/state` injected from the `truth.yaml` feature segments, FINISHING injected at the end, `dry_run` scoring (`test_bag_mission.py`; was HUMAN, re-tagged 2026-11-20) | Every resolved cell's scene matches `truth.yaml`; >= 80% of scene cells resolved (target); the blocked-centre cell queried once at its closest approach; no query during injected ON_STAIRS or ON_TERRAIN; every task's last submission matches `truth.yaml` tasks; zero wrong submissions at any time; time to first submission recorded |
+| NET | The same replay with both live backends instead of the cache, display on the laptop | Owner reviews the display; any wrong submission recorded and explained |
 
 ### P7. Integration with mission_nav
 
-Shared phase; gate agreed with the mission_nav owner.
+Shared phase; gate agreed with the mission_nav owner. Also the compute fallback (6.7, 6.8): built as a task in whichever of the P3-P6 plans has room, its AUTO tests can run as soon as it exists, and they are gated here.
 
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | Perception plus mission_nav launched together on bags | Both sections start; contract topics connected (`ros2 topic info -v`) |
-| HUMAN | Lab run on the real robot over marked cells | `arena` frame correct at the start cell; hints and requests received and acted on; all tasks submitted (`dry_run`) during the run |
+| AUTO (added) | `pytest` for box scaling from relay frames (6.1) | Boxes on a downscaled frame map to `camera_info` pixels within 1 px |
+| AUTO (added) | Compute fallback on one machine: `perception.launch.py compute:=workstation` and `perception_workstation.launch.py` together on `walk_cells_B`, on an isolated domain | No detector in the NUC launch; detections at >= 90% of the configured rates; located share within 5 points of `compute:=onboard` on the same bag; a commit mismatch raises an alert; stopping the workstation launch raises the detection-loss alert within `detections_timeout_s` + 1 s |
+| ROBOT | Lab run on the real robot over marked cells; may be combined with the first P9 run | `arena` frame correct at the start cell; hints and requests received and acted on; all tasks submitted (`dry_run`) during the run; NUC CPU and RAM recorded with both sections running, including qr_reader's full-frame scan |
+| ROBOT (added) | Compute fallback live: robot on RI_network, detector on the workstation, robot standing or walked by the owner | Detection latency p95 < 0.5 s (target), median and p95 recorded; relay bandwidth and NUC CPU recorded; detection-loss alert fires when the workstation launch is stopped. Run even if the NUC copes, so the fallback is known to work |
+| ROBOT (moved from P4) | Dual-homed network (needs the shared network setup): cut RI_network's internet uplink during queries | Cloud queries continue through the hotspot; scoring server and laptop still reachable; record the switch-over time |
 
 ### P8. Fine-tuned detector
 
-Dataset, labelling, training (workstation), export. Can run in parallel from P1 onwards.
+Dataset, labelling, training (workstation), export. Can run in parallel from P1 onwards. Training data comes from `walk_cells_A` and other sessions; frames from `walk_cells_B` are labelled for evaluation only, never trained on.
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | Evaluation script on the held-out set | mAP per class reported; `survivor` >= pretrained baseline |
+| AUTO | Evaluation script on the held-out set (labelled frames of `walk_cells_B`) | mAP per class reported; `survivor` >= pretrained baseline |
 | AUTO | P1 AUTO gate with the new model | All pass |
-| HUMAN | P1 HUMAN gate with the new model | All pass |
+| AUTO (added) | Hints: replay of `walk_cells_B` feature segments against `truth.yaml` (`test_bag_hints.py`) | One hint per feature with the right kind and cell (curtain: the right near/far pair from each side), and a stable `hint_id` per feature |
+| AUTO (added) | INT8 export of the deployed model on the held-out set | `survivor` and `qr_code` recall within 5 points of FP32 (target), so INT8 is a usable onboard fallback (6.8) |
+| AUTO | Replaces P1 H2 with the new model, if its architecture and `imgsz` are unchanged: inference time per frame on the dev machine (2026-11-20) | Within 10% of the P1 model; otherwise ROBOT: detector-only replay on the NUC, robot sitting, front >= 8 Hz and sides >= 2 Hz |
+| REVIEW | Replaces P1 H3 with the new model: debug images from `walk_cells_B` (2026-11-20) | Owner judges detections usable; misses recorded. P1 H1 (side-camera driver) does not depend on the model and is not repeated |
 
 ### P9. Arena tuning (23-26 Nov)
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| HUMAN | Mock missions in the practice arena, at least three runs with `dry_run` scoring (practice-mode feedback is checked against the booklet's example answers, not our mock layout, so it cannot grade these runs) | All five tasks correct in the last two runs; zero wrong submissions in the last two runs; bags recorded |
-| HUMAN | Thresholds, weights and prompts updated | Final values committed and logged in `HISTORY_PERCEPTION.md` |
-| HUMAN | `competition.yaml` filled with the final tasks and the registered group ID, `dry_run` false | Reporter starts; validation passes |
+| ROBOT | Mock missions in the practice arena, at least three runs with `dry_run` scoring (practice-mode feedback is checked against the booklet's example answers, not our mock layout, so it cannot grade these runs) | All five tasks correct in the last two runs; zero wrong submissions in the last two runs; bags recorded |
+| REVIEW | Thresholds, weights and prompts updated | Final values committed and logged in `HISTORY_PERCEPTION.md` |
+| ROBOT | `competition.yaml` filled with the final tasks and the registered group ID, `dry_run` false | Reporter starts; validation passes |
 
-Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21 Nov); P8 in parallel.
+Timing (revised 2026-11-20): session A as soon as the robot is available; P5's NET test as early as possible and before 26 Nov; session B by 23 Nov; P2-P6 gates on the bags from then; P7 and P9 in the practice arena, 24-26 Nov; P8 in parallel, with training starting as soon as `walk_cells_A` exists.
 
 ---
 
@@ -925,6 +1057,8 @@ Timing: P0-P2 by the 19 Nov shared milestone; P3-P6 before first integration (21
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
 - Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
 - Cloud VLM latency and rate limits from RI_network and over the hotspot.
+- Compute fallback (6.8): the workstation's CPU and the detector rates on it; relay bandwidth and detection latency over RI_network's Wi-Fi; JPEG size of relay frames.
+- CPU of qr_reader's full-frame scan on the NUC (6.3).
 
 ---
 
@@ -949,3 +1083,6 @@ Do not reintroduce these without a reason recorded in `docs/perception/HISTORY_P
 | Depth-consistency test for survivors | Deferred | Height check plus VLM survivor flag first |
 | Pausing to capture frames | Rejected | Global-shutter and front camera give usable frames while walking |
 | Using `ultralytics_ros` directly for fusion | Rejected | Needs heavy modification for three cameras and the height check |
+| Moving lidar_fusion, qr_reader or the reporter to the workstation | Rejected | They need the lidar cloud, full-resolution frames or frame buffers over Wi-Fi; the detector alone is most of the CPU (6.8) |
+| Local standby detector with automatic failover from the workstation | Deferred | About half a day of work; build it only if P7 shows the link drops. Until then the detection-loss alert (6.5) and a manual relaunch with `compute:=onboard` |
+| Separate HUMAN tests on the robot for each phase | Replaced (2026-11-20) | Robot time is short; bag-first testing with `truth.yaml` (section 15) |

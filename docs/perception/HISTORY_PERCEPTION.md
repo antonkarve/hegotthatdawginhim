@@ -893,3 +893,58 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - UNVERIFIED: that the robot's `livox_frame` origin is the physical "Livox centre" measured from. The lens tip stands in for the optical centre, a few mm away.
   - Refine both mounts on the overlay bag.
+
+## 2026-11-20 | P2 | Bag-first testing: gates of P2-P9 re-tagged and rewritten
+- By: Anton (decision and approval); Claude Code (agent)
+- Changed:
+  - `SPEC_PERCEPTION.md` section 15: HUMAN split into ROBOT, REVIEW and NET; the bag-first rule; tune on layout A, gate on layout B; recording sessions A and B, with the segments of each `walk_cells` walk, its topics, and the `truth.yaml` format (`core/truth.py`). The `walk_cells`, `people_outside` and `stairs_terrain_curtain` bags are replaced by `walk_cells_A` and `walk_cells_B`.
+  - Gate tables P2-P9 (each changed row says "re-tagged 2026-11-20" or "added"):
+    - P2 H1 becomes REVIEW, and H2 and H3 become AUTO against `truth.yaml`. G3 runs on `walk_cells_B`.
+    - P3 H1 becomes AUTO on the bag's QR stops, with a test for stamp-matched delayed detections added. H2 (zxing install) is ROBOT, in session A.
+    - P4 H1 becomes NET with `tools/vlm_eval.py` on bag mosaics, and its replies become the P6 VLM cache. H2 (dual-homed) moves to P7.
+    - P5 H1 becomes NET, to run before 26 Nov.
+    - P6 H1 becomes AUTO with the `replay` VLM backend and injected mission state, plus a NET run with live backends.
+    - P7 gains the compute-fallback tests.
+    - P8 gains the hint test on the bag and an INT8 accuracy check. P1 H2 becomes AUTO (inference time), and P1 H3 becomes REVIEW.
+  - `PLAN_P2_PERCEPTION.md`: gate table updated to match; Session 2 superseded by session B.
+  - Spec 6.3, qr_reader: a stamp-matched image buffer, and a full-frame scan at 1 Hz on the side cameras when no `qr_code` detection arrives.
+  - Spec 6.4: `replay` backend, for bag tests only.
+- Why:
+  - **Robot time is the limit** until 27 Nov. Most HUMAN tests needed only a judgement or RI_network, not the robot. With a written ground truth, most become AUTO on two comprehensive bags. The robot is then needed for sessions A and B, P7 and P9.
+  - **Two layouts**, because tuning and gating on one bag would prove nothing.
+  - **The full-frame QR scan:** the COCO model has no `qr_code` class, so qr_reader, which is triggered by detections, could never decode before P8. The full-frame scan unblocks P3 and stays as a safety net after P8.
+  - **The bag hint test moves to P8** for the same reason: the COCO model has no curtain, stairs or terrain classes.
+  - **Alternative rejected:** keeping the ROBOT tests per phase. Not feasible in the time left.
+  - Anton approved weakening and re-tagging these gates in the session of 2026-11-20 (`AGENTS.md` 4.4).
+- Tests: none (documentation).
+- Open:
+  - Session A and B procedures (copy-paste commands) to write in the plans.
+  - Ask Luke which topics mission_nav needs in the session B bags.
+  - What bags cannot test is carried to P7 and P9: the closed loop (APPROACH, SECOND_VIEW), CPU with both sections running, the competition layout and lighting, and mission_nav's `arena` frame instead of `tools/arena_frame.py`.
+
+## 2026-11-20 | P2 | Compute fallback: detector on the workstation
+- By: Anton (decision); Claude Code (agent)
+- Changed: `SPEC_PERCEPTION.md`:
+  - 6.7 (new): the `image_relay` node.
+  - 6.8 (new): compute placement, with `compute:=onboard|workstation` and `detector_model:=`.
+  - 6.1: boxes scaled to `camera_info` resolution.
+  - 6.2: `cloud_max_age_s` is 2.0 with `compute:=workstation`.
+  - 6.5: detection-loss alert.
+  - 7: the fallback ladder.
+  - Section 3: layout updated. 11.5: the alerts listed. 16 and 17: new rows.
+  - P7 gate: AUTO and ROBOT tests for the fallback.
+- Why:
+  - The NUC may not have the CPU for perception and navigation together, and P1 H2 measured that the detector is about half of perception's CPU. With one launch argument, the detector runs on the workstation, on the same domain over RI_network.
+  - Only the detector moves. lidar_fusion, qr_reader and the reporter would need the lidar cloud or full-resolution frames over Wi-Fi.
+  - Raw side images are about 55 MB/s per camera, so image_relay on the NUC sends only the frames the detector will process, as JPEG: about 1.3 MB/s in total (estimate).
+  - Latency is measured on the NUC's clock alone, so no clock sync is needed.
+  - The fallback ladder is: FP32 onboard, then INT8 onboard (`detector_model:=`), then the workstation.
+  - Alternatives:
+    - Moving more nodes: rejected (bandwidth).
+    - Automatic failover to a standby detector on the NUC: deferred to P7 results, with the detection-loss alert meanwhile.
+- Tests: none (documentation).
+- Open:
+  - Built as a task in a P3-P6 plan.
+  - `lite3_bringup` must pass `compute` and `detector_model` through when it includes `perception.launch.py`: a shared change, to propose then.
+  - Tell Luke: offload latency comes out of the curtain hint's 1 s budget.
+  - UNVERIFIED: the workstation's CPU for the detector, relay bandwidth and latency over Wi-Fi.
