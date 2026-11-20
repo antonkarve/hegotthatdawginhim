@@ -1,0 +1,17 @@
+# Next exploration goal (PLAN_P3_MISSION_NAV.md, P3-D2).
+# Mission control asks; exploration answers. The request reports the outcome
+# of the previous goal so exploration can mark failed cells and frontiers.
+uint8 OUTCOME_NONE=0                    # first request, or previous goal not tracked
+uint8 OUTCOME_REACHED=1
+uint8 OUTCOME_FAILED=2                  # Nav2 aborted or goal_timeout_s passed
+uint8 last_outcome
+geometry_msgs/PoseStamped last_goal     # map; as returned by the previous call
+---
+uint8 KIND_NONE=0                       # exploration complete
+uint8 KIND_CELL=1
+uint8 KIND_FRONTIER=2
+uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
+uint8 kind
+geometry_msgs/PoseStamped goal          # map
+int32 cell_x                            # arena cell of the goal
+int32 cell_y

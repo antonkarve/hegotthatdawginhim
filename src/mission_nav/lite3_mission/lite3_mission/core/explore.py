@@ -124,19 +124,36 @@ class Explorer:
 
     # Goal choice
 
-    def next_goal(self, x: float, y: float) -> Optional[Goal]:
-        """Return the next goal from map position (x, y), or None if done."""
+    def remaining(self) -> List[CellIndex]:
+        """Return uncovered cells that may still be goals."""
+        return [c for c in self.book.uncovered() if self.allowed(c)]
+
+    def _start_pixel(self, x: float, y: float) -> Optional[Tuple[int, int]]:
         if self._grid is None:
+            return None
+        r, c = self._grid.to_pixel(x, y)
+        r, c = int(r), int(c)
+        if not self._grid.inside(r, c):
+            return None
+        search = int(round(self.params.robot_search_m / self._grid.resolution))
+        return nearest_true(self._safe, (r, c), search)
+
+    def can_plan(self, x: float, y: float) -> bool:
+        """Return whether a map exists and the robot is near safe space."""
+        return self._start_pixel(x, y) is not None
+
+    def next_goal(self, x: float, y: float) -> Optional[Goal]:
+        """
+        Return the next goal from map position (x, y), or None if done.
+
+        Call can_plan first: None also comes back when no plan is possible.
+        """
+        start_rc = self._start_pixel(x, y)
+        if start_rc is None:
             return None
         grid, p = self._grid, self.params
         r, c = grid.to_pixel(x, y)
         r, c = int(r), int(c)
-        if not grid.inside(r, c):
-            return None
-        search = int(round(p.robot_search_m / grid.resolution))
-        start_rc = nearest_true(self._safe, (r, c), search)
-        if start_rc is None:
-            return None
         dist = wavefront(self._safe, start_rc)
         reachable = np.isfinite(dist)
         candidates = self._cell_candidates(grid, dist) + \

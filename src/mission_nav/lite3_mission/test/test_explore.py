@@ -106,8 +106,13 @@ def test_unseen_pocket_leaves_opening_unconfirmed_but_inside():
     assert ex.final_cell is None
 
 
-def test_no_map_no_goal():
-    assert Explorer(EP).next_goal(0.0, 0.0) is None
+def test_no_map_cannot_plan():
+    ex = Explorer(EP)
+    assert not ex.can_plan(0.0, 0.0)
+    assert ex.next_goal(0.0, 0.0) is None
+    ex.update_map(render(arena_a()), Transform2D())
+    assert ex.can_plan(0.0, 0.0)
+    assert not ex.can_plan(50.0, 50.0)          # off the map
 
 
 def test_failed_cell_goal_blocks_after_attempts():

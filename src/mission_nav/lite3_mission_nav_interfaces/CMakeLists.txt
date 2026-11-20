@@ -8,6 +8,7 @@ find_package(geometry_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/CrossStairs.action"
   "action/PushCurtain.action"
+  "srv/NextGoal.srv"
   "srv/SetGait.srv"
   DEPENDENCIES geometry_msgs
 )

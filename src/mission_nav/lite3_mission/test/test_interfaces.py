@@ -1,7 +1,7 @@
-"""P0 gate G4: internal interface fields match SPEC_MISSION_NAV.md section 4."""
+"""P0 G4 (and P3): internal interface fields match SPEC_MISSION_NAV.md 4."""
 
 from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
-from lite3_mission_nav_interfaces.srv import SetGait
+from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 import pytest
 
 EXPECTED = {
@@ -19,6 +19,16 @@ EXPECTED = {
     PushCurtain.Feedback: {'distance_pushed_m': 'float'},
     SetGait.Request: {'gait': 'uint8'},
     SetGait.Response: {'success': 'boolean', 'error': 'string'},
+    NextGoal.Request: {
+        'last_outcome': 'uint8',
+        'last_goal': 'geometry_msgs/PoseStamped',
+    },
+    NextGoal.Response: {
+        'kind': 'uint8',
+        'goal': 'geometry_msgs/PoseStamped',
+        'cell_x': 'int32',
+        'cell_y': 'int32',
+    },
 }
 
 
@@ -35,3 +45,14 @@ def test_gait_constants():
     assert SetGait.Request.GAIT_NORMAL == 0
     assert SetGait.Request.GAIT_STAIRS == 1
     assert SetGait.Request.GAIT_TERRAIN == 2
+
+
+def test_next_goal_constants():
+    """Outcome and kind constants in NextGoal match the plan."""
+    assert NextGoal.Request.OUTCOME_NONE == 0
+    assert NextGoal.Request.OUTCOME_REACHED == 1
+    assert NextGoal.Request.OUTCOME_FAILED == 2
+    assert NextGoal.Response.KIND_NONE == 0
+    assert NextGoal.Response.KIND_CELL == 1
+    assert NextGoal.Response.KIND_FRONTIER == 2
+    assert NextGoal.Response.KIND_WAIT == 3
