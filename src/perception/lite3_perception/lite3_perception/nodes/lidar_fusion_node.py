@@ -2,8 +2,10 @@
 Lidar fusion node (SPEC_PERCEPTION.md sections 6.2 and 9).
 
 Gives each detection an arena position, camera position, range, survivor
-top height and, for stairs and terrain, a floor point. Thin wrapper: the
-geometry is in core/fusion.py. Detections and scans wait in short queues
+top height and, for stairs and terrain, a floor point. Survivors the lidar
+cannot see (low and close, spec 9.5) are placed on the first map wall
+along their bearing (spec 9.4). Thin wrapper: the geometry is in
+core/fusion.py and core/frames.py. Detections and scans wait in short queues
 until the TF for their stamp is there (at most tf_wait_s), so the executor
 never blocks on TF.
 """
@@ -14,6 +16,7 @@ from typing import Deque, Dict, Optional, Tuple
 
 from geometry_msgs.msg import Point
 from lite3_perception_interfaces.msg import LocatedDetection, LocatedDetectionArray
+from nav_msgs.msg import OccupancyGrid
 import numpy as np
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -25,7 +28,10 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 
 from lite3_perception.core.cloud import CloudBuffer
-from lite3_perception.core.fusion import Detection, FusionParams, locate_frame
+from lite3_perception import internal_qos
+from lite3_perception.core.frames import first_occupied, OccGrid
+from lite3_perception.core.fusion import (
+    Detection, FusionParams, locate_frame, WallRay)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.projection import (
     apply, CameraModel, CameraModelError, invert, make_transform)
@@ -85,6 +91,12 @@ class LidarFusionNode(Node):
             'height_check_classes': STRING_ARRAY,
             'floor_ray_classes': STRING_ARRAY,
             'floor_point_classes': STRING_ARRAY,
+            'map_topic': STRING,
+            'blind_zone_classes': STRING_ARRAY,
+            'blind_zone_max_range_m': DOUBLE,
+            'blind_zone_range_margin_m': DOUBLE,
+            'blind_zone_wall_backoff_m': DOUBLE,
+            'map_occupied_threshold': INTEGER,
             'stats_log_period_s': DOUBLE,
         })
         self._p = p
@@ -96,7 +108,13 @@ class LidarFusionNode(Node):
             height_check_classes=frozenset(p['height_check_classes']),
             floor_ray_classes=frozenset(p['floor_ray_classes']),
             floor_point_classes=frozenset(p['floor_point_classes']),
+            blind_zone_classes=frozenset(p['blind_zone_classes']),
+            blind_zone_max_range_m=p['blind_zone_max_range_m'],
+            blind_zone_range_margin_m=p['blind_zone_range_margin_m'],
+            blind_zone_wall_backoff_m=p['blind_zone_wall_backoff_m'],
         )
+        self._grid: Optional[OccGrid] = None
+        self._map_frame = ''
         self._cameras = declare_cameras(self)
         self._models: Dict[str, Optional[CameraModel]] = {
             c.name: None for c in self._cameras}
@@ -110,8 +128,8 @@ class LidarFusionNode(Node):
         self._pending: Deque[Tuple[str, Detection2DArray, float]] = \
             deque(maxlen=MAX_PENDING_DETECTIONS)
         self._stats = dict(frames=0, detections=0, positioned=0, rejected=0,
-                           no_arena_tf=0, no_cloud_tf=0, no_camera_info=0,
-                           clouds_dropped=0)
+                           blind_zone=0, no_arena_tf=0, no_cloud_tf=0,
+                           no_camera_info=0, clouds_dropped=0)
 
         self._located_pub = self.create_publisher(
             LocatedDetectionArray, p['located_topic'], QOS_DEPTH)
@@ -131,6 +149,10 @@ class LidarFusionNode(Node):
         self._subs.append(self.create_subscription(
             PointCloud2, p['cloud_topic'], self._on_cloud,
             qos_profile_sensor_data))
+        if p['blind_zone_classes']:
+            self._subs.append(self.create_subscription(
+                OccupancyGrid, p['map_topic'], self._on_map,
+                internal_qos.MAP))
         self.create_timer(p['process_period_s'], self._process)
         self.create_timer(p['stats_log_period_s'], self._log_stats)
         self.get_logger().info(
@@ -166,6 +188,32 @@ class LidarFusionNode(Node):
         self._pending_clouds.append((_stamp(msg.header), msg.header.frame_id,
                                      cloud_xyz(msg), self._now()))
         self._add_clouds()
+
+    def _on_map(self, msg: OccupancyGrid) -> None:
+        o = msg.info.origin
+        yaw = 2.0 * math.atan2(o.orientation.z, o.orientation.w)
+        self._grid = OccGrid(msg.info.resolution, o.position.x, o.position.y,
+                             yaw, msg.info.width, msg.info.height,
+                             msg.data)
+        self._map_frame = msg.header.frame_id
+
+    def _walls(self) -> Optional[WallRay]:
+        """Wall ray-cast in arena on the latest map; None without one."""
+        grid = self._grid
+        if grid is None:
+            return None
+        m = self._lookup(self._map_frame, self._p['arena_frame'], 0.0)
+        if m is None:
+            return None
+        yaw_offset = math.atan2(m[1, 0], m[0, 0])
+        threshold = self._p['map_occupied_threshold']
+
+        def walls(x: float, y: float, yaw: float,
+                  max_range_m: float) -> Optional[float]:
+            mx, my, _ = apply(m, np.array([[x, y, 0.0]]))[0]
+            return first_occupied(grid, float(mx), float(my),
+                                  yaw + yaw_offset, max_range_m, threshold)
+        return walls
 
     def _on_detections(self, name: str, msg: Detection2DArray) -> None:
         self._pending.append((name, msg, self._now()))
@@ -242,7 +290,8 @@ class LidarFusionNode(Node):
                     self._p['cloud_lookahead_s'])
                 points_opt = apply(invert(t_fixed_opt), cloud)
             located = locate_frame(detections, model, t_arena_opt,
-                                   points_opt, self._fusion)
+                                   points_opt, self._fusion, self._walls())
+            self._stats['blind_zone'] += sum(r.blind_zone for r in located)
         self._publish(name, msg, detections, located)
         return True
 

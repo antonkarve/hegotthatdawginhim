@@ -116,3 +116,98 @@ def test_no_points_means_no_position_and_no_rejection():
 
 def test_empty_frame():
     assert _run([]) == []
+
+
+# Blind-zone fallback (spec 9.4): a camera 0.4 m up, pitched down 30 deg,
+# with a wall 0.5 m ahead and no lidar points.
+BLIND = FusionParams(
+    box_shrink=0.1, cluster_tolerance_m=0.1, min_cluster_points=5,
+    survivor_max_top_height_m=0.6,
+    height_check_classes=frozenset({'survivor'}),
+    floor_ray_classes=frozenset({'uneven_terrain'}),
+    floor_point_classes=frozenset({'stairs'}),
+    blind_zone_classes=frozenset({'survivor'}),
+    blind_zone_max_range_m=1.2, blind_zone_range_margin_m=0.15,
+    blind_zone_wall_backoff_m=0.1)
+NEAR_WALL = 0.5
+
+
+def wall_at(x_wall):
+    """Wall ray-cast for a wall on the plane x = x_wall."""
+    def walls(x, y, yaw, max_range_m):
+        c = math.cos(yaw)
+        if c <= 1e-9:
+            return math.inf
+        d = (x_wall - x) / c
+        return d if 0.0 <= d <= max_range_m else math.inf
+    return walls
+
+
+def _blind(box, walls, cloud=None):
+    t = camera_to_arena(pitch_deg=30.0)
+    cloud = np.zeros((0, 3)) if cloud is None else cloud
+    return locate_frame([Detection('survivor', 0.8, box)], CAMERA, t,
+                        apply(invert(t), cloud), BLIND, walls)[0], t
+
+
+def test_blind_zone_print_is_placed_on_the_wall():
+    t = camera_to_arena(pitch_deg=30.0)
+    box = box_around(np.array([[NEAR_WALL, -0.1, 0.05],
+                               [NEAR_WALL, 0.1, 0.3]]), t)
+    located, _ = _blind(box, wall_at(NEAR_WALL))
+    assert located.has_position and located.valid and located.blind_zone
+    # Backed off 0.1 m from the wall towards the camera.
+    assert located.position[0] == pytest.approx(NEAR_WALL - 0.1, abs=0.02)
+    assert located.position[1] == pytest.approx(0.0, abs=0.02)
+    # Height checked at the wall.
+    assert located.top_height_m == pytest.approx(0.3, abs=0.02)
+
+
+def test_blind_zone_needs_a_wall_within_the_floor_bound():
+    t = camera_to_arena(pitch_deg=30.0)
+    box = box_around(np.array([[NEAR_WALL, -0.1, 0.05],
+                               [NEAR_WALL, 0.1, 0.3]]), t)
+    # The wall on the map is past the floor bound: no position.
+    far, _ = _blind(box, wall_at(1.5))
+    assert not far.has_position and not far.blind_zone
+    # No map: no position.
+    unknown, _ = _blind(box, lambda *a: None)
+    assert not unknown.has_position
+
+
+def test_blind_zone_not_used_far_away_or_with_lidar():
+    t = camera_to_arena(pitch_deg=30.0)
+    # Bottom 1.5 m away: beyond blind_zone_max_range_m.
+    box = box_around(np.array([[1.5, -0.1, 0.0], [1.5, 0.1, 0.3]]), t)
+    located, _ = _blind(box, wall_at(1.5))
+    assert not located.has_position
+    # Lidar points on the print: the lidar position wins.
+    box = box_around(np.array([[NEAR_WALL, -0.1, 0.05],
+                               [NEAR_WALL, 0.1, 0.3]]), t)
+    wall = plane(NEAR_WALL, (-0.3, 0.3), (0.0, 0.35))
+    located, _ = _blind(box, wall_at(NEAR_WALL), cloud=wall)
+    assert located.has_position and not located.blind_zone
+    assert located.position[0] == pytest.approx(NEAR_WALL, abs=0.02)
+
+
+def test_blind_zone_person_behind_a_wall_gets_no_position():
+    # A level camera; a person 1.5 m behind a 0.35 m wall 0.5 m ahead, feet
+    # hidden: the box bottom is the wall top, whose ray meets the floor far
+    # beyond the 1.2 m bound.
+    t = camera_to_arena()
+    box = box_around(np.array([[NEAR_WALL, -0.2, 0.35],
+                               [2.0, 0.2, 1.0]]), t)
+    located = locate_frame([Detection('survivor', 0.9, box)], CAMERA, t,
+                           np.zeros((0, 3)), BLIND, wall_at(NEAR_WALL))[0]
+    assert not located.has_position and not located.blind_zone
+
+
+def test_blind_zone_tall_box_on_the_wall_is_rejected():
+    # Box bottom on the floor 0.6 m ahead, top 0.9 m up at the wall: the
+    # height check at the wall rejects it.
+    t = camera_to_arena(pitch_deg=30.0)
+    box = box_around(np.array([[0.6, -0.2, 0.0], [0.6, 0.2, 0.9]]), t)
+    located, _ = _blind(box, wall_at(0.6))
+    assert located.has_position and located.blind_zone
+    assert not located.valid
+    assert located.reject_reason == REJECT_TOP_TOO_HIGH

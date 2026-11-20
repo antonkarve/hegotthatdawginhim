@@ -558,12 +558,20 @@ Range is essential: angle alone cannot separate a far spectator from a near prin
 
 ### 9.4 Fallbacks
 
-- **Ray-cast on the 2D map:** cast a ray from the camera through the box centre across the occupancy grid (TODO(mission_nav): map topic name) and take the first occupied cell. Good for prints on walls.
+- **Ray-cast on the 2D map (blind zone, as built 2026-11-21):** for a `blind_zone_classes` detection (survivor) with no lidar cluster:
+  1. The box-bottom-centre ray's floor hit bounds the target's horizontal distance, since the box bottom is at or above the floor. Beyond `blind_zone_max_range_m` (1.2) the fallback is not used.
+  2. Cast a ray from the camera along the box-centre bearing across `/map`, up to that bound plus `blind_zone_range_margin_m` (0.15), and take the first occupied cell (value at least `map_occupied_threshold`) as the wall the print is on.
+  3. Position: that wall point backed off `blind_zone_wall_backoff_m` (0.1) towards the camera, so the margin bias keeps it on the camera's side. The height check (9.3) uses the wall range.
+  4. No wall within reach, no map, or no `map -> arena` TF: no position, as without the fallback.
+
+  A person behind a wall with hidden feet has a box bottom at the wall top, whose floor hit is far beyond the bound, so the fallback does not place them. The lidar fusion stats line counts the fallback's positions (`blind_zone`).
 - **Front depth camera:** for detections with no lidar points in the front camera, use the Orbbec depth inside the box.
 
 ### 9.5 Caveat
 
-The Livox's vertical field of view and mount height leave a blind zone low and close to the robot, so a nearby 0.5 m prop may get no points. Exact field of view UNVERIFIED; measure it with props placed around the robot.
+The Livox's vertical field of view and mount height leave a blind zone low and close to the robot, so a nearby 0.5 m prop may get no points.
+
+Measured on walk A (2026-11-21, start stop, Livox 0.465 m above the floor and pitched down 15 deg): the lowest beam is at about -21 deg straight ahead (floor first seen about 1.2 m away), -12 to -18 deg at 30-90 deg off the front, and about -2 deg to +8 deg to the sides and rear. The side cameras therefore get no lidar points on anything low near the robot, such as a print low on the wall of the robot's own cell; section 9.4 places these.
 
 ---
 

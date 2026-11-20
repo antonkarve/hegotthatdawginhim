@@ -199,6 +199,34 @@ class OccGrid:
     data: Sequence[int]
 
 
+def first_occupied(grid: OccGrid, x: float, y: float, yaw: float,
+                   max_range_m: float, occupied: int = 50) -> Optional[float]:
+    """
+    Distance along a ray to the first occupied grid cell.
+
+    Ray-casts in the grid's frame from (x, y) along yaw for max_range_m.
+    Returns the distance of the first cell with a value of at least
+    occupied, math.inf if there is none (or the ray leaves the grid first),
+    and None if (x, y) is outside the grid.
+    """
+    c, s = math.cos(-grid.origin_yaw), math.sin(-grid.origin_yaw)
+    gx0 = c * (x - grid.origin_x) - s * (y - grid.origin_y)
+    gy0 = s * (x - grid.origin_x) + c * (y - grid.origin_y)
+    a = yaw - grid.origin_yaw
+    step = grid.resolution / 2.0
+    n = int(max_range_m / step) + 1
+    for k in range(n + 1):
+        d = k * step
+        gx, gy = gx0 + d * math.cos(a), gy0 + d * math.sin(a)
+        i, j = int(math.floor(gx / grid.resolution)), \
+            int(math.floor(gy / grid.resolution))
+        if not (0 <= i < grid.width and 0 <= j < grid.height):
+            return None if k == 0 else math.inf
+        if grid.data[j * grid.width + i] >= occupied:
+            return d
+    return math.inf
+
+
 def view_is_open(grid: OccGrid, x: float, y: float, yaw: float,
                  max_range_m: float, occupied: int = 50) -> Optional[bool]:
     """
@@ -208,22 +236,5 @@ def view_is_open(grid: OccGrid, x: float, y: float, yaw: float,
     cell lies on the ray (the view looks through an opening), False if one
     does, None if the camera is outside the grid (cannot tell).
     """
-    c, s = math.cos(-grid.origin_yaw), math.sin(-grid.origin_yaw)
-    gx0 = c * (x - grid.origin_x) - s * (y - grid.origin_y)
-    gy0 = s * (x - grid.origin_x) + c * (y - grid.origin_y)
-    a = yaw - grid.origin_yaw
-    step = grid.resolution / 2.0
-    n = int(max_range_m / step) + 1
-    inside_once = False
-    for k in range(n + 1):
-        d = k * step
-        gx, gy = gx0 + d * math.cos(a), gy0 + d * math.sin(a)
-        i, j = int(gx / grid.resolution), int(gy / grid.resolution)
-        if not (0 <= i < grid.width and 0 <= j < grid.height):
-            if k == 0:
-                return None
-            break
-        inside_once = True
-        if grid.data[j * grid.width + i] >= occupied:
-            return False
-    return True if inside_once else None
+    hit = first_occupied(grid, x, y, yaw, max_range_m, occupied)
+    return None if hit is None else math.isinf(hit)

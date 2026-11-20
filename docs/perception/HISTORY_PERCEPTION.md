@@ -1452,3 +1452,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: R1 (`test_cell_map.py`, `test_tasks.py`), R2 (`test_cell_trigger.py`), R3 (`test_reporter_node.py`: mission sequence through dry_run scoring, no query in ON_STAIRS, FINISHING submits a weak candidate, hint with a stable id, SECOND_VIEW issued and cancelled, detection-loss alert and recovery), R4 (`test_contract.py`, contract QoS): pass. R7 regression: `colcon test`: 506 tests, 0 failures, 7 skipped (the bag tests, run separately: R5 development runs as logged above).
 - Open: **R5 needs walk B and a VLM cache recorded from the reporter's own mosaics; R6 (NET)**. The P6 gate has not passed.
 - Cloud spend so far: about US$0.07 of S$13.20 (ledger US$0.063 plus the live replay, which the node does not log).
+
+## 2026-11-21 | P2 | Blind-zone fallback for survivors (task 15)
+- By: agent (Claude), asked by Anton
+- Changed (branch `perception/p6-reporter`, the top of the P2-P6 stack, because it reuses the P6 grid ray cast and map QoS):
+  - `core/fusion.py`: survivors with no lidar cluster are placed on the first map wall along their bearing, within the box-bottom floor bound (spec 9.4 as built); `Located.blind_zone`.
+  - `core/frames.py`: `first_occupied` (distance to the first occupied grid cell); `view_is_open` uses it.
+  - `nodes/lidar_fusion_node.py`: subscribes to `/map`, looks up `map -> arena`, counts `blind_zone` in the stats line. `internal_qos.MAP` (moved from the reporter).
+  - `config/perception.yaml`: `map_topic`, `blind_zone_classes` [survivor], `blind_zone_max_range_m` 1.2, `blind_zone_range_margin_m` 0.15, `blind_zone_wall_backoff_m` 0.1, `map_occupied_threshold` 50.
+  - Spec 9.4 and 9.5; P2 plan task 15.
+- Why: the right-camera p1 on walk A (0.35 m away, low on the cell's wall) was detected 30 times but never positioned. Measured on the walk A start stop: the Livox's lowest beam is near horizontal to the sides (-2 to +8 deg), so the side cameras get no points on anything low and near. Tested before adding it:
+  - The box-bottom floor hit alone puts p1 in the wrong cell: the box is cut off by the image bottom, so the bound is 0.82 m against a true 0.35 m and lands past the wall in (2, 1). Rejected.
+  - Placing it in the robot's current cell (Anton's first idea) would be right here but wrong when the robot stands near a cell edge facing a neighbour's wall, so the map wall is used instead.
+  - The height check must use the wall range: at the floor bound a person's computed top height is higher.
+- Tests:
+  - `test_fusion.py` (5 new: placed on the wall and backed off; no wall within the bound or no map; not used beyond the range or with lidar points; person behind a wall gets no position; a tall box on the wall is rejected), `test_hints.py` (`first_occupied`): pass.
+  - Walk A replay, H2/H3 (development run): p1@right at 55-65 s now FOUND in (1, 1) (track at (1.55, 0.68), true (1.5, 0.8)); before, missed. The fallback placed 40 detections, all right camera, all valid, all in (1, 1) with the margin bias. H3: no new false track. The H2/H3 results are otherwise unchanged (p1, p2 at 30.5 s and p1 at 42 s are not detected by the COCO model).
+  - `colcon test`: 512 tests, 0 failures, 7 skipped (bag and NET tests).
+- Open:
+  - The fallback relies on the margin bias: p1's map wall is 0.1-0.13 m past the arena cell boundary on walk A, so the placed points land 0.0-0.04 m past it. Check on walk B.
+  - Tuned on one print; walk B needs low prints on side walls, each with its distance in `in_view`.

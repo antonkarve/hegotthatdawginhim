@@ -35,8 +35,7 @@ from nav_msgs.msg import OccupancyGrid
 import numpy as np
 from rclpy.duration import Duration
 from rclpy.node import Node
-from rclpy.qos import (
-    DurabilityPolicy, QoSProfile, qos_profile_sensor_data, ReliabilityPolicy)
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, Imu
 from std_msgs.msg import ColorRGBA, String
@@ -76,9 +75,6 @@ NO_QUERY_STATES = (MissionState.STATE_ON_STAIRS,
                    MissionState.STATE_PUSHING_CURTAIN)
 HINT_KINDS = {'curtain': Hint.KIND_CURTAIN, 'stairs': Hint.KIND_STAIRS,
               'uneven_terrain': Hint.KIND_UNEVEN_TERRAIN}
-# slam_toolbox publishes /map latched (transient local, reliable).
-MAP_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                     reliability=ReliabilityPolicy.RELIABLE)
 STATUS_NAMES = {
     Report.STATUS_NONE: 'none',
     Report.STATUS_PENDING: 'pending',
@@ -229,7 +225,7 @@ class ReporterNode(Node):
                                  contract_qos.MISSION_STATE)
         if p['map_topic']:
             self.create_subscription(OccupancyGrid, p['map_topic'],
-                                     self._on_map, MAP_QOS)
+                                     self._on_map, internal_qos.MAP)
         prefix = p['detections_topic_prefix']
         for name in self._cameras:
             self.create_subscription(
