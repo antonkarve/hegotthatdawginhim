@@ -159,9 +159,10 @@ class Session(base.Session):
         bag = self.record('B_walk', LIDAR_TOPICS)
         print('  Walk slowly (about the 0.1-0.3 m/s the robot will use) '
               'through every cell, passing near each centre; stop 2 s in '
-              'each cell; go into the final cell and face the opening, '
-              'without leaving; come back to the start. About 4 min.',
-              flush=True)
+              'each cell; step up onto and down off every raised tile, '
+              'stopping 2 s on top; go into the final cell and face the '
+              'opening, without leaving; come back to the start. About 4 '
+              'min.', flush=True)
         self.pause_for('B', 'Walk finished, robot standing still.')
         self.wait(2.0)
         self._stop(bag)
@@ -247,6 +248,9 @@ class Session(base.Session):
         for q in ['Robot length, nose to tail incl. legs, standing (m)?',
                   'Robot width incl. legs, standing (m)?',
                   'Mock arena wall height (m) and thickness (m)?',
+                  'Gaps between wall sections: where and how wide (m)?',
+                  'Raised terrain tiles: which cells, height of each (m)? '
+                  'Is the start cell raised?',
                   'Mock arena layout: cells present (i,j list), final cell, '
                   'interior walls, props (or photo file name)?',
                   'Opening width at the final cell (m)?']:

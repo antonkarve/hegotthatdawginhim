@@ -16,7 +16,7 @@ Priority if time is short: P2 G3, then B, M, A, then C. B is the most valuable s
 
 ## Bring
 
-Vendor remote, tape measure, phone (photos of the mock arena from above, and of the robot beside a tape), laptop on RI_network. Build the mock arena first: at least 3 x 3 cells of 1.02 m, walls 0.35-0.5 m, one 1 m opening in the outer wall, start pose and forward direction marked; ideally one grid position left out and one prop in a cell.
+Vendor remote, tape measure, phone (photos of the mock arena from above, and of the robot beside a tape), laptop on RI_network. Build the mock arena first, as close to the competition arena as you can: at least 3 x 3 cells of 1.02 m, walls about 0.56 m, one 1 m opening in the outer wall, start pose and forward direction marked; at least one raised tile (10-15 cm), ideally also as the start cell in a second run; the 10-15 cm gaps between wall sections as they will be; ideally one grid position left out and one prop in a cell.
 
 ## Step 1. Two archives (dev laptop, agent prepares them)
 
@@ -56,9 +56,9 @@ python3 src/mission_nav/tools/sim_data_session.py --out $S --parts MABC
 
 | Part | Script does | You do |
 |---|---|---|
-| M | Asks for measurements | Type: robot length and width incl. legs standing, wall height and thickness, arena layout (cells as i,j with the start (0,0), +i forward, +j left; final cell; interior walls; props) or a photo file name, opening width |
+| M | Asks for measurements | Type: robot length and width incl. legs standing, wall height and thickness, gaps between wall sections, raised terrain tiles (cells, heights; is the start raised?), arena layout (cells as i,j with the start (0,0), +i forward, +j left; final cell; interior walls; props) or a photo file name, opening width |
 | A | Records 30 s (`A_static`) | Robot on the start pose facing forward; leave the arena |
-| B | Records until you press Enter (`B_walk`) | `lite3_manual`; drive slowly with the remote through every cell, near each centre, 2 s pause per cell; into the final cell facing the opening (do not leave); back to the start. About 4 min. Then type the order of cells |
+| B | Records until you press Enter (`B_walk`) | `lite3_manual`; drive slowly with the remote through every cell, near each centre, 2 s pause per cell; step up onto and down off every raised tile (2 s on top); into the final cell facing the opening (do not leave); back to the start. About 4 min. Then type the order of cells |
 | C | Three safety questions; records (`C_response`); launches mission_nav with robot output (no SLAM, no Nav2); checks the robot link; normal gait: five moves of 4 s (forward 0.1 m/s, turn left 0.4 rad/s, turn right, forward 0.05 m/s, arc 0.1 m/s with 0.2 rad/s); asks if AI is unlocked; if yes, relaunches with the lab AI gait, enters AI, the same five moves, exits AI | `lite3_auto` when asked; before every move confirm 1.5 m clear all round (reposition with the remote); answer the questions; `lite3_manual` at the end |
 
 Ctrl-C at any point stops teleop, sets the lock and stops the launch. The remote stays your E-stop.
