@@ -324,6 +324,16 @@ class LatestSlots:
             _, item = self._slots.pop(camera)
             return camera, item
 
+    def clear(self) -> None:
+        """Drop every pending frame."""
+        with self._cond:
+            self._slots.clear()
+
+    def wake(self) -> None:
+        """Make a waiting take() return now (None if nothing is pending)."""
+        with self._cond:
+            self._cond.notify_all()
+
     def close(self) -> None:
         """Wake the consumer and make take() return None from now on."""
         with self._cond:

@@ -25,7 +25,7 @@ def test_bag_fixture_decodes(name):
 
 def _scene(module_px, text=LONG, size=(720, 1280), at=(300, 500),
            angle=0.0, blur=0.0, jpeg=None, scale=1.0):
-    """A generated code pasted on a grey wall; returns (image, box)."""
+    """Paste a generated code on a grey wall; return (image, box)."""
     code = raster(qr_modules(text), module_px)
     if scale != 1.0:
         code = cv2.resize(code, None, fx=scale, fy=scale,

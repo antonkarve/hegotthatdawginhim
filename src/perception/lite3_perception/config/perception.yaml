@@ -49,8 +49,22 @@ qr_reader:
   ros__parameters:
     detections_topic_prefix: /perception/detections
     qr_topic: /perception/qr
+    mission_state_topic: /mission/state
+    qr_class: qr_code                                 # crop path; the COCO model has none (idle until P8)
+    scan_cameras: [front, left, right]                # full-frame scan, the main path (6.3)
+    scan_rate_hz: [1.0, 3.0, 3.0]                     # one per scan_cameras entry
     crop_margin: 0.2
+    crop_upscale: 2.0                                 # second crop attempt, cubic
+    crop_queue: 4                                     # oldest dropped
     min_box_px: 40                                    # below this the reporter may request APPROACH
+    image_buffer_s: 2.0                               # frames kept for stamp matching
+    # The buffer keeps the frames the detector will process: same gate and
+    # rates. These two must match the detector's reduced_rate_cameras and
+    # side_rate_reduced_hz.
+    detector_reduced_rate_cameras: [left, right]
+    detector_side_rate_reduced_hz: 1.0
+    count_undecoded: true                             # stats: codes found but not decoded (APPROACH question, 6.3)
+    stats_log_period_s: 30.0
 
 scene_query:
   ros__parameters:
