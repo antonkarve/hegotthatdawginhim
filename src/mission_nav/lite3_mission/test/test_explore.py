@@ -18,7 +18,7 @@ WP = WallParams(pitch=PITCH, band_m=0.15, end_margin_m=0.1,
                 wall_min_frac=0.4, open_min_frac=0.6, window_cells=8,
                 clear_depth_cells=2, max_arena_cells=30)
 TH = GridThresholds()
-EP = ExploreParams(cells=CP, walls=WP, thresholds=TH, clearance_m=0.36,
+EP = ExploreParams(cells=CP, walls=WP, thresholds=TH, clearance_m=0.34,
                    min_frontier_size_m=0.3, frontier_search_m=0.5,
                    frontier_penalty_m=0.3, frontier_max_attempts=2,
                    frontier_memory_m=0.3, robot_search_m=0.5,

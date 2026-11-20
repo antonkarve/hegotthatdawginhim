@@ -523,3 +523,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - G6 `arena_c` (candidate fix above).
   - Rebase onto `main` (force-push needs owner approval).
   - Nav2 on the Group 9 computer UNVERIFIED (no internet there).
+
+## 2026-11-20 | P3 | Footprint 0.57 x 0.36 m
+- By: Luke (rough measurement, stated in session); applied by Claude Code (agent)
+- Changed:
+  - `nav2.yaml`: both costmap footprints ±0.285 x ±0.18 m.
+  - `mission_nav.yaml`: `robot_clearance_m` 0.36 → 0.34 m, the corner radius 0.337 m rounded up.
+  - Simulation: `fake_robot.py` body, and the clearance in `sim_checks.py` and `test_explore.py`.
+  - Spec 2.6 and 5.6; P3 plan facts; both session guides.
+- Why: replaces the assumed 0.61 x 0.39 m (UNVERIFIED since 2026-11-20). Still a rough figure: part M of the data session records length and width with the legs at stance.
+- Tests: core unit tests 74 passed. The simulation tests (G5, G6) have not been re-run with the new footprint: TODO at the next gate run.
+- Open: as in the previous entry
