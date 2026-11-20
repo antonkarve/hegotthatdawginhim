@@ -64,7 +64,7 @@ def generate_launch_description() -> LaunchDescription:
         # robot_output comes last so an override file cannot enable output.
         extra = [LaunchConfiguration('locomotion_overrides'), robot_output] \
             if executable == 'locomotion_manager_node' else []
-        if executable == 'exploration_node':
+        if executable in ('exploration_node', 'mission_control_node'):
             extra = [arena_yaml]
         actions.append(Node(
             package=package,

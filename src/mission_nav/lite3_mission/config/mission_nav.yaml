@@ -13,10 +13,24 @@ mission_control:
     cross_stairs_action: /mission_nav/cross_stairs
     push_curtain_action: /mission_nav/push_curtain
     set_gait_service: /mission_nav/set_gait
+    start_service: /mission_nav/start   # std_srvs/Trigger (P3-D7)
+    stop_service: /mission_nav/stop     # std_srvs/Trigger: lock and PAUSED
+    next_goal_service: /mission_nav/next_goal
+    navigate_action: /navigate_to_pose
+    map_frame: map
+    footprint_frame: base_footprint
+    arena_frame: arena
+    arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
     pause_publish_rate_hz: 1.0      # lock heartbeat for twist_mux (P2)
+    loop_period_s: 0.2              # goal loop and timeout checks
+    goal_timeout_s: 60.0            # give up on one Nav2 goal after this long
+    next_goal_wait_s: 30.0          # exploration "not ready" this long -> PAUSED with an error
     detour_max_s: 20.0              # SPEC 7.3
     detour_budget_fraction: 0.25    # SPEC 7.3
     expected_run_s: 360.0           # booklet p. 4: about 6 min incl. drone launch (tentative)
+    detour_path_factor: 1.5         # detour estimate: straight line x this, there and back
+    nominal_speed_mps: 0.25         # detour estimate speed (P2 limit 0.3 m/s)
+    approach_distance_m: 0.4        # stand-off from a target point (QR code), never past the cell centre
     curtain_hint_max_age_s: 1.0     # SPEC 7.3
     # hint_confirm_* thresholds: added with the hint handling in P4/P5
 
