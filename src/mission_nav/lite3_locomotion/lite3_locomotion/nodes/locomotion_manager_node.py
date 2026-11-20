@@ -10,6 +10,7 @@ publisher to the robot exists.
 """
 
 import math
+import time
 from typing import List, Optional
 
 from geometry_msgs.msg import Twist
@@ -75,6 +76,8 @@ class LocomotionManagerNode(Node):
             'tof_stop_distance_m': DOUBLE,
             'tof_max_age_s': DOUBLE,
             'tof_rows': INTEGER_ARRAY,
+            'shutdown_zero_count': INTEGER,
+            'shutdown_zero_period_s': DOUBLE,
         })
         p = self._params
         if p['output_rate_hz'] <= 0.0 or p['heartbeat_rate_hz'] <= 0.0:
@@ -180,6 +183,23 @@ class LocomotionManagerNode(Node):
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
         self._robot_pub.publish(msg)
+
+    def destroy_node(self) -> None:
+        """
+        Send zero velocity before shutting down, then destroy the node.
+
+        The robot's motion host may hold the last velocity it received; a
+        launch stopped mid-motion once left 0.1 m/s standing (robot session
+        2026-11-20), so the stream always ends with zeros.
+        """
+        if self._robot_pub is not None:
+            p = self._params
+            for _ in range(max(1, p['shutdown_zero_count'])):
+                self._robot_pub.publish(Twist())
+                time.sleep(p['shutdown_zero_period_s'])
+            self.get_logger().info('robot output: zero velocity sent at '
+                                   'shutdown')
+        super().destroy_node()
 
     def _send_code(self, code: int) -> bool:
         if self._gait_pub is None or not allowed(code, self._allow):
