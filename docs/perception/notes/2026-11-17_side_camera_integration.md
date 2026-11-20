@@ -31,6 +31,13 @@ Status labels: **[verified]** = confirmed on the robot by testing; **[assumed]**
 - The mapping is tied to the physical USB port (PCI path), not to `videoN` numbers. Permissions are `crw-rw-rw-`. **[verified]**
 - The mapping is applied at container start. Re-plugging a camera while the container is running leaves stale nodes ("Permission denied" or "Unable to detect what device"). Recovery requires a container restart by staff. **[verified]**
 - A cold boot with the cameras plugged in brings both devices up correctly with no manual steps. **[verified]**
+- **Update 2026-11-20:** rebooting the NUC alone did not always bring both up. Three times in a row, `/dev/camera2` came up as `c--------- 0 nobody nogroup 81, 2` (mode 000, 0 links), while `/dev/camera1` was `crw-rw-rw-`. `v4l2_camera` then logged `Failed opening device /dev/camera2: Permission denied (13)`. `lsusb` still listed both cameras, so the camera was detected by the host but its container node was dead. Likely cause (UNVERIFIED, staff can check on the host): the port 3 camera was not ready, or re-enumerated, when the container started. **[verified symptom]**
+- **Recovery that worked (Anton, 2026-11-20):**
+  1. Turn off the whole robot, not just the NUC, and wait a little.
+  2. Turn the robot on and wait before turning on the NUC.
+  3. Check with `ls -l /dev/camera1 /dev/camera2`: both must show `crw-rw-rw-` before the cameras are launched.
+
+  How long the waits must be is not measured. **[verified once]**
 - Implementation rules:
   - Always open `/dev/camera1` and `/dev/camera2` explicitly.
   - Never use `/dev/videoN`, `/dev/v4l/by-*`, or auto-discovery by scanning `/dev/video*` or `/sys/class/video4linux` (these refer to host names that do not exist in the container).

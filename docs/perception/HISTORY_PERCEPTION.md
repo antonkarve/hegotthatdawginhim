@@ -1153,3 +1153,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - right: roll 0.5-3.75, pitch -5.25 to -6.75, yaw -89.5 to -92.
   - The left camera's 65-70 s frames (a curtain, frame scores about 0.01) fit poorly and should be left out of future fits.
 - Open: the redo after re-recording is `overlay.py <bag> --camera <side> --calibration config/calibration/cam_<side>.yaml --fit --times <still frames> --write`.
+
+## 2026-11-20 | P2 | Right side camera dead after NUC reboot; recovery by full power cycle
+- By: Anton (diagnosis on the robot, fix); Claude Code (agent)
+- Changed:
+  - `notes/2026-11-17_side_camera_integration.md` section 2: the symptom and the recovery.
+  - `PLAN_P2_PERCEPTION.md` session B, B.4 step 1: check `ls -l /dev/camera1 /dev/camera2` before launching, with the recovery.
+- Why:
+  - **Symptom:** after session A, `side_cameras.launch.py` failed three times on the right camera with `Failed opening device /dev/camera2: Permission denied (13)`, also after NUC reboots.
+  - **Diagnosis:** in the container, `/dev/camera2` was `c--------- 0 nobody nogroup 81, 2` (mode 000, 0 links), while `/dev/camera1` was `crw-rw-rw-`, and `lsusb` listed both cameras. The node was dead, not the camera.
+  - **Fix that worked:** turning off the whole robot, waiting, turning it on, and waiting before turning on the NUC.
+  - This corrects the 2026-11-17 note that a cold boot always brings both cameras up: rebooting the NUC alone did not.
+- Tests: none (procedure).
+- Open:
+  - UNVERIFIED cause: the port 3 camera not ready, or re-enumerating, at container start. Staff could confirm it on the host with `dmesg`.
+  - The required wait times are not measured.
+  - If it recurs after a full power cycle, swap the cameras between ports 1 and 3 to tell a port or mapping fault from a camera or cable fault.
