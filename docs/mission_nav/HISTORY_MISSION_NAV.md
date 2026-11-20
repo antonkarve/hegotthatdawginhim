@@ -485,3 +485,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `lite3_locomotion`: 62 tests, 0 failures.
   - Live check, isolated domain: `set_gait {gait: 0}` with the switch on published `0x21010528`, then `0x2101052A`.
 - Open: the AI unlock and codes on our robot (UNVERIFIED until Step 1 of the session guide); simulation reliability of coverage (next entry)
+
+## 2026-11-20 | P3 | Simulation with configured final cell; session paused
+- By: Claude Code (agent)
+- Commit tested: `57fef8c` (code; later commits are docs and override files only), `ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77`
+- Tests: both simulation tests, three rounds:
+  - `arena_a` passed 3 of 3;
+  - `arena_c` passed 1 of 3, and the other two missed cells (1, 2) and (2, 2).
+
+  Every run: zero collisions, final cell correct (configured), Nav2 output at most 0.1 m/s and 0.4 rad/s, exploration 195-198 s on `arena_c`.
+- Lead for the `arena_c` misses (log of round 3): exploration's own safe-space map says the goals in (1, 2) and (2, 2) are reachable, but Nav2 fails each within about 10 s (two cell goals and two frontier goals), so the cells end up blocked. Likely NavFn with `allow_unknown: false`, or inflation, closing the narrow way into that corner while exploration's 0.36 m clearance check passes. Next step: compare Nav2's global costmap with exploration's safe mask on that map.
+- P3 AUTO gate: not passed (G6 `arena_c` coverage). Owner paused the session on 2026-11-20.
+- Open:
+  - G6 `arena_c` coverage (lead above).
+  - Owner robot work: P2 G3 and G4 (floor mode, `8f1aaa0`), then `plans/ROBOT_SESSION_AUTONOMOUS.md`.
+  - Rebase onto `main` (`8f58297`) needs a force-push of `mission_nav/p3-exploration` (owner approval). A local branch `mission_nav/p3-gate-local` holds a rebased copy at `d03b857` and can be deleted.
