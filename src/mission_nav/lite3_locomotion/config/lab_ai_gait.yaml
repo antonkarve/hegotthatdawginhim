@@ -1,0 +1,8 @@
+# Lab-only override (owner, 2026-11-20): pass as
+#   locomotion_overrides:=<path to this file>
+# GAIT_NORMAL and GAIT_TERRAIN then enter the AI state and select the AI basic
+# gait. Not for competition runs: the organiser rule allows the AI gait only
+# from the cell before to the cell after the stairs (SPEC_MISSION_NAV.md 2.7).
+locomotion_manager:
+  ros__parameters:
+    lab_ai_gait: true
