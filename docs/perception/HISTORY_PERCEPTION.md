@@ -728,3 +728,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `pytest test/test_contract_samples.py test/test_flake8.py test/test_pep257.py`: 72 passed. The tests load every file into its message type and check the section 7 rules, the competition.yaml tasks and vocabularies, and that every file is listed in the timeline.
   - Live on an isolated domain: `ros2 topic pub` of a curtain hint and an APPROACH request, received by `ros2 topic echo` with `now` stamps expanded.
 - Open: Luke to say whether he wants more cases (stale curtain hints, expired requests, another layout).
+
+## 2026-11-20 | P2 | Merge perception/contract-samples
+- By: Anton (merge instruction); Claude Code (agent)
+- Changed: none beyond the branch; merge record
+- Why: Anton asked for the contract samples on `main` so Luke can use them. `perception/contract-samples` was fast-forwarded into `main` from `8f58297`; the samples commit is `0f0c892`. Not phase work, so no gate. The branch was then deleted locally; it was never pushed.
+- Tests: not re-run. `main` had not moved since the branch was cut from `8f58297`, where the tests passed (72 passed, `test_contract_samples.py` and the lint tests).
+- Open: rebasing `perception/p2-fusion` onto `main` will conflict at the end of this file; keep both sets of entries.
