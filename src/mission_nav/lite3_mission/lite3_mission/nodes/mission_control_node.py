@@ -287,18 +287,21 @@ class MissionControlNode(Node):
                         self._on_nav2_reset)
 
     def _check_nav2_timeout(self, now: float) -> None:
+        """
+        Warn while a Nav2 start-up or reset call has no reply.
+
+        The call is not abandoned: a start-up may wait long for TF while
+        SLAM warms up, and a reset sent while the lifecycle manager is still
+        busy with it leaves Nav2 down (seen in simulation, 2026-11-22). Start
+        stays refused ("Nav2 not active yet") until the reply comes.
+        """
         if self._nav2_state not in ('starting', 'resetting') or \
                 now - self._nav2_call_s <= self._params['nav2_manage_timeout_s']:
             return
-        if self._nav2_future is not None:
-            self._nav2_manage.remove_pending_request(self._nav2_future)
-        self._nav2_future = None
-        if self._nav2_state == 'starting':
-            self.get_logger().warn('Nav2 start-up timed out; resetting')
-            self._nav2_reset()
-        else:
-            self.get_logger().warn('Nav2 reset timed out; will retry')
-            self._nav2_state = 'down'
+        self.get_logger().warn(
+            f'Nav2 {self._nav2_state[:-3]} has no reply after '
+            f'{now - self._nav2_call_s:.0f} s; still waiting',
+            throttle_duration_sec=self._params['nav2_manage_timeout_s'])
 
     def _on_nav2_started(self, future) -> None:
         if future is not self._nav2_future:
