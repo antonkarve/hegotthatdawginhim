@@ -211,6 +211,31 @@ def arena_lab() -> ArenaSpec:
         interior_walls={('h', 0, 0), ('h', 0, 1)})
 
 
+def from_map_yaml(path: str) -> Grid:
+    """
+    Load a saved map (map_server PGM + YAML, arena frame) as a world grid.
+
+    Occupied pixels become walls; free and unknown pixels free floor. For
+    worlds taken from real recordings (tools/map_to_arena.py, test/maps/).
+    """
+    import yaml
+    with open(path) as f:
+        meta = yaml.safe_load(f)
+    with open(os.path.join(os.path.dirname(path), meta['image']), 'rb') as f:
+        if f.readline().strip() != b'P5':
+            raise ValueError('expected a binary PGM')
+        line = f.readline()
+        while line.startswith(b'#'):
+            line = f.readline()
+        w, h = (int(v) for v in line.split())
+        f.readline()
+        px = np.frombuffer(f.read(w * h), dtype=np.uint8).reshape(h, w)
+    occ = np.flipud(px) < int(255 * (1.0 - meta['occupied_thresh']))
+    data = np.where(occ, OCC, FREE).astype(np.int8)
+    return Grid(data, float(meta['resolution']), float(meta['origin'][0]),
+                float(meta['origin'][1]))
+
+
 def reveal(truth: Grid, known: np.ndarray, x: float, y: float,
            max_range_m: float = 8.0, n_rays: int = 720) -> np.ndarray:
     """Add what a 2D lidar at map (x, y) sees of the truth grid to known."""

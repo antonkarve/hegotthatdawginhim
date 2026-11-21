@@ -21,6 +21,9 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   axis a dead time then a first-order lag (forward 0.08 s / 0.16 s, lateral
   0.08 s / 0.14 s, yaw 0.02 s / 0.06 s). Whether /cmd_vel maps 1:1 to
   velocity in the AI state is UNVERIFIED (fitted against the remote).
+- FAKE_ROBOT_MAP=<map.yaml>: the world is a saved map in the arena frame
+  (e.g. test/maps/arena_lab_real.yaml, from the real lab arena) instead of
+  the synthetic arena; the arena name still sets the checks.
 - FAKE_ROBOT_ODOM=ai: AI-gait leg odometry error. False body velocity, a
   smoothed random process whose std grows with speed and turn rate, plus a
   sideways bias towards the turn, is integrated into the published
@@ -70,7 +73,9 @@ class FakeRobot(Node):
 
     def __init__(self, arena_name: str, x0: float, y0: float) -> None:
         super().__init__('fake_robot')
-        self._truth = arenas.render(getattr(arenas, arena_name)())
+        world = os.environ.get('FAKE_ROBOT_MAP', '')
+        self._truth = arenas.from_map_yaml(world) if world else \
+            arenas.render(getattr(arenas, arena_name)())
         self._occ = self._truth.data == arenas.OCC
         self.x, self.y, self.yaw = x0, y0, 0.0
         self._cmd = Twist()
