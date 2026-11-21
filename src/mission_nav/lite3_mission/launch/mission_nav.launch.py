@@ -93,7 +93,8 @@ def generate_launch_description() -> LaunchDescription:
             if executable == 'locomotion_manager_node' else []
         if package == 'lite3_mission':
             extra = [LaunchConfiguration('mission_overrides')]
-        if executable in ('exploration_node', 'mission_control_node'):
+        if executable in ('exploration_node', 'mission_control_node',
+                          'arena_frame_node'):
             extra.append(arena_yaml)
         actions.append(Node(
             package=package,

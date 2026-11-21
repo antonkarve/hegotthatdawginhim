@@ -3,7 +3,8 @@
 import math
 
 from lite3_mission.core.arena_frame import (
-    StationaryDetector, arena_from_start_pose)
+    arena_from_start_pose, refine_arena_frame, RefineParams,
+    StationaryDetector, wall_shift)
 import numpy as np
 import pytest
 
@@ -49,3 +50,55 @@ def test_stationary_detector():
 def test_stationary_detector_rejects_bad_params():
     with pytest.raises(ValueError):
         StationaryDetector(0.0, 1.0)
+
+
+# Refinement to the walls (owner, 2026-11-21).
+
+def _walls(spec_fn, arena_in_world):
+    import arenas
+    from lite3_mission.core.grid import GridThresholds
+    g = arenas.render(spec_fn(), arena_in_world=arena_in_world,
+                      lab_wall=False)
+    r, c = np.nonzero(g.occupied(GridThresholds()))
+    x, y = g.to_world(r, c)
+    return np.column_stack([x, y]), g.resolution
+
+
+RP = RefineParams(pitch=1.02, radius_m=4.0, max_yaw_rad=math.radians(20),
+                  max_shift_m=0.3, min_points=200)
+
+
+@pytest.mark.parametrize('yaw_deg', [0.0, 10.0, -17.0])
+def test_refine_recovers_yaw_and_offset(yaw_deg):
+    import arenas
+    truth = arena_from_start_pose(0.0, 0.0, math.radians(yaw_deg))
+    occ, res = _walls(arenas.arena_a, truth)
+    start = arena_from_start_pose(0.15, -0.12, 0.0)     # placed off-centre, square to world
+    tf, info = refine_arena_frame(occ, start, RP, res)
+    assert info['yaw_applied'] and info['shift_applied'], info
+    assert math.degrees(abs(tf.yaw - truth.yaw)) < 1.0
+    assert abs(tf.x - truth.x) < 0.04 and abs(tf.y - truth.y) < 0.04
+
+
+def test_refine_leaves_yaw_beyond_limit():
+    import arenas
+    truth = arena_from_start_pose(0.0, 0.0, math.radians(30.0))
+    occ, res = _walls(arenas.arena_a, truth)
+    start = arena_from_start_pose(0.0, 0.0, 0.0)
+    tf, info = refine_arena_frame(occ, start, RP, res)
+    assert not info['yaw_applied']
+    assert tf.yaw == pytest.approx(0.0)
+
+
+def test_refine_needs_enough_points():
+    start = arena_from_start_pose(1.0, 2.0, 0.3)
+    tf, info = refine_arena_frame(np.zeros((10, 2)), start, RP, 0.05)
+    assert tf == start and 'reason' in info
+    tf, info = refine_arena_frame(np.zeros((0, 2)), start, RP, 0.05)
+    assert tf == start
+
+
+def test_wall_shift_puts_walls_on_boundaries():
+    walls = np.array([0.31, 0.31 + 1.02, 0.31 - 1.02, 0.31 + 2.04])
+    du = wall_shift(walls, 1.02)
+    assert ((walls - du) % 1.02) == pytest.approx([0.51] * 4, abs=1e-6)

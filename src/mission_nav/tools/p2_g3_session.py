@@ -127,7 +127,8 @@ class Session:
     """One guided G3 run."""
 
     def __init__(self, out: str, auto: bool, time_scale: float,
-                 floor: bool = False) -> None:
+                 floor: bool = False, heartbeat: bool = False) -> None:
+        self.heartbeat = heartbeat
         self.out = out
         self.auto = auto
         self.scale = time_scale
@@ -335,7 +336,10 @@ class Session:
         self.start_bag()
         self.wait(3.0)
         self.event('1', 'step', 'launch with robot output')
-        self.start_launch()
+        # --heartbeat: the robot obeys velocity only while the 2 Hz heartbeat
+        # runs (P2 G3, 2026-11-20), so it is on from the first launch.
+        self.start_launch(self.write_overrides(False, True)
+                          if self.heartbeat else None)
         self.check_robot_link()
 
         self.event('2', 'step', 'autonomous mode')
@@ -457,6 +461,9 @@ def main() -> int:
     ap.add_argument('--floor', action='store_true',
                     help='robot on the floor, no stand: short motions, '
                          'clear-space check before each')
+    ap.add_argument('--heartbeat', action='store_true',
+                    help='send the 2 Hz heartbeat from the first launch '
+                         '(needed for the robot to obey velocity)')
     ap.add_argument('--auto-test', action='store_true',
                     help='agent self-test only: default answers, short waits; '
                          'refused unless ROS_LOCALHOST_ONLY=1')
@@ -468,8 +475,9 @@ def main() -> int:
     out = os.path.expanduser(args.out or f'~/p2_g3_{stamp}')
     os.makedirs(out, exist_ok=True)
     session = Session(out, args.auto_test, 0.25 if args.auto_test else 1.0,
-                      floor=args.floor)
-    session.event('setup', 'mode', 'floor' if args.floor else 'lifted')
+                      floor=args.floor, heartbeat=args.heartbeat)
+    session.event('setup', 'mode', ('floor' if args.floor else 'lifted')
+                  + (' heartbeat' if args.heartbeat else ''))
     try:
         session.run()
     except KeyboardInterrupt:
