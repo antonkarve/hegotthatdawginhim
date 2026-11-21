@@ -152,6 +152,24 @@ def test_failed_cell_goal_blocks_after_attempts():
     assert g2 is None or g2.cell != g.cell
 
 
+def test_reached_cell_passes_although_its_goal_point_moved():
+    """A map update may move the goal point after the goal was sent."""
+    spec = arena_a()
+    truth = render(spec)
+    ex = Explorer(EP)
+    ex.update_map(truth, Transform2D())
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == CELL
+    gx, gy = ex.book.goals[g.cell]
+    ex.book.goals[g.cell] = (gx + 0.4, gy)          # moved beyond reach_m
+    ex.observe_pose(g.x, g.y)                       # robot at the sent point
+    assert g.cell not in ex.book.passed
+    ex.report(g, REACHED)
+    assert g.cell in ex.book.passed
+    assert ex.book.attempts.get(g.cell, 0) == 0
+    assert g.cell not in ex.book.blocked
+
+
 def test_frontier_dropped_after_reached():
     spec = arena_a()
     truth = render(spec)

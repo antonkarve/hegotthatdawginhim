@@ -187,8 +187,13 @@ class Explorer:
     def report(self, goal: Goal, outcome: str) -> None:
         """Record the outcome of a goal sent earlier."""
         if goal.kind == CELL:
-            if outcome == FAILED or goal.cell not in self.book.passed:
+            if outcome == FAILED:
                 self.book.record_failure(goal.cell)
+            elif self.book.is_cell(goal.cell):
+                # Nav2 reached a safe point inside the cell. The book's goal
+                # point may have moved since (a map update), so passing is
+                # not left to observe_pose alone.
+                self.book.passed.add(goal.cell)
             return
         for mark in self._frontier_marks:
             if math.hypot(mark[0] - goal.x, mark[1] - goal.y) <= \
