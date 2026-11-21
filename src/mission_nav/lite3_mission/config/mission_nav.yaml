@@ -35,6 +35,9 @@ mission_control:
     detour_path_factor: 1.5         # detour estimate: straight line x this, there and back
     nominal_speed_mps: 0.25         # detour estimate speed (P2 limit 0.3 m/s)
     approach_distance_m: 0.4        # stand-off from a target point (QR code), never past the cell centre
+    spin_action: /spin              # Nav2 Spin behaviour: face an APPROACH target after arrival
+    face_tolerance_rad: 0.3         # no turn if already within this of facing the target
+    face_time_allowance_s: 15.0     # Spin gives up after this (counts as detour time)
     curtain_hint_max_age_s: 1.0     # SPEC 7.3
     # hint_confirm_* thresholds: added with the hint handling in P4/P5
 

@@ -22,7 +22,7 @@ import launch_testing.asserts
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_interfaces.srv import NextGoal
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import NavigateToPose, Spin
 from nav2_msgs.srv import ManageLifecycleNodes
 import pytest
 import rclpy
@@ -86,6 +86,10 @@ class Stubs:
         ActionServer(n, NavigateToPose, '/navigate_to_pose', self._execute,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      callback_group=cb)
+        self.spins = []                 # target_yaw of Spin goals received
+        ActionServer(n, Spin, '/spin', self._spin,
+                     cancel_callback=lambda _: CancelResponse.ACCEPT,
+                     callback_group=cb)
         self.attention = n.create_publisher(
             AttentionRequest, '/perception/attention', contract_qos.ATTENTION)
         self.hints = n.create_publisher(Hint, '/perception/hints',
@@ -134,6 +138,11 @@ class Stubs:
         self.release.clear()
         handle.succeed()
         return NavigateToPose.Result()
+
+    def _spin(self, handle):
+        self.spins.append(handle.request.target_yaw)
+        handle.succeed()
+        return Spin.Result()
 
     def call(self, client, timeout=5.0):
         """Call a Trigger service; return the response or None."""
