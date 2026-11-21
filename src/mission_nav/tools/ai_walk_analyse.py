@@ -9,8 +9,10 @@ Usage:
 <signals.npz> comes from bag_extract.py. Body velocity comes from the lidar
 trajectory (lidar_odom.py) when --lidar is given; otherwise from leg
 odometry pose differences (the reported twist holds its last value when the
-robot stops). Use --lidar for the AI gait: its leg odometry is wrong. The model per axis (forward from stick lx, lateral from ly,
-yaw rate from az) is a dead time d followed by a first-order lag tau with
+robot stops). Use --lidar for the AI gait: its leg odometry is wrong.
+
+The model per axis (forward from stick lx, lateral from ly, yaw rate from
+az) is a dead time d followed by a first-order lag tau with
 gain K:
 
     v'(t) = (K * stick(t - d) - v(t)) / tau
