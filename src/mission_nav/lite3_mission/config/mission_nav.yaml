@@ -122,7 +122,7 @@ stairs_registry:
     map_frame: map
     arena_frame: arena
     arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
-    keepout_margin_m: 0.2           # keepout grown past the cell side by the robot half-width (0.195 m): paths keep the body out; RPP's footprint check covers nose-first approaches
+    keepout_margin_m: 0.1           # keepout grown past the cell side; small enough that the robot can turn in place (0.345 m corner radius) at a neighbouring cell centre (0.51 m from the side); RPP checks the footprint against the keepout before moving
     keepout_resolution_m: 0.05      # matches the costmaps
     lineup_distance_m: 0.5
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
