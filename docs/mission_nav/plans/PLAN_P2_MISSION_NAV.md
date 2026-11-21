@@ -1,5 +1,7 @@
 # Plan P2: Locomotion manager, twist_mux and safety
 
+> **Superseded in part (2026-11-21).** The G3 run on 2026-11-20 found that the robot obeys `/cmd_vel` only while the 2 Hz heartbeat runs, and that the odometry twist freezes when the robot stops. Run G3 with `p2_g3_session.py --floor --heartbeat`, as in `ROBOT_SESSION_AUTONOMOUS.md` section 3.2, not with the procedure below as written. Current state, fixes and outstanding items: `HISTORY_MISSION_NAV.md`, entry "STATUS and handover" (2026-11-21).
+
 Branch: `mission_nav/p2-locomotion`, rebased onto `main` at `cabc6ed` (P1 merged 2026-11-17 with G3/G4 deferred; G3 must run before the P2 HUMAN tests).
 
 Status: approved as written by Luke on 2026-11-17 (decisions P2-D1 to P2-D12). Revised 2026-11-17: Luke chose option B for P2-D7 (P2 sends the REG and RUG gait codes; the AI state stays in P4).
@@ -91,6 +93,8 @@ Spec P2 tests (G1-G4) plus added tests (G5-G9).
 - Never send AI, stunt or action codes; never use the controller's AI sub-modes (organiser rule). The allow-list blocks them in our code; `ros2 topic pub` by hand is not checked, so only type the codes given below.
 
 ### G3 procedure (HUMAN): robot lifted
+
+> Run it with `--heartbeat` (see the note at the top); without it the robot ignores our velocity commands.
 
 Run guided and recorded by `src/mission_nav/tools/p2_g3_session.py` (added 2026-11-18): it performs the steps below with the same commands, logs every command and the owner's answers with timestamps in `events.csv`, records a bag of every light topic, and `p2_g3_analyse.py` computes the delays from `/joint_states` into `results.md`. The manual commands below remain the reference and the fallback.
 
