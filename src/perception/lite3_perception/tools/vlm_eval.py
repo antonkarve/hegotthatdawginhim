@@ -142,13 +142,15 @@ def main() -> int:
     ap.add_argument('--budget-usd', type=float, default=3.0)
     ap.add_argument('--ledger', default=os.path.expanduser(
         '~/perception_logs/vlm_spend.jsonl'))
+    ap.add_argument('--prompts', default=os.path.join(CONFIG, 'prompts.yaml'),
+                    help='prompts.yaml to use (prompt comparisons)')
     ap.add_argument('--dry', action='store_true',
                     help='build and save the mosaics, send nothing')
     args = ap.parse_args()
 
     comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
     truth = load_truth(args.truth, comp.vocab)
-    with open(os.path.join(CONFIG, 'prompts.yaml')) as f:
+    with open(args.prompts) as f:
         prompt = vb.build_prompt(yaml.safe_load(f)['cell_prompt'],
                                  comp.vocab)
     if args.backend == 'cloud' and not args.dry:
