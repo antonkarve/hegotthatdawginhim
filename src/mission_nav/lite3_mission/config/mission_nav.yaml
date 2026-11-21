@@ -95,6 +95,12 @@ odom_bridge:
     imu_fallback_s: 0.5             # unmatched samples are skipped; tilt 0 only after this long
     warn_throttle_s: 5.0            # min interval between repeated warnings
     odom_queue_depth: 10            # /mission_nav/odom publisher depth
+    odom_source: leg                # leg | scan: position from scan matching on the 2D slice (AI gait, history 2026-11-22)
+    scan_topic: /mission_nav/scan
+    scan_max_residual_m: 0.05       # median ICP match distance to accept a scan match
+    scan_max_step_m: 0.3            # largest accepted translation between scans
+    scan_min_points: 60             # scan returns needed to match
+    scan_history_s: 1.0             # leg poses kept to pair with scan stamps
 
 arena_frame:
   ros__parameters:
