@@ -24,6 +24,11 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
 - FAKE_ROBOT_MAP=<map.yaml>: the world is a saved map in the arena frame
   (e.g. test/maps/arena_lab_real.yaml, from the real lab arena) instead of
   the synthetic arena; the arena name still sets the checks.
+- FAKE_ROBOT_3D=lab|flat: 3D sensing. The world gets heights (world3d.py:
+  walls 0.56 m; with "lab" also the lab terrain and stairs); the robot stands
+  on it (IMU roll and pitch from the ground under its feet) and publishes a
+  /livox/points cloud from the real lidar mount (and that mount on
+  /tf_static) instead of /mission_nav/scan, so the height slice runs.
 - FAKE_ROBOT_ODOM=ai: AI-gait leg odometry error. False body velocity, a
   smoothed random process whose std grows with speed and turn rate, plus a
   sideways bias towards the turn, is integrated into the published
@@ -40,11 +45,15 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from sensor_msgs.msg import Imu, LaserScan
+from geometry_msgs.msg import TransformStamped
+from sensor_msgs.msg import Imu, LaserScan, PointCloud2
+from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Int32
+from tf2_ros import StaticTransformBroadcaster
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
+import world3d  # noqa: E402
 
 ROBOT_CLOCK_BEHIND_S = 1794393761.66      # as in the lab_walk bag
 STEP_HZ = 50.0
@@ -55,6 +64,11 @@ HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195    # 0.57 x 0.39 m incl. legs (owner,
 SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
+# Lidar mount, base_link -> livox_frame (bag /tf_static, spec 2.11).
+LIDAR_XYZ = (0.187, 0.0, 0.125)
+LIDAR_PITCH_RAD = 2 * math.asin(0.131)
+LIDAR_RANGE_M = 8.0
+LIDAR_STEP_M = 0.03
 
 # AI gait response (dead time s, time constant s) per axis vx, vy, wz.
 AI_GAIT = ((0.08, 0.16), (0.08, 0.14), (0.02, 0.06))
@@ -91,6 +105,25 @@ class FakeRobot(Node):
         self._act = [0.0, 0.0, 0.0]            # velocity after the gait lag
         self._odom_x, self._odom_y = x0, y0     # published (erroneous) pose
         self._err = np.zeros(2)
+        mode = os.environ.get('FAKE_ROBOT_3D', '')
+        self._world = None
+        self._tilt = (0.0, 0.0)
+        if mode:
+            floors = world3d.LAB_FLOORS if mode == 'lab' else {}
+            self._world = world3d.HeightWorld(self._truth, floors)
+            self._rays = world3d.lidar_rays()
+            self._cloud = self.create_publisher(PointCloud2, '/livox/points',
+                                                10)
+            self._static = StaticTransformBroadcaster(self)
+            mount = TransformStamped()
+            mount.header.stamp = self.get_clock().now().to_msg()
+            mount.header.frame_id = 'base_link'
+            mount.child_frame_id = 'livox_frame'
+            (mount.transform.translation.x, mount.transform.translation.y,
+             mount.transform.translation.z) = LIDAR_XYZ
+            mount.transform.rotation.y = math.sin(LIDAR_PITCH_RAD / 2)
+            mount.transform.rotation.w = math.cos(LIDAR_PITCH_RAD / 2)
+            self._static.sendTransform(mount)
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
@@ -192,11 +225,16 @@ class FakeRobot(Node):
         imu = Imu()
         imu.header.stamp.sec, imu.header.stamp.nanosec = sec, nsec
         imu.header.frame_id = 'base_link'
-        imu.orientation.z, imu.orientation.w = qz, qw
+        roll, pitch = self._tilt
+        (imu.orientation.x, imu.orientation.y, imu.orientation.z,
+         imu.orientation.w) = _quat(roll, pitch, self.yaw)
         imu.linear_acceleration.z = 9.81
         self._imu.publish(imu)
 
     def _publish_scan(self) -> None:
+        if self._world is not None:
+            self._publish_cloud()
+            return
         g = self._truth
         step = g.resolution / 2.0
         ranges = np.arange(SCAN_MIN_M, SCAN_MAX_M, step)
@@ -217,6 +255,42 @@ class FakeRobot(Node):
         msg.range_min, msg.range_max = SCAN_MIN_M, SCAN_MAX_M
         msg.ranges = [float(r) for r in out]
         self._scan.publish(msg)
+
+    def _publish_cloud(self) -> None:
+        w = self._world
+        gz, roll, pitch = w.ground_pose(self.x, self.y, self.yaw,
+                                        HALF_LENGTH_M, HALF_WIDTH_M)
+        self._tilt = (roll, pitch)
+        body = _rot(roll, pitch, self.yaw)
+        base = np.array([self.x, self.y, gz + BODY_HEIGHT_M])
+        origin = base + body @ np.array(LIDAR_XYZ)
+        lidar = body @ _rot(0.0, LIDAR_PITCH_RAD, 0.0)
+        ranges = w.cast(origin, self._rays @ lidar.T, LIDAR_RANGE_M,
+                        LIDAR_STEP_M)
+        ok = np.isfinite(ranges)
+        pts = (self._rays[ok] * ranges[ok, None]).astype(np.float32)
+        header = LaserScan().header
+        header.stamp = self.get_clock().now().to_msg()
+        header.frame_id = 'livox_frame'
+        self._cloud.publish(point_cloud2.create_cloud_xyz32(header, pts))
+
+
+def _rot(roll: float, pitch: float, yaw: float) -> np.ndarray:
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+    ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+    return rz @ ry @ rx
+
+
+def _quat(roll: float, pitch: float, yaw: float):
+    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+    return (sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
 
 
 def main() -> None:
