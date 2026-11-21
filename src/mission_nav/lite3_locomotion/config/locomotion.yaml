@@ -49,6 +49,11 @@ locomotion_manager:
     # Competition: AI gait only from the cell before to the cell after the
     # stairs (organiser rule, spec 2.7).
     lab_ai_gait: false
+    stairs_gait_enabled: false      # P4: GAIT_STAIRS = enter AI + AI basic gait under the cell rule (P4-D6)
+    stairs_cells: [0, 2]            # flat [i, j, ...]; P4 sets these from the stairs registry (lab arena: (0, 2))
+    cell_pitch_m: 1.02
+    arena_frame: arena
+    footprint_frame: base_footprint
     ai_step_delay_s: 1.0            # pause between enter AI and the AI gait code (UNVERIFIED)
     # Switchable until the lifted test decides (P2-D12).
     send_moving_mode: false
