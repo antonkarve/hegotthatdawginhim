@@ -795,3 +795,68 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Heights of the OSB floors in (0, 0) and (1, 2) (raised tiles; the slice starts at 0.10 m).
   - Opening position and final cell of this layout.
   - Only (0, 0), (0, 1) and (1, 2) are free of stairs and terrain: the autonomous-run guide asks for at least 3 x 3 flat cells (`ROBOT_SESSION_AUTONOMOUS.md` 1).
+
+## 2026-11-21 | P3 | Final-cell failure traced to a false loop closure; loop-closure window 0.8 m
+- By: Claude Code (agent); option chosen by Luke ("go with the smaller search window")
+- Changed: `config/slam.yaml`: `loop_search_space_dimension` 8.0 -> 0.8 m, `loop_search_maximum_distance` 3.0 -> 1.5 m.
+- Why:
+  - Both earlier `arena_a` failures (final cell (3, 1) blocked) began at slam_toolbox's first loop closure (the first Ceres optimisation), while the robot drove from (3, 0) into the final cell. No passing run had a loop closure.
+  - Reproduced with `/tf` recorded: `map -> odom` jumped by 1.68 m and 5.7 deg in one step, with noise-free simulated odometry. The robot's map position landed in cell (1, 0), 0.20 m from a wall end, inside the 0.25 m band where NavFn will not start; every plan then failed and backup refused ("Collision Ahead").
+  - The 8 m search window covers the whole arena, so identical 1.02 m cells allow false matches. A 0.8 m window limits corrections to 0.4 m, under half a cell.
+  - Alternatives rejected: loop closing off (drift uncorrected; SPEC 2.7 counts on loop closure after the stairs pause); leaving it as is.
+  - Explainer page for Luke (diagram of the jump): https://claude.ai/artifact/8QzpPYBoFMKyDvqSW8oTSZ
+- Tests:
+  - `arena_a` simulation, 4 runs with the new window: 10 of 10 cells, 0 blocked, final cell reached; no jump over 5 cm (no loop closure fired in these runs).
+  - Real recordings (P1 `lab_walk`, 20 Nov part B walk) replayed with old and new settings: no loop closure in any replay, so the change removes nothing real runs have used.
+  - Full AUTO suite: see "Lab mock arena support" below.
+- Open:
+  - The stairs pause (SPEC 2.7) relied on loop closure reaching 3 m; revisit the window in P4 on the `stairs_walk` replay.
+  - Scan-matcher heading is not repeatable on the real part B walk: wall direction near the start in the final map was -5.0, -6.75 deg (slice 0.10 m) and +13.5, +18.5 deg (slice 0.20 m) over four replays of the same bag; one earlier replay turned 21 deg at 33 s. The "robot started 17 deg off" conclusion (part B analysis entry) may partly be this. Part A (robot still and squared up) is the test.
+
+## 2026-11-21 | P3 | Lab mock arena support: allowed cells, Nav2 stairs keepout, slice 0.20 m
+- By: Luke (requirements: fixed 3 x 2 arena, no stairs testing, AI gait the whole way, terrain up to 0.15 m, "make any changes necessary"); implemented by Claude Code (agent)
+- Changed:
+  - `core/explore.py`, `nodes/exploration_node.py`: `allowed_cells_set` / `allowed_cells` (flat [i, j, ...]). Goals and completion only in those cells; every map pixel outside them counts as a wall in the safe mask, so goal points keep `robot_clearance_m` from excluded cells. Default off (`mission_nav.yaml`).
+  - `core/keepout.py` (new), `nodes/stairs_registry_node.py`: publishes an empty keepout mask at start, and with `lab_keepout_set` marks `lab_keepout_cells` grown by `keepout_margin_m` (0.1 m) in the map frame once `map -> arena` exists.
+  - `config/nav2.yaml`, `launch/mission_nav.launch.py`, `package.xml`: `costmap_filter_info_server` (`nav2_map_server`, in the Nav2 lifecycle list) and a `KeepoutFilter` in both costmaps. `session_checks.py` checks `nav2_map_server`.
+  - `config/slice.yaml`: `min_height` 0.10 -> 0.20 m, so terrain up to 0.15 m and raised tiles do not map as obstacles. Consequence: anything below 0.20 m is unseen, including the first stair steps; the keepout is the stairs protection.
+  - `config/arena_lab.yaml`: the fixed layout; allowed (0, 0), (1, 0), (1, 1), (0, 1), (1, 2); keepout (0, 2).
+  - `tools/sim_run.sh`: `ALLOWED="i j ..."` and `KEEPOUT="i j ..."`.
+  - `ROBOT_SESSION_AUTONOMOUS.md` rewritten for the fixed arena; spec 5.2, 5.3, 5.4.
+- Why the margin is 0.1 m, not 0.2 m: with 0.2 m, the first keepout simulation blocked the cell next to the kept-out cell. RPP's footprint collision check refused the in-place turn there: corner radius 0.345 m against a keepout edge 0.30 m from the robot. In the lab arena that would block (0, 1) and (1, 2) next to the stairs. At 0.1 m the edge is 0.41 m from a neighbouring cell centre; RPP still checks the footprint against the keepout before every move.
+- Tests:
+  - `test_keepout.py` (new, 5 tests); `test_explore.py`: `test_allowed_cells_limit_goals_and_completion` (goals only in allowed cells, completion, clearance from excluded cells); `test_launch.py` node list. Plain pytest: 40 passed.
+  - `arena_a` simulation, `KEEPOUT="3 -1"`, all other cells allowed: margin 0.2 m, 8 passed, (3, 1) blocked (above); margin 0.1 m, 2 runs, 9 of 9 reachable cells, 0 blocked; robot centre at least 0.45 m from the kept-out cell in all three runs. Log lines: filter info received and mask received in both costmaps.
+  - Full AUTO suite on `d9eb916` (six packages, sequential, domain 77, localhost only): 228 tests, 0 errors, 0 failures, 0 skipped (incl. P1 bag replays, `test_p3_sim_explore_a` and `_c`).
+- Open:
+  - Final cell: the opening is past the stairs (owner), so the run ends in (0, 1) or (1, 2); owner to choose.
+  - The keepout follows the arena frame; a start pose several degrees off moves it.
+
+## 2026-11-21 | P2 | P2 G3 re-run on the floor with the heartbeat (HUMAN, run by Luke)
+- By: Luke (ran it); analysed by Claude Code (agent)
+- Commit tested: `1646b8a` (archive `lite3_session_1646b8a.tar.gz`, built in `~/mn_ws_p3` on `192.168.10.79`; `session_checks` ALL PASS). Results: `~/session_20261121/p2_g3/` on the robot.
+- Results (delays from `/joint_states`):
+  - Commands reach the robot: legs moved 0.06-0.25 s after each 0.1 m/s command.
+  - Lock set while moving: stopped in 1.59 s. Source stopped: 1.70 s. Lock publisher silent: 2.04 s. Launch stopped while moving: 1.18 s, did not keep moving.
+  - Gait codes from a stop: RUG general obstacle `0x21010401` and REG low speed `0x21010300` both switched, App confirmed (first time; the pose-based stillness fix works). Stairs gait refused (`not_supported`). Moving mode not needed.
+  - Soft stops: both codes sit the robot (emergency). `0x21020C0E` after a few slow steps, `0x21010C0E` at once. Recovery: the remote's stand/sit button.
+  - Remote takeover: with our launch running, the remote sticks do not drive the robot (it steps in place), and our commands still moved the legs after `lite3_manual`. The stand/sit button works. While our stack streams `/cmd_vel` (zeros at 20 Hz when idle), it overrides the sticks.
+  - Owner confirmed (2026-11-21): after `lite3_manual` in step 11 the remote could not move the robot. Contrast with part C (next entry): after a gait code the sticks drove the robot and our velocity was ignored. So with our launch running, `lite3_manual` (`0x21010C02`) does not hand control to the sticks, while a gait code does. Not tested: whether stopping our launch (heartbeat off) gives the sticks back.
+- Assessment (agent): every G3 item passes except the remote takeover, which is recorded as "stand/sit button only; sticks overridden while our launch runs". **Owner to confirm G3 passed** (AGENTS.md 4.3).
+- Open: O1 (how a human takes over) needs this finding; P2 G4 not run; where the P2 fixes live (P2 branch or run from P3).
+
+## 2026-11-21 | P3 | Part C (AI gait check) first run: no motion; mode-order finding; shutdown burst bug fixed
+- By: Luke (ran it; network dropped at the end); analysed by Claude Code (agent)
+- Data: `~/session_20261121/data/` on the robot. The bag (`C_response_0.db3`, 1.15 GB) was not closed (no `metadata.yaml`); command topics read straight from the database.
+- What happened:
+  - All ten moves (five normal, five AI) reached `/cmd_vel` with the right values; the heartbeat ran throughout. `/leg_odom2` pose never changed: no motion in either gait (owner: "none of the commands caused the dog to move"; the remote drove the robot meanwhile).
+  - Codes sent: `lite3_auto` `0x21010C03`, then REG `0x21010300` (normal part); enter AI `0x21010528` and AI basic gait `0x2101052A` (App showed AI; owner confirmed). Owner ran `lite3_auto` again during the AI moves. Exit AI was never sent (network drop before the last prompt).
+- Finding (inference from the code order, P2 G3 and the spec; to confirm in the re-run):
+  - A gait code drops the robot from auto to manual. In P2 G3 step 10, `lite3_auto` came after the gait change and the robot moved; in part C it came before, and the robot did not move while the sticks worked.
+  - Spec 2.7: auto mode cannot be set inside the AI state, so the robot entered AI in manual mode, and the later `lite3_auto` could not help.
+- Verified facts: AI unlock on our robot, enter AI `0x21010528` and AI basic gait `0x2101052A` accepted (App). Still UNVERIFIED: velocity obeyed in AI with the robot in auto.
+- Changed:
+  - `tools/sim_data_session.py` part C: normal gait first, then the prompt for `lite3_auto`; for the AI part, `lite3_auto` before entering AI; asks the App mode and whether the sticks drive. `--auto-test` (with stand-in subscribers): new order confirmed.
+  - `lite3_mission_nav_common/spin.py`: only the first stop signal interrupts. In part C a second SIGINT raised KeyboardInterrupt inside the locomotion manager's shutdown zero-velocity sleep and cut the burst short. `test/test_spin.py` (new): fails without the fix, passes with it.
+  - `ROBOT_SESSION_AUTONOMOUS.md` 4.3 and 4.4: the order, the E-stop, exit AI after a drop.
+- Open: re-run part C with the new order (Group 10 had the robot after the drop), and check whether the sticks work after our launch stops; the autonomous run (4.4) waits for the robot moving in the AI state; part A not yet recorded (arena unavailable).

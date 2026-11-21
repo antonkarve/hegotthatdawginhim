@@ -16,7 +16,10 @@
 exploration:
   ros__parameters:
     final_cell_set: true
-    final_cell: [0, 0]              # TODO(owner): the cell with the opening
+    # The opening is past the stairs (owner, 2026-11-21), so the true final
+    # cell is the kept-out stairs cell. Use the allowed neighbour on the way
+    # to the stairs: (0, 1) or (1, 2).
+    final_cell: [0, 0]              # TODO(owner): (0, 1) or (1, 2)
     allowed_cells_set: true
     allowed_cells: [0, 0, 1, 0, 1, 1, 0, 1, 1, 2]
 stairs_registry:

@@ -224,11 +224,17 @@ class Session(base.Session):
         try:
             self.start_launch()
             self.check_robot_link()
-            self.pause_for('C', 'Run lite3_auto in another window.')
+            # A gait code drops the robot back to manual mode (2026-11-21
+            # part C: velocity ignored, remote sticks live), so the gait goes
+            # first and lite3_auto after it.
             self.driver.lock_release_on = True
             self.wait(base.STILL_S)
             result = self.driver.set_gait(0)
             self.event('C-normal', 'set_gait', f'0 (REG low) -> {result}')
+            self.wait(base.STILL_S)
+            self.pause_for('C', 'Now run lite3_auto in another window (after '
+                                'the gait change).')
+            self.ask('C-normal', 'App: gait and mode (auto/manual)?', '')
             self.responses('normal')
             self.stop_launch()
 
@@ -236,12 +242,18 @@ class Session(base.Session):
                              'part? (y/n)', 'n').lower().startswith('y'):
                 self.start_launch(os.path.abspath(AI_OVERRIDES))
                 self.check_robot_link()
+                # Auto mode cannot be set inside the AI state (spec 2.7), so
+                # the robot must be in auto before it enters AI.
+                self.pause_for('C', 'Run lite3_auto in another window '
+                                    '(before entering AI).')
                 self.driver.lock_release_on = True
                 self.wait(base.STILL_S)
                 result = self.driver.set_gait(0)
                 self.event('C-ai', 'set_gait', f'0 (lab AI) -> {result}')
                 self.wait(base.STILL_S)
                 self.ask('C-ai', 'Does the App show the AI state? (y/n)', 'n')
+                self.ask('C-ai', 'App: mode (auto/manual)? Do the remote '
+                                 'sticks drive it (y/n)?', '')
                 self.responses('ai')
                 self.driver._code.publish(base.MotionSimpleCMD(
                     cmd_code=AI_EXIT_CODE, size=0, type=0))

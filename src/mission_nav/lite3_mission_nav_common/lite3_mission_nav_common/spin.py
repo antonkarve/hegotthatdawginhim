@@ -26,6 +26,12 @@ _stopping = False
 
 def _raise_interrupt(signum, frame) -> None:
     global _stopping
+    # Only the first signal interrupts. A second one (Ctrl-C reaches the
+    # whole process group and ros2 launch forwards it again) must not cut
+    # the cleanup short, e.g. the locomotion manager's zero-velocity burst
+    # (seen 2026-11-21, part C).
+    if _stopping:
+        return
     _stopping = True
     raise KeyboardInterrupt
 
