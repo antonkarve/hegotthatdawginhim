@@ -860,3 +860,26 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `lite3_mission_nav_common/spin.py`: only the first stop signal interrupts. In part C a second SIGINT raised KeyboardInterrupt inside the locomotion manager's shutdown zero-velocity sleep and cut the burst short. `test/test_spin.py` (new): fails without the fix, passes with it.
   - `ROBOT_SESSION_AUTONOMOUS.md` 4.3 and 4.4: the order, the E-stop, exit AI after a drop.
 - Open: re-run part C with the new order (Group 10 had the robot after the drop), and check whether the sticks work after our launch stops; the autonomous run (4.4) waits for the robot moving in the AI state; part A not yet recorded (arena unavailable).
+
+## 2026-11-21 | P3 | Observations re-checked against official documentation and source; keepout mask fix
+- By: Claude Code (agent), on Luke's request ("Re-check your previous observations against any official documentation you can find")
+- Sources:
+  - DEEP Robotics: Jueying Lite3 Perception Development Manual V2.2.2-0 (sections 5.2.1-5.2.2); Lite3 LiDAR User Manual V1.0.6-0 (sections 3.6, 3.9, 3.11); `DeepRoboticsLab/Lite3_ROS` (ros2-foxy `transfer`); `DeepRoboticsLab/sdk_deploy`.
+  - Third party: `automatika-robotics/emos-plugin-lite3` `protocol.py`, whose codes cite the Motion Host Communication Interface. The Motion Host document itself was not found online.
+  - Software: navigation2 humble source (`keepout_filter.cpp`, `layered_costmap.cpp`, `costmap_2d.cpp`, `regulated_pure_pursuit_controller.cpp`, `navfn_planner.cpp`, `navfn.cpp`, `footprint_collision_checker.cpp`, `cost_values.hpp`); slam_toolbox humble README and `lib/karto_sdk/src/Mapper.cpp`.
+- Robot, confirmed:
+  - Velocity is obeyed only in auto mode (perception manual 5.2: "start the auto mode in the APP Settings page, and the robot can act at the above speed"; emergency: "press the STOP button in time, or turn off the auto mode").
+  - `transfer` forwards `/cmd_vel` as complex codes 320/325/321 (yaw negated) and `/simple_cmd` unchanged over UDP (Lite3_ROS `Jetson2Motion.cpp`).
+  - Third party, citing the official document: `0x21010C03` "respond to the navigation/perception host", `0x21010C02` "respond to operator/controller", `0x21010300` flat slow gait, `0x21010401` RUG general gait, `0x21040001` heartbeat "keep-alive, ~4 Hz" (we send 2 Hz, which worked in G3).
+- Robot, not documented anywhere reachable (stay UNVERIFIED or inferred):
+  - AI codes (`0x21010528`, `0x2101052A`, `0x2101052B`) and stop codes (`0x21010C0E`, `0x21020C0E`): only the organisers' excerpt (spec 2.7), plus the App reaction on 2026-11-21.
+  - "A gait code drops auto mode": in no document; an inference from part C and P2 G3 only.
+  - "Auto cannot be set in the AI state": organisers' excerpt only.
+- Robot, conflict with the documented meaning: in P2 G3 step 11 the robot kept obeying our velocity, and the sticks did not drive, after `0x21010C02` ("respond to operator/controller"). With the heartbeat running, the manual code did not take effect. The emos plugin README says the heartbeat keeps the robot "under external control", which may be why, but part C (heartbeat running, sticks drove) does not fit that either. The part C re-run asks for the App mode at each step to settle it.
+- Software, confirmed:
+  - slam_toolbox `loop_search_space_dimension` is the loop matcher's search grid, centred on the current pose: a loop closure can move the pose at most ±dimension/2 (0.4 m now). `loop_search_maximum_distance` is the distance from the current scan to candidate scans (also the radius of the excluded recent chain). The graph optimisation (`CorrectPoses` -> solver `Compute`, the Ceres log line) runs only after an accepted loop closure, so counting that log line counts loop closures. Correction to earlier wording: the loop match still searches heading over ±`coarse_search_angle_offset` (0.349 rad, 20 deg); the window limits translation only.
+  - NavFn treats inscribed (253) and lethal (254) cells as obstacles, and unknown as obstacle with `allow_unknown: false`. It clears only the robot's own start cell, so a robot surrounded by the inscribed band has no path out (the loop-closure failure).
+  - RPP collision checking uses the footprint outline (maximum cost along the edges) against `LETHAL_OBSTACLE` (254); inscribed (253) does not count. It simulates in-place rotation step by step, so a turn whose swept outline meets the keepout (254) is refused (the 0.2 m margin failure).
+  - Costmap filters run after all layers (inflation included), so keepout cells are not inflated. The mask may be in another frame (transformed every cycle); if that transform fails, the filter is skipped for the cycle.
+- Bug found and fixed: `KeepoutFilter` skips mask cells that are unknown, but writes any other value, including 0, over master cells that are unknown. Our mask used 0 outside the keepout, which could turn unmapped space around the stairs cell into free space for the planner. `core/keepout.py` now uses -1 there; `test_keepout.py` +1 test (6 passed).
+- Open: the Motion Host Communication Interface PDF (organisers or DEEP Robotics) for the AI, stop and mode codes and for what a gait code does to the mode.

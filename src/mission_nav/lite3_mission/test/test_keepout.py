@@ -28,8 +28,17 @@ def test_cell_pairs():
 
 
 def test_empty_mask_is_clear():
+    # Unknown (-1), not free (0): KeepoutFilter skips unknown mask cells but
+    # would write 0 over unknown costmap cells (Humble keepout_filter.cpp).
+    assert CLEAR == -1
     m = build_mask([], PITCH, 0.3, Transform2D(), 0.05)
     assert m.data == [CLEAR] and m.width == m.height == 1
+
+
+def test_rotated_mask_has_no_free_pixels():
+    tf = Transform2D(0.3, 0.2, math.radians(25))
+    m = build_mask([(0, 2)], PITCH, 0.1, tf, 0.05)
+    assert set(m.data) == {KEEPOUT, CLEAR}
 
 
 def test_cell_with_margin_identity_frame():
