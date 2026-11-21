@@ -83,3 +83,36 @@ def test_weights_per_backend():
     m.add_vlm((0, 0), 'course', 1, vote('clinic', ['medical_kit']))
     assert m.resolved((0, 0)) is None              # 0.5 < scene_min
     assert m.item_score((0, 0), 'medical_kit') == 0.5
+
+
+def test_scene_needs_two_queries_both_backends_count_once():
+    m = cmap(scene_min_requests=2)
+    # Both backends answer the same mosaic: one query, not resolved.
+    m.add_vlm((1, 1), 'course', 1, vote('market'))
+    m.add_vlm((1, 1), 'cloud', 1, vote('market'))
+    assert m.resolved((1, 1)) is None
+    assert m.leading((1, 1)) == 'market'
+    assert m.scene_cells() == [] and m.scene_cells(finishing=True) == [(1, 1)]
+    # A second query that disagrees: still unresolved, nothing leads.
+    m.add_vlm((1, 1), 'cloud', 2, vote('none'))
+    assert m.resolved((1, 1)) is None
+    # A third query agreeing with the first resolves it.
+    m.add_vlm((1, 1), 'cloud', 3, vote('market'))
+    assert m.resolved((1, 1)) == 'market'
+
+
+def test_finishing_submits_a_one_query_scene():
+    import os
+    from lite3_perception.core.competition import load_competition
+    from lite3_perception.core.tasks import QrTally, TaskBook
+    here = os.path.dirname(__file__)
+    comp = load_competition(os.path.join(here, '..', 'config',
+                                         'competition.yaml'))
+    m = cmap(scene_min_requests=2)
+    m.add_vlm((0, 1), 'cloud', 1, vote('market', person=True))
+    m.add_vlm((0, 1), 'course', 1, vote('market', person=True))
+    book = TaskBook(comp, 1.0, 1.0, 1.0, 0.5)
+    q = QrTally()
+    assert book.decide(m, q) == []
+    subs = book.decide(m, q, finishing=True)
+    assert any(s.cell == (0, 1) and s.scene_type == 'market' for s in subs)

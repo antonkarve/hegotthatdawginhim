@@ -115,11 +115,11 @@ class TaskBook:
 
     # Hypotheses ----------------------------------------------------------
 
-    def _items(self, cmap: CellMap, task, min_score: float
-               ) -> List[Candidate]:
+    def _items(self, cmap: CellMap, task, min_score: float,
+               finishing: bool = False) -> List[Candidate]:
         out = []
-        for cell in cmap.scene_cells():
-            scene = cmap.resolved(cell)
+        for cell in cmap.scene_cells(finishing):
+            scene = cmap.scene(cell, finishing)
             if task.scene_type and task.scene_type != scene:
                 continue
             score = cmap.item_score(cell, task.label)
@@ -138,12 +138,12 @@ class TaskBook:
         return 'any' if task.fallback == 'any' else None
 
     def _survivors(self, cmap: CellMap, task, target: str, min_score: float,
-                   taken: set) -> List[Candidate]:
+                   taken: set, finishing: bool = False) -> List[Candidate]:
         out = []
-        for cell in cmap.scene_cells():
+        for cell in cmap.scene_cells(finishing):
             if self.distinct and cell in taken:
                 continue
-            scene = cmap.resolved(cell)
+            scene = cmap.scene(cell, finishing)
             if target != 'any' and scene != target:
                 continue
             score = cmap.survivor_score(cell)
@@ -152,19 +152,23 @@ class TaskBook:
                                      cell, '', score))
         return out
 
-    def hypotheses(self, cmap: CellMap, qr: QrTally, min_score: float
-                   ) -> Dict[str, List[Candidate]]:
-        """Every hypothesis per task at or above min_score, best first."""
+    def hypotheses(self, cmap: CellMap, qr: QrTally, min_score: float,
+                   finishing: bool = False) -> Dict[str, List[Candidate]]:
+        """
+        Every hypothesis per task at or above min_score, best first.
+
+        finishing: cells whose scene lacks only the query count also count.
+        """
         out: Dict[str, List[Candidate]] = {}
         taken: set = set()
         for task in self.comp.tasks:
             kind = task.task_type
             if kind in ('object', 'hazard'):
-                hyps = self._items(cmap, task, min_score)
+                hyps = self._items(cmap, task, min_score, finishing)
             elif kind == 'survivor':
                 target = self._survivor_target(task, qr)
                 hyps = [] if target is None else self._survivors(
-                    cmap, task, target, min_score, taken)
+                    cmap, task, target, min_score, taken, finishing)
             elif kind == 'qr':
                 best = qr.best()
                 hyps = [] if best is None or best[1] < min_score else [
@@ -200,7 +204,7 @@ class TaskBook:
         out = []
         floor = min(self.item_min, self.finishing_min) if finishing \
             else self.item_min
-        hyps = self.hypotheses(cmap, qr, floor)
+        hyps = self.hypotheses(cmap, qr, floor, finishing)
         for task in self.comp.tasks:
             best = hyps[task.task_id][0] if hyps[task.task_id] else None
             sub = self.submitted.get(task.task_id)

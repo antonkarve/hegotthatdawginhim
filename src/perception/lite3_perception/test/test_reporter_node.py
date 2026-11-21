@@ -61,7 +61,8 @@ def _params(node, **changes):
         p.update(competition_path=os.path.join(SHARE, 'config',
                                                'competition.yaml'),
                  arena_path=os.path.join(BRINGUP, 'config', 'arena.yaml'),
-                 map_topic='', detections_timeout_s=1.0)
+                 map_topic='', detections_timeout_s=1.0,
+                 scene_min_requests=1)
     p.update(changes)
     return [Parameter(k, value=v) for k, v in p.items()]
 
@@ -334,3 +335,30 @@ def test_camera_that_never_starts_raises_an_alert(make):
     assert not any('from left since start' in a for a in r.alerts)
     r.dets['right'].publish(Detection2DArray())
     assert wait(lambda: any('right resumed' in a for a in r.alerts), 3.0)
+
+
+def test_one_pass_resolves_only_at_finishing_with_two_queries(make):
+    r = make(scene_min_requests=2)
+    r.drive([(2.5, 0.0), (3.06, 0.0), (3.6, 0.0)])        # one pass of the clinic
+    assert wait(lambda: any((q.cell_x, q.cell_y) == (3, 0)
+                            for q in r.requests))
+    time.sleep(1.0)
+    assert 'M01' not in r.by_task()                    # one query only
+    r.state.publish(MissionState(state=MissionState.STATE_FINISHING))
+    assert wait(lambda: 'M01' in r.by_task())
+    assert r.by_task()['M01'][-1].scene_type == 'clinic'
+
+
+def test_pose_jump_pauses_queries_then_resumes(make):
+    r = make(pose_hold_s=1.5)
+    r.drive([(-0.2, 0.0), (0.4, 0.0)])
+    r.pose(30.0, 0.0)                                  # SLAM failure
+    assert wait(lambda: any('pose jumped' in a for a in r.alerts), 3.0)
+    r.drive([(30.0, 0.0), (30.5, 0.0)])                # still within the hold
+    r.survivor((30.5, 0.5))
+    assert not any(q.cell_x > 20 for q in r.requests)
+    r.drive([(30.5, 0.0), (31.5, 0.0)])                # steady for 1.5 s
+    assert wait(lambda: any('pose steady' in a for a in r.alerts), 4.0)
+    r.drive([(31.5, 0.0), (32.64, 0.0), (33.2, 0.0)])
+    assert wait(lambda: any((q.cell_x, q.cell_y) == (32, 0)
+                            for q in r.requests))

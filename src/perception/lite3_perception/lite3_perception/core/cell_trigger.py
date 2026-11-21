@@ -63,6 +63,10 @@ class CellTrigger:
         return None if self._pass is None else (self._pass.cell,
                                                 self._pass.pass_id)
 
+    def abandon(self) -> None:
+        """Drop the pass in progress without a query (pose not trusted)."""
+        self._pass = None
+
     def _inner(self, x: float, y: float) -> Optional[Cell]:
         cell = (int(round(x / self.pitch)), int(round(y / self.pitch)))
         dx = abs(x - cell[0] * self.pitch)

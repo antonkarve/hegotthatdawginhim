@@ -581,6 +581,7 @@ Measured on walk A (2026-11-21, start stop, Livox 0.465 m above the floor and pi
 ### 10.1 When a cell is queried
 
 - The reporter tracks the robot's cell from TF (`arena -> base_link`) at `pose_rate_hz` (5).
+- **Pose-jump guard** (`core/pose_guard.py`, as built 2026-11-21): a pose step of at least `pose_jump_min_m` (0.4) faster than `pose_max_speed_mps` (2.0; walking peaks at 1.4 m/s on walk A) marks the pose untrusted. The pass in progress is dropped, and there are no queries, survivor votes or hints until `pose_hold_s` (10) pass without another such step. Both changes raise an alert. Walk A's SLAM failure at 76.6 s triggers it.
 - Not every grid position is a cell, and props may block a cell's centre (`docs/SPEC.md` sections 1, 6.2 and 7.3). The robot may never get close to the centre of a scene cell, so the query does not depend on reaching it.
 - A **pass** through a cell lasts while `base_link` is inside the cell and at least `query_min_inside_m` (0.15) from each of its boundaries. Leaving that inner region ends the pass.
 - On each pass the cell is queried once, at the first of:
@@ -633,7 +634,7 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 ### 10.5 Resolving a cell's scene
 
-- A cell's scene is resolved when its top scene score is at least `scene_min_score` (1.0) and strictly above the second.
+- A cell's scene is resolved when its top scene score is at least `scene_min_score` (1.0), strictly above the second, and its votes come from at least `scene_min_requests` (2) different queries. Both backends answering one mosaic count as one query, since they see the same views: a neighbour's scene seen over a low wall or through an opening can fill one query (walk A, cell (1, 1)). A cell with votes but no resolved scene gets a SECOND_VIEW request. At FINISHING, a scene that lacks only the query count is used for final submissions.
 - A resolved scene changes only if a challenger leads it by `overwrite_margin` (1.0).
 - `none` is a valid answer (corridor or empty cell); cells resolved to `none` are not used for tasks.
 - One scene per cell: a cell never holds two scenes.

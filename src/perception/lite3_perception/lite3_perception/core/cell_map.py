@@ -5,8 +5,12 @@ ROS-free. Each cell keeps scores for scenes, object and hazard labels, and
 survivors. VLM votes count once per backend per request, local survivor
 votes once per pass (or per viewpoint moved min_viewpoint_change_m within a
 pass). A cell's scene is resolved when its top score reaches
-scene_min_score and is strictly above the second; once resolved it changes
-only when a challenger leads it by overwrite_margin.
+scene_min_score, is strictly above the second, and its votes come from at
+least scene_min_requests different queries (both backends answering one
+mosaic see the same views, so they count as one); once resolved it changes
+only when a challenger leads it by overwrite_margin and meets the same
+query count. leading() gives the best scene without the query count, for
+final submissions.
 """
 
 import math
@@ -27,6 +31,7 @@ class CellState:
     survivor: float = 0.0
     resolved: Optional[str] = None
     requests: Set[Tuple[str, int]] = field(default_factory=set)
+    scene_requests: Dict[str, Set[int]] = field(default_factory=dict)
     viewpoints: Dict[int, List[Tuple[float, float]]] = field(
         default_factory=dict)                            # pass -> counted xy
 
@@ -47,8 +52,8 @@ class CellMap:
 
     def __init__(self, weights: Dict[str, float], w_local_survivor: float,
                  vlm_min_conf: float, scene_min_score: float,
-                 overwrite_margin: float, min_viewpoint_change_m: float
-                 ) -> None:
+                 overwrite_margin: float, min_viewpoint_change_m: float,
+                 scene_min_requests: int = 1) -> None:
         """Set the weights (per backend) and thresholds."""
         self.weights = dict(weights)
         self.w_local = w_local_survivor
@@ -56,6 +61,7 @@ class CellMap:
         self.scene_min = scene_min_score
         self.margin = overwrite_margin
         self.min_move = min_viewpoint_change_m
+        self.min_requests = scene_min_requests
         self.cells: Dict[Cell, CellState] = {}
 
     def cell(self, cell: Cell) -> CellState:
@@ -79,6 +85,8 @@ class CellMap:
             return False
         state.requests.add(key)
         state.scenes[vote.scene_type] += weight
+        state.scene_requests.setdefault(vote.scene_type, set()).add(
+            request_id)
         for label in set(vote.object_labels) | set(vote.hazard_labels):
             state.items[label] += weight
         if vote.printed_person_visible:
@@ -102,26 +110,43 @@ class CellMap:
         state.survivor += self.w_local
         return True
 
-    def _resolve(self, state: CellState) -> None:
+    def _leader(self, state: CellState) -> Optional[str]:
+        """Top scene at scene_min_score and strictly above the second."""
         ranked = state.scenes.most_common()
         if not ranked:
-            return
+            return None
         top, score = ranked[0]
         # Several scenes can share the top score; most_common breaks ties
         # by insertion order, so test strictly against the runner-up.
         second = ranked[1][1] if len(ranked) > 1 else 0.0
+        return top if score >= self.scene_min and score > second else None
+
+    def _enough_queries(self, state: CellState, scene: str) -> bool:
+        return len(state.scene_requests.get(scene, ())) >= self.min_requests
+
+    def _resolve(self, state: CellState) -> None:
         if state.resolved is None:
-            if score >= self.scene_min and score > second:
+            top = self._leader(state)
+            if top is not None and self._enough_queries(state, top):
                 state.resolved = top
             return
+        top, score = state.scenes.most_common(1)[0]
         current = state.scenes[state.resolved]
-        if top != state.resolved and score >= current + self.margin:
+        if top != state.resolved and score >= current + self.margin \
+                and self._enough_queries(state, top):
             state.resolved = top
 
     def resolved(self, cell: Cell) -> Optional[str]:
         """Return the resolved scene of a cell, or None."""
         state = self.cells.get(tuple(cell))
         return None if state is None else state.resolved
+
+    def leading(self, cell: Cell) -> Optional[str]:
+        """Return the resolved scene, else the leading one without the query count."""
+        state = self.cells.get(tuple(cell))
+        if state is None:
+            return None
+        return state.resolved or self._leader(state)
 
     def item_score(self, cell: Cell, label: str) -> float:
         """Votes for an object or hazard label in a cell."""
@@ -139,7 +164,20 @@ class CellMap:
         return state is not None and (state.survivor > 0
                                       or sum(state.items.values()) > 0)
 
-    def scene_cells(self) -> List[Cell]:
-        """Cells with a resolved scene other than none, sorted."""
-        return sorted(c for c, s in self.cells.items()
-                      if s.resolved and s.resolved != NONE_SCENE)
+    def scene_cells(self, finishing: bool = False) -> List[Cell]:
+        """
+        Cells with a resolved scene other than none, sorted.
+
+        finishing: also cells whose leading scene lacks only the query
+        count.
+        """
+        out = []
+        for c in self.cells:
+            scene = self.leading(c) if finishing else self.resolved(c)
+            if scene and scene != NONE_SCENE:
+                out.append(c)
+        return sorted(out)
+
+    def scene(self, cell: Cell, finishing: bool = False) -> Optional[str]:
+        """Return resolved(), or leading() when finishing."""
+        return self.leading(cell) if finishing else self.resolved(cell)

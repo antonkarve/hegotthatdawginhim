@@ -124,6 +124,9 @@ reporter:
     base_frame: base_link
     # Cell queries (10.1, 10.2)
     pose_rate_hz: 5.0
+    pose_max_speed_mps: 2.0                           # a pose step faster than this (walking peaks at 1.4 on walk A) ...
+    pose_jump_min_m: 0.4                              # ... and at least this long marks the pose untrusted: no queries, votes or hints
+    pose_hold_s: 10.0                                 # trusted again after this long without another jump
     query_centre_radius_m: 0.25                       # query at once this close to the centre
     query_min_inside_m: 0.15                          # else at closest approach, this far inside every boundary
     query_retreat_m: 0.1                              # pass ends when distance grows this much past its minimum
@@ -152,6 +155,7 @@ reporter:
     track_max_age_s: 2.0                              # a track unseen this long ends
     min_viewpoint_change_m: 0.4
     scene_min_score: 1.0
+    scene_min_requests: 2                             # a scene resolves only with votes from this many different queries (a neighbour's scene can leak into one view); FINISHING may submit with one
     overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
     # Hints and requests (10.6, 10.7)
     hint_rate_hz: 2.0

@@ -1496,3 +1496,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
     - **Neighbour scene:** at 2x, live, cell (1, 1)'s query used the left and right views, the left one looks into the market cell, and M05 submitted (1, 1) market (wrong); at 1x the same cell resolved none. One query was enough to submit.
 - Tests: `colcon test`: 516 tests, 0 failures, 7 skipped (bag and NET tests). Verification re-runs: walk A full live, the 17 Nov and 11 Nov bags: 0 tracebacks, results as above.
 - Open: the two decisions above. Cloud spend of the stress runs: about US$0.03 (US$0.0154 for the last full live run, from the new stats line); total development spend about US$0.10 of S$13.20.
+
+## 2026-11-21 | P6 | Pose-jump guard; scenes need two queries
+- By: agent (Claude); approved by Anton
+- Changed (branch `perception/p6-reporter`):
+  - `core/pose_guard.py` (new): untrusted pose on a step of at least `pose_jump_min_m` (0.4) faster than `pose_max_speed_mps` (2.0), trusted again after `pose_hold_s` (10) without another. The reporter then drops the pass in progress (`CellTrigger.abandon`), sends no queries, survivor votes or hints, and alerts on both changes.
+  - `core/cell_map.py`: `scene_min_requests` (2) different queries before a scene resolves; `leading()` and `scene_cells(finishing)`, which `core/tasks.py` uses at FINISHING.
+  - Spec 10.1 and 10.4. Tests: `test_pose_guard.py` (new), `test_cell_map.py`, `test_cell_trigger.py`, `test_reporter_node.py` (one pass submits only at FINISHING; pose jump pauses queries and resumes). The rig keeps `scene_min_requests` 1 for the tests of other behaviour.
+- Why: the two decisions from the stress test, with Anton's approval. Pose speeds measured on walk A: walking peaks at 1.4 m/s (99th percentile 0.9); the SLAM failure starts at 76.5 s with 2.8 m/s and reaches above 15 m/s.
+- Tests:
+  - `colcon test`: 524 tests, 0 failures, 7 skipped (bag and NET tests).
+  - Live Gemini on walk A (development runs):
+    - Full bag: queries 51 down to 5; the guard fired at 76.6 s and held to the end; no submission from the runaway (before: M03 at (-96.9, 15.3)). US$0.0026.
+    - To 76.6 s at 1x and at 2x: no wrong submission; M05 (0, 1) market at FINISHING (before, at 2x: (1, 1) market).
+    - Full bag, remaining case: (1, 1) was queried on two passes, and both mosaics looked into the market over the low wall (left and right views, then the front view), so it resolved market and M05 was briefly (1, 1); FINISHING corrected it to (0, 1). Two leaky views can still agree.
+  - Cost of the change: on walk A most cells got one query, so submissions now come at FINISHING unless the robot passes again or answers a SECOND_VIEW request.
+- Open: the low-wall leak remains possible when two passes look the same way; next step is a prompt that judges only the cell the camera stands in (needs V3-style runs). Cloud spend of these runs: US$0.0058.

@@ -92,3 +92,14 @@ def test_mission_state_blocks_by_frame_time():
     assert blocked == [] and tr.queries.get((0, 0), 0) == 0
     # The next pass, allowed, queries (the first one was never sent).
     assert len(run(tr, track(pts, t0=50.0))) == 1
+
+
+def test_abandon_drops_the_pass_without_a_query():
+    from lite3_perception.core.cell_trigger import CellTrigger
+    tr = CellTrigger(1.02, 0.25, 0.15, 0.1, 2)
+    assert tr.update(0.0, 0.3, 0.0) is None          # pass of (0, 0) begins
+    assert tr.current is not None
+    tr.abandon()
+    assert tr.current is None
+    assert tr.update(1.0, 2.04, 0.3) is None         # no closest-approach query
+    assert tr.queries == {}
