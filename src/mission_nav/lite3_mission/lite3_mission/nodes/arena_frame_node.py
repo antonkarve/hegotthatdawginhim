@@ -20,19 +20,18 @@ from lite3_mission_nav_common.pose_speed import PoseSpeed
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
+from lite3_mission_nav_common.stillness import StoppedDetector
 from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 from rclpy.node import Node
-from rclpy.time import Time
-from tf2_ros import (
-    Buffer, StaticTransformBroadcaster, TransformException, TransformListener)
+from tf2_ros import Buffer, StaticTransformBroadcaster, TransformListener
 
 from lite3_mission.core.arena_frame import (
-    arena_from_start_pose, refine_arena_frame, RefineParams,
-    StationaryDetector)
+    arena_from_start_pose, refine_arena_frame, RefineParams)
 from lite3_mission.core.cells import load_cell_pitch
-from lite3_mission.core.frames import quat_from_rpy, rpy_from_quat
+from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
+from lite3_mission.nodes.tf_util import lookup_2d
 
 ODOM_QUEUE_DEPTH = 10
 
@@ -51,6 +50,7 @@ class ArenaFrameNode(Node):
             'arena_yaml_path': STRING,
             'stationary_speed_mps': DOUBLE,
             'stationary_hold_s': DOUBLE,
+            'stationary_max_age_s': DOUBLE,
             'arena_wait_timeout_s': DOUBLE,
             'check_rate_hz': DOUBLE,
             'odom_speed_window_s': DOUBLE,
@@ -74,8 +74,9 @@ class ArenaFrameNode(Node):
             max_shift_m=p['refine_max_shift_m'],
             min_points=p['refine_min_points'])
         self._thresholds = GridThresholds(occupied_min=p['occupied_min'])
-        self._detector = StationaryDetector(
-            p['stationary_speed_mps'], p['stationary_hold_s'])
+        self._detector = StoppedDetector(
+            p['stationary_speed_mps'], p['stationary_hold_s'],
+            p['stationary_max_age_s'])
         self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
         self._stationary = False
         self._published = False
@@ -109,22 +110,16 @@ class ArenaFrameNode(Node):
         p = msg.pose.pose.position
         speed = self._pose_speed.update(t, p.x, p.y)
         if speed is not None:
-            self._stationary = self._detector.update(t, speed)
+            self._detector.update(t, speed)
+            self._stationary = self._detector.stopped(t)
 
     def _on_map(self, msg: OccupancyGrid) -> None:
         self._map = msg
 
     def _lookup(self) -> Optional[Transform2D]:
         p = self._params
-        try:
-            t = self._tf_buffer.lookup_transform(
-                p['map_frame'], p['footprint_frame'], Time())
-        except TransformException:
-            return None
-        q = t.transform.rotation
-        _, _, yaw = rpy_from_quat((q.x, q.y, q.z, q.w))
-        return arena_from_start_pose(t.transform.translation.x,
-                                     t.transform.translation.y, yaw)
+        t = lookup_2d(self._tf_buffer, p['map_frame'], p['footprint_frame'])
+        return None if t is None else arena_from_start_pose(t.x, t.y, t.yaw)
 
     def _wall_points(self) -> np.ndarray:
         m = self._map

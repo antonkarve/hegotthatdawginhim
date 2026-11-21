@@ -9,6 +9,8 @@ from dataclasses import dataclass
 import math
 from typing import Optional, Sequence, Tuple
 
+from lite3_mission_nav_common.stillness import StoppedDetector  # noqa: F401
+
 Velocity = Tuple[float, float, float]   # (linear x m/s, linear y m/s, angular z rad/s)
 ZERO: Velocity = (0.0, 0.0, 0.0)
 
@@ -60,40 +62,6 @@ class Watchdog:
     def expired(self, t: float) -> bool:
         """Return True if never fed or the last input is older than the timeout."""
         return self._last is None or t - self._last > self._timeout_s
-
-
-class StoppedDetector:
-    """
-    True once the measured speed has stayed below a threshold for hold_s.
-
-    Never True when the last measurement is older than max_age_s: without
-    fresh odometry the robot may be moving (C4 must fail safe).
-    """
-
-    def __init__(self, speed_threshold_mps: float, hold_s: float,
-                 max_age_s: float) -> None:
-        self._threshold = speed_threshold_mps
-        self._hold_s = hold_s
-        self._max_age_s = max_age_s
-        self._below_since: Optional[float] = None
-        self._last_update: Optional[float] = None
-
-    def update(self, t: float, speed_mps: float) -> None:
-        """Feed a speed measurement taken at time t."""
-        self._last_update = t
-        if math.isfinite(speed_mps) and abs(speed_mps) < self._threshold:
-            if self._below_since is None:
-                self._below_since = t
-        else:
-            self._below_since = None
-
-    def stopped(self, t: float) -> bool:
-        """Return True if below the threshold for hold_s, with fresh data."""
-        if self._last_update is None or \
-                t - self._last_update > self._max_age_s:
-            return False
-        return self._below_since is not None and \
-            t - self._below_since >= self._hold_s
 
 
 def tof_blocked(ranges: Optional[Sequence[Sequence[float]]],
