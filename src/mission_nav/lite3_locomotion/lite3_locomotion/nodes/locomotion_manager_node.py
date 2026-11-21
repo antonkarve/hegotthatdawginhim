@@ -29,7 +29,8 @@ from sensor_msgs.msg import Image, Imu
 from tf2_ros import Buffer, TransformException, TransformListener
 from transfer_interfaces.msg import MotionSimpleCMD
 
-from lite3_locomotion.core.gait import allow_list_for, allowed, plan_gait
+from lite3_locomotion.core.gait import (
+    AI_EXIT, allow_list_for, allowed, plan_gait)
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
 
@@ -300,7 +301,12 @@ class LocomotionManagerNode(Node):
                 response.error = ERR_CODE_NOT_ALLOWED
             else:
                 if p['send_moving_mode'] and not in_ai:
-                    self._send_code(p['moving_mode_code'])
+                    if codes[0] == AI_EXIT:
+                        # Normal-mode commands are valid only outside the AI
+                        # state (spec 2.7): after exit AI, before the gait.
+                        codes = [AI_EXIT, p['moving_mode_code']] + codes[1:]
+                    else:
+                        self._send_code(p['moving_mode_code'])
                 response.success = self._send_code(codes[0])
                 self._queue_codes(codes[1:])
                 if response.success:
