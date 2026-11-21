@@ -13,6 +13,18 @@ It stands in for the Lite 3 and its drivers on an isolated ROS domain:
   the arena, in place of the height slice;
 - refuses any motion whose footprint would touch an occupied pixel, counts
   it on /sim/collisions, and publishes the true arena pose on /sim/pose.
+
+Optional robot models (environment variables, default off so existing runs
+are unchanged), fitted from the 2026-11-21 AI-mode walk (history
+2026-11-22):
+- FAKE_ROBOT_GAIT=ai: the AI gait's response to a velocity command, per
+  axis a dead time then a first-order lag (forward 0.08 s / 0.16 s, lateral
+  0.08 s / 0.14 s, yaw 0.02 s / 0.06 s). Whether /cmd_vel maps 1:1 to
+  velocity in the AI state is UNVERIFIED (fitted against the remote).
+- FAKE_ROBOT_ODOM=ai: AI-gait leg odometry error. False body velocity, a
+  smoothed random process whose std grows with speed and turn rate, plus a
+  sideways bias towards the turn, is integrated into the published
+  /leg_odom2 pose (heading stays true). FAKE_ROBOT_SEED fixes the noise.
 """
 
 import math
@@ -41,6 +53,17 @@ SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
 
+# AI gait response (dead time s, time constant s) per axis vx, vy, wz.
+AI_GAIT = ((0.08, 0.16), (0.08, 0.14), (0.02, 0.06))
+# AI-gait odometry error, RMS per axis (forward, lateral) in m/s:
+# per_mps x speed + per_radps x |wz|. Measured: 0.46 / 0.26 m/s at 0.31 m/s
+# walking straight, about 1.2 m/s per axis turning at 1.1 rad/s, 0.02 m/s
+# standing still.
+ODOM_ERR_PER_MPS = (1.5, 0.8)
+ODOM_ERR_PER_RADPS = 1.1
+ODOM_ERR_TAU_S = 0.3               # correlation time of the error process
+ODOM_LATERAL_BIAS = 0.35           # m/s sideways towards the turn at 1 rad/s
+
 
 class FakeRobot(Node):
     """Kinematic robot on a synthetic arena."""
@@ -54,6 +77,15 @@ class FakeRobot(Node):
         self._cmd_t = -1e9
         self._collisions = 0
         self._vx = self._vy = self._wz = 0.0
+        self._gait_ai = os.environ.get('FAKE_ROBOT_GAIT', '') == 'ai'
+        self._odom_ai = os.environ.get('FAKE_ROBOT_ODOM', '') == 'ai'
+        self._rng = np.random.default_rng(
+            int(os.environ.get('FAKE_ROBOT_SEED', '0')))
+        n = int(STEP_HZ)                       # 1 s of command history
+        self._hist = [[0.0] * n for _ in range(3)]
+        self._act = [0.0, 0.0, 0.0]            # velocity after the gait lag
+        self._odom_x, self._odom_y = x0, y0     # published (erroneous) pose
+        self._err = np.zeros(2)
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
@@ -89,6 +121,8 @@ class FakeRobot(Node):
         else:
             vx, vy, wz = (self._cmd.linear.x, self._cmd.linear.y,
                           self._cmd.angular.z)
+        if self._gait_ai:
+            vx, vy, wz = self._gait_response((vx, vy, wz), dt)
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         nx = self.x + (c * vx - s * vy) * dt
         ny = self.y + (s * vx + c * vy) * dt
@@ -100,8 +134,38 @@ class FakeRobot(Node):
         else:
             self.x, self.y, self.yaw = nx, ny, nyaw
             self._vx, self._vy, self._wz = vx, vy, wz
+        self._integrate_odom(dt)
         self._coll.publish(Int32(data=self._collisions))
         self._pose.publish(Pose2D(x=self.x, y=self.y, theta=self.yaw))
+
+    def _gait_response(self, cmd, dt):
+        out = []
+        for k, ((dead, tau), u) in enumerate(zip(AI_GAIT, cmd)):
+            hist = self._hist[k]
+            hist.append(u)
+            del hist[0]
+            delayed = hist[-1 - min(len(hist) - 1, int(round(dead / dt)))]
+            self._act[k] += (delayed - self._act[k]) * dt / (tau + dt)
+            out.append(self._act[k])
+        return tuple(out)
+
+    def _integrate_odom(self, dt):
+        if not self._odom_ai:
+            self._odom_x, self._odom_y = self.x, self.y   # perfect odometry
+            return
+        speed = math.hypot(self._vx, self._vy)
+        sigma = np.array(ODOM_ERR_PER_MPS) * speed + \
+            ODOM_ERR_PER_RADPS * abs(self._wz)
+        a = dt / ODOM_ERR_TAU_S
+        # Ornstein-Uhlenbeck process: stationary std sigma per axis.
+        self._err += -a * self._err + sigma * math.sqrt(2 * a) * \
+            self._rng.standard_normal(2)
+        bias = ODOM_LATERAL_BIAS * max(-1.0, min(1.0, self._wz))
+        vx = self._vx + self._err[0]
+        vy = self._vy + self._err[1] + bias
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        self._odom_x += (c * vx - s * vy) * dt
+        self._odom_y += (s * vx + c * vy) * dt
 
     def _robot_stamp(self):
         t = self._now() - ROBOT_CLOCK_BEHIND_S
@@ -113,7 +177,8 @@ class FakeRobot(Node):
         qz, qw = math.sin(self.yaw / 2), math.cos(self.yaw / 2)
         o = Odometry()
         o.header.stamp.sec, o.header.stamp.nanosec = sec, nsec
-        o.pose.pose.position.x, o.pose.pose.position.y = self.x, self.y
+        o.pose.pose.position.x = self._odom_x
+        o.pose.pose.position.y = self._odom_y
         o.pose.pose.position.z = BODY_HEIGHT_M
         o.pose.pose.orientation.z, o.pose.pose.orientation.w = qz, qw
         o.twist.twist.linear.x, o.twist.twist.linear.y = self._vx, self._vy
