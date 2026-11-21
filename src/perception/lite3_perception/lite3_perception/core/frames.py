@@ -260,3 +260,24 @@ def view_is_open(grid: OccGrid, x: float, y: float, yaw: float,
     """
     hit = first_occupied(grid, x, y, yaw, max_range_m, occupied)
     return None if hit is None else math.isinf(hit)
+
+
+def cell_exit_distance(x: float, y: float, yaw: float,
+                       cell: Tuple[int, int], pitch: float) -> float:
+    """
+    Distance along yaw from (x, y) to where the ray leaves a cell (arena).
+
+    The cell is the square of side pitch around (cell * pitch); 0 if the
+    point is outside it.
+    """
+    half = pitch / 2.0
+    cx, cy = cell[0] * pitch, cell[1] * pitch
+    if abs(x - cx) > half or abs(y - cy) > half:
+        return 0.0
+    out = math.inf
+    for pos, centre, d in ((x, cx, math.cos(yaw)), (y, cy, math.sin(yaw))):
+        if abs(d) < 1e-9:
+            continue
+        edge = centre + math.copysign(half, d)
+        out = min(out, (edge - pos) / d)
+    return max(0.0, out)

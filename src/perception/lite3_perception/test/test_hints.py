@@ -1,5 +1,7 @@
 """P6: hints and attention requests (core/hints.py), frames and open view."""
 
+import math
+
 import cv2
 from lite3_perception.core.frames import (
     choose_frame, first_occupied, make_grid, OccGrid, RateRing, view_is_open)
@@ -132,3 +134,18 @@ def test_make_grid_is_compact_and_capped():
     assert make_grid(0.05, 0.0, 0.0, 0.0, 200, 100, bytes(20000),
                      10000) is None                      # over the cap
     assert make_grid(0.05, 0.0, 0.0, 0.0, 40, 40, bytes(10), 10000) is None
+
+
+def test_cell_exit_distance():
+    from lite3_perception.core.frames import cell_exit_distance
+    p = 1.02
+    assert math.isclose(cell_exit_distance(0.0, 0.0, 0.0, (0, 0), p), 0.51)
+    assert math.isclose(cell_exit_distance(0.2, 0.0, math.pi, (0, 0), p),
+                        0.71)
+    # Walk A request 4: camera at (0.83, 0.70) in (1, 1), looking -x.
+    assert math.isclose(cell_exit_distance(0.83, 0.70, math.pi, (1, 1), p),
+                        0.32, abs_tol=1e-9)
+    # Diagonal: leaves through the nearer edge.
+    d = cell_exit_distance(0.0, 0.0, math.pi / 4, (0, 0), p)
+    assert math.isclose(d, 0.51 * math.sqrt(2))
+    assert cell_exit_distance(0.6, 0.0, 0.0, (0, 0), p) == 0.0  # outside
