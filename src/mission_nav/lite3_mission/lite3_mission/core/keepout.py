@@ -2,7 +2,10 @@
 Keepout mask for Nav2's KeepoutFilter (SPEC_MISSION_NAV.md 5.3).
 
 ROS-free. Builds an occupancy mask in the map frame that marks whole arena
-cells, grown by a margin, as keepout (100); everything else is 0. The mask
+cells, grown by a margin, as keepout (100); everything else is unknown (-1).
+Humble's KeepoutFilter skips unknown mask cells but writes any other value,
+including 0, over master cells that are unknown, which would turn unmapped
+space into free space for the planner. The mask
 covers only the bounding box of those cells, since KeepoutFilter ignores
 costmap cells outside the mask. Used for cells the robot must never enter in
 lab runs (the stairs cell while stairs are not tested).
@@ -17,7 +20,7 @@ import numpy as np
 from lite3_mission.core.cells import CellIndex, cell_centre
 from lite3_mission.core.grid import Transform2D
 
-KEEPOUT, CLEAR = 100, 0
+KEEPOUT, CLEAR = 100, -1   # CLEAR: OccupancyGrid unknown, ignored by the filter
 
 
 @dataclass(frozen=True)
