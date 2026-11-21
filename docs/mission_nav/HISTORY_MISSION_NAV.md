@@ -777,3 +777,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Local `mission_nav/p3-gate-local` deleted (never pushed).
 - Tests: fresh `git archive` of `origin/mission_nav/p3-exploration` built in a scratch workspace: 8 packages, no warnings. `colcon test` of the six packages there (sequential, domain 77, localhost only, `lab_walk` bag present): 222 tests, 0 errors, 0 failures, 0 skipped. That includes the P1 bag replays, `test_p3_attention`, and `test_p3_sim_explore_a` and `_c`, both passing; no "Unable to convert" shutdown error. The `arena_a` final-cell failure is therefore intermittent (2 of 3 runs), not repeatable.
 - Open: as in the STATUS entry
+
+## 2026-11-21 | P3 | Lab mock arena layout (20 Nov) and part B path in the arena frame
+- By: Luke (layout, photos, start heading, path); recorded by Claude Code (agent)
+- Changed: none in code. Photos saved outside git in `~/bags/sim_data_20261120/layout/` (`xy<x><y>_*.jpg`, Luke's coordinates).
+- Facts (owner, 2026-11-21): the 20 Nov mock arena is 3 x 2 cells. Luke's coordinates have the origin bottom left; the robot started in (2, 0) facing +y. Arena frame (start (0, 0), +i forward, +j left): i = y, j = 2 - x.
+
+  | | j = 2 | j = 1 | j = 0 |
+  |---|---|---|---|
+  | i = 1 | (1, 2) plain OSB floor | (1, 1) OSB block terrain | (1, 0) OSB slotted terrain |
+  | i = 0 | (0, 2) stairs (aluminium, 4-5 steps) | (0, 1) lab floor, props, 2 QR codes, 2 victim pictures | (0, 0) start, OSB floor |
+
+- Part B path (event log answer, Luke's coordinates "2,0 2,1 1,1 1,0 1,1 0,1 0,0"), in the arena frame: (0, 0), (1, 0), (1, 1), (0, 1), (1, 1), (1, 2), (0, 2). The fall while descending was in the stairs cell (0, 2). The earlier part B entry did not convert the path; its other findings (17 deg start offset, wall-snapping numbers) do not depend on it.
+- Why: the layout was owed since the data session; needed to identify raised tiles and terrain in the part B map, and to plan the autonomous run.
+- Tests: none
+- Open:
+  - Heights of the OSB floors in (0, 0) and (1, 2) (raised tiles; the slice starts at 0.10 m).
+  - Opening position and final cell of this layout.
+  - Only (0, 0), (0, 1) and (1, 2) are free of stairs and terrain: the autonomous-run guide asks for at least 3 x 3 flat cells (`ROBOT_SESSION_AUTONOMOUS.md` 1).
