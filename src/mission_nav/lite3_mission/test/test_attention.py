@@ -66,6 +66,30 @@ def test_budget_charged_with_measured_time():
     assert d.action == DECLINE and 'budget' in d.reason
 
 
+def test_running_detour_capped_at_detour_max():
+    """A detour accepted on a short estimate still ends at detour_max_s."""
+    pol = AttentionPolicy(P)
+    pol.offer(req(1, expires=1000.0), 0.0, ROBOT, S.EXPLORING)
+    assert pol.active_overrun(19.9) == ''
+    assert 'max' in pol.active_overrun(20.0)
+
+
+def test_running_detour_capped_at_remaining_budget():
+    """A detour ends when it would use the rest of the budget."""
+    pol = AttentionPolicy(P)
+    pol.offer(req(1), 0.0, ROBOT, S.EXPLORING)
+    pol.end_active(15.0)
+    assert pol.offer(req(2, expires=1000.0), 100.0, ROBOT,
+                     S.EXPLORING).action == ACCEPT
+    pol.used_s = 80.0                          # 10 s of budget left
+    assert pol.active_overrun(109.0) == ''
+    assert 'budget' in pol.active_overrun(110.0)
+
+
+def test_no_overrun_without_active_detour():
+    assert AttentionPolicy(P).active_overrun(1e6) == ''
+
+
 def test_one_at_a_time_queue_and_priority():
     pol = AttentionPolicy(P)
     assert pol.offer(req(1), 0.0, ROBOT, S.EXPLORING).action == ACCEPT
