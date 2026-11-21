@@ -1,31 +1,70 @@
 """
-Stairs behaviour node (SPEC_MISSION_NAV.md section 5.9). P0 stub.
+Stairs behaviour node (SPEC_MISSION_NAV.md 2.7 and 5.9; P4 plan task 7).
 
-Aborts every goal with not_implemented. The velocity publisher exists but
-never publishes in P0.
+Serves /mission_nav/cross_stairs. A control timer steps the ROS-free
+crossing state machine (core/stairs_crossing.py) with the latest ToF frame
+and IMU sample, publishes its velocity on /cmd_vel/behaviour and carries out
+its requests: the stairs and normal gaits through the locomotion manager's
+set_gait, and the SLAM pause through slam_toolbox (read the
+paused_new_measurements parameter, toggle only if needed; spec 2.7). The
+goal's execute coroutine waits on a future, so the executor keeps running.
+Every finish path ends with a zero velocity.
 """
+
+import array
+import math
+from typing import Optional
 
 from geometry_msgs.msg import Twist
 from lite3_mission_nav_common.ros_params import (
-    DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
+    BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, INTEGER_ARRAY, STRING,
+    declare_typed)
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import CrossStairs
-from rclpy.action import ActionServer
+from lite3_mission_nav_interfaces.srv import SetGait
+from rcl_interfaces.srv import GetParameters
+from rclpy.action import ActionServer, CancelResponse
 from rclpy.action.server import ServerGoalHandle
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.task import Future
+from sensor_msgs.msg import Image, Imu
+from slam_toolbox.srv import Pause
+
+from lite3_locomotion.core.stairs import StairsParams
+from lite3_locomotion.core.stairs_crossing import (
+    CrossingMachine, CrossingParams, Inputs, REQ_NORMAL_GAIT, REQ_PAUSE_SLAM,
+    REQ_RESUME_SLAM, REQ_STAIRS_GAIT)
+from lite3_locomotion.core.tof_geometry import points_level, ToFMount
 
 CMD_QOS_DEPTH = 1
-NOT_IMPLEMENTED = 'not_implemented'
+SLAM_PAUSED_PARAM = 'paused_new_measurements'
+
+
+def _rpy(q):
+    roll = math.atan2(2 * (q.w * q.x + q.y * q.z),
+                      1 - 2 * (q.x * q.x + q.y * q.y))
+    pitch = math.asin(max(-1.0, min(1.0, 2 * (q.w * q.y - q.z * q.x))))
+    yaw = math.atan2(2 * (q.w * q.z + q.x * q.y),
+                     1 - 2 * (q.y * q.y + q.z * q.z))
+    return roll, pitch, yaw
 
 
 class StairsBehaviourNode(Node):
-    """Crosses confirmed stairs with the stair gait."""
+    """Crosses confirmed stairs with the AI basic gait (spec 2.7)."""
 
     def __init__(self) -> None:
         super().__init__('stairs_behaviour')
-        self._params = declare_typed(self, {
+        p = self._params = declare_typed(self, {
             'cross_stairs_action': STRING,
             'cmd_vel_topic': STRING,
+            'tof_topic': STRING,
+            'imu_topic': STRING,
+            'set_gait_service': STRING,
+            'slam_pause_enabled': BOOL,
+            'slam_pause_service': STRING,
+            'slam_param_service': STRING,
+            'control_period_s': DOUBLE,
             'climb_speed_mps': DOUBLE,
             'max_heading_error_rad': DOUBLE,
             'crossing_timeout_s': DOUBLE,
@@ -34,21 +73,186 @@ class StairsBehaviourNode(Node):
             'abort_max_pitch_rad': DOUBLE,
             'tof_lineup_left_columns': INTEGER_ARRAY,
             'tof_lineup_right_columns': INTEGER_ARRAY,
+            'lineup_tol_m': DOUBLE,
+            'min_rise_m': DOUBLE,
+            'max_rise_m': DOUBLE,
+            'floor_tol_m': DOUBLE,
+            'lineup_gain': DOUBLE,
+            'heading_gain': DOUBLE,
+            'max_turn_rps': DOUBLE,
+            'lineup_timeout_s': DOUBLE,
+            'lineup_settle_ticks': INTEGER,
+            'confirm_timeout_s': DOUBLE,
+            'request_timeout_s': DOUBLE,
+            'data_timeout_s': DOUBLE,
+            'tof_mount_xyz': DOUBLE_ARRAY,
+            'tof_mount_pitch_rad': DOUBLE,
+            'tof_fov_deg': DOUBLE,
+            'tof_radial': BOOL,
+            'base_height_m': DOUBLE,
         })
-        p = self._params
-        self._cmd_pub = self.create_publisher(
-            Twist, p['cmd_vel_topic'], CMD_QOS_DEPTH)
+        if p['control_period_s'] <= 0.0:
+            raise ValueError('control_period_s must be positive')
+        self._mount = ToFMount(tuple(p['tof_mount_xyz']),
+                               p['tof_mount_pitch_rad'],
+                               math.radians(p['tof_fov_deg']), 8,
+                               p['tof_radial'])
+        self._cparams = CrossingParams(
+            stairs=StairsParams(
+                lineup_tol_m=p['lineup_tol_m'], min_rise_m=p['min_rise_m'],
+                max_rise_m=p['max_rise_m'], floor_tol_m=p['floor_tol_m'],
+                exit_level_frames=p['exit_level_frames'],
+                exit_max_pitch_rad=p['exit_max_pitch_rad'],
+                abort_max_pitch_rad=p['abort_max_pitch_rad'],
+                max_heading_error_rad=p['max_heading_error_rad'],
+                crossing_timeout_s=p['crossing_timeout_s']),
+            side=8, left_cols=tuple(p['tof_lineup_left_columns']),
+            right_cols=tuple(p['tof_lineup_right_columns']),
+            climb_speed_mps=p['climb_speed_mps'],
+            lineup_gain=p['lineup_gain'], heading_gain=p['heading_gain'],
+            max_turn_rps=p['max_turn_rps'],
+            lineup_timeout_s=p['lineup_timeout_s'],
+            lineup_settle_ticks=p['lineup_settle_ticks'],
+            confirm_timeout_s=p['confirm_timeout_s'],
+            request_timeout_s=p['request_timeout_s'],
+            data_timeout_s=p['data_timeout_s'])
+        self._tof: Optional[list] = None
+        self._tof_t = -math.inf
+        self._roll = self._pitch = self._yaw = 0.0
+        self._machine: Optional[CrossingMachine] = None
+        self._goal: Optional[ServerGoalHandle] = None
+        self._done: Optional[Future] = None
+        self._replies: dict = {}
+        self._cmd_pub = self.create_publisher(Twist, p['cmd_vel_topic'],
+                                              CMD_QOS_DEPTH)
+        self.create_subscription(Image, p['tof_topic'], self._on_tof,
+                                 qos_profile_sensor_data)
+        self.create_subscription(Imu, p['imu_topic'], self._on_imu,
+                                 qos_profile_sensor_data)
+        self._gait = self.create_client(SetGait, p['set_gait_service'])
+        self._slam_pause = self.create_client(Pause, p['slam_pause_service'])
+        self._slam_param = self.create_client(GetParameters,
+                                              p['slam_param_service'])
         self._server = ActionServer(
-            self, CrossStairs, p['cross_stairs_action'], self._execute)
-        self.get_logger().info('stairs_behaviour stub started')
+            self, CrossStairs, p['cross_stairs_action'], self._execute,
+            cancel_callback=lambda _: CancelResponse.ACCEPT)
+        self.create_timer(p['control_period_s'], self._tick)
+        self.get_logger().info('stairs_behaviour ready')
 
-    def _execute(self, goal_handle: ServerGoalHandle) -> CrossStairs.Result:
-        goal_handle.abort()
-        self.get_logger().warn(f'cross_stairs aborted: {NOT_IMPLEMENTED}')
-        return CrossStairs.Result(success=False, error=NOT_IMPLEMENTED)
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _on_tof(self, msg: Image) -> None:
+        if msg.encoding != '32FC1' or msg.width * msg.height != 64:
+            return
+        self._tof = list(array.array('f', bytes(msg.data)))
+        self._tof_t = self._now()
+
+    def _on_imu(self, msg: Imu) -> None:
+        self._roll, self._pitch, self._yaw = _rpy(msg.orientation)
+
+    async def _execute(self, goal: ServerGoalHandle) -> CrossStairs.Result:
+        if self._machine is not None:
+            goal.abort()
+            return CrossStairs.Result(success=False, error='busy')
+        self._goal = goal
+        self._replies = {}
+        self._done = Future()
+        self._machine = CrossingMachine(self._cparams, self._now())
+        self.get_logger().info('stairs crossing started')
+        return await self._done
+
+    def _finish(self, success: bool, error: str, canceled: bool = False):
+        self._cmd_pub.publish(Twist())
+        result = CrossStairs.Result(success=success, error=error)
+        if canceled:
+            self._goal.canceled()
+        elif success:
+            self._goal.succeed()
+        else:
+            self._goal.abort()
+        self.get_logger().info(
+            f'stairs crossing {"done" if success else "ended"}: '
+            f'{error or "success"}')
+        self._machine = None
+        self._done.set_result(result)
+
+    def _tick(self) -> None:
+        m = self._machine
+        if m is None:
+            return
+        if self._goal.is_cancel_requested:
+            self._finish(False, 'canceled', canceled=True)
+            return
+        t = self._now()
+        pts = None if self._tof is None else points_level(
+            self._tof, self._mount, self._roll, self._pitch,
+            self._params['base_height_m'])
+        replies, self._replies = self._replies, {}
+        out = m.step(Inputs(t, self._tof, pts, t - self._tof_t, self._yaw,
+                            self._pitch, replies))
+        tw = Twist()
+        tw.linear.x, tw.angular.z = out.vx, out.wz
+        self._cmd_pub.publish(tw)
+        self._goal.publish_feedback(CrossStairs.Feedback(stage=out.stage))
+        for req in out.requests:
+            self._start_request(req)
+        if out.finished:
+            self._finish(out.success, out.error)
+
+    # Requests
+
+    def _reply(self, name: str, ok: bool, error: str = '') -> None:
+        self._replies[name] = (ok, error)
+
+    def _start_request(self, name: str) -> None:
+        if name in (REQ_STAIRS_GAIT, REQ_NORMAL_GAIT):
+            gait = SetGait.Request.GAIT_STAIRS if name == REQ_STAIRS_GAIT \
+                else SetGait.Request.GAIT_NORMAL
+            if not self._gait.service_is_ready():
+                self._reply(name, False, 'set_gait not available')
+                return
+            fut = self._gait.call_async(SetGait.Request(gait=gait))
+            fut.add_done_callback(lambda f: self._on_gait(name, f))
+        elif name in (REQ_PAUSE_SLAM, REQ_RESUME_SLAM):
+            self._set_slam_paused(name, name == REQ_PAUSE_SLAM)
+
+    def _on_gait(self, name: str, fut) -> None:
+        res = fut.result()
+        if res is None:
+            self._reply(name, False, 'no response')
+        else:
+            self._reply(name, res.success, res.error)
+
+    def _set_slam_paused(self, name: str, want: bool) -> None:
+        if not self._params['slam_pause_enabled']:
+            self._reply(name, True)
+            return
+        if not (self._slam_param.service_is_ready() and
+                self._slam_pause.service_is_ready()):
+            self._reply(name, False, 'slam_toolbox not available')
+            return
+        req = GetParameters.Request(names=[SLAM_PAUSED_PARAM])
+        self._slam_param.call_async(req).add_done_callback(
+            lambda f: self._on_slam_state(name, want, f))
+
+    def _on_slam_state(self, name: str, want: bool, fut) -> None:
+        res = fut.result()
+        if res is None or not res.values:
+            self._reply(name, False, 'slam pause state unknown')
+            return
+        if res.values[0].bool_value == want:
+            self._reply(name, True)
+            return
+        # The service toggles; its response is not the new state (spec 2.7).
+        self._slam_pause.call_async(Pause.Request()).add_done_callback(
+            lambda f: self._reply(name, f.result() is not None,
+                                  '' if f.result() is not None
+                                  else 'pause call failed'))
 
     def destroy_node(self) -> None:
-        """Destroy the action server, then the node."""
+        """Stop the robot, destroy the action server, then the node."""
+        self._cmd_pub.publish(Twist())
         self._server.destroy()
         super().destroy_node()
 

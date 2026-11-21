@@ -79,6 +79,30 @@ stairs_behaviour:
     abort_max_pitch_rad: 0.6        # TODO(mission_nav): tune in P4
     tof_lineup_left_columns: [0, 1]   # TODO(mission_nav): set from the mount in P4
     tof_lineup_right_columns: [6, 7]  # TODO(mission_nav): set from the mount in P4
+    tof_topic: /mission_nav/tof
+    imu_topic: /imu/data
+    set_gait_service: /mission_nav/set_gait
+    slam_pause_enabled: true
+    slam_pause_service: /slam_toolbox/pause_new_measurements
+    slam_param_service: /slam_toolbox/get_parameters
+    control_period_s: 0.1
+    lineup_tol_m: 0.03              # left/right ToF column mean difference (TODO: tune in P4)
+    min_rise_m: 0.08                # a step is at least this high (steps 0.12-0.15 m, 2026-11-21)
+    max_rise_m: 0.25
+    floor_tol_m: 0.04
+    lineup_gain: 2.0                # rad/s per metre of left/right difference
+    heading_gain: 1.0               # rad/s per rad of heading error while climbing
+    max_turn_rps: 0.3
+    lineup_timeout_s: 15.0
+    lineup_settle_ticks: 3
+    confirm_timeout_s: 3.0
+    request_timeout_s: 10.0         # gait sequence (enter AI, 1 s, AI gait) and SLAM pause
+    data_timeout_s: 1.0             # no ToF frame for this long: abort
+    tof_mount_xyz: [0.30, 0.0, -0.05]   # UNVERIFIED: measured at P4 G3
+    tof_mount_pitch_rad: 0.70       # about 40 deg down (spec 5.11: 30-45 deg); UNVERIFIED
+    tof_fov_deg: 60.0
+    tof_radial: true                # distance along the zone ray (UNVERIFIED)
+    base_height_m: 0.30             # base_link above the feet, standing
 
 curtain_behaviour:
   ros__parameters:
