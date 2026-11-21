@@ -989,3 +989,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: `colcon test` of `lite3_locomotion lite3_mission lite3_mission_nav_common lite3_mission_nav_interfaces lite3_tof transfer_interfaces`: 261 tests, 0 errors, 0 failures, 0 skipped (15 min), including the P1 bag replays, `test_p3_sim_explore_a` and `_c`, `test_p3_attention`, `test_p3_timeouts`, `test_p3_face_target`.
 - Also from the AI walk (terrain effects, for the home simulation): per cell, pitch 5-95 % range: flat OSB -1.6..+2.0 deg, slotted terrain -2.3..+5.2, block terrain -2.9..+5.9, stairs -21.5..+13.1; roll within -3..+4 deg off the stairs. Leg-odometry z in the AI gait is erratic (stairs 0.02-0.40 m), so it is no guard for stairs or terrain. The props cell (0, 1) was only looked into from its edge.
 - Open: as in the entries above
+
+## 2026-11-22 | P3 | SLAM on the AI walk: leg odometry breaks the map, lidar odometry fixes it
+- By: Claude Code (agent)
+- Changed: new `tools/traj_to_bag.py` (copy a bag, replacing `/leg_odom2` with odometry from `lidar_odom.py`, stamped on the robot clock from `/imu/data`; keeps the recorded QoS so `/tf_static` replays transient local). Bags `~/bags/robot_session_20261121/ai_walk3_lidarodom/` and maps in `analysis_ai_walk3/` (outside git).
+- Why: to test finding 2 of the AI walk analysis on the real pipeline. Both replays use the unchanged P1 bag-replay test (`test_p1_bag_replay.py`, `LITE3_LAB_WALK_BAG`, `LITE3_P1_MAP_OUT`): full launch, `odom_bridge`, height slice 0.20-0.40 m, slam_toolbox as configured.
+- Results:
+  - AI-gait leg odometry (`ai_walk3_clean`): TF available 100 % of samples, but the map is unusable: walls in several copies rotated by about 30-40 deg, 17 x 18 m of smear (`slam_clean.pgm`).
+  - Lidar scan-matching odometry (`ai_walk3_lidarodom`): TF 100 %, a clean single-wall map of the arena with its interior walls and the open side past the stairs (`slam_lidarodom.pgm`; side by side in `slam_compare.png`).
+- Conclusion: slam_toolbox cannot correct the AI gait's leg-odometry errors (turns and straight walking alike, AI walk entry); with a lidar odometry source the same recording maps cleanly. **Owner decision needed for any autonomous run in the AI gait**: replace or correct the odometry source (options: `fast_lio` on the robot; lidar scan matching added to `odom_bridge`, as `lidar_odom.py` does offline at about 25 ms per frame in Python; or Nav2/slam_toolbox tuned to lean on scan matching, e.g. a larger `correlation_search_space_dimension`, untested).
+- Tests: the two replays above (P1 G1 harness), both "OK".
+- Open: the decision above
