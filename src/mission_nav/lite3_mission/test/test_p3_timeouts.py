@@ -1,9 +1,10 @@
 """
 Mission control service-call timeouts (AGENTS.md 9).
 
-Mission control runs alone against stand-ins whose services never reply:
-the first Nav2 start-up call hangs, so mission control must reset and retry;
-after start, every next_goal call hangs, so mission control must drop each
+Mission control runs alone against stand-ins. The first Nav2 start-up call
+replies late (after STARTUP_DELAY_S): mission control must warn, keep
+waiting without a reset, refuse start meanwhile, and start once Nav2 is up.
+After start, every next_goal call hangs, so mission control must drop each
 call at next_goal_timeout_s and fault to PAUSED after next_goal_wait_s,
 instead of standing in EXPLORING for ever. Timeouts are shortened by
 parameter overrides.
@@ -34,10 +35,10 @@ from std_srvs.srv import Trigger
 
 S = MissionState
 STARTUP = ManageLifecycleNodes.Request.STARTUP
-RESET = ManageLifecycleNodes.Request.RESET
 OVERRIDES = {'nav2_manage_timeout_s': 1.0, 'nav2_startup_retry_s': 1.0,
              'next_goal_timeout_s': 1.0, 'next_goal_wait_s': 3.0}
 HANG_S = 60.0                   # a stand-in "never" replies within the test
+STARTUP_DELAY_S = 4.0           # first Nav2 start-up reply, over the timeout
 
 
 def _share(*p):
@@ -110,8 +111,8 @@ class Stubs:
 
     def _manage(self, req, res):
         self.manage_calls.append(req.command)
-        if len(self.manage_calls) == 1:   # the first start-up hangs
-            self.release.wait(HANG_S)
+        if len(self.manage_calls) == 1:   # the first start-up is slow
+            self.release.wait(STARTUP_DELAY_S)
         res.success = True
         return res
 
@@ -151,13 +152,13 @@ class TestTimeouts(unittest.TestCase):
         rclpy.shutdown()
 
     def test_hanging_calls(self, proc_info):
-        """A hung start-up is reset and retried; hung next_goal faults."""
+        """A slow start-up is waited for, not reset; hung next_goal faults."""
         s = self.s
         self.assertTrue(s.wait(lambda: S.STATE_PAUSED in s.states))
-        self.assertTrue(
-            s.wait(lambda: s.manage_calls[:3] == [STARTUP, RESET, STARTUP],
-                   timeout=20.0),
-            f'Nav2 manage calls: {s.manage_calls}')
+        self.assertTrue(s.wait(lambda: s.manage_calls[:1] == [STARTUP],
+                               timeout=20.0))
+        res = s.call_start()                      # start-up still pending
+        self.assertTrue(res is not None and not res.success)
         ok = False
         end = time.monotonic() + 20.0
         while not ok and time.monotonic() < end:
@@ -165,7 +166,9 @@ class TestTimeouts(unittest.TestCase):
             ok = res is not None and res.success
             if not ok:
                 time.sleep(0.5)
-        self.assertTrue(ok, 'start refused after the Nav2 retry')
+        self.assertTrue(ok, 'start refused after the slow Nav2 start-up')
+        self.assertEqual(s.manage_calls, [STARTUP],
+                         'Nav2 was reset or restarted during a slow start-up')
         self.assertTrue(s.wait(lambda: S.STATE_EXPLORING in s.states))
         explore_at = s.states.index(S.STATE_EXPLORING)
         self.assertTrue(
