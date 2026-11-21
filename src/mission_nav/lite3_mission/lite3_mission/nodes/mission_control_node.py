@@ -67,6 +67,7 @@ class MissionControlNode(Node):
             'navigate_action': STRING,
             'nav2_manage_service': STRING,
             'nav2_startup_retry_s': DOUBLE,
+            'nav2_manage_timeout_s': DOUBLE,
             'map_frame': STRING,
             'footprint_frame': STRING,
             'arena_frame': STRING,
@@ -75,6 +76,7 @@ class MissionControlNode(Node):
             'loop_period_s': DOUBLE,
             'goal_timeout_s': DOUBLE,
             'next_goal_wait_s': DOUBLE,
+            'next_goal_timeout_s': DOUBLE,
             'detour_max_s': DOUBLE,
             'detour_budget_fraction': DOUBLE,
             'expected_run_s': DOUBLE,
@@ -107,6 +109,12 @@ class MissionControlNode(Node):
         self._preempted: Set[int] = set()
         self._goal_sent_s = 0.0
         self._pending_next_goal = False
+        # Service calls in flight, kept so a timed-out call can be dropped
+        # and its late reply ignored (AGENTS.md 9: every call has a timeout).
+        self._next_goal_future = None
+        self._next_goal_sent_s = 0.0
+        self._nav2_future = None
+        self._nav2_call_s = 0.0
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
         self._wait_since_s: Optional[float] = None
         self._nav2_state = 'down'   # down, starting, up, resetting
@@ -213,10 +221,14 @@ class MissionControlNode(Node):
 
     def _loop(self) -> None:
         now = self._now()
+        self._check_nav2_timeout(now)
         self._start_nav2(now)
+        self._check_next_goal_timeout(now)
         if not self._sm.driving:
             return
         if self._goal_purpose is not None:
+            overrun = self._attention.active_overrun(now) \
+                if self._goal_purpose == DETOUR else ''
             if now - self._goal_sent_s > self._params['goal_timeout_s']:
                 self.get_logger().warn(
                     f'{self._goal_purpose} goal timed out after '
@@ -225,6 +237,9 @@ class MissionControlNode(Node):
             elif self._goal_purpose == DETOUR and \
                     self._attention.active_expired(now):
                 self.get_logger().info('detour request expired')
+                self._end_goal(DETOUR)
+            elif overrun:
+                self.get_logger().info(f'detour ended: {overrun}')
                 self._end_goal(DETOUR)
             return
         if self._sm.state == ContractState.EXPLORING and \
@@ -244,28 +259,54 @@ class MissionControlNode(Node):
         if not self._nav2_manage.service_is_ready():
             return
         self._nav2_tried_s = now
-        self._nav2_state = 'starting'
-        req = ManageLifecycleNodes.Request()
-        req.command = ManageLifecycleNodes.Request.STARTUP
         self.get_logger().info('starting Nav2')
-        self._nav2_manage.call_async(req).add_done_callback(
-            self._on_nav2_started)
+        self._call_nav2(ManageLifecycleNodes.Request.STARTUP, 'starting',
+                        self._on_nav2_started)
+
+    def _call_nav2(self, command: int, state: str, callback) -> None:
+        req = ManageLifecycleNodes.Request()
+        req.command = command
+        self._nav2_state = state
+        self._nav2_call_s = self._now()
+        future = self._nav2_manage.call_async(req)
+        self._nav2_future = future
+        future.add_done_callback(callback)
+
+    def _nav2_reset(self) -> None:
+        # Some nodes may be active: reset all before the next try.
+        self._call_nav2(ManageLifecycleNodes.Request.RESET, 'resetting',
+                        self._on_nav2_reset)
+
+    def _check_nav2_timeout(self, now: float) -> None:
+        if self._nav2_state not in ('starting', 'resetting') or \
+                now - self._nav2_call_s <= self._params['nav2_manage_timeout_s']:
+            return
+        if self._nav2_future is not None:
+            self._nav2_manage.remove_pending_request(self._nav2_future)
+        self._nav2_future = None
+        if self._nav2_state == 'starting':
+            self.get_logger().warn('Nav2 start-up timed out; resetting')
+            self._nav2_reset()
+        else:
+            self.get_logger().warn('Nav2 reset timed out; will retry')
+            self._nav2_state = 'down'
 
     def _on_nav2_started(self, future) -> None:
+        if future is not self._nav2_future:
+            return                          # timed out and replaced
+        self._nav2_future = None
         res = future.result()
         if res is not None and res.success:
             self._nav2_state = 'up'
             self.get_logger().info('Nav2 active')
         else:
-            # Some nodes may be active: reset all before the next try.
-            self._nav2_state = 'resetting'
             self.get_logger().warn('Nav2 start-up failed; resetting')
-            req = ManageLifecycleNodes.Request()
-            req.command = ManageLifecycleNodes.Request.RESET
-            self._nav2_manage.call_async(req).add_done_callback(
-                self._on_nav2_reset)
+            self._nav2_reset()
 
     def _on_nav2_reset(self, future) -> None:
+        if future is not self._nav2_future:
+            return
+        self._nav2_future = None
         self._nav2_state = 'down'
 
     # Exploration goals
@@ -275,10 +316,37 @@ class MissionControlNode(Node):
         req.last_outcome = self._last_outcome
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
         self._pending_next_goal = True
-        self._next_goal.call_async(req).add_done_callback(
-            self._on_next_goal)
+        self._next_goal_sent_s = self._now()
+        future = self._next_goal.call_async(req)
+        self._next_goal_future = future
+        future.add_done_callback(self._on_next_goal)
+
+    def _check_next_goal_timeout(self, now: float) -> None:
+        if not self._pending_next_goal or \
+                now - self._next_goal_sent_s <= \
+                self._params['next_goal_timeout_s']:
+            return
+        if self._next_goal_future is not None:
+            self._next_goal.remove_pending_request(self._next_goal_future)
+        self._next_goal_future = None
+        self._pending_next_goal = False
+        self.get_logger().warn('next_goal call timed out')
+        if self._sm.state == ContractState.EXPLORING and \
+                self._goal_purpose is None:
+            self._note_wait(now)
+
+    def _note_wait(self, now: float) -> None:
+        """Count a period without a goal; too long is a fault."""
+        if self._wait_since_s is None:
+            self._wait_since_s = now
+        elif now - self._wait_since_s > self._params['next_goal_wait_s']:
+            self._event(Event.FAULT, 'exploration not ready for '
+                        f'{self._params["next_goal_wait_s"]:.0f} s')
 
     def _on_next_goal(self, future) -> None:
+        if future is not self._next_goal_future:
+            return                          # timed out and dropped
+        self._next_goal_future = None
         self._pending_next_goal = False
         if self._sm.state != ContractState.EXPLORING or \
                 self._goal_purpose is not None:
@@ -289,11 +357,7 @@ class MissionControlNode(Node):
             return
         now = self._now()
         if res.kind == NextGoal.Response.KIND_WAIT:
-            if self._wait_since_s is None:
-                self._wait_since_s = now
-            elif now - self._wait_since_s > self._params['next_goal_wait_s']:
-                self._event(Event.FAULT, 'exploration not ready for '
-                            f'{self._params["next_goal_wait_s"]:.0f} s')
+            self._note_wait(now)
             return
         self._wait_since_s = None
         if res.kind == NextGoal.Response.KIND_NONE:
@@ -308,6 +372,8 @@ class MissionControlNode(Node):
         seq = self._seq
         self._goal_purpose = purpose
         self._goal_sent_s = self._now()
+        # A goal ends any period of waiting for exploration.
+        self._wait_since_s = None
         self._goal_handle = None
         goal = NavigateToPose.Goal()
         goal.pose = pose

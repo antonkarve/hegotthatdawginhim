@@ -19,6 +19,7 @@ mission_control:
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
     nav2_startup_retry_s: 5.0       # retry Nav2 start-up this often until it succeeds
+    nav2_manage_timeout_s: 60.0     # a Nav2 start-up or reset call with no reply counts as failed after this
     map_frame: map
     footprint_frame: base_footprint
     arena_frame: arena
@@ -27,6 +28,7 @@ mission_control:
     loop_period_s: 0.2              # goal loop and timeout checks
     goal_timeout_s: 120.0           # give up on one Nav2 goal after this long (4 m path at 0.1 m/s plus turns)
     next_goal_wait_s: 30.0          # exploration "not ready" this long -> PAUSED with an error
+    next_goal_timeout_s: 5.0        # a next_goal call with no reply is dropped and counted as "not ready"
     detour_max_s: 20.0              # SPEC 7.3
     detour_budget_fraction: 0.25    # SPEC 7.3
     expected_run_s: 360.0           # booklet p. 4: about 6 min incl. drone launch (tentative)

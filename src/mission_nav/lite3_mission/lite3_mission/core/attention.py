@@ -14,7 +14,10 @@ ROS-free. Rules, in order:
 - one detour at a time: APPROACH ranks above SECOND_VIEW, then the request's
   priority field; queued requests are re-checked when the detour ends.
 
-The measured detour time, not the estimate, is charged to the budget.
+The measured detour time, not the estimate, is charged to the budget. A
+running detour is also ended once its measured time reaches detour_max_s or
+the remaining budget (active_overrun), so a detour that Nav2 struggles with
+cannot use more than the limits the estimate was checked against.
 """
 
 from dataclasses import dataclass, field
@@ -142,6 +145,18 @@ class AttentionPolicy:
     def active_expired(self, now_s: float) -> bool:
         """Return whether the active request has expired."""
         return self.active is not None and now_s >= self.active.expires_s
+
+    def active_overrun(self, now_s: float) -> str:
+        """Return why the active detour must end now, or '' if it may run."""
+        if self.active is None or self.active_since_s is None:
+            return ''
+        elapsed = max(0.0, now_s - self.active_since_s)
+        if elapsed >= self.params.detour_max_s:
+            return f'detour ran {elapsed:.0f} s (max ' \
+                f'{self.params.detour_max_s:.0f} s)'
+        if self.used_s + elapsed >= self.params.budget_s:
+            return 'detour budget used up'
+        return ''
 
     def remaining_s(self) -> float:
         """Return the unused detour budget."""
