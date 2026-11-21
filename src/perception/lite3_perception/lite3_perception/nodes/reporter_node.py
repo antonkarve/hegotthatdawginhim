@@ -131,7 +131,8 @@ class ReporterNode(Node):
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
             'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
-            'pose_hold_s', 'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
+            'pose_hold_s', 'run_deadline_s', 'fake_report_score',
+            'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'map_max_cells', 'qr_message_min_words',
@@ -142,7 +143,7 @@ class ReporterNode(Node):
             'second_view_priority')})
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
-            'publish_fake_report')})
+            'provisional_submissions', 'publish_fake_report')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
         p = self._params = declare_typed(self, specs)
@@ -163,7 +164,8 @@ class ReporterNode(Node):
         self._book = TaskBook(self._competition, p['item_min_score'],
                               p['submit_threshold'], p['overwrite_margin'],
                               p['finishing_min_score'],
-                              p['survivor_tasks_distinct_cells'])
+                              p['survivor_tasks_distinct_cells'],
+                              p['provisional_submissions'])
         self._qr = QrTally(self._competition.scene_synonyms,
                            p['qr_message_min_words'])
         self._trigger = CellTrigger(
@@ -186,6 +188,8 @@ class ReporterNode(Node):
         self._states = deque(maxlen=200)          # (t, state)
         self._state = MissionState.STATE_UNKNOWN
         self._finishing_done = False
+        self._run_started = False                 # mission left UNKNOWN/PAUSED
+        self._run_start_t: Optional[float] = None
         self._grid: Optional[OccGrid] = None
         self._robot = None                        # (t, x, y)
         self._pose_guard = PoseGuard(p['pose_max_speed_mps'],
@@ -244,6 +248,7 @@ class ReporterNode(Node):
                             for n, cam in self._cameras.items()]
         self.create_timer(1.0 / p['pose_rate_hz'], self._on_pose_timer)
         self.create_timer(1.0, self._on_watchdog)
+        self.create_timer(1.0, self._on_deadline_timer)
 
         if self._fake:
             self._apply_fake_report()
@@ -341,11 +346,35 @@ class ReporterNode(Node):
         t = self.get_clock().now().nanoseconds * 1e-9
         self._state = msg.state
         self._states.append((t, msg.state))
-        if msg.state == MissionState.STATE_FINISHING and \
-                not self._finishing_done:
-            self._finishing_done = True
-            self.get_logger().info('FINISHING: final submissions')
-            self._decide(finishing=True)
+        if msg.state not in (MissionState.STATE_UNKNOWN,
+                             MissionState.STATE_PAUSED):
+            self._run_started = True
+        if msg.state == MissionState.STATE_FINISHING:
+            self._final_submissions('FINISHING')
+
+    def _final_submissions(self, why: str) -> None:
+        """Submit every remaining task once (11.4); later decisions too."""
+        if self._finishing_done:
+            return
+        self._finishing_done = True
+        self.get_logger().info(f'{why}: final submissions')
+        self._decide(finishing=True)
+
+    def _on_deadline_timer(self) -> None:
+        # The run clock starts when the mission leaves UNKNOWN or PAUSED and
+        # never resets (restarts keep the timer running). A zero clock is
+        # sim time before the bag's first /clock: wait for a real one.
+        deadline = self._params['run_deadline_s']
+        if deadline <= 0 or not self._run_started or self._finishing_done:
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now <= 0.0:
+            return
+        if self._run_start_t is None or now < self._run_start_t:
+            self._run_start_t = now
+            return
+        if now - self._run_start_t >= deadline:
+            self._final_submissions(f'run deadline ({deadline:g} s)')
 
     def _state_at(self, t: float) -> int:
         state = MissionState.STATE_UNKNOWN
@@ -441,6 +470,7 @@ class ReporterNode(Node):
     # Decisions -----------------------------------------------------------
 
     def _decide(self, finishing: bool = False) -> None:
+        finishing = finishing or self._finishing_done
         with self._lock:
             subs = self._book.decide(self._cmap, self._qr, finishing)
             for task in self._competition.tasks:
@@ -480,13 +510,15 @@ class ReporterNode(Node):
             msg.pos_x, msg.pos_y = pos
         msg.message = c.message
         msg.score = float(c.score)
+        msg.provisional = not c.confirmed
         self._submissions_pub.publish(msg)
         report = self._reports[c.task_id]
         report.status = Report.STATUS_PENDING
         report.detail = ''
         self.get_logger().info(
             f'submit {c.task_id}: {c.scene_type} {c.label} {c.cell} '
-            f'{c.message!r} score {c.score:g}')
+            f'{c.message!r} score {c.score:g} '
+            f'{"confirmed" if c.confirmed else "provisional"}')
 
     # Pose, queries, requests -----------------------------------------------
 

@@ -217,6 +217,7 @@ float32 pos_x                       # arena, cell centre
 float32 pos_y
 string message                      # "" if unused
 float32 score
+bool provisional                    # scene from one query only (spec 11.3); diagnostics, not sent
 ```
 
 `TaskStatus.msg` (scoring_client to reporter): `std_msgs/Header header`, `string task_id`, `uint8 status` (same constants as `lite3_interfaces/Report`), `string detail`, `uint32 attempts`, `string payload_json`.
@@ -634,7 +635,7 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 ### 10.5 Resolving a cell's scene
 
-- A cell's scene is resolved when its top scene score is at least `scene_min_score` (1.0), strictly above the second, and its votes come from at least `scene_min_requests` (2) different queries. Both backends answering one mosaic count as one query, since they see the same views: a neighbour's scene seen over a low wall or through an opening can fill one query (walk A, cell (1, 1)). A cell with votes but no resolved scene gets a SECOND_VIEW request. At FINISHING, a scene that lacks only the query count is used for final submissions.
+- A cell's scene is resolved when its top scene score is at least `scene_min_score` (1.0), strictly above the second, and its votes come from at least `scene_min_requests` (2) different queries. Both backends answering one mosaic count as one query, since they see the same views: a neighbour's scene seen over a low wall or through an opening can fill one query (walk A, cell (1, 1)). A cell with votes but no resolved scene gets a SECOND_VIEW request. A scene that leads but lacks only the query count is provisional: it can be submitted, but a confirmed one replaces it (11.3).
 - A resolved scene changes only if a challenger leads it by `overwrite_margin` (1.0).
 - `none` is a valid answer (corridor or empty cell); cells resolved to `none` are not used for tasks.
 - One scene per cell: a cell never holds two scenes.
@@ -690,16 +691,21 @@ The task list itself (IDs, types, targets) comes from the YAML, so changes to M0
 
 ### 11.3 Submit early, overwrite only on a clear lead
 
-Only the latest valid submission per task counts, so a wrong later submission can replace a right earlier one. Per task:
+Only the latest valid submission per task counts, so a wrong later submission can replace a right earlier one. A wrong valid submission scores the same as none, so an early guess costs nothing if it is replaced before the run ends.
 
-1. **No submission yet:** submit the best candidate as soon as its score reaches `submit_threshold` (1.0).
-2. **Already submitted:** submit a different candidate only when its score is at least the submitted one's score + `overwrite_margin` (1.0). On a tie, the submitted one stays.
-3. **The submitted hypothesis itself changed** (for example, its cell's scene was re-resolved): treat the changed version as a new candidate under rule 2.
-4. **QR:** submit on the first decode; overwrite only if another text overtakes it by `overwrite_margin` decodes.
+A candidate is **confirmed** when its cell's scene is resolved (10.4, `scene_min_requests` queries agree) and **provisional** when the scene leads but lacks only the query count. QR candidates are always confirmed. With `provisional_submissions` (true), provisional candidates are submitted during the run; it was added on 2026-11-21 because nobody can yet confirm that FINISHING arrives in time or that submissions count after the final cell (`docs/SPEC.md` section 10). With it false, they are used only for final submissions (11.4). Per task:
+
+The **preferred** candidate of a task is its best confirmed one, unless its best provisional one leads that by `overwrite_margin` (1.0). Two queries can both see a neighbour's scene over a low wall (walk A full bag: (1, 1) confirmed as market with survivor score 4, while the survivor votes put it in (0, 1) with 5 from one query), so survivor and item votes can still outweigh the query count.
+
+1. **No submission yet:** submit the preferred candidate as soon as its score reaches `submit_threshold` (1.0).
+2. **Submitted, of the other kind:** the preferred candidate replaces it as soon as it reaches `submit_threshold`. The comparison between kinds has no gap (a provisional candidate wins only by the margin, a confirmed one otherwise), so submissions cannot flip back and forth.
+3. **Submitted, of the same kind:** submit a different candidate only when its score is at least the submitted one's score + `overwrite_margin` (1.0). On a tie, the submitted one stays.
+4. **The submitted hypothesis itself changed** (for example, its cell's scene changed): it scores 0 and is no longer confirmed, so the changed version replaces it under rules 2 and 3. A provisional submission whose cell becomes confirmed with the same answer is kept, now confirmed, and not sent again.
+5. **QR:** submit on the first decode; overwrite only if another text overtakes it by `overwrite_margin` decodes.
 
 ### 11.4 Final submissions
 
-On `FINISHING`, any task with no submission gets its best candidate submitted if its score is at least `finishing_min_score` (0.5). A wrong valid submission scores the same as none, so a weakly supported guess is better than nothing at the end, as long as it is supported by at least one sensor observation (rule 13).
+On `FINISHING`, or `run_deadline_s` (300 s) after the mission state first leaves UNKNOWN or PAUSED, whichever comes first, any task with no submission gets its best candidate submitted if its score is at least `finishing_min_score` (0.5); decisions after that keep this floor. The deadline is a fallback for a FINISHING that never comes or comes too late; the run is about 6 minutes including the drone launch (`docs/SPEC.md` section 1, tentative), so the value is UNVERIFIED until the booklet's run timing is confirmed. A wrong valid submission scores the same as none, so a weakly supported guess is better than nothing at the end, as long as it is supported by at least one sensor observation (rule 13).
 
 Whether submissions still count after the robot reaches the final cell is an open question (`docs/SPEC.md` section 10). Mission_nav enters `FINISHING` before arrival so this step runs while the run is still live.
 
@@ -1037,9 +1043,9 @@ Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tas
 |---|---|---|
 | AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
 | AUTO | `pytest` for the cell-query trigger (10.1) on synthetic pose tracks | A pass through the centre queries at the 0.25 m point; a pass that never comes within 0.25 m (blocked centre) queries once at its closest approach, with frames from that moment; one query per pass; no query outside the inner region; `max_queries_per_cell` respected |
-| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption |
+| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; `run_deadline_s` submits them without FINISHING; a one-query scene is submitted provisionally and a confirmed candidate replaces it (added 2026-11-21); requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption |
 | AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
-| AUTO | Mission replay: all perception nodes on `walk_cells_B`, the `replay` VLM backend serving the P4 cache, `/mission/state` injected from the `truth.yaml` feature segments, FINISHING injected at the end, `dry_run` scoring (`test_bag_mission.py`; was HUMAN, re-tagged 2026-11-20) | Every resolved cell's scene matches `truth.yaml`; >= 80% of scene cells resolved (target); the blocked-centre cell queried once at its closest approach; no query during injected ON_STAIRS or ON_TERRAIN; every task's last submission matches `truth.yaml` tasks; zero wrong submissions at any time; time to first submission recorded |
+| AUTO | Mission replay: all perception nodes on `walk_cells_B`, the `replay` VLM backend serving the P4 cache, `/mission/state` injected from the `truth.yaml` feature segments, FINISHING injected at the end, `dry_run` scoring (`test_bag_mission.py`; was HUMAN, re-tagged 2026-11-20) | Every resolved cell's scene matches `truth.yaml`; >= 80% of scene cells resolved (target); the blocked-centre cell queried once at its closest approach; no query during injected ON_STAIRS or ON_TERRAIN; every task's last submission matches `truth.yaml` tasks; no wrong confirmed submission at any time (a wrong provisional submission passes only if a later one replaces it; was "zero wrong submissions at any time", changed by Anton 2026-11-21 with 11.3); time to first submission recorded |
 | NET | The same replay with both live backends instead of the cache, display on the laptop | Owner reviews the display; any wrong submission recorded and explained |
 
 ### P7. Integration with mission_nav

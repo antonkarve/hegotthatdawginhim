@@ -8,3 +8,4 @@ float32 pos_x                       # arena, cell centre
 float32 pos_y
 string message                      # "" if unused
 float32 score
+bool provisional                    # scene from one query only (spec 11.3); diagnostics, not sent

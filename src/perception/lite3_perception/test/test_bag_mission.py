@@ -10,8 +10,9 @@ Pass (spec 15, P6): every resolved cell's scene matches truth.yaml; at
 least 80% of the scene cells resolved (target); each blocked-centre cell
 queried once at its closest approach; no query during injected ON_STAIRS
 or ON_TERRAIN; every task's last submission matches the truth.yaml tasks;
-zero wrong submissions at any time; the time to the first submission is
-printed.
+no wrong confirmed submission at any time (a wrong provisional one, from a
+single query, passes only if a later submission replaces it; owner
+approval 2026-11-21); the time to the first submission is printed.
 
 The resolved scenes are read from the reporter's log ('query cell' and
 'submit' lines), so the launch log is kept next to LITE3_REPLAY_CACHE.
@@ -77,7 +78,8 @@ def test_bag_mission_replay():
         for a, b, state in windows:
             if a <= t <= b and state in ('ON_STAIRS', 'ON_TERRAIN'):
                 failures.append(f'query of {cell} at {t:.1f} s in {state}')
-    # Submissions: zero wrong at any time; the last one per task right.
+    # Submissions: no wrong confirmed one at any time; the last one per
+    # task right (so a wrong provisional one must have been replaced).
     expected = truth.tasks
     last = {}
     for t, sub in rec.submissions:
@@ -87,10 +89,16 @@ def test_bag_mission_replay():
             failures.append(f'{sub["task_id"]} submitted at {t:.1f} s; '
                             f'truth expects no answer: {sub}')
         elif not _matches(sub, exp):
-            failures.append(f'wrong {sub["task_id"]} at {t:.1f} s: {sub}')
+            if sub.get('provisional'):
+                print(f'  wrong provisional {sub["task_id"]} at {t:.1f} s')
+            else:
+                failures.append(f'wrong {sub["task_id"]} at {t:.1f} s: '
+                                f'{sub}')
     for task_id, exp in expected.items():
         if task_id not in last:
             failures.append(f'{task_id} never submitted (expected {exp})')
+        elif not _matches(last[task_id], exp):
+            failures.append(f'last {task_id} wrong: {last[task_id]}')
     if rec.submissions:
         print(f'first submission at {rec.submissions[0][0]:.1f} s of bag '
               'time')

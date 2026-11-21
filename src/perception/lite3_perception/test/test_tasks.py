@@ -191,3 +191,69 @@ def test_qr_stray_codes_are_never_the_answer():
     (sub,) = [s for s in b.decide(m, q) if s.task_id == 'M04']
     assert sub.message == 'My friend is in the market.'
     assert q.counts['J'] == 5
+
+
+def two_query_map():
+    return CellMap({'course': 1.0, 'cloud': 1.0}, 1.0, 0.5, 1.0, 1.0, 0.4, 2)
+
+
+def test_provisional_submitted_early_and_confirmed_replaces_it_at_once():
+    m, q, b = two_query_map(), QrTally(), book(provisional=True)
+    vlm(m, (1, 1), 'clinic', ['medical_kit'])         # one query: leak?
+    sub = ids(b.decide(m, q))['M01']
+    assert sub.cell == (1, 1) and not sub.confirmed
+    vlm(m, (0, 1), 'clinic', ['medical_kit'], n=2)     # two queries agree
+    sub = ids(b.decide(m, q))['M01']                  # 2 < 1 + 1, but confirmed
+    assert sub.cell == (0, 1) and sub.confirmed
+    vlm(m, (1, 1), 'clinic', ['medical_kit'], n=3)     # provisional no more
+    assert m.resolved((1, 1)) == 'clinic'
+    assert ids(b.decide(m, q))['M01'].cell == (1, 1)  # 4 >= 2 + 1
+
+
+def test_provisional_replaces_confirmed_only_by_the_margin():
+    m, q, b = two_query_map(), QrTally(), book(provisional=True)
+    vlm(m, (0, 1), 'clinic', ['medical_kit'])
+    vlm(m, (0, 1), 'clinic')                          # confirmed, kit 1
+    assert ids(b.decide(m, q))['M01'].confirmed
+    m.add_vlm((1, 1), 'course', 900, Vote('clinic', ['medical_kit'], [],
+                                          False, 0.9))
+    assert b.decide(m, q) == []                       # 1 < 1 + 1
+    m.add_vlm((1, 1), 'cloud', 900, Vote('clinic', ['medical_kit'], [],
+                                         False, 0.9))
+    assert m.resolved((1, 1)) is None                 # still one query
+    sub = ids(b.decide(m, q))['M01']                  # 2 >= 1 + 1
+    assert sub.cell == (1, 1) and not sub.confirmed
+    assert b.decide(m, q) == []                       # no flip back
+
+
+def test_confirmed_leak_replaced_by_better_supported_provisional():
+    # Walk A, full bag: two queries from (1, 1) both saw the market over the
+    # low wall; the survivor votes are in (0, 1), seen by one query.
+    m, q, b = two_query_map(), QrTally(), book(provisional=True)
+    q.add('My friend is in the market.')
+    vlm(m, (1, 1), 'market', person=True, n=2)
+    assert ids(b.decide(m, q))['M05'].cell == (1, 1)
+    vlm(m, (0, 1), 'market', person=True)
+    for i in range(3):
+        m.add_local_survivor((0, 1), i, (0.0, 1.0))
+    assert m.survivor_score((0, 1)) == 4 and m.survivor_score((1, 1)) == 2
+    sub = ids(b.decide(m, q))['M05']
+    assert sub.cell == (0, 1) and not sub.confirmed
+
+
+def test_provisional_submission_upgraded_in_place_when_confirmed():
+    m, q, b = two_query_map(), QrTally(), book(provisional=True)
+    vlm(m, (2, 0), 'kitchen', person=True)
+    assert not ids(b.decide(m, q))['M03'].confirmed
+    vlm(m, (2, 0), 'kitchen')                          # second query
+    assert b.decide(m, q) == []                        # same answer: no resend
+    assert b.submitted['M03'].confirmed
+
+
+def test_provisional_off_waits_for_finishing():
+    m, q, b = two_query_map(), QrTally(), book()
+    vlm(m, (1, 1), 'clinic', ['medical_kit'])
+    assert b.decide(m, q) == []
+    assert ids(b.decide(m, q, finishing=True))['M01'].cell == (1, 1)
+    vlm(m, (0, 1), 'clinic', ['medical_kit'], n=2)
+    assert ids(b.decide(m, q, finishing=True))['M01'].cell == (0, 1)
