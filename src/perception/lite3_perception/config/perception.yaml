@@ -52,6 +52,7 @@ lidar_fusion:
     blind_zone_range_margin_m: 0.15                   # wall search beyond that bound
     blind_zone_wall_backoff_m: 0.1                    # back off from the wall towards the camera
     map_occupied_threshold: 50
+    map_max_cells: 4000000                            # as reporter
     stats_log_period_s: 30.0
 
 qr_reader:
@@ -92,6 +93,9 @@ scene_query:
     cloud_cooldown_s: 10.0                            # then one request through
     cloud_thinking_level: MINIMAL                     # Gemini thinkingConfig.thinkingLevel; "" to omit
     cloud_url: ""                                     # "" = Gemini's generateContent URL; tests point it at a mock
+    cloud_price_in_per_m: 0.25                        # USD per 1M tokens, gemini-3.1-flash-lite Standard tier (2026-11-21); for the cost estimate only
+    cloud_price_out_per_m: 1.50                       # output and thinking tokens
+    stats_log_period_s: 30.0
 
 reporter:
   ros__parameters:
@@ -105,8 +109,11 @@ reporter:
     mission_state_topic: /mission/state
     imu_topic: /imu/data                              # sensor_msgs/Imu, ~26 Hz, base_link (verified)
     map_topic: /map                                   # nav_msgs/OccupancyGrid (slam_toolbox, in the walk A bag); confirm with mission_nav; "" = no open-view check
+    map_max_cells: 4000000                            # larger maps (a SLAM failure) are dropped: 100 m x 100 m at 5 cm
     detections_topic_prefix: /perception/detections   # detection-loss alert (6.5)
     detections_timeout_s: 3.0
+    qr_message_min_words: 3                           # QR texts with fewer words that name no scene (stray codes like "J") are never submitted
+    detections_startup_s: 20.0                        # a camera with no detections this long after start is lost (model load is about 5 s)
     reports_topic: /reports
     markers_topic: /reports/markers
     alerts_topic: /perception/alerts

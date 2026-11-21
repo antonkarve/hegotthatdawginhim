@@ -2,7 +2,7 @@
 
 import cv2
 from lite3_perception.core.frames import (
-    choose_frame, first_occupied, OccGrid, RateRing, view_is_open)
+    choose_frame, first_occupied, make_grid, OccGrid, RateRing, view_is_open)
 from lite3_perception.core.hints import (
     FeatureSighting, HintTracker, Requests, second_view_cells)
 import numpy as np
@@ -123,3 +123,12 @@ def test_first_occupied_distance():
     assert first_occupied(g, 0.0, 0.0, 3.1416, 0.8) == float('inf')
     assert first_occupied(g, 0.0, 0.0, 0.0, 0.3) == float('inf')
     assert first_occupied(g, 5.0, 5.0, 0.0, 0.8) is None
+
+
+def test_make_grid_is_compact_and_capped():
+    g = make_grid(0.05, -1.0, -1.0, 0.0, 40, 40, bytes(1600), 10000)
+    assert g.data.dtype == np.int8 and g.data.nbytes == 1600
+    assert view_is_open(g, 0.0, 0.0, 0.0, 0.8) is True
+    assert make_grid(0.05, 0.0, 0.0, 0.0, 200, 100, bytes(20000),
+                     10000) is None                      # over the cap
+    assert make_grid(0.05, 0.0, 0.0, 0.0, 40, 40, bytes(10), 10000) is None

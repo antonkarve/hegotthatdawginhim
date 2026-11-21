@@ -1494,3 +1494,27 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - The fallback relies on the margin bias: p1's map wall is 0.1-0.13 m past the arena cell boundary on walk A, so the placed points land 0.0-0.04 m past it. Check on walk B.
   - Tuned on one print; walk B needs low prints on side walls, each with its distance in `in_view`.
+
+## 2026-11-21 | P2-P6 | Stress test on all usable bags; fixes
+- By: agent (Claude), asked by Anton
+- Changed (branch `perception/p6-reporter`):
+  - `core/frames.py`: `make_grid` holds a map as one int8 array and drops maps over `map_max_cells`; reporter and lidar_fusion use it (`map_max_cells` 4,000,000).
+  - `core/qr_text.py` `is_message`, `core/tasks.py` `QrTally`: only texts that read as messages answer M04 (`qr_message_min_words` 3).
+  - `nodes/reporter_node.py`: alert for a camera with no detections within `detections_startup_s` (20) of start.
+  - `nodes/scene_query_node.py`: stats line per backend (successes, failures by cause, cloud tokens and estimated cost, total since start); failure warnings throttled per backend; prices as parameters.
+  - `nodes/_spin.py`: a second Ctrl-C no longer interrupts node cleanup.
+  - Spec 6.4, 6.5, 9.4, 11.2. Tests: `test_hints.py`, `test_tasks.py`, `test_qr_text.py`, `test_reporter_node.py`.
+- Why: a stress harness (scratch, not committed) ran every bag with sensor data through all six nodes (dry_run, VLM disabled, replay or live Gemini), sampling CPU and memory per node and scanning the launch log:
+  - walk A full (191 s, including the SLAM failure after 76.6 s), at 1x and 2x, replay and live; `walk_cells_provisional_20261117` (no odometry, uncalibrated side cameras, a fall); `lite3_20261111_113754` (front camera only, no `/livox/points`); `p2_overlay_2026-11-20` (still, no odometry); `p2_calib_left_2026-11-20_2` (checkerboard, one camera).
+  - No node crashed on any bag. With sane poses, memory was flat (reporter about 113 MB, lidar_fusion about 100 MB). At 2x the detector saturated (147% CPU) and frames were dropped, as designed.
+  - **Found and fixed:**
+    - After walk A's SLAM failure the map grows to 6084 x 29490 (179 M cells). The reporter copied it into a Python list: 3.07 GB peak (live run). lidar_fusion peaked at 690 MB. Now peaks of 605 and 656 MB, which is the deserialised message itself.
+    - M04 submitted the stray codes "J" (walk A) and "I" (17 Nov arena); now it submits "My friend is in the market." on walk A, nothing on the 17 Nov bag, and the full sentence on the 11 Nov bag.
+    - A camera that never starts (the 11 Nov bag has no side cameras) raised no alert.
+    - With the course server unreachable, its throttled warnings hid every cloud failure; the cloud spend of live runs was not recorded anywhere.
+    - Shutdown tracebacks (KeyboardInterrupt in `destroy_node`) on every run.
+  - **Found, not fixed (decisions for Anton):**
+    - **Pose jump:** after the SLAM failure the pose runs up to 100 m away. The reporter queried about 50 cells such as (-99, 16) within seconds (live: 30 cloud requests dropped by the queue), and M03 submitted a survivor at (-96.9, 15.3).
+    - **Neighbour scene:** at 2x, live, cell (1, 1)'s query used the left and right views, the left one looks into the market cell, and M05 submitted (1, 1) market (wrong); at 1x the same cell resolved none. One query was enough to submit.
+- Tests: `colcon test`: 516 tests, 0 failures, 7 skipped (bag and NET tests). Verification re-runs: walk A full live, the 17 Nov and 11 Nov bags: 0 tracebacks, results as above.
+- Open: the two decisions above. Cloud spend of the stress runs: about US$0.03 (US$0.0154 for the last full live run, from the new stats line); total development spend about US$0.10 of S$13.20.

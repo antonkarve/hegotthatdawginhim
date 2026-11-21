@@ -174,3 +174,20 @@ def test_finishing_submits_weak_candidates_only_for_open_tasks():
     m2.add_vlm((3, 2), 'course', 1, Vote('clinic', ['medical_kit'], [],
                                          False, 0.9))
     assert 'M01' not in ids(book().decide(m2, q, finishing=True))
+
+
+def test_qr_stray_codes_are_never_the_answer():
+    # Practice arenas hold stray codes ("J", "I", "27199"): counted, but
+    # only texts that read as messages answer the QR task.
+    c = comp()
+    m, q, b = cmap(), QrTally(c.scene_synonyms, 3), book(c)
+    for _ in range(5):
+        q.add('J')
+    q.add('27199')
+    assert q.best() is None
+    assert 'M04' not in [s.task_id for s in b.decide(m, q)]
+    q.add('My friend is in the market.')
+    assert q.best() == ('My friend is in the market.', 1)
+    (sub,) = [s for s in b.decide(m, q) if s.task_id == 'M04']
+    assert sub.message == 'My friend is in the market.'
+    assert q.counts['J'] == 5
