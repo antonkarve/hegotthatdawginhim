@@ -27,11 +27,13 @@ answers too. Bags use zstd file compression.
 
 import argparse
 import datetime
+import math
 import os
 import subprocess
 import sys
 
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p2_g3_session as base  # noqa: E402
@@ -55,6 +57,9 @@ AI_OVERRIDES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'lite3_locomotion',
     'config', 'lab_ai_gait.yaml')
 AI_EXIT_CODE = 0x2101052B
+PROBE_MPS = 0.1                  # mode-check pulse: 0.2 m if obeyed
+PROBE_S = 2.0
+PROBE_MOVED_FRAC = 0.25          # motion: over 1/4 of the pulse distance (0.05 m)
 
 
 class Driver(base.Driver):
@@ -63,6 +68,12 @@ class Driver(base.Driver):
     def __init__(self) -> None:
         super().__init__()
         self.twist = Twist()
+        self.pose = None             # (x, y) from leg odometry, for the mode check
+        self.create_subscription(Odometry, '/leg_odom2', self._on_odom, 10)
+
+    def _on_odom(self, msg: Odometry) -> None:
+        p = msg.pose.pose.position
+        self.pose = (p.x, p.y)
 
     def _tick(self) -> None:
         if self.teleop_on:
@@ -210,6 +221,84 @@ class Session(base.Session):
         self.ask(f'C-{label}', 'Anything unexpected (drift, delay, stumble)?',
                  '')
 
+    def probe(self, step: str) -> str:
+        """Send one short forward pulse; return moved / still / no odometry."""
+        self.pause_for(step, f'{base.CLEAR_AHEAD_M} m clear in front of the '
+                             f'robot? A {PROBE_MPS} m/s pulse follows.')
+        self.wait(SETTLE_S)
+        before = self.driver.pose
+        self.driver.twist = Twist()
+        self.driver.twist.linear.x = PROBE_MPS
+        self.driver.lock_release_on = True
+        self.driver.teleop_on = True
+        self.event(step, 'cmd_start', f'probe {PROBE_MPS} m/s for {PROBE_S} s')
+        self.wait(PROBE_S)
+        self.driver.teleop_on = False
+        self.event(step, 'cmd_stop', 'probe')
+        self.wait(SETTLE_S)
+        self.driver.set_lock()
+        after = self.driver.pose
+        if before is None or after is None:
+            result = 'no odometry'
+        else:
+            d = math.hypot(after[0] - before[0], after[1] - before[1])
+            # Waits shrink with time_scale in --auto-test; so does the pulse.
+            moved_m = PROBE_MOVED_FRAC * PROBE_MPS * PROBE_S * self.scale
+            result = (f"{'moved' if d > moved_m else 'still'} "
+                      f'({d:.2f} m)')
+        self.event(step, 'probe_result', result)
+        return result
+
+    def mode_step(self, step: str, alias: str, expect: str) -> tuple:
+        """One mode: the owner switches it, reports the App and sticks; probe."""
+        self.pause_for(step, f'Run {alias} in another window.')
+        self.wait(base.STILL_S)
+        app = self.ask(step, 'App: mode (auto/manual) and gait?', '')
+        sticks = self.ask(step, 'Push the remote sticks briefly: does the '
+                                'robot walk? (y/n)', 'n')
+        moved = self.probe(step)
+        self.event(step, 'expected', expect)
+        return app, sticks, moved
+
+    def mode_check(self) -> None:
+        """
+        Check manual and auto mode before any gait code (owner, 2026-11-21).
+
+        Documented meaning (Motion Host codes as cited by third parties;
+        perception manual 5.2): manual responds to the operator, auto to the
+        onboard computer. P2 G3 step 11 disagreed (our velocity obeyed after
+        lite3_manual), so each mode is checked with the sticks and a probe.
+        """
+        self.event('C-mode', 'step', 'mode check before any gait code')
+        rows = [('manual', 'lite3_manual', 'sticks drive; probe still'),
+                ('auto', 'lite3_auto', 'sticks do not drive; probe moves'),
+                ('manual after auto', 'lite3_manual',
+                 'sticks drive; probe still (P2 G3 step 11 case)')]
+        results = []
+        for label, alias, expect in rows:
+            results.append((label, expect)
+                           + self.mode_step(f'C-mode-{label}', alias, expect))
+        print('\nMode check (with our launch and heartbeat running):')
+        for label, expect, app, sticks, moved in results:
+            print(f'  {label:18s} App {app or "?":14s} sticks {sticks:3s} '
+                  f'probe {moved:16s} expected: {expect}')
+        self.stop_launch()
+        self.event('C-mode', 'launch', 'stopped (heartbeat off)')
+        self.wait(base.STILL_S)
+        sticks = self.ask('C-mode-no-launch', 'Our launch is stopped. Push the '
+                                              'sticks: does the robot walk? '
+                                              '(y/n)', 'n')
+        self.ask('C-mode-no-launch', 'App: mode (auto/manual)?', '')
+        print(f'  launch stopped     sticks {sticks}')
+        auto_ok = results[1][4].startswith('moved')
+        if not auto_ok and not self.ask(
+                'C-mode', 'The probe did not move the robot in auto mode. '
+                          'Continue with the gait moves anyway? (y/n)',
+                'n').lower().startswith('y'):
+            raise RuntimeError('mode check: no motion in auto mode')
+        self.start_launch()
+        self.check_robot_link()
+
     def part_c(self) -> None:
         """Command response through our stack, normal gait then AI."""
         self.event('C', 'step', 'command response on open floor')
@@ -224,6 +313,7 @@ class Session(base.Session):
         try:
             self.start_launch()
             self.check_robot_link()
+            self.mode_check()
             # A gait code drops the robot back to manual mode (2026-11-21
             # part C: velocity ignored, remote sticks live), so the gait goes
             # first and lite3_auto after it.
