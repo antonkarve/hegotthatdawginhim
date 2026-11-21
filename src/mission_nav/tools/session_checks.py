@@ -21,7 +21,8 @@ REQUIRED_PACKAGES = ['slam_toolbox', 'pointcloud_to_laserscan', 'twist_mux']
 NAV2_PACKAGES = ['nav2_controller', 'nav2_planner', 'nav2_behaviors',
                  'nav2_bt_navigator', 'nav2_velocity_smoother',
                  'nav2_lifecycle_manager', 'nav2_navfn_planner',
-                 'nav2_regulated_pure_pursuit_controller', 'nav2_msgs']
+                 'nav2_regulated_pure_pursuit_controller', 'nav2_msgs',
+                 'nav2_map_server']
 ROBOT_TOPICS = ['/livox/points', '/livox/imu', '/imu/data', '/leg_odom2',
                 '/tf_static']
 # The command topics appear on domain 9 only once something here publishes

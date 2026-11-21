@@ -28,6 +28,7 @@
   <exec_depend>lite3_locomotion</exec_depend>
   <exec_depend>lite3_tof</exec_depend>
   <exec_depend>nav2_behaviors</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_bt_navigator</exec_depend>
   <exec_depend>nav2_controller</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>

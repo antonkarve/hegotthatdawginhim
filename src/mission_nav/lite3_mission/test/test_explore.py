@@ -42,10 +42,10 @@ def _truth_cells_with_goal(spec, truth, tf=Transform2D()):
     return out
 
 
-def _explore(spec, tf=Transform2D()):
+def _explore(spec, tf=Transform2D(), **explorer_args):
     truth = render(spec, arena_in_world=tf)
     known = np.zeros(truth.shape, dtype=bool)
-    ex = Explorer(EP)
+    ex = Explorer(EP, **explorer_args)
     pos = (tf.x, tf.y)
     goals = []
     for _ in range(MAX_STEPS):
@@ -105,6 +105,28 @@ def test_pocket_closed_by_prop_stays_inside():
         assert cell_of(g.x, g.y, PITCH) in spec.cells, g
     assert spec.opening in ex.model.exclusions()
     assert ex.final_cell in (None, spec.final_cell())
+
+
+def test_allowed_cells_limit_goals_and_completion():
+    # Known lab layout: two dead-end cells left out (e.g. stairs). No goal lands
+    # in them, every other enterable cell is passed, and exploration ends.
+    spec = arena_a()
+    excluded = {(3, -1), (1, 1)}
+    allowed = frozenset(spec.cells - excluded)
+    ex, goals, truth, done = _explore(spec, allowed_cells=allowed)
+    assert done, f'not finished after {MAX_STEPS} goals'
+    assert all(g.cell in allowed for g in goals), goals
+    required = _truth_cells_with_goal(spec, truth) - excluded
+    assert required - ex.book.passed == set()
+    assert ex.remaining() == []
+    assert not ex.allowed((3, -1)) and ex.allowed((1, 0))
+    # Cells outside the layout count as walls: goal points keep the robot
+    # clearance from them (a pixel of slack).
+    for g in goals:
+        for ci, cj in excluded:
+            dx = max(abs(g.x - ci * PITCH) - PITCH / 2, 0.0)
+            dy = max(abs(g.y - cj * PITCH) - PITCH / 2, 0.0)
+            assert np.hypot(dx, dy) >= EP.clearance_m - 0.05, (g, (ci, cj))
 
 
 def test_no_map_cannot_plan():

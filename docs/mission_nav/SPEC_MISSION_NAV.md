@@ -223,7 +223,7 @@ src/mission_nav/
     config/
       mission_nav.yaml              node parameters
       slam.yaml                     SLAM parameters (section 9 choice)
-      nav2.yaml                     Nav2 parameters (keepout filter: P4)
+      nav2.yaml                     Nav2 parameters (keepout filter; lab keepout cells since 2026-11-21)
       navigate_to_pose.xml          Nav2 behaviour tree without spin
       slice.yaml                    pointcloud_to_laserscan parameters
       remappings.yaml               topic remaps for nodes from other packages, read by the launch file
@@ -376,6 +376,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Subscribes:** `/map`, stairs registry output.
 - **Interface to mission control:** TODO(mission_nav), depends on O4.
 - **Parameters:** `min_frontier_size_m`, `cell_turn_rad` (0; SPEC 7.3), `cell_reach_m` (0.25; SPEC 7.3), `goal_timeout_s`.
+- **Known lab layout (2026-11-21):** with `allowed_cells_set`, goals and completion are limited to `allowed_cells`, and every map pixel outside them counts as a wall in the safe mask (goal points keep `robot_clearance_m` from excluded cells). Lab only; the competition arena is unknown in advance.
 
 ### 5.3 stairs_registry
 
@@ -383,13 +384,14 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Inputs:** confirmed stairs from mission control (service or topic, TODO(mission_nav)).
 - **Publishes:** `/mission_nav/stairs/markers`, `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info`.
 - **Parameters:** `keepout_margin_m` (0.2), `lineup_distance_m` (0.5).
+- **Lab keepout (2026-11-21):** with `lab_keepout_set`, the mask also marks `lab_keepout_cells` (e.g. the lab mock arena's stairs cell while stairs are not tested), grown by `keepout_margin_m`, once `map -> arena` exists. Without it the mask is empty until P4. Nav2 reads the mask through `costmap_filter_info_server` (`nav2_map_server`, managed by the Nav2 lifecycle manager) and a `KeepoutFilter` in both costmaps (`config/nav2.yaml`). The node publishes the mask; the filter info server publishes `/mission_nav/costmap_filter_info`.
 
 ### 5.4 height slice (`pointcloud_to_laserscan`, existing package)
 
 - **Subscribes:** the Livox cloud (`/livox/points`, `sensor_msgs/PointCloud2`, frame `livox_frame`; verified, section 2.11).
 - **Publishes:** `/mission_nav/scan`.
-- **Parameters** (`config/slice.yaml`, starting values, P1-D4): `target_frame` `base_footprint` (gravity-aligned, z = 0 at floor level, from `odom_bridge`; slicing in `base_link` would tilt the band with the body), `min_height` 0.10 m, `max_height` 0.40 m (owner, 2026-11-20: under a 0.56 m wall top seen from a 0.15 m raised tile; was 0.30 m; revisit with the arena recordings), `range_min` 0.45 m (drops the robot's own legs), `range_max` 12 m, `angle_increment` 0.5 degrees.
-- `odom` z = 0 at floor level relies on leg odometry z being body height above the floor (about 0.32 m standing). Checked standing still on 2026-11-18 (P1 G3 floor bag, plane fit): the floor lies 0.019 m below `base_footprint` z = 0, well clear of the 0.10 m `min_height`; replayed through the launch, the scan has no return nearer than 1.21 m (the nearest clutter), i.e. no floor points. While walking: UNVERIFIED.
+- **Parameters** (`config/slice.yaml`, starting values, P1-D4): `target_frame` `base_footprint` (gravity-aligned, z = 0 at floor level, from `odom_bridge`; slicing in `base_link` would tilt the band with the body), `min_height` 0.20 m (owner, 2026-11-21: terrain cells up to 0.15 m and raised tiles up to 0.10 m must not map as obstacles so the robot can cross them; was 0.10 m; anything lower than 0.20 m is not seen), `max_height` 0.40 m (owner, 2026-11-20: under a 0.56 m wall top seen from a 0.15 m raised tile; was 0.30 m; revisit with the arena recordings), `range_min` 0.45 m (drops the robot's own legs), `range_max` 12 m, `angle_increment` 0.5 degrees.
+- `odom` z = 0 at floor level relies on leg odometry z being body height above the floor (about 0.32 m standing). Checked standing still on 2026-11-18 (P1 G3 floor bag, plane fit): the floor lies 0.019 m below `base_footprint` z = 0, well clear of the `min_height` (0.10 m then, 0.20 m now); replayed through the launch, the scan has no return nearer than 1.21 m (the nearest clutter), i.e. no floor points. While walking: UNVERIFIED.
 
 ### 5.5 SLAM and odometry
 

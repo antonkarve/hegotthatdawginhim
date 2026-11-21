@@ -28,6 +28,7 @@ from lite3_mission.core.explore import (
     CELL, ExploreParams, Explorer, FAILED, Goal, REACHED)
 from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
+from lite3_mission.core.keepout import cell_pairs
 from lite3_mission.core.walls import WallParams
 from lite3_mission.nodes.tf_util import lookup_2d
 
@@ -77,6 +78,8 @@ class ExplorationNode(Node):
             'virtual_wall_half_m': DOUBLE,
             'final_cell_set': BOOL,
             'final_cell': INTEGER_ARRAY,
+            'allowed_cells_set': BOOL,
+            'allowed_cells': INTEGER_ARRAY,
         })
         if not p['arena_yaml_path']:
             raise ValueError('arena_yaml_path is empty (set by the launch)')
@@ -90,6 +93,11 @@ class ExplorationNode(Node):
             if len(p['final_cell']) != 2:
                 raise ValueError('final_cell must be [i, j]')
             override = (int(p['final_cell'][0]), int(p['final_cell'][1]))
+        allowed = frozenset(cell_pairs(p['allowed_cells'])) \
+            if p['allowed_cells_set'] else None
+        if allowed is not None and override is not None \
+                and override not in allowed:
+            raise ValueError('final_cell is not in allowed_cells')
         self._explorer = Explorer(
             ExploreParams(
                 cells=CellParams(pitch, p['cell_inner_margin_m'],
@@ -109,7 +117,8 @@ class ExplorationNode(Node):
                 frontier_memory_m=p['frontier_memory_m'],
                 robot_search_m=p['robot_search_m'],
                 virtual_wall_half_m=p['virtual_wall_half_m']),
-            final_cell_override=override)
+            final_cell_override=override,
+            allowed_cells=allowed)
         self._pitch = pitch
         self._map: Optional[OccupancyGrid] = None
         self._map_dirty = False
@@ -135,7 +144,9 @@ class ExplorationNode(Node):
             1.0 / p['pose_rate_hz'], self._on_pose_timer)
         self._map_timer = self.create_timer(
             p['map_update_period_s'], self._update_map)
-        self.get_logger().info(f'exploration started (cell pitch {pitch} m)')
+        self.get_logger().info(
+            f'exploration started (cell pitch {pitch} m'
+            + (f', allowed cells {sorted(allowed)})' if allowed else ')'))
 
     # Inputs
 

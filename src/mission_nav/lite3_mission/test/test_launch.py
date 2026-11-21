@@ -21,6 +21,7 @@ NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
               'pointcloud_to_laserscan', 'slam_toolbox', 'arena_frame',
               'controller_server', 'planner_server', 'behavior_server',
               'bt_navigator', 'velocity_smoother',
+              'costmap_filter_info_server',
               'lifecycle_manager_navigation'}
 ALIVE_AFTER_S = 10.0
 DISCOVERY_TIMEOUT_S = 10.0

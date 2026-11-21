@@ -17,6 +17,13 @@
 #
 #   CONTRACT=1 src/mission_nav/tools/sim_run.sh arena_contract
 #
+# Known-layout lab options: ALLOWED="i j i j ..." limits goals to those cells
+# (exploration allowed_cells); KEEPOUT="i j ..." keeps Nav2 out of those cells
+# (stairs_registry lab keepout), e.g. for the lab mock arena:
+#
+#   ALLOWED="0 0 1 0 1 1 0 1 1 2" KEEPOUT="0 2" \
+#     src/mission_nav/tools/sim_run.sh arena_lab
+#
 # Ctrl-C stops everything. Logs: /tmp/sim_run_<arena>/ (contract.log for
 # the player).
 
@@ -39,7 +46,22 @@ exploration:
     final_cell_set: true
     final_cell: [$FI, $FJ]
 EOF
-echo "arena $ARENA, final cell [$FI, $FJ], domain 88, logs in $OUT"
+if [ -n "${ALLOWED:-}" ]; then
+  cat >> "$OUT/mission_overrides.yaml" <<EOF
+    allowed_cells_set: true
+    allowed_cells: [$(echo $ALLOWED | tr ' ' ',')]
+EOF
+fi
+if [ -n "${KEEPOUT:-}" ]; then
+  cat >> "$OUT/mission_overrides.yaml" <<EOF
+stairs_registry:
+  ros__parameters:
+    lab_keepout_set: true
+    lab_keepout_cells: [$(echo $KEEPOUT | tr ' ' ',')]
+EOF
+fi
+echo "arena $ARENA, final cell [$FI, $FJ], allowed [${ALLOWED:-all}]," \
+  "keepout [${KEEPOUT:-none}], domain 88, logs in $OUT"
 python3 "$T/fake_robot.py" "$ARENA" > "$OUT/fake_robot.log" 2>&1 &
 FAKE=$!
 ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
