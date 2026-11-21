@@ -929,3 +929,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Run part W on the robot.
   - Then build the arena model, the AI gait motion model (fit `/handle_state` against `/leg_odom2`; the stick scaling is UNVERIFIED), terrain effects and the SLAM heading replay.
   - The autonomous run (4.4) and the auto-mode question (App toggle or repeated code) stay open.
+
+## 2026-11-21 | P3 | Part W (AI-mode arena walk) recorded; first attempts lost to a reused folder
+- By: Luke (ran it); Claude Code (agent: script fix, transfer)
+- Attempts:
+  1. `ai_walk`, first try: stopped at the robot-link check (bridge had no `/cmd_vel` subscriber after 15 s; network drop at the time). AI not entered.
+  2. `ai_walk` reused, full walk: the recorder refused ("Output folder ... already exists"), the script did not notice, and nothing but the event log and answers was kept. That run's `events.csv` also overwrote the first try's.
+  3. `ai_walk3` (commit `719319d`): recorded.
+- Fix (`719319d`): `sim_data_session.py` refuses an `--out` folder that already has files, refuses an existing bag folder, and stops the part if the recorder exits within 3 s. Part W now asks for the robot to be standing before the still period: Luke had stood it up during the still period of the earlier run. Auto-tested: a reused folder is refused (rc 2); a fresh folder records (`bag_running`).
+- Recording: `~/bags/robot_session_20261121/ai_walk3/` on the laptop. Copied with rsync, 8 files identical by md5. The robot copy is kept.
+  - 314 s, 4 zstd pieces (815 MB): `/livox/points` 10 Hz; `/imu/data`, `/livox/imu`, `/leg_odom`, `/leg_odom2`, `/joint_states`, `/handle_state` and ultrasound at 200 Hz; `/cmd_vel` 18 Hz (our zero stream); `/simple_cmd` 1.8 Hz (heartbeat, AI codes); `/diagnostics`; `/tf`, `/tf_static`.
+  - App: manual flat before; AI after `set_gait 0`; AI off after exit AI. The sticks drove the robot in AI.
+  - Route logged by Luke: (0,0), (1,0), (1,1), (0,1) props, (1,1), (1,2), (0,2) stairs, "completed stairs", "0,2 on stairs", (1,2), (1,1), (1,1), (0,0). The second "(1,1)" on the way back is probably (1,0).
+  - Answers: terrain "no issues"; stairs "3 steps up and down. Base step 15cm, other steps 2cm, no issues" (the earlier attempt said "15cm for the bottom, 12cm for the rest"; to confirm); OSB floors (0,0) and (1,2) 0.56 m above the lab floor (to clarify); "all sides of cell below stairs open"; walls: see the photos.
+- Open: analysis for the four simulation goals; Luke to confirm the stair step heights, the 0.56 m floor heights and the cell below the stairs; delete the robot copy once Luke agrees.
