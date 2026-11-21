@@ -23,6 +23,7 @@ import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 DISCOVERY_TIMEOUT_S = 10.0
+UNKNOWN_NODE = '_NODE_NAME_UNKNOWN_'   # rmw placeholder before discovery
 LATE_SUBSCRIBE_AFTER_S = 5.0
 STATE_RECEIVE_TIMEOUT_S = 5.0
 NO_VELOCITY_WINDOW_S = 10.0
@@ -67,7 +68,9 @@ class TestContractTopics(unittest.TestCase):
             rclpy.spin_once(self.probe, timeout_sec=0.1)
             infos = [i for i in query(topic)
                      if i.node_name != self.probe.get_name()]
-            if infos:
+            # An endpoint can be discovered before its node's name arrives
+            # (ros_discovery_info); wait until every name is known.
+            if infos and all(i.node_name != UNKNOWN_NODE for i in infos):
                 break
         return infos
 
