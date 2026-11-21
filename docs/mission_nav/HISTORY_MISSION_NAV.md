@@ -1000,3 +1000,29 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Conclusion: slam_toolbox cannot correct the AI gait's leg-odometry errors (turns and straight walking alike, AI walk entry); with a lidar odometry source the same recording maps cleanly. **Owner decision needed for any autonomous run in the AI gait**: replace or correct the odometry source (options: `fast_lio` on the robot; lidar scan matching added to `odom_bridge`, as `lidar_odom.py` does offline at about 25 ms per frame in Python; or Nav2/slam_toolbox tuned to lean on scan matching, e.g. a larger `correlation_search_space_dimension`, untested).
 - Tests: the two replays above (P1 G1 harness), both "OK".
 - Open: the decision above
+
+## 2026-11-22 | P3 | Lab arena simulation with AI-gait models; scan-matching position option
+- By: Claude Code (agent), overnight work authorised by Luke (base plan without approval; the odometry choice itself stays Luke's)
+- Changed:
+  - `test/arenas.py`: `arena_lab()` (2 x 3 cells; opening on the -i side of the stairs cell (0, 2), from the AI walk; interior walls between (0, 0)-(0, 1) and (0, 1)-(0, 2) inferred from the lidar map and the route, UNVERIFIED against the photos).
+  - `test/fake_robot.py`: optional models from the AI walk, off by default: `FAKE_ROBOT_GAIT=ai` (dead time and first-order lag per axis) and `FAKE_ROBOT_ODOM=ai` (leg-odometry error: smoothed random velocity error with RMS 1.5 / 0.8 x speed forward / lateral plus 1.1 x |wz|, and a sideways bias towards the turn; heading true). Measured on the walk: 0.02 m/s RMS standing, 0.46 / 0.26 m/s walking straight at 0.31 m/s, about 1.2 m/s per axis turning at 1.1 rad/s.
+  - `test/sim_helpers.py`, `test/sim_checks.py`: allowed cells, keepout, final cell, fake robot environment and `odom_source` for simulation runs; a keepout check.
+  - New tests `test_p3_sim_explore_lab.py` (AI gait response) and `test_p3_sim_explore_lab_scan_odom.py` (AI gait response and AI odometry error, `odom_source: scan`).
+  - `core/scan_odom.py` (new) and `odom_bridge_node.py`: `odom_source` `leg` (default, unchanged) or `scan`: position from point-to-point ICP of `/mission_nav/scan` against a keyframe scan (new keyframe after 0.10 m or 0.2 rad), seeded with the leg yaw change; heading stays leg odometry's; between scans, leg position plus an offset reset per scan; a rejected match uses the leg translation. Parameters in `mission_nav.yaml`; spec 5.5. `test_scan_odom.py` (6 tests: scipy and numpy matching, false leg translation in a turn, true motion, quantised slow motion, fallback).
+  - `launch/mission_nav_bag.launch.py` forwards `mission_overrides`; `test/helpers.py` passes `LITE3_MISSION_OVERRIDES` when set (unset for the gates).
+- Simulation results (`arena_lab`, allowed cells and stairs keepout as in `config/arena_lab.yaml`, final cell (1, 2)):
+  - no robot models: 5 of 5 cells, 64 s, 0 collisions;
+  - AI gait response: 5 of 5, 66 s;
+  - AI gait response and AI odometry error, `odom_source: leg`: fails, 1 cell passed; goals abort on "collision ahead" and failed plans as the map smears;
+  - same with `odom_source: scan`: 5 of 5 cells, 58-60 s, 0 collisions, 3 of 3 runs (the scan offset corrected 2.4 m of leg drift);
+  - `odom_source: scan` with perfect leg odometry: 5 of 5, 66 s, offset 0.01 m (no drift of its own).
+  - The first scan-matching version matched each scan to the previous one and drifted 0.5 m with perfect leg odometry (the fake scan's 2.5 cm range steps against 1 cm of motion per scan); keyframes fixed it.
+- Note: slam_toolbox aborted once at shutdown (`RCLError: Couldn't initialize rcl timer handle: the given context is not valid`, exit -6) after a passing run; 1 of 3 runs. Third-party shutdown race; not seen in the other runs.
+- Tests: as above; `test_scan_odom.py` 6 passed.
+- Open: owner decision on `odom_source` for AI-gait runs; real-recording check of `scan` mode (next entry)
+
+## 2026-11-22 | P3 | odom_source scan on the real AI walk: clean map
+- By: Claude Code (agent)
+- Test: the real AI-walk recording (`ai_walk3_clean`, AI-gait leg odometry) through the full pipeline with `odom_source: scan` (`LITE3_MISSION_OVERRIDES`, P1 bag-replay harness). TF available 100 %; scan matching 3057 matched, 67 rejected (2 %); offset up to (+1.16, +0.81) m, i.e. the leg drift it removed. The map (`analysis_ai_walk3/slam_scanmode.pgm`; `slam_compare3.png` with leg mode and the offline reference) shows single walls and the same arena structure as the offline lidar-odometry reference; with `odom_source: leg` the map is unusable (entry above).
+- Conclusion: `odom_source: scan` is a working, tested candidate for AI-gait runs, in simulation (3 of 3) and on the real recording. Not yet run on the NUC (CPU: Python ICP at 10 Hz, about 25 ms per frame on this desktop; check in a robot session with `top`). Owner decision.
+- Open: the decision; CPU on the NUC
