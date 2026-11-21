@@ -52,7 +52,8 @@ from lite3_perception.core.cells import (
 from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
-    choose_frame, make_grid, mosaic, OccGrid, RateRing, view_is_open)
+    cell_exit_distance, choose_frame, make_grid, mosaic, OccGrid, RateRing,
+    view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
@@ -123,7 +124,8 @@ class ReporterNode(Node):
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
-            'frame_window_s', 'wall_max_range_m', 'cell_margin_threshold_m',
+            'frame_window_s', 'wall_max_range_m', 'wall_beyond_cell_m',
+            'view_tf_tolerance_s', 'cell_margin_threshold_m',
             'cell_bias_m', 'corner_ambiguity_m', 'vlm_min_conf', 'w_course',
             'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
@@ -581,8 +583,8 @@ class ReporterNode(Node):
             if best is None:
                 continue
             stamp, msg = best
-            if p['exclude_open_views'] and self._view_open(name, msg,
-                                                           stamp):
+            if p['exclude_open_views'] and self._view_open(name, stamp,
+                                                           q.cell):
                 self.get_logger().info(
                     f'cell {q.cell}: {name} view open, left out')
                 continue
@@ -613,21 +615,49 @@ class ReporterNode(Node):
                 f'query cell {q.cell} ({q.reason}, {q.distance_m:.2f} m) '
                 f'request {self._request_id}: {names}')
 
-    def _view_open(self, camera: str, msg, stamp: float) -> bool:
-        """Return True if the camera looks through an opening (10.2)."""
+    def _lookup_near(self, target: str, source: str, stamp: float):
+        """Transform at stamp, else the newest one if view_tf_tolerance_s old."""
+        try:
+            return self._tf.lookup_transform(target, source,
+                                             Time(seconds=stamp))
+        except TransformException:
+            pass
+        tf = self._tf.lookup_transform(target, source, Time())
+        if stamp - _stamp(tf.header) > self._params['view_tf_tolerance_s']:
+            raise TransformException(
+                f'newest {target} <- {source} older than the frame')
+        return tf
+
+    def _view_open(self, camera: str, stamp: float, cell) -> bool:
+        """
+        Return True if the camera looks out of the queried cell (10.2).
+
+        A view is closed only by a wall within the cell's own boundary
+        along the optical axis (plus wall_beyond_cell_m), at most
+        wall_max_range_m away; a prop in the next cell does not close it.
+        """
         if self._grid is None:
             return False
+        p = self._params
         frame = self._cameras[camera].optical_frame
         try:
-            tf = self._tf.lookup_transform(
-                self._map_frame, frame, Time(seconds=stamp))
-        except TransformException:
+            tf = self._lookup_near(self._map_frame, frame, stamp)
+            arena = _matrix(self._lookup_near(p['arena_frame'], frame,
+                                              stamp))
+        except TransformException as e:
+            self.get_logger().info(
+                f'{camera} view check skipped (no transform near the frame '
+                f'stamp: {type(e).__name__}); view kept')
             return False
         m = _matrix(tf)
         axis = m[:3, 2]                         # optical z: viewing direction
         yaw = math.atan2(axis[1], axis[0])
-        open_ = view_is_open(self._grid, m[0, 3], m[1, 3], yaw,
-                             self._params['wall_max_range_m'])
+        a_axis = arena[:3, 2]
+        exit_m = cell_exit_distance(arena[0, 3], arena[1, 3],
+                                    math.atan2(a_axis[1], a_axis[0]), cell,
+                                    self._pitch)
+        reach = min(p['wall_max_range_m'], exit_m + p['wall_beyond_cell_m'])
+        open_ = view_is_open(self._grid, m[0, 3], m[1, 3], yaw, reach)
         return bool(open_)
 
     # Output ----------------------------------------------------------------

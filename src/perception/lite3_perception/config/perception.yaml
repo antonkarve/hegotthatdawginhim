@@ -135,7 +135,9 @@ reporter:
     frame_buffer_hz: 4.0                              # frames kept per camera per second (memory: raw side frames are 1.8 MB)
     frame_window_s: 0.5
     exclude_open_views: true
-    wall_max_range_m: 0.8
+    wall_max_range_m: 0.8                             # a wall further than this along the optical axis does not close a view
+    wall_beyond_cell_m: 0.1                           # ... nor one further than this past the queried cell's boundary (a prop in the next cell)
+    view_tf_tolerance_s: 0.3                          # a side frame newer than the newest TF uses the newest TF if it is at most this older
     mosaic_layout: grid                               # grid | per_camera
     mosaic_max_width_px: 1024
     mosaic_max_height_px: 768
