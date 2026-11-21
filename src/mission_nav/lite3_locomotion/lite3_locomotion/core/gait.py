@@ -5,7 +5,7 @@ Plan P2 decisions P2-D7 and P2-D10. Codes come from DEEP Robotics' motion
 host UDP manual, section 1.2. ROS-free.
 """
 
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 # Gait request values; mirror lite3_mission_nav_interfaces/srv/SetGait.
 GAIT_NORMAL = 0
@@ -52,7 +52,12 @@ def allowed(code: int, allow_list: Iterable[int]) -> bool:
 
 def allow_list_for(allow_list: Iterable[int],
                    lab_ai_gait: bool) -> List[int]:
-    """Return the allow-list, plus the AI enter/basic/exit codes if lab."""
+    """
+    Return the allow-list, plus the AI enter/basic/exit codes if lab_ai_gait.
+
+    Also true when the stairs gait is enabled (P4); the cell rule in
+    plan_gait then decides when the AI codes are actually sent.
+    """
     codes = list(allow_list)
     if lab_ai_gait:
         codes += [c for c in LAB_AI_CODES if c not in codes]
@@ -88,3 +93,53 @@ def gait_code(gait: int, normal_code: int,
     if gait == GAIT_STAIRS:
         return None, ERR_NOT_SUPPORTED
     return None, ERR_UNKNOWN_GAIT
+
+
+# P4: the stairs gait under the organiser rule (spec 2.7; P4 plan P4-D6).
+
+ERR_NO_POSE = 'no_pose'
+ERR_CELL_RULE = 'cell_rule'
+
+Cell = Tuple[int, int]
+
+
+def stairs_allowed(robot_cell: Optional[Cell],
+                   stairs_cells: Sequence[Cell]) -> str:
+    """
+    Return '' if GAIT_STAIRS may start in robot_cell, else the error.
+
+    Allowed in a stairs cell or a 4-neighbour of one: the AI gait may start
+    at the earliest in the cell before the stairs (organiser rule).
+    """
+    if robot_cell is None:
+        return ERR_NO_POSE
+    i, j = robot_cell
+    for si, sj in stairs_cells:
+        if abs(i - si) + abs(j - sj) <= 1:
+            return ERR_NONE
+    return ERR_CELL_RULE
+
+
+def plan_gait(gait: int, in_ai: bool, normal_code: int, terrain_code: int,
+              lab_ai_gait: bool, robot_cell: Optional[Cell],
+              stairs_cells: Sequence[Cell]) -> Tuple[List[int], str, bool]:
+    """
+    Map a gait request to codes, given the AI state; return the new state.
+
+    Returns (codes in order, error, in_ai after). GAIT_STAIRS enters the AI
+    state and selects the AI basic gait, only under the cell rule; nothing
+    is sent if already in AI. A normal or terrain gait from the AI state
+    sends exit AI first (normal gait codes are valid only outside AI).
+    With lab_ai_gait, NORMAL and TERRAIN mean the AI basic gait (lab only).
+    """
+    if gait == GAIT_STAIRS:
+        err = stairs_allowed(robot_cell, stairs_cells)
+        if err:
+            return [], err, in_ai
+        return ([] if in_ai else [AI_ENTER, AI_BASIC]), ERR_NONE, True
+    if gait not in (GAIT_NORMAL, GAIT_TERRAIN):
+        return [], ERR_UNKNOWN_GAIT, in_ai
+    if lab_ai_gait:
+        return ([] if in_ai else [AI_ENTER, AI_BASIC]), ERR_NONE, True
+    code = normal_code if gait == GAIT_NORMAL else terrain_code
+    return ([AI_EXIT] if in_ai else []) + [code], ERR_NONE, False
