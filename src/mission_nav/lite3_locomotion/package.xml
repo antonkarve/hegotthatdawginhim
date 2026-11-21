@@ -17,6 +17,7 @@
   <depend>nav_msgs</depend>
 
   <depend>std_msgs</depend>
+  <depend>tf2_ros</depend>
 
   <exec_depend>twist_mux</exec_depend>
 

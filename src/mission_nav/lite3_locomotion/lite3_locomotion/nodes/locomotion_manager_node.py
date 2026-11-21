@@ -24,10 +24,12 @@ from lite3_mission_nav_interfaces.srv import SetGait
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import Image, Imu
+from tf2_ros import Buffer, TransformException, TransformListener
 from transfer_interfaces.msg import MotionSimpleCMD
 
-from lite3_locomotion.core.gait import allow_list_for, allowed, gait_codes
+from lite3_locomotion.core.gait import allow_list_for, allowed, plan_gait
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
 
@@ -68,6 +70,11 @@ class LocomotionManagerNode(Node):
             'terrain_gait_code': INTEGER,
             'allowed_codes': INTEGER_ARRAY,
             'lab_ai_gait': BOOL,
+            'stairs_gait_enabled': BOOL,
+            'stairs_cells': INTEGER_ARRAY,
+            'cell_pitch_m': DOUBLE,
+            'arena_frame': STRING,
+            'footprint_frame': STRING,
             'ai_step_delay_s': DOUBLE,
             'send_moving_mode': BOOL,
             'moving_mode_code': INTEGER,
@@ -93,7 +100,17 @@ class LocomotionManagerNode(Node):
                                         p['stopped_hold_s'],
                                         p['stopped_max_age_s'])
         self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
-        self._allow = allow_list_for(p['allowed_codes'], p['lab_ai_gait'])
+        self._allow = allow_list_for(
+            p['allowed_codes'], p['lab_ai_gait'] or p['stairs_gait_enabled'])
+        flat = list(p['stairs_cells'])
+        if len(flat) % 2:
+            raise ValueError('stairs_cells must be [i, j, i, j, ...]')
+        self._stairs_cells = list(zip(flat[0::2], flat[1::2]))
+        # AI state as last commanded (P4-D6); the robot's own state report
+        # through transfer is UNVERIFIED (spec 2.7).
+        self._in_ai = False
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
         self._pending_codes: List[int] = []
         self._step_timer = None
         if p['lab_ai_gait']:
@@ -243,6 +260,18 @@ class LocomotionManagerNode(Node):
     def _publish_heartbeat(self) -> None:
         self._send_code(self._params['heartbeat_code'])
 
+    def _robot_cell(self):
+        """Return the robot's arena cell (i, j), or None without TF."""
+        p = self._params
+        try:
+            t = self._tf_buffer.lookup_transform(
+                p['arena_frame'], p['footprint_frame'], Time())
+        except TransformException:
+            return None
+        pitch = p['cell_pitch_m']
+        tr = t.transform.translation
+        return int(round(tr.x / pitch)), int(round(tr.y / pitch))
+
     def _on_set_gait(self, request: SetGait.Request,
                      response: SetGait.Response) -> SetGait.Response:
         p = self._params
@@ -253,20 +282,29 @@ class LocomotionManagerNode(Node):
         elif not (self._command_is_zero(t) and self._stopped.stopped(t)):
             response.error = ERR_NOT_STOPPED
         else:
-            codes, error = gait_codes(request.gait, p['normal_gait_code'],
-                                      p['terrain_gait_code'],
-                                      p['lab_ai_gait'])
-            if not codes:
+            if request.gait == SetGait.Request.GAIT_STAIRS and \
+                    not p['stairs_gait_enabled']:
+                codes, error, in_ai = [], 'not_supported', self._in_ai
+            else:
+                codes, error, in_ai = plan_gait(
+                    request.gait, self._in_ai, p['normal_gait_code'],
+                    p['terrain_gait_code'], p['lab_ai_gait'],
+                    self._robot_cell(), self._stairs_cells)
+            if error:
                 response.error = error
+            elif not codes:
+                response.success = True        # already in that gait state
             elif not all(allowed(c, self._allow) for c in codes) or (
                     p['send_moving_mode'] and
                     not allowed(p['moving_mode_code'], self._allow)):
                 response.error = ERR_CODE_NOT_ALLOWED
             else:
-                if p['send_moving_mode'] and not p['lab_ai_gait']:
+                if p['send_moving_mode'] and not in_ai:
                     self._send_code(p['moving_mode_code'])
                 response.success = self._send_code(codes[0])
                 self._queue_codes(codes[1:])
+                if response.success:
+                    self._in_ai = in_ai
         if response.success:
             self.get_logger().info(f'set_gait {request.gait}: sent')
         else:
