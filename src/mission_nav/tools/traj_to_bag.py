@@ -94,8 +94,11 @@ def main() -> int:
     writer.open(rosbag2_py.StorageOptions(uri=a.out_bag, storage_id='sqlite3'),
                 rosbag2_py.ConverterOptions('cdr', 'cdr'))
     for tm in topics:
+        # Keep the recorded QoS: /tf_static must replay transient local, or
+        # TF listeners reject it and the lidar mount transform is missing.
         writer.create_topic(rosbag2_py.TopicMetadata(
-            name=tm.name, type=tm.type, serialization_format='cdr'))
+            name=tm.name, type=tm.type, serialization_format='cdr',
+            offered_qos_profiles=tm.offered_qos_profiles))
     writer.create_topic(rosbag2_py.TopicMetadata(
         name='/leg_odom2', type='nav_msgs/msg/Odometry',
         serialization_format='cdr'))
