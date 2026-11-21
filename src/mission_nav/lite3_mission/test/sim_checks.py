@@ -12,8 +12,14 @@ CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
 CLEARANCE_M = 0.35
 
 
-def run_and_check(test, arena_name: str, check_first_goal: bool) -> None:
-    """Start exploration, record the run and check G5/G6/G8."""
+def run_and_check(test, arena_name: str, check_first_goal: bool,
+                  required=None, final_cell=None, keepout=()) -> None:
+    """
+    Start exploration, record the run and check G5/G6/G8.
+
+    For a known lab layout, required (cells to pass) and final_cell replace
+    the arena's own, and the robot must never enter a keepout cell.
+    """
     spec = getattr(arenas, arena_name)()
     rec = SimRecord()
     try:
@@ -28,12 +34,15 @@ def run_and_check(test, arena_name: str, check_first_goal: bool) -> None:
     # G6
     test.assertIsNotNone(t_end, f'not finished in {RUN_LIMIT_S} s; {summary}')
     print(f'{arena_name}: exploration took {t_end - t0:.0f} s')
-    required = arenas.required_cells(spec, CP, CLEARANCE_M, GridThresholds())
-    test.assertEqual(required - rec.passed, set(), summary)
+    if required is None:
+        required = arenas.required_cells(spec, CP, CLEARANCE_M,
+                                         GridThresholds())
+    test.assertEqual(set(required) - rec.passed, set(), summary)
     test.assertEqual(rec.collisions, 0, summary)
-    outside = {cell_of(x, y) for x, y in rec.poses} - set(spec.cells)
-    test.assertEqual(outside, set(), 'robot left the layout')
-    test.assertEqual(rec.final_cell, spec.final_cell(), summary)
+    visited = {cell_of(x, y) for x, y in rec.poses}
+    test.assertEqual(visited - set(spec.cells), set(), 'robot left the layout')
+    test.assertEqual(visited & set(keepout), set(), 'robot entered a keepout')
+    test.assertEqual(rec.final_cell, final_cell or spec.final_cell(), summary)
     # Nav2 output within the locomotion limits
     for got, limit in zip(rec.max_cmd, LIMITS):
         test.assertLessEqual(got, limit + 1e-6, summary)

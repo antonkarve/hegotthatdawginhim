@@ -29,25 +29,41 @@ FIRST_GOAL_LIMIT_S = 60.0       # G5
 LIMITS = (0.3, 0.15, 0.5)       # locomotion manager limits (P2)
 
 
-def sim_description(arena: str) -> launch.LaunchDescription:
+def sim_description(arena: str,
+                    final_cell: Optional[Tuple[int, int]] = None,
+                    allowed: Optional[List[Tuple[int, int]]] = None,
+                    keepout: Optional[List[Tuple[int, int]]] = None,
+                    robot_env: Optional[dict] = None
+                    ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
 
     The arena's final cell is configured (final_cell fallback), as on the
-    robot until opening detection is reliable (owner, 2026-11-20).
+    robot until opening detection is reliable (owner, 2026-11-20). Known
+    lab layouts pass allowed cells and keepout cells, as config/arena_lab.yaml
+    does on the robot; robot_env selects fake robot models (fake_robot.py).
     """
     import arenas
-    i, j = getattr(arenas, arena)().final_cell()
+    i, j = final_cell or getattr(arenas, arena)().final_cell()
     overrides = os.path.join(tempfile.mkdtemp(prefix='p3_sim_'),
                              'mission_overrides.yaml')
+    text = ('exploration:\n  ros__parameters:\n'
+            f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n')
+    if allowed:
+        flat = ', '.join(str(v) for c in allowed for v in c)
+        text += f'    allowed_cells_set: true\n    allowed_cells: [{flat}]\n'
+    if keepout:
+        flat = ', '.join(str(v) for c in keepout for v in c)
+        text += ('stairs_registry:\n  ros__parameters:\n'
+                 f'    lab_keepout_set: true\n    lab_keepout_cells: [{flat}]\n')
     with open(overrides, 'w') as f:
-        f.write('exploration:\n  ros__parameters:\n'
-                f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n')
+        f.write(text)
     main = os.path.join(get_package_share_directory('lite3_mission'),
                         'launch', 'mission_nav.launch.py')
     return launch.LaunchDescription([
         ExecuteProcess(cmd=['python3', os.path.join(HERE, 'fake_robot.py'),
-                            arena], output='screen'),
+                            arena], output='screen',
+                       additional_env=robot_env or {}),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main),
             launch_arguments={

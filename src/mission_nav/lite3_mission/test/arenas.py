@@ -192,6 +192,25 @@ def arena_contract() -> ArenaSpec:
         interior_walls={('h', 2, 0), ('v', 1, -1)})
 
 
+def arena_lab() -> ArenaSpec:
+    """
+    Return the 20 Nov lab mock arena (config/arena_lab.yaml), 2 x 3 cells.
+
+    Start (0, 0) facing +i; stairs in (0, 2), coming down outside the grid
+    on the -i side, which is the opening (AI walk, 2026-11-21: the robot was
+    at about (-0.8, 2.4) cells after the stairs; "all sides of cell below
+    stairs open"). Interior walls between (0, 0) and (0, 1) and between
+    (0, 1) and (0, 2), inferred from the lidar map of the walk and the route
+    (neither side was crossed): UNVERIFIED against the layout photos. The
+    fake robot is planar: the stairs and the terrain in (1, 0) and (1, 1)
+    are flat here; runs keep out of (0, 2) as on the robot.
+    """
+    return ArenaSpec(
+        cells=rect(2, 3, 0, 0),
+        opening=('v', -1, 2),
+        interior_walls={('h', 0, 0), ('h', 0, 1)})
+
+
 def reveal(truth: Grid, known: np.ndarray, x: float, y: float,
            max_range_m: float = 8.0, n_rays: int = 720) -> np.ndarray:
     """Add what a 2D lidar at map (x, y) sees of the truth grid to known."""
