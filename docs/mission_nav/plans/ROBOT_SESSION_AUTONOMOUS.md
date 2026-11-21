@@ -120,6 +120,15 @@ python3 src/mission_nav/tools/sim_data_session.py --out $S/data --parts C
   - A gait code drops the robot back to manual mode: the remote sticks drive it and our velocity is ignored.
   - Auto mode cannot be set inside the AI state (spec 2.7).
   - So the script now asks for `lite3_auto` **after** the normal gait code, and **before** entering AI. Run it exactly when asked.
+- **Mode check first (about 3 min, before any gait code).** With our launch and heartbeat running, the script takes the robot through three modes. In each it asks what the App shows, asks you to push the sticks briefly, and sends one 0.1 m/s pulse for 2 s, measuring from leg odometry whether the robot moved (over 0.05 m).
+
+  | Mode | Expected (documented meaning) |
+  |---|---|
+  | `lite3_manual` | sticks drive; pulse ignored |
+  | `lite3_auto` | sticks ignored; pulse moves the robot |
+  | `lite3_manual` again, after auto (the P2 G3 step 11 case, which disagreed) | sticks drive; pulse ignored |
+
+  It then stops our launch (heartbeat off) and asks whether the sticks drive now. It prints a table of what was expected and what happened. If the pulse did not move the robot in auto mode, it asks before going on, since the rest of part C would then test nothing.
 - Five 4 s moves (0.1 m/s forward, ±0.4 rad/s turns, 0.05 m/s, an arc), heartbeat on, first in the normal gait.
 - Then the same moves in the AI gait (enter AI, then 1 s later the AI basic gait; exit AI at the end).
 - Answer what the App shows: gait, AI on or off, auto or manual. Also say whether the remote sticks drive the robot: they do in manual mode and don't in auto mode while our launch runs.

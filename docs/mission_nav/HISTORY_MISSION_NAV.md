@@ -883,3 +883,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Costmap filters run after all layers (inflation included), so keepout cells are not inflated. The mask may be in another frame (transformed every cycle); if that transform fails, the filter is skipped for the cycle.
 - Bug found and fixed: `KeepoutFilter` skips mask cells that are unknown, but writes any other value, including 0, over master cells that are unknown. Our mask used 0 outside the keepout, which could turn unmapped space around the stairs cell into free space for the planner. `core/keepout.py` now uses -1 there; `test_keepout.py` +1 test (6 passed).
 - Open: the Motion Host Communication Interface PDF (organisers or DEEP Robotics) for the AI, stop and mode codes and for what a gait code does to the mode.
+
+## 2026-11-21 | P3 | Part C: mode check before the gait moves
+- By: Luke (asked for "a quick test at the start of the part C rerun to ensure the auto and manual modes are working as intended"); implemented by Claude Code (agent)
+- Changed:
+  - `tools/sim_data_session.py`: `mode_check()` runs at the start of part C, before any gait code, with our launch and heartbeat running. For manual, auto, and manual again after auto (the P2 G3 step 11 case), the owner runs the alias and reports the App mode and whether the sticks drive. The script sends a 0.1 m/s pulse for 2 s and judges motion from `/leg_odom2` displacement (over 1/4 of the pulse distance, 0.05 m on the robot). Then it stops the launch (heartbeat off) and asks about the sticks again. It prints expected against observed, and asks before continuing if the pulse did not move the robot in auto mode.
+  - `ROBOT_SESSION_AUTONOMOUS.md` 4.3: the check and its expected results.
+- Why: the documented meaning (auto: respond to the onboard computer; manual: respond to the operator) disagreed with P2 G3 step 11, and the part C failure is explained only by inference. The check separates the mode question from the gait question.
+- Tests: `--auto-test --parts C` (domain 86, localhost only) with a stand-in robot that subscribes `/cmd_vel` and `/simple_cmd` and integrates `/cmd_vel` into `/leg_odom2`: all three probes detected, the launch stopped and restarted, the normal-gait moves followed, rc 0. The first try showed the threshold must scale with `--auto-test`'s time scale (fixed). flake8 clean.
+- Open: run it on the robot at the start of the part C re-run.
