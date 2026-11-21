@@ -13,4 +13,5 @@ Local rules:
 - Parameters are declared typed with no default in code; every value lives in the package's `config/` YAML.
 - Only `locomotion_manager` may ever command the robot (spec C1). Every failure path in locomotion code ends in a zero-velocity command.
 - Run launch tests isolated from other ROS traffic: `export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=77` before `colcon test`, and add `--executor sequential`: packages tested in parallel share that domain, and one package's launch test can publish on another's topics (seen 2026-11-18 with `/mission_nav/pause`).
+- On a WSL machine with `networkingMode=mirrored` (check `ip -4 addr`: a LAN address on `eth*` instead of `172.x`), UDP multicast discovery fails, even with `ROS_LOCALHOST_ONLY=1`. Run tests there with `export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/src/mission_nav/tools/fastdds_shm_only.xml ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=77` (shared memory only). After interrupted runs, `fastdds shm clean` removes stale segments.
 - The owner often approves by mobile while away: keep questions short and self-contained, push the branch after each commit.
