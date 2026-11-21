@@ -1,12 +1,36 @@
-# Robot session: AI gait test and first autonomous run
+# Robot session: AI gait check and first autonomous run
 
-Guide for the next robot session (prepared 2026-11-21). Goal: re-run P2 G3 properly, record the missing data (part A, part C), check the AI gait by command, then a first autonomous run in a lab mock arena at 0.1 m/s with the lab AI gait, so integration with perception can start.
+Guide for the next robot session (prepared 2026-11-21, revised the same day for the fixed lab mock arena).
 
-Read first: `HISTORY_MISSION_NAV.md`, the entry "STATUS and handover" (2026-11-21) at the end. It lists everything that is known, decided and open.
+Goal, in order:
+1. Record part A (still on the start pose).
+2. Re-run P2 G3 properly, with the heartbeat.
+3. Confirm the AI gait on a flat floor (part C). This is the gate for step 4.
+4. First autonomous run in the lab mock arena, in the lab AI gait the whole way, at 0.1 m/s, so integration with perception can start.
+
+No stairs testing this session.
+
+Read first: `HISTORY_MISSION_NAV.md`, the entry "STATUS and handover" (2026-11-21) and the entries after it.
 
 Safety rules (AGENTS.md 5): the agent never runs anything that moves the robot. The agent does every non-motion step over ssh. The owner runs every motion step, with the remote in hand as E-stop.
 
-## 0. Machines and access (verified 2026-11-20)
+## 0. The lab mock arena (fixed; cannot be changed)
+
+3 x 2 cells of 1.02 m (owner, 2026-11-21; photos in `~/bags/sim_data_20261120/layout/`). Arena frame: start cell (0, 0), +i the robot's forward direction at the start, +j to its left.
+
+| | j = 2 | j = 1 | j = 0 |
+|---|---|---|---|
+| **i = 1** | (1, 2) plain OSB floor | (1, 1) OSB block terrain, up to 0.15 m | (1, 0) OSB slotted terrain, up to 0.15 m |
+| **i = 0** | (0, 2) **stairs: never entered** | (0, 1) lab floor, props, 2 QR codes, 2 victim pictures | (0, 0) **start**, OSB floor, robot faces (1, 0) |
+
+How the code handles it (`config/arena_lab.yaml`):
+- **Stairs (0, 2):**
+  - Exploration only targets the five other cells (`allowed_cells`) and treats everything outside them as wall.
+  - Nav2 is kept out of the stairs cell, grown by 0.2 m, through its keepout filter (`stairs_registry` `lab_keepout_cells`).
+- **Terrain (1, 0) and (1, 1):** the height slice now starts at 0.20 m, so terrain up to 0.15 m does not map as an obstacle. The robot crosses it in the lab AI gait.
+- **Final cell:** the cell with the opening, written into `arena_lab.yaml` before the run.
+
+## 1. Machines and access (verified 2026-11-20)
 
 | Machine | Address | Notes |
 |---|---|---|
@@ -26,21 +50,21 @@ Safety rules (AGENTS.md 5): the agent never runs anything that moves the robot. 
 - After a robot power cycle, the Group 9 computer takes about a minute to answer ssh.
 - A dropped RI_network kills the owner's ssh sessions. The session scripts then keep running orphaned: the agent checks for and stops them (`ps -eo pid,etime,cmd | grep -E "ros2|sim_data|p2_g3"`).
 
-## 1. Before the session
+## 2. Before the session
 
 Agent (no robot needed):
 1. Build the archive from the commit to test. It contains `src/mission_nav`, `src/lite3_interfaces`, `src/lite3_bringup`, `docs/mission_nav/plans`, perception's `samples/contract` from `origin/main`, and `SESSION_COMMIT`. The recipe is in the history (2026-11-20 entries). Test-build it in a clean temporary workspace.
 2. Run the full AUTO suite (`colcon test --executor sequential`, domain 77, localhost only) on that commit.
 
 Owner:
-1. **Power-cycle the robot** before the session (it walked off by itself once after the last session; see the history).
-2. **Mock arena:** 1.02 m cells, walls about 0.56 m, one 1 m opening in the outer wall (the final cell), at least 3 x 3 cells; start pose and forward direction marked. No stairs, curtain or terrain for the autonomous run (P4/P5).
-3. **Final cell:** its [i, j] with the start cell [0, 0], +i the robot's forward direction at the start, +j to its left. The agent writes it into `src/mission_nav/lite3_mission/config/arena_lab.yaml` on the robot.
-4. **Line the robot up within about 2 deg** of the marked forward direction, on the start cell centre. The cell grid takes its yaw from the start heading; the 2026-11-20 walk started 17 deg off and the cell logic failed. Wall-based snapping exists but is off: `refine_from_walls: false`, not yet validated.
+1. **Power-cycle the robot** before the session (it walked off by itself once after the 20 Nov session).
+2. **Final cell:** tell the agent which cell has the opening (arena frame, table in section 0). The agent writes it into `arena_lab.yaml` on the robot.
+3. **Open floor** next to the arena, 1.5 m clear all round, for 3.2 and 3.3.
+4. **Start pose:** robot on the centre of (0, 0), facing (1, 0), lined up within about 2 deg of the cell walls. The cell grid takes its yaw from the start heading; wall snapping exists but is off (`refine_from_walls: false`).
 5. Tell Group 10; have a spotter.
-6. Bring the remote, a tape measure and a phone (arena photo from above: the layout is still owed).
+6. Bring the remote, a tape measure and a phone.
 
-## 2. Agent: deploy and check (no motion)
+## 3. Agent: deploy and check (no motion)
 
 ```bash
 C=<commit>
@@ -54,75 +78,119 @@ ssh -o BatchMode=yes user@192.168.10.79 'bash -ic "cd ~/mn_ws_p3 && source insta
   python3 src/mission_nav/tools/session_checks.py --out ~/session_$(date +%Y%m%d)/checks"'
 ```
 
-Expect ALL PASS, including `Nav2 for the autonomous run`. Then write the final cell into `arena_lab.yaml` on the robot.
+- Expect ALL PASS, including `Nav2 for the autonomous run`, which now also needs `nav2_map_server` for the keepout filter. If it is missing, the autonomous run (3.4) cannot go ahead: ask the owner before any install.
+- Then write the final cell into `src/mission_nav/lite3_mission/config/arena_lab.yaml` on the robot.
 
-## 3. Owner: the session, in order
+## 4. Owner: the session, in order
 
 Two terminals on the laptop: `ssh user@192.168.10.79` in each. Terminal A runs the scripts; terminal B is for `lite3_auto` and `lite3_manual`. In both: `cd ~/mn_ws_p3 && source install/setup.bash && export S=~/session_$(date +%Y%m%d)`.
 
-### 3.1 Part A: 30 s on the start pose (no commands; validates the wall snapping)
+### 4.1 Part A: 30 s on the start pose (no commands)
+
 ```bash
 python3 src/mission_nav/tools/sim_data_session.py --out $S/data --parts A
 ```
-Robot lined up on the marked start pose, nobody in the arena. Agent afterwards: replay it and run `refine_arena_frame` on the map. Switch `refine_from_walls` on only if it agrees with the known alignment.
 
-### 3.2 P2 G3 re-run on the floor, with the heartbeat (about 30 min)
+- Robot in the mock arena on the start pose (section 2, owner step 4). Nobody in the arena.
+- Agent afterwards: replay it, then check two things against the known alignment:
+  - the scan matcher's heading (the 20 Nov walk replays turned up to 21 deg at slice 0.10 m and about 3 deg at 0.20 m);
+  - `refine_arena_frame`. Switch `refine_from_walls` on only if it agrees with the known alignment.
+
+### 4.2 P2 G3 re-run on the floor, with the heartbeat (about 30 min)
+
 ```bash
 python3 src/mission_nav/tools/p2_g3_session.py --floor --heartbeat --out $S/p2_g3
 ```
+
+- On the open floor, not in the arena.
 - Run from `~/mn_ws_p3`: P2 code plus the 2026-11-20 fixes (owner decision pending on porting them to the P2 branch).
 - Without `--heartbeat` the robot ignores our velocity commands (found 2026-11-20).
 - Watch the stop steps 5-7: the robot should now actually walk, then stop on the lock, on source loss and on lock silence.
 - Step 8 (gaits) should now get past "not stopped" (stillness is now judged from pose change).
 - Agent afterwards: pull `$S/p2_g3` and read `results.md` and the bag.
 
-### 3.3 Part C: our moves through the stack, normal gait then lab AI gait
+### 4.3 AI gait check on a flat floor (part C): gate for 4.4
+
 ```bash
 python3 src/mission_nav/tools/sim_data_session.py --out $S/data --parts C
 ```
-- Needs 3.2 passed.
-- Open floor with 1.5 m clear all round; `lite3_auto` when asked.
-- Five 4 s moves (0.1 m/s forward, ±0.4 rad/s turns, 0.05 m/s, an arc), heartbeat on.
-- Then, if the App shows AI mode is unlocked: the same moves in the AI gait (enter AI, then 1 s later the AI basic gait; exit AI at the end).
+
+- Needs 4.2 passed. Open floor, 1.5 m clear all round; `lite3_auto` when asked.
+- Five 4 s moves (0.1 m/s forward, ±0.4 rad/s turns, 0.05 m/s, an arc), heartbeat on, first in the normal gait.
+- Then the same moves in the AI gait (enter AI, then 1 s later the AI basic gait; exit AI at the end), if the App shows AI mode is unlocked.
 - Answer what the App shows.
 
-### 3.4 Autonomous run in the mock arena (lab AI gait, 0.1 m/s)
-1. Robot lined up on the start pose, still.
+The agent pulls the bag. **4.4 goes ahead only if all of these hold in the AI gait:**
+1. The App shows AI after the enter command.
+2. Each of the five moves goes the commanded way: forward, turn direction, arc. Speed within about ±50% of the command, from leg odometry.
+3. The robot stops and stays still within about 2 s when the command goes to zero.
+4. Exit AI brings back the normal state, and `lite3_manual` works afterwards.
+
+If any of them fails, stop here: no autonomous run this session. The agent logs what failed.
+
+### 4.4 Autonomous run in the mock arena (lab AI gait the whole way, 0.1 m/s)
+
+The robot uses the AI gait from start to finish, including both terrain cells. It must never enter the stairs cell (0, 2).
+
+1. Robot on the start pose (section 2, owner step 4), still.
 2. Terminal A:
    ```bash
    ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
      locomotion_overrides:=$PWD/src/mission_nav/lite3_locomotion/config/lab_ai_gait.yaml \
      mission_overrides:=$PWD/src/mission_nav/lite3_mission/config/arena_lab.yaml
    ```
-   Expect `lab_ai_gait ON`, `robot output ENABLED`, `arena frame published`, `starting Nav2`, then `Nav2 active` (about 10-20 s).
+   Expect, in about 10-20 s:
+   - `lab_ai_gait ON`, `robot output ENABLED`;
+   - `exploration started (cell pitch 1.02 m, allowed cells [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)])`;
+   - `arena frame published`;
+   - `keepout mask published: cells [(0, 2)]`;
+   - `starting Nav2`, then `Nav2 active`.
+
+   **Do not start if the keepout line is missing.** It is the only thing keeping the robot off the stairs; the first steps are below the 0.20 m slice and do not map as obstacles.
 3. Terminal B: `lite3_auto`, then `ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 0}"`. Expect `success: true` and the App showing AI.
 4. Terminal C (third ssh), recording:
    ```bash
    ros2 bag record -o $S/auto_run_1 --compression-mode file --compression-format zstd \
      /mission/state /mission_nav/exploration/markers /map /tf /tf_static /mission_nav/odom /mission_nav/scan \
-     /cmd_vel /cmd_vel/nav /cmd_vel/mux /simple_cmd /plan /rosout /livox/points /imu/data /leg_odom2 /joint_states
+     /cmd_vel /cmd_vel/nav /cmd_vel/mux /simple_cmd /plan /rosout /livox/points /imu/data /leg_odom2 /joint_states \
+     /global_costmap/costmap /mission_nav/keepout_mask
    ```
-5. Terminal B: `ros2 service call /mission_nav/start std_srvs/srv/Trigger "{}"`. Expect state EXPLORING, a `next goal: cell in cell (i, j)` log line, and the robot walking at 0.1 m/s.
-6. Stop at once with `ros2 service call /mission_nav/stop std_srvs/srv/Trigger "{}"` or the remote if it heads for a wall or the opening.
+5. Terminal B: `ros2 service call /mission_nav/start std_srvs/srv/Trigger "{}"`. Expect state EXPLORING, a `next goal: cell in cell (i, j)` log line, and the robot walking at 0.1 m/s. Expected order: (1, 0) first (the only neighbour of the start the robot can enter, if a wall separates (0, 0) from (0, 1)), then (1, 1), then (0, 1) and (1, 2) in either order, ending in the final cell.
+6. Stop at once with `ros2 service call /mission_nav/stop std_srvs/srv/Trigger "{}"` or the remote if:
+   - it heads into the stairs cell or towards the first step;
+   - it heads for a wall or out of the opening;
+   - it stumbles or loses footing on the terrain.
 7. The run ends with `exploration complete` and PAUSED. Then exit AI: `ros2 topic pub --once /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553714987, size: 0, type: 0}"` (`0x2101052B`), then `lite3_manual`. Stop terminal C, then terminal A with Ctrl-C (zero velocity is sent on shutdown).
-8. Repeat from the start pose, relaunching terminal A (fresh map and arena frame).
+8. Repeat from the start pose, relaunching terminal A (fresh map, arena frame and keepout).
 
 Optional, perception practice: during a run, the agent can replay perception's mock run with `tools/play_contract.py --follow-robot` (domain 9). Its layout differs from the mock arena, so only the hint and detour handling are meaningful.
 
-## 4. What to record
+## 5. What to record
 
-- 3.2: everything the script asks; the agent reads delays from `/joint_states`.
-- 3.3: what the App shows in each gait; anything unexpected.
-- 3.4, each run: time to `exploration complete`; cells passed and blocked; collisions, stalls, interventions, stops; whether it went near or through the opening; the App state; the commit; the bag; terminal A's log.
+- 4.1: nothing beyond the script.
+- 4.2: everything the script asks; the agent reads delays from `/joint_states`.
+- 4.3: what the App shows in each gait; anything unexpected.
+- 4.4, each run:
+  - time to `exploration complete`;
+  - cells passed and blocked;
+  - collisions, stalls, interventions, stops;
+  - how the robot handled each terrain cell;
+  - closest approach to the stairs;
+  - whether it went near or through the opening;
+  - the App state, the commit, the bag, terminal A's log.
 - Mission_nav CPU and RAM with Nav2 (`top` in a spare terminal).
 
-## 5. Known limits going in
+## 6. Known limits going in
 
-- **Never verified on the robot:** the AI unlock, the AI codes, and whether `/cmd_vel` is obeyed in the AI state.
+- **Never verified on the robot:** the AI unlock, the AI codes, whether `/cmd_vel` is obeyed in the AI state (4.3 checks all three), and the AI gait on terrain (4.4 is the first try).
+- **Height slice 0.20-0.40 m (changed from 0.10 m, 2026-11-21):**
+  - Anything lower than 0.20 m above the feet does not map: the first stair steps, low debris.
+  - The stairs keepout is the only protection there. Watch the stairs.
+- **Stairs keepout:** a lab setting. It assumes the arena frame is right; a start pose several degrees or centimetres off moves the keepout with the cell grid. Line the robot up carefully.
 - **Gait codes:** REG and RUG never sent successfully (blocked by "not stopped" in G3; fixed).
 - **Heartbeat:** the robot obeys velocity only while it runs; stopping our launch stops it, and the robot then halts about 1.7 s later.
-- **Opening detection:** advisory and unreliable on real maps (clutter outside). The configured `final_cell` wins; the virtual wall at a suspected opening is the only thing keeping exploration out of it. Watch the opening.
-- **Slice 0.10-0.40 m:** a raised tile (up to 0.10 m) maps as an obstacle when the robot stands on the floor; keep raised tiles out of the first autonomous runs, or expect those cells to be skipped.
+- **Opening detection:** advisory and unreliable on real maps (clutter outside). The configured `final_cell` wins, and exploration never targets cells outside the five allowed ones.
+- **Loop closure:** limited to corrections of 0.4 m (2026-11-21), after a false 1.68 m loop closure in simulation. It never fired in replays of the real recordings.
+- **Scan-matcher heading jumps:** replays of real recordings showed heading corrections of 10-20 deg at slice 0.10 m. Watch the map in RViz for turns.
 - **Detour estimate:** assumes 0.25 m/s (owner decision); the robot moves at 0.1 m/s.
-- **Stairs:** RUG high-step climbed but rolled the robot over descending (2026-11-20). No stairs in these runs.
-- **Final cell:** in simulation Nav2 sometimes cannot plan into the final cell next to the opening (`arena_a`, 2 of 3 runs since the 0.39 m footprint); exploration then marks it blocked and finishes without entering it. The first job of the next agent session is to fix this before the robot run (history, 2026-11-21 "Full suite on the snapping commit").
+- **Stairs:** RUG high-step climbed but rolled the robot over descending (2026-11-20). No stairs in this session.

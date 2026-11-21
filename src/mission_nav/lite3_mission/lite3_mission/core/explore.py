@@ -14,7 +14,7 @@ does not keep exploration alive.
 
 from dataclasses import dataclass, field
 import math
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 import numpy as np
 
@@ -67,6 +67,7 @@ class Explorer:
     params: ExploreParams
     start: CellIndex = (0, 0)
     final_cell_override: Optional[CellIndex] = None
+    allowed_cells: Optional[FrozenSet[CellIndex]] = None   # None: any cell
     book: CellBook = None
     model: Optional[WallModel] = None
     map_from_arena: Transform2D = Transform2D()
@@ -98,6 +99,8 @@ class Explorer:
         states = read_sides(grid, th, map_from_arena, p.walls, self.start)
         self.model = analyse(states, observed, p.walls, self.start)
         virtual = self._virtual_walls(grid, self.model.exclusions())
+        if self.allowed_cells is not None:
+            virtual |= self._outside_allowed(grid)
         occ = grid.occupied(th) | virtual
         self._passable = free & ~virtual
         self._safe = free & ~virtual & ~dilate(
@@ -130,11 +133,13 @@ class Explorer:
         """
         Return whether a position may be a goal.
 
-        Any position in the window: the virtual walls at suspected openings
-        keep the robot inside, and a wrong confirmed opening must not shrink
-        the cells to cover.
+        Any position in the window, unless allowed_cells is given (a known
+        lab layout): the virtual walls at suspected openings keep the robot
+        inside, and a wrong confirmed opening must not shrink the cells to
+        cover. Positions outside allowed_cells are neither goals nor needed
+        for completion.
         """
-        return True
+        return self.allowed_cells is None or idx in self.allowed_cells
 
     # Goal choice
 
@@ -243,6 +248,20 @@ class Explorer:
         return any(m[2] >= p.frontier_max_attempts
                    and math.hypot(m[0] - goal[0], m[1] - goal[1])
                    <= p.frontier_memory_m for m in self._frontier_marks)
+
+    def _outside_allowed(self, grid: Grid) -> np.ndarray:
+        """Mask of pixels outside allowed_cells: walls for a known layout."""
+        rows, cols = np.indices(grid.shape)
+        mx = grid.origin_x + (cols + 0.5) * grid.resolution
+        my = grid.origin_y + (rows + 0.5) * grid.resolution
+        ax, ay = self.map_from_arena.inverse().apply(mx, my)
+        pitch = self.params.cells.pitch
+        ci = np.floor(ax / pitch + 0.5).astype(int)
+        cj = np.floor(ay / pitch + 0.5).astype(int)
+        inside = np.zeros(grid.shape, dtype=bool)
+        for i, j in self.allowed_cells:
+            inside |= (ci == i) & (cj == j)
+        return ~inside
 
     def _virtual_walls(self, grid: Grid, sides) -> np.ndarray:
         mask = np.zeros(grid.shape, dtype=bool)

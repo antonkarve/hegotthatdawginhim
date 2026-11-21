@@ -1,10 +1,25 @@
 # Per-arena override for lite3_mission nodes: pass as
 #   mission_overrides:=<path to this file>
-# Edit final_cell to the lab mock arena's final cell (arena cells: +x is the
-# robot's forward direction at the start pose, +y to its left, 1.02 m per
-# cell, start cell [0, 0]). Copy this file per arena (e.g. left and right
-# mirrored arenas) rather than editing mission_nav.yaml.
+# Arena cells: [i, j], start cell [0, 0], +i the robot's forward direction at
+# the start pose, +j to its left, 1.02 m per cell. Copy this file per arena
+# rather than editing mission_nav.yaml.
+#
+# Lab mock arena (layout from the owner, 2026-11-21; HISTORY_MISSION_NAV.md),
+# 3 x 2 cells, cannot be changed:
+#
+#            j = 2          j = 1             j = 0
+#   i = 1    plain OSB      block terrain     slotted terrain
+#   i = 0    STAIRS         props, QR codes   START (robot faces +i)
+#
+# Stairs are not tested yet: exploration never targets (0, 2) and Nav2 is kept
+# out of it. Terrain cells (up to 0.15 m) are crossed in the lab AI gait.
 exploration:
   ros__parameters:
     final_cell_set: true
-    final_cell: [0, 0]              # TODO(owner): set before the run
+    final_cell: [0, 0]              # TODO(owner): the cell with the opening
+    allowed_cells_set: true
+    allowed_cells: [0, 0, 1, 0, 1, 1, 0, 1, 1, 2]
+stairs_registry:
+  ros__parameters:
+    lab_keepout_set: true
+    lab_keepout_cells: [0, 2]

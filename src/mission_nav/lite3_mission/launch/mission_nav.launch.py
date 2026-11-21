@@ -31,6 +31,8 @@ NAV2_NODES = [
     ('nav2_behaviors', 'behavior_server', 'behavior_server'),
     ('nav2_bt_navigator', 'bt_navigator', 'bt_navigator'),
     ('nav2_velocity_smoother', 'velocity_smoother', 'velocity_smoother'),
+    ('nav2_map_server', 'costmap_filter_info_server',
+     'costmap_filter_info_server'),
     ('nav2_lifecycle_manager', 'lifecycle_manager',
      'lifecycle_manager_navigation'),
 ]
@@ -94,7 +96,7 @@ def generate_launch_description() -> LaunchDescription:
         if package == 'lite3_mission':
             extra = [LaunchConfiguration('mission_overrides')]
         if executable in ('exploration_node', 'mission_control_node',
-                          'arena_frame_node'):
+                          'arena_frame_node', 'stairs_registry_node'):
             extra.append(arena_yaml)
         actions.append(Node(
             package=package,

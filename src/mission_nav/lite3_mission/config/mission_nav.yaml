@@ -71,6 +71,8 @@ exploration:
     virtual_wall_half_m: 0.03       # half-thickness of the wall painted across an opening (thin: keeps the final cell usable)
     final_cell_set: false           # fallback (SPEC section 10): true to use final_cell
     final_cell: [0, 0]              # [i, j] in arena cells; only if final_cell_set
+    allowed_cells_set: false        # true: goals only in allowed_cells (known lab layout)
+    allowed_cells: [0, 0]           # flat [i0, j0, i1, j1, ...]; only if allowed_cells_set
 
 odom_bridge:
   ros__parameters:
@@ -116,7 +118,13 @@ arena_frame:
 stairs_registry:
   ros__parameters:
     markers_topic: /mission_nav/stairs/markers
-    keepout_mask_topic: /mission_nav/keepout_mask
+    keepout_mask_topic: /mission_nav/keepout_mask   # read by Nav2's KeepoutFilter (nav2.yaml)
     map_frame: map
-    keepout_margin_m: 0.2
+    arena_frame: arena
+    arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
+    keepout_margin_m: 0.2           # keepout grown past the cell side by the robot half-width (0.195 m): paths keep the body out; RPP's footprint check covers nose-first approaches
+    keepout_resolution_m: 0.05      # matches the costmaps
     lineup_distance_m: 0.5
+    lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
+    lab_keepout_cells: [0, 0]       # flat [i0, j0, ...] arena cells; only if lab_keepout_set
+    arena_check_period_s: 0.5       # poll for map -> arena before publishing the lab mask
