@@ -1,5 +1,7 @@
 # Robot session: data for weekend simulation (plus P2 G3/G4)
 
+> **Superseded (2026-11-21).** Parts M and B were recorded on 2026-11-20 (`~/bags/sim_data_20261120/`). Parts A and C, and the P2 G3 re-run, are now steps 3.1-3.3 of `ROBOT_SESSION_AUTONOMOUS.md`. Current state: `HISTORY_MISSION_NAV.md`, entry "STATUS and handover" (2026-11-21).
+
 Written for the owner at the robot. Goal: record what the agent needs to make the closed-loop simulation behave like the real robot and arena, so mission_nav can be tested and tuned over the weekend without the robot. Machines, transfer and workspace as in `ROBOT_SESSION_P1G3_P2G3.md`: Group 9 computer `user@192.168.10.79`, domain 9, files via VC 9A; never touch the System Computer.
 
 ## What the simulation needs, and why

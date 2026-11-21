@@ -1,5 +1,7 @@
 # Robot session: P1 G3 (compute) and P2 G3 (lifted test)
 
+> **Superseded (2026-11-21).** P1 G3 is done. For P2 G3 and the next robot session use `ROBOT_SESSION_AUTONOMOUS.md`: direct ssh from the laptop with the agent deploying, workspace `~/mn_ws_p3`, and G3 run with `--heartbeat`. The machine facts below still hold. Current state: `HISTORY_MISSION_NAV.md`, entry "STATUS and handover" (2026-11-21).
+
 Step-by-step guide for the owner at the robot. The pass criteria are in `PLAN_P1_MISSION_NAV.md` (G3) and `PLAN_P2_MISSION_NAV.md` (G3); this file only says how to get the code onto the robot and run them. Network facts come from the lab handout summary `LITE3_TESTING_AND_BAGS.md` (kept outside git because it contains logins).
 
 Everything except two things is recorded automatically into one session folder on the robot: the checks, topic rates, memory figures, a floor bag, a bag of the lifted test, every command with its time, the launch logs, and your typed answers. The two manual items are the tape measurement (you type it into a command) and what you see in the App (you type it when asked).
