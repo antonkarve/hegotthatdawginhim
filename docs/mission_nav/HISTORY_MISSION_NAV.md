@@ -1047,3 +1047,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - The same run's `test_p3_sim_explore_c` failure was SLAM producing no map within the arena frame's 30 s (slam_toolbox dropped scans while TF was not yet available); it passed alone (14 cells, 184 s), and so did the lab test (5 cells, 65 s). Start-up timing under load; watch for it. `test_pep257` failed on a docstring in `test_p4_stairs_behaviour.py` (fixed).
 - Tests: `test_p3_timeouts.py` (slow first start-up: start refused while pending, no reset, then start and the next_goal fault) 2 of 2; full suite: next entry.
 - Open: none
+
+## 2026-11-22 | P4 | Full AUTO suite on the P4 branch: 300 passed
+- By: Claude Code (agent)
+- Commit tested: `807e645` on `mission_nav/p4-tof-stairs` (contains `mission_nav/p3-exploration` up to the Nav2 timeout correction), this desktop with `tools/fastdds_shm_only.xml`, `ROS_LOCALHOST_ONLY=0`, domain 77, `--executor sequential`, `lab_walk` bag present.
+- Tests: `colcon test` of `lite3_locomotion lite3_mission lite3_mission_nav_common lite3_mission_nav_interfaces lite3_tof transfer_interfaces`: 300 tests, 0 errors, 0 failures, 0 skipped (17 min), including all P1-P3 tests, the lab simulations and the P4 tests.
+- Open: P3 G4 and P4 HUMAN tests; owner decisions listed in the overnight entries
