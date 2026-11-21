@@ -719,9 +719,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P3 (`mission_nav/p3-exploration`): built and simulated; AUTO gate not formally closed (see the open items); HUMAN G4 (lab mock arena) not run.
   - P4 to P7 not started. The ToF hardware part of P4 may run in parallel (owner override, 2026-11-14).
 - **Branches**
-  - `mission_nav/p3-exploration` was rebased locally onto `origin/main` `f8d9976` (by another agent session on Luke's request, 2026-11-21 01:52) and has commits that are not on GitHub. GitHub still has the pre-rebase branch (`be01a6a`). Pushing needs a force-push of `mission_nav/p3-exploration` (owner approval, never done by an agent on its own).
+  - `mission_nav/p3-exploration` was rebased onto `origin/main` `f8d9976` (by another agent session on Luke's request, 2026-11-21 01:52) and force-pushed with Luke's approval (2026-11-21, `be01a6a...8b64a38`; see the entry after this one).
   - `mission_nav/p2-locomotion` lacks the 2026-11-20 robot fixes: zero velocity at shutdown, pose-based stillness, test_p2_mux pose, session-script fixes. Only the stdin fix is there. Proposed: run P2 G3 from the P3 workspace instead of porting (owner decision pending).
-  - `mission_nav/p3-gate-local` (local, `d03b857`) is an obsolete rebased copy: delete.
+  - `mission_nav/p3-gate-local` (obsolete local copy) deleted 2026-11-21.
 - **Robot facts learnt 2026-11-20 (details in the entries above)**
   - The robot obeys `/cmd_vel` only while our 2 Hz heartbeat `0x21040001` runs. It stops about 1.7 s after the heartbeat stops. Robot sessions pass `heartbeat_enabled: true` by override (config default false, because P2 G8 expects one gait code).
   - `/leg_odom2` twist holds its last value when the robot stops; stillness and stop checks use pose change (`lite3_mission_nav_common/pose_speed.py`).
@@ -752,9 +752,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   5. AI gait by command;
   6. autonomous run with the lab AI gait.
 - **Outstanding items**
-  1. Force-push approval for `mission_nav/p3-exploration`; then delete `mission_nav/p3-gate-local`.
+  1. Done 2026-11-21: force-push of `mission_nav/p3-exploration`; `mission_nav/p3-gate-local` deleted.
   2. P2: G3 re-run (`--heartbeat`), G4; decide where the fixes live (P2 branch or run from P3); P2 gate and merge.
-  3. P3: G4 lab mock arena (the autonomous run). AUTO: **G5/G6 failing on `arena_a`: Nav2 cannot plan to the final cell centre (2 of 2 runs, since the 0.39 m footprint), and the `arena_c` dead ends are intermittent; first job next time (entry "Full suite on the snapping commit")**; re-run the full suite on the final commit; `odom_bridge` shutdown exception intermittent (see the 2026-11-21 contract-samples entry); owner review of the `test_p3_attention` stand-in change and of the `test_p2_mux` pose change.
+  3. P3: G4 lab mock arena (the autonomous run). AUTO: **G5/G6 on `arena_a` intermittent: Nav2 cannot plan to the final cell centre in 2 of 3 runs since the 0.39 m footprint (passed in the post-push verification), and the `arena_c` dead ends are intermittent too; first job next time (entry "Full suite on the snapping commit")**; re-run the full suite on the final commit; `odom_bridge` shutdown exception intermittent (see the 2026-11-21 contract-samples entry); owner review of the `test_p3_attention` stand-in change and of the `test_p2_mux` pose change.
   4. Opening detection unreliable on the real map. The fallback is in use; improve in P6.
   5. Validate wall snapping on part A; Anton's agreement to the 6.1 wording.
   6. Shared SPEC proposals, all held, for Luke and Anton:
@@ -768,3 +768,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   8. Raised tiles in the slice (map as obstacles from the floor): decide with the layout and more data. The arena layout photo is still owed.
   9. P4: AI gait by command (unlock UNVERIFIED), ToF hardware, stairs behaviour; RUG high-step unsafe on the descent.
   10. Detour cap versus 0.1 m/s (SPEC 7.3, with Anton) if detours matter.
+
+## 2026-11-21 | P3 | Force-push of the rebased branch; verification
+- By: Luke (approved: "Proceed with the force push, then check to make sure nothing broke"); done by Claude Code (agent)
+- Changed:
+  - `git push --force-with-lease=mission_nav/p3-exploration:be01a6a origin mission_nav/p3-exploration`: `be01a6a...8b64a38`, forced update; the lease guarded against any remote change since the last fetch. GitHub now equals the local branch. The branch contains `origin/main` `f8d9976` and, relative to it, touches only `src/mission_nav/` and `docs/mission_nav/`.
+  - Content check: the old remote head `be01a6a` versus `8b64a38` differs only by the two commits made after the rebase (contract samples; wall snapping, spin fix, `--heartbeat`, handover).
+  - Local `mission_nav/p3-gate-local` deleted (never pushed).
+- Tests: fresh `git archive` of `origin/mission_nav/p3-exploration` built in a scratch workspace: 8 packages, no warnings. `colcon test` of the six packages there (sequential, domain 77, localhost only, `lab_walk` bag present): 222 tests, 0 errors, 0 failures, 0 skipped. That includes the P1 bag replays, `test_p3_attention`, and `test_p3_sim_explore_a` and `_c`, both passing; no "Unable to convert" shutdown error. The `arena_a` final-cell failure is therefore intermittent (2 of 3 runs), not repeatable.
+- Open: as in the STATUS entry
