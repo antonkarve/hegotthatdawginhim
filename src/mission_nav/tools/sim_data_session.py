@@ -173,7 +173,12 @@ class Session(base.Session):
     def record(self, name: str, topics, split_bytes: int = 0
                ) -> subprocess.Popen:
         """Start a compressed bag of the given topics (optionally split)."""
-        log = open(os.path.join(self.out, f'{name}_record.log'), 'w')
+        path = os.path.join(self.out, name)
+        if os.path.exists(path):
+            raise RuntimeError(f'bag folder {path} already exists: use a new '
+                               '--out folder')
+        log_path = os.path.join(self.out, f'{name}_record.log')
+        log = open(log_path, 'w')
         split = ['--max-bag-size', str(split_bytes)] if split_bytes else []
         proc = subprocess.Popen(
             ['ros2', 'bag', 'record', '-o', os.path.join(self.out, name),
@@ -186,6 +191,13 @@ class Session(base.Session):
         self.bag = proc
         self.event(name, 'bag_start', ' '.join(topics))
         self.wait(3.0)
+        # A recorder that refused to start must stop the part at once (on
+        # 2026-11-21 a whole AI walk ran with no recorder: folder existed).
+        if proc.poll() is not None:
+            with open(log_path) as f:
+                reason = f.read().strip()[-300:]
+            raise RuntimeError(f'recorder not running: {reason}')
+        self.event(name, 'bag_running')
         return proc
 
     def part_a(self) -> None:
@@ -384,8 +396,10 @@ class Session(base.Session):
     def part_w(self) -> None:
         """AI-mode arena walk driven with the remote, stairs included."""
         self.event('W', 'step', 'AI-mode arena walk (remote, manual mode)')
-        for q in ['Robot on the start pose (0, 0), facing the slotted cell '
-                  '(1, 0), squared to the walls within about 2 deg? (y/n)',
+        for q in ['Robot already STANDING (stood up before this step) on '
+                  'the start pose (0, 0), facing the slotted cell (1, 0), '
+                  'squared to the walls within about 2 deg? It must not move '
+                  'during the 30 s still period. (y/n)',
                   'Spotter beside the stairs, nobody on or below them, '
                   'nobody else in the arena? (y/n)',
                   'Remote in hand: stand/sit button ready as E-stop, App '
@@ -509,6 +523,10 @@ def main() -> int:
         return 2
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
     out = os.path.expanduser(args.out or f'~/sim_data_{stamp}')
+    if os.path.isdir(out) and os.listdir(out):
+        print(f'{out} already has files: choose a new --out folder (nothing '
+              'is overwritten).')
+        return 2
     os.makedirs(out, exist_ok=True)
     session = Session(out, args.auto_test, 0.1 if args.auto_test else 1.0)
     session.event('setup', 'parts', args.parts)
