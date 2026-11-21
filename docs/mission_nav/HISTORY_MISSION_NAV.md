@@ -910,3 +910,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Next test (owner, flat floor, mode check only): auto via the App toggle; then auto via `ros2 topic pub -r 2 -t 6 /simple_cmd ... 0x21010C03` (repeated over 3 s).
 - Housekeeping: reading the bag decompressed a 1.4 GB copy, `C_response_0.db3`, next to the `.zstd` original on the robot (disk 83% used); left for Luke to remove (agent delete was blocked).
 - Open: the auto-mode path; the AI gait check and the autonomous run wait for it.
+
+## 2026-11-21 | P3 | Autonomous run outstanding; AI-mode arena walk (part W) prepared; robot data moved
+- By: Luke (decisions: leave the autonomous run outstanding; walk the arena in AI mode, our script enters AI, stairs included, all four simulation goals, move today's data off the robot); implemented by Claude Code (agent)
+- Changed:
+  - `tools/sim_data_session.py`: part `W` (AI-mode arena walk), sequenced as follows.
+    - Safety and disk checks (3 GB wanted); a split zstd bag (500 MB pieces) of the lidar, odometry, command, `/handle_state` and `/diagnostics` topics.
+    - 30 s still on the start pose (replaces part A).
+    - Launch with `lab_ai_gait.yaml`; enter AI via `set_gait 0`; owner confirms the App shows AI and the sticks drive.
+    - Turn-in-place steps; the walk with cell and note logging; 10 s still at the end.
+    - Exit AI is always sent once AI was entered, also on Ctrl-C or error.
+    - Questions for the arena model: terrain, stairs geometry, walls and gaps, floor heights, opening.
+  - `tools/sim_data_session.py`: rclpy is initialised without its signal handler, so Ctrl-C leaves the context valid and cleanup can still publish the lock and exit AI (the part C re-run's shutdown RCLError).
+  - `ROBOT_SESSION_AUTONOMOUS.md`: status at the top; new 4.5 (the walk and the home-simulation work that follows).
+- Robot data: `session_20261121` copied to `~/bags/robot_session_20261121/` on the laptop. The 1.4 GB decompressed duplicate was not copied; its `.zstd` original was. All 22 files are identical by md5, and the folder was deleted from the robot. Earlier the same day, 33 robot files already on the laptop (18 and 20 Nov sessions, `robot_results`, six archives) were verified by md5 and deleted. Robot disk now 66% used (9.6 GB free). Kept on the robot (no laptop copy): `robot_session_20261120/p2_g3_eof_attempt/`, `sim_data_20261120/checks/`, `~/bags/` (3 files, 3.7 GB, owner unknown), `perception_logs/` and the camera JPEGs (likely perception's).
+- Tests: `--auto-test --parts W` with the stand-in robot (domain 86, localhost only). The early-exit path (AI not shown) still sent exit AI, stopped the launch and recorder, and the bag was compressed. Ctrl-C after AI was entered: exit AI sent, cleanup completed, no RCLError, nothing left running. flake8 clean.
+- Open:
+  - Run part W on the robot.
+  - Then build the arena model, the AI gait motion model (fit `/handle_state` against `/leg_odom2`; the stick scaling is UNVERIFIED), terrain effects and the SLAM heading replay.
+  - The autonomous run (4.4) and the auto-mode question (App toggle or repeated code) stay open.

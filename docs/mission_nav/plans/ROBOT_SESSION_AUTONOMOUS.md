@@ -2,13 +2,19 @@
 
 Guide for the next robot session (prepared 2026-11-21, revised the same day for the fixed lab mock arena).
 
-Goal, in order:
+**Status (2026-11-21, end of day):**
+- P2 G3 re-run done (4.2).
+- Part C (4.3): the robot never entered auto mode, so no velocity test yet.
+- **The autonomous run (4.4) is outstanding** (owner decision).
+- **Next with the robot: the AI-mode arena walk (4.5)**, driven with the remote, to record data for an accurate home simulation. It includes part A's still period.
+
+Goal, in order (original plan):
 1. Record part A (still on the start pose).
 2. Re-run P2 G3 properly, with the heartbeat.
 3. Confirm the AI gait on a flat floor (part C). This is the gate for step 4.
 4. First autonomous run in the lab mock arena, in the lab AI gait the whole way, at 0.1 m/s, so integration with perception can start.
 
-No stairs testing this session.
+No stairs testing in the autonomous run. The AI-mode walk (4.5) includes the stairs (owner, 2026-11-21).
 
 Read first: `HISTORY_MISSION_NAV.md`, the entry "STATUS and handover" (2026-11-21) and the entries after it.
 
@@ -179,6 +185,45 @@ The robot uses the AI gait from start to finish, including both terrain cells. I
 8. Repeat from the start pose, relaunching terminal A (fresh map, arena frame and keepout).
 
 Optional, perception practice: during a run, the agent can replay perception's mock run with `tools/play_contract.py --follow-robot` (domain 9). Its layout differs from the mock arena, so only the hint and detour handling are meaningful.
+
+### 4.5 AI-mode arena walk, driven with the remote (data for the home simulation)
+
+Owner decision 2026-11-21: the autonomous run stays outstanding. Instead, the owner walks the robot through the whole arena in the AI gait with the remote, stairs included, so the agent can make the home simulation match the real robot and arena.
+
+**Why manual mode works for this:** in the first part C run (2026-11-21), our AI codes put the robot in the AI state (App showed AI), and the remote sticks drove it in manual mode. Auto mode never engaged (second part C run), and the walk does not need it.
+
+**Recorded** (zstd, split into 500 MB pieces so compression keeps disk use low; the script checks for 3 GB free first):
+- lidar and IMUs: `/livox/points`, `/livox/imu`, `/imu/data`;
+- odometry and joints: `/leg_odom`, `/leg_odom2`, `/joint_states`;
+- `/tf`, `/tf_static`, ultrasound;
+- our command topics, `/simple_cmd`, `/rosout`;
+- **`/handle_state`** (the remote's stick input, documented in DEEP Robotics' perception manual 5.3) and `/diagnostics`.
+
+**Setup:** robot on the start pose (0, 0), facing (1, 0), squared up. Spotter beside the stairs, nobody on or below them. Remote in hand (stand/sit as E-stop), App connected, battery well charged.
+
+```bash
+cd ~/mn_ws_p3 && source install/setup.bash && export S=~/session_$(date +%Y%m%d)
+python3 src/mission_nav/tools/sim_data_session.py --out $S/ai_walk --parts W
+```
+
+The script guides each step:
+1. Three safety checks, then a disk check.
+2. **30 s still** on the start pose, with only the recorder running. This replaces part A: it is for SLAM heading stability and wall snapping.
+3. Starts our launch with the lab AI gait (heartbeat on, robot output on). You report the App mode (manual expected).
+4. Enters AI through the locomotion manager (enter AI, then the AI basic gait). You confirm the App shows AI, then push the sticks gently to confirm they drive. If either fails, the walk ends and exit AI is sent.
+5. **In the start cell:** turn in place 90 deg left, stop 2 s, 90 deg right, stop 2 s. This gives clean turn-response data.
+6. **Walk slowly** (about 0.1-0.2 m/s), stopping 2 s near each cell centre: (0,0), (1,0) slots, (1,1) blocks, (0,1) props, (1,1), (1,2) OSB, stairs (0,2) up and down, then back (1,2), (1,1), (1,0), start (0,0).
+   - Type each cell as you enter it (`1,0`), or a note (`stairs top`, `slipped`); `done` when back on the start pose.
+   - On the stairs: straight and slow. Sit the robot with stand/sit if it slips.
+7. 10 s still on the start pose, then exit AI (always sent once AI was entered, also on Ctrl-C or an error). Launch and recorder stop.
+8. Questions: App AI off?, terrain behaviour, stairs (number of steps, step height, which side is the bottom, how it went), walls and gaps per cell side, OSB floor heights, opening position, anything unexpected. Then `lite3_manual`.
+
+**Afterwards (agent, at home, no robot):**
+- Copy and verify the data, then free the robot's disk.
+- **Arena model:** a simulated `arena_lab` from the real map (walls, gaps, terrain cells, stairs footprint, opening), replacing the synthetic arenas for lab-like runs.
+- **AI gait motion response:** fit delay, acceleration, and speed and turn tracking from `/handle_state` against leg odometry, and put them into the fake robot. The stick scaling to velocity is UNVERIFIED and is fitted from the data.
+- **Terrain effects:** leg odometry, body pitch and roll, and the lidar slice on the slotted and block terrain and on the stairs.
+- **SLAM heading:** replay the still period and the walk through SLAM with the current settings and with wall snapping on.
 
 ## 5. What to record
 

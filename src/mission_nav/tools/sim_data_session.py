@@ -18,22 +18,35 @@ parts, each optional (--parts):
      passed. The owner confirms clear space before every move; Ctrl-C stops
      everything (teleop off, lock on, launch stopped).
 
+- W  AI-mode arena walk (owner, 2026-11-21): a still period on the start
+     pose, then our launch with the lab AI gait enters the AI state through the
+     locomotion manager and the owner drives every cell, stairs included, with
+     the vendor remote (manual mode). Records the remote's stick input
+     (/handle_state) with the lidar, odometry and command topics, for the
+     simulated arena, the AI gait's motion response, terrain effects and SLAM
+     heading. The owner logs each cell as it is entered. Exit AI is always sent
+     once AI was entered, also on Ctrl-C or error.
+
 Every action is logged with wall time in events.csv; the owner's typed
 answers too. Bags use zstd file compression.
 
     source install/setup.bash
     python3 src/mission_nav/tools/sim_data_session.py --out ~/sim_data --parts ABC
+    python3 src/mission_nav/tools/sim_data_session.py --out ~/ai_walk --parts W
 """
 
 import argparse
 import datetime
 import math
+import shutil
+import time
 import os
 import subprocess
 import sys
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from rclpy.signals import SignalHandlerOptions
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p2_g3_session as base  # noqa: E402
@@ -57,6 +70,10 @@ AI_OVERRIDES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'lite3_locomotion',
     'config', 'lab_ai_gait.yaml')
 AI_EXIT_CODE = 0x2101052B
+WALK_TOPICS = ['/handle_state', '/diagnostics']   # remote sticks, robot status
+WALK_SPLIT_BYTES = 500_000_000   # bag split: each piece is compressed when closed
+WALK_MIN_FREE_BYTES = 3_000_000_000
+WALK_END_STILL_S = 10.0
 PROBE_MPS = 0.1                  # mode-check pulse: 0.2 m if obeyed
 PROBE_S = 2.0
 PROBE_MOVED_FRAC = 0.25          # motion: over 1/4 of the pulse distance (0.05 m)
@@ -100,7 +117,11 @@ class Session(base.Session):
                               newline='')
         self._csv = base.csv.writer(self._csv_file)
         self._csv.writerow(['wall_time', 'step', 'kind', 'detail'])
-        base.rclpy.init()
+        # No rclpy signal handler: Ctrl-C raises KeyboardInterrupt and leaves
+        # the context valid, so cleanup can still publish the lock and exit AI
+        # (with rclpy's handler the context was already gone: RCLError,
+        # 2026-11-21 part C re-run).
+        base.rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
         self.driver = Driver()
         self._executor = base.SingleThreadedExecutor()
         self._executor.add_node(self.driver)
@@ -149,13 +170,15 @@ class Session(base.Session):
         base.rclpy.shutdown()
         self._csv_file.close()
 
-    def record(self, name: str, topics) -> subprocess.Popen:
-        """Start a compressed bag of the given topics."""
+    def record(self, name: str, topics, split_bytes: int = 0
+               ) -> subprocess.Popen:
+        """Start a compressed bag of the given topics (optionally split)."""
         log = open(os.path.join(self.out, f'{name}_record.log'), 'w')
+        split = ['--max-bag-size', str(split_bytes)] if split_bytes else []
         proc = subprocess.Popen(
             ['ros2', 'bag', 'record', '-o', os.path.join(self.out, name),
              '--compression-mode', 'file', '--compression-format', 'zstd',
-             *topics],
+             *split, *topics],
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True)
         # Tracked in self.bag so safe_stop() also stops it on Ctrl-C or error
@@ -358,6 +381,103 @@ class Session(base.Session):
             self.event('C', 'bag_stop')
         self.pause_for('C', 'Run lite3_manual.')
 
+    def part_w(self) -> None:
+        """AI-mode arena walk driven with the remote, stairs included."""
+        self.event('W', 'step', 'AI-mode arena walk (remote, manual mode)')
+        for q in ['Robot on the start pose (0, 0), facing the slotted cell '
+                  '(1, 0), squared to the walls within about 2 deg? (y/n)',
+                  'Spotter beside the stairs, nobody on or below them, '
+                  'nobody else in the arena? (y/n)',
+                  'Remote in hand: stand/sit button ready as E-stop, App '
+                  'connected? (y/n)']:
+            if not self.ask('W', q, 'y').lower().startswith('y'):
+                print('Skipping part W: precondition not met.')
+                return
+        free = shutil.disk_usage(self.out).free
+        self.event('W', 'disk_free', f'{free / 1e9:.1f} GB')
+        if free < WALK_MIN_FREE_BYTES and not self.ask(
+                'W', f'Only {free / 1e9:.1f} GB free (want '
+                     f'{WALK_MIN_FREE_BYTES / 1e9:.0f} GB). Record anyway? '
+                     '(y/n)', 'n').lower().startswith('y'):
+            return
+        bag = self.record('W_ai_walk',
+                          LIDAR_TOPICS + CMD_TOPICS + WALK_TOPICS,
+                          WALK_SPLIT_BYTES)
+        in_ai = False
+        try:
+            self.event('W', 'still_start', 'start pose, no commands')
+            self.wait(STATIC_S)
+            self.event('W', 'still_end')
+
+            self.start_launch(os.path.abspath(AI_OVERRIDES))
+            self.check_robot_link()
+            self.ask('W', 'App: mode (auto/manual) and gait? (manual '
+                          'expected)', '')
+            self.wait(base.STILL_S)
+            result = self.driver.set_gait(0)
+            in_ai = True              # exit AI is sent from here on, whatever
+            self.event('W', 'set_gait', f'0 (lab AI) -> {result}')
+            self.wait(base.STILL_S)
+            if not self.ask('W', 'Does the App show the AI state? (y/n)',
+                            'n').lower().startswith('y'):
+                print('No AI state: ending part W (no walk in the normal '
+                      'gait).')
+                return
+            if not self.ask('W', 'Push the sticks gently: does the robot '
+                                 'step and move in AI? (y/n)',
+                            'n').lower().startswith('y'):
+                print('Sticks do not drive in AI: ending part W.')
+                return
+            print('  In the start cell: turn in place 90 deg left, stop 2 s, '
+                  '90 deg right, stop 2 s (clean turn-response data).\n'
+                  '  Then walk slowly (about 0.1-0.2 m/s), stopping 2 s near '
+                  'each cell centre:\n'
+                  '  (0,0) -> (1,0) slots -> (1,1) blocks -> (0,1) props -> '
+                  '(1,1) -> (1,2) OSB -> stairs (0,2) up and down -> back '
+                  '(1,2) -> (1,1) -> (1,0) -> start (0,0).\n'
+                  '  Spotter at the stairs; on the stairs go straight and '
+                  'slow. Sit the robot with the stand/sit button if it '
+                  'slips.', flush=True)
+            while True:
+                entry = self.ask('W-walk', "Type the cell just entered "
+                                           "(e.g. 1,0), a note (e.g. 'stairs "
+                                           "top'), or 'done' when back on the "
+                                           "start pose", 'done').strip()
+                if entry.lower() == 'done':
+                    break
+                kind = 'cell' if entry.replace(' ', '').replace(
+                    ',', '').replace('-', '').isdigit() else 'note'
+                self.event('W-walk', kind, entry)
+            self.event('W', 'still_start', 'back on the start pose')
+            self.wait(WALK_END_STILL_S)
+            self.event('W', 'still_end')
+        finally:
+            if in_ai:
+                try:
+                    self.driver._code.publish(base.MotionSimpleCMD(
+                        cmd_code=AI_EXIT_CODE, size=0, type=0))
+                    self.event('W', 'code', 'exit AI 0x2101052B')
+                    time.sleep(base.STILL_S)
+                except Exception as exc:      # never skip the stops below
+                    print(f'  EXIT AI NOT SENT ({exc!r}): exit AI from the '
+                          'App or remote.', flush=True)
+            self.stop_launch()
+            self._stop(bag)
+            self.event('W', 'bag_stop')
+        self.ask('W', 'Does the App show AI off? (y/n)', '')
+        for q in ['How did the AI gait handle the slotted and block terrain '
+                  '(slips, stumbles, speed)?',
+                  'Stairs: number of steps, step height (m), which side is '
+                  'the bottom, and how did the climb and descent go?',
+                  'Walls: which cell sides have walls or gaps (or photo '
+                  'file name)?',
+                  'Height of the OSB floors in (0,0) and (1,2) above the lab '
+                  'floor (m)?',
+                  'Opening: which side of which cell (past the stairs)?',
+                  'Anything unexpected?']:
+            self.ask('W', q, '')
+        self.pause_for('W', 'Run lite3_manual.')
+
     def measurements(self) -> None:
         """Hand measurements the simulation needs."""
         self.event('M', 'step', 'hand measurements')
@@ -378,7 +498,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument('--out', default=None)
     ap.add_argument('--parts', default='MABC',
-                    help='any of M (measurements), A, B, C; default MABC')
+                    help='any of M (measurements), A, B, C, W (AI-mode '
+                         'arena walk); default MABC')
     ap.add_argument('--auto-test', action='store_true',
                     help='agent self-test only; refused unless '
                          'ROS_LOCALHOST_ONLY=1')
@@ -394,7 +515,8 @@ def main() -> int:
     try:
         for part in args.parts.upper():
             {'M': session.measurements, 'A': session.part_a,
-             'B': session.part_b, 'C': session.part_c}[part]()
+             'B': session.part_b, 'C': session.part_c,
+             'W': session.part_w}[part]()
     except KeyboardInterrupt:
         session.event('end', 'interrupted')
     except Exception as exc:          # stop safely on any failure, then report
