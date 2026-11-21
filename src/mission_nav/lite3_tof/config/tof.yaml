@@ -1,9 +1,15 @@
-# Node parameters for lite3_tof (SPEC_MISSION_NAV.md section 5.11).
+# Node parameters for lite3_tof (SPEC_MISSION_NAV.md 5.11; PLAN_P4_MISSION_NAV.md).
 
 tof_node:
   ros__parameters:
     tof_topic: /mission_nav/tof
-    port: /dev/ttyUSB0              # UNVERIFIED: set in P4 from the robot
-    baud: 115200                    # TODO(mission_nav): fixed with the frame format in P4
+    serial_enabled: false           # true once the ESP32 and sensor are mounted (P4 G3)
+    port: /dev/ttyUSB0              # UNVERIFIED: ESP32 device name on the NUC
+    baud: 115200                    # frame format P4-D2 (firmware/esp32_tof)
     frame_id: tof_link              # SPEC section 6 (name to be confirmed)
     reconnect_period_s: 1.0
+    read_period_s: 0.01             # non-blocking serial poll
+    valid_status: [5, 9]            # VL53L7CX target status "range valid" (UNVERIFIED, P4-D3)
+    min_range_m: 0.02
+    max_range_m: 3.5
+    warn_throttle_s: 10.0
