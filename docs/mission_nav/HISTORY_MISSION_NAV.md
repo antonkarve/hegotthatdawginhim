@@ -675,3 +675,96 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Pushing needs a force-push of `mission_nav/p3-exploration` after the rebase (owner approval).
   - Steps whose cell the robot has already explored wait the full timeout (exploration order differs from the timeline). Good enough for practice runs.
   - The cancel of a detour that has already ended logs "cancel of unknown request" (correct per the policy).
+
+## 2026-11-21 | P3 | Arena frame wall snapping (option A), off until validated; P2 G3 script --heartbeat
+- By: Luke (chose option A, 2026-11-21); implemented by Claude Code (agent)
+- Changed:
+  - `core/arena_frame.py`: `RefineParams`, `dominant_wall_yaw` (sharpest projection of the wall points onto two perpendicular axes, searched within the limit plus 5 deg of the start heading), `wall_shift` (circular mean of the wall coordinates modulo the pitch, shifted so walls lie on cell boundaries), `refine_arena_frame`.
+  - `nodes/arena_frame_node.py`: optional wall snapping (parameters `refine_from_walls`, `refine_wait_s` 15, `refine_radius_m` 4, `refine_max_yaw_deg` 20, `refine_max_shift_m` 0.3, `refine_min_points` 60, `map_topic`, `occupied_min`, `arena_yaml_path`, the last passed by the launch). The log line says what was applied. The "no arena frame after N s" warning now counts from the first clock tick, so it no longer fires at once in bag replay.
+  - `tools/p2_g3_session.py`: `--heartbeat` sends the 2 Hz heartbeat from the first launch. Without it the robot ignores our velocity, so steps 4-7 of G3 test nothing.
+  - `ROBOT_SESSION_AUTONOMOUS.md` rewritten for the next session; spec 2.6.
+- Why off by default (`refine_from_walls: false`; against the owner's choice, explained in session):
+  - On the 2026-11-20 walk the full 195 s map gives +16.75 deg yaw and (-0.19, +0.10) m shift, matching the hand measurement (16.25 deg, (-0.20, +0.13) m).
+  - But the maps from the start view alone gave +8.75 deg (5-20 s, 97 wall points) and -0.75 to -2.75 deg (35 s, 237 points). The first replay with snapping on applied -3.0 deg and (+0.17, +0.28) m: wrong.
+  - A wrong snap moves every cell goal and every position perception submits, so it is worse than none.
+  - Validation needs a part A recording: robot lined up on the marked start pose in a walled mock arena.
+- Proposed shared change (not made; needs Luke and Anton), `docs/SPEC.md` 6.1: after "publishes it as the static `map -> arena`, keeping yaw only", add "optionally refined to the walls seen around the start: yaw snapped to the dominant wall direction within ±20 deg and position shifted so walls lie on cell boundaries within ±0.3 m, so the cell grid matches the arena even if the robot is placed a few degrees or centimetres off the marked pose (mission_nav `refine_from_walls`)".
+- Tests:
+  - `test_arena_frame.py`: 14 passed, including yaw 0/+10/-17 deg recovered within 1 deg and 4 cm, beyond-limit yaw not applied, too few points, wall shift.
+  - Real-map check above.
+  - `p2_g3_session.py --floor --heartbeat --auto-test` (stand-in robot subscribers, domain 86): heartbeat codes published from the first launch (40 in the window), interrupted run cleaned up.
+  - Full suite: see the next entry.
+- Open: validate snapping on a part A recording; Anton's agreement to the 6.1 wording
+
+## 2026-11-21 | P3 | Full suite on the snapping commit; shutdown RuntimeError fixed in spin.run
+- By: Claude Code (agent)
+- Full suite (code of the previous entry, `refine_from_walls: false`; six packages, sequential, domain 77, localhost only): 222 tests, 1 failure, `test_p3_sim_explore_a`.
+  1. The final cell (3, 1) was not passed. Its goal failed in Nav2 after 13 s and the cell ended blocked, while the configured final cell was used as intended. This is the same family as the intermittent `arena_c` dead-end failure: candidate fix `failure_tolerance` about 1.0 s, not yet tried.
+  2. Exit codes: `locomotion_manager` and `arena_frame` exited 1 with `RuntimeError: Unable to convert call argument to Python object` in rclpy `_take_subscription` at shutdown, the same error the contract-samples entry saw in `odom_bridge`. Explanation (not proven, the error is intermittent): our SIGINT handler raises KeyboardInterrupt immediately, and when that lands while pybind11 converts a message it surfaces as RuntimeError, which `spin.run` did not treat as shutdown.
+- Fix: `lite3_mission_nav_common/spin.py` records that a stop signal arrived, and a RuntimeError from `spin_once` after that ends spinning like KeyboardInterrupt; the node is still destroyed (the locomotion manager sends its zero-velocity burst). Without a stop signal the RuntimeError is re-raised.
+- Tests after the fix (subset that stops full launches: `test_p3_sim_explore_a`, launch, contract, output-off, attention, `p2_mux`, lint, `pose_speed`, `arena_frame`): `lite3_mission` 48 tests, 1 failure; `lite3_locomotion` 3; common 11; 0 shutdown-exit failures and no "Unable to convert" error in the log.
+- The one failure is `test_p3_sim_explore_a` again, the same way in 2 of 2 runs:
+  - Nav2 drives about 5.5 s toward the final cell centre (3.06, 1.02) from (3.07, -0.14), then the controller gets an empty plan ("Resulting plan has 0 poses", patience 0.3 s).
+  - After the costmaps are cleared, NavFn "failed to create plan with tolerance 0.20" to that goal; the cell ends blocked.
+  - Exploration's safe mask (clearance 0.35 m) says the goal is reachable, while Nav2's global costmap does not: the same mismatch as the `arena_c` dead-end failures.
+  - Now repeatable since the 0.57 x 0.39 m footprint. The previous session's run with that footprint passed once, so it is borderline.
+  - G5 (first goal) and G6 (`arena_a`) are therefore failing.
+- Open (first job next time): dump `/global_costmap/costmap` in the final cell and compare with exploration's safe mask; check RPP collision checking and inflation (0.40 m, cost scaling 6) against a 0.39 m-wide footprint next to the opening posts; try `failure_tolerance` about 1.0 s; if needed, make exploration's goal check use Nav2's costmap.
+
+## 2026-11-21 | STATUS and handover (read this first)
+- By: Claude Code (agent), on Luke's request ("log all the updates and outstanding items, so that a new conversation can pick up and prepare for a session where I try to record an autonomous run and test out the AI gait")
+- **Where things are**
+  - P0 passed and merged. P1 passed and merged (2026-11-19).
+  - P2 (`mission_nav/p2-locomotion`): AUTO gate passed (2026-11-17). HUMAN G3 run 2026-11-20 but not passed: no motion without the heartbeat, gaits never sent (frozen odometry twist). G4 not run.
+  - P3 (`mission_nav/p3-exploration`): built and simulated; AUTO gate not formally closed (see the open items); HUMAN G4 (lab mock arena) not run.
+  - P4 to P7 not started. The ToF hardware part of P4 may run in parallel (owner override, 2026-11-14).
+- **Branches**
+  - `mission_nav/p3-exploration` was rebased locally onto `origin/main` `f8d9976` (by another agent session on Luke's request, 2026-11-21 01:52) and has commits that are not on GitHub. GitHub still has the pre-rebase branch (`be01a6a`). Pushing needs a force-push of `mission_nav/p3-exploration` (owner approval, never done by an agent on its own).
+  - `mission_nav/p2-locomotion` lacks the 2026-11-20 robot fixes: zero velocity at shutdown, pose-based stillness, test_p2_mux pose, session-script fixes. Only the stdin fix is there. Proposed: run P2 G3 from the P3 workspace instead of porting (owner decision pending).
+  - `mission_nav/p3-gate-local` (local, `d03b857`) is an obsolete rebased copy: delete.
+- **Robot facts learnt 2026-11-20 (details in the entries above)**
+  - The robot obeys `/cmd_vel` only while our 2 Hz heartbeat `0x21040001` runs. It stops about 1.7 s after the heartbeat stops. Robot sessions pass `heartbeat_enabled: true` by override (config default false, because P2 G8 expects one gait code).
+  - `/leg_odom2` twist holds its last value when the robot stops; stillness and stop checks use pose change (`lite3_mission_nav_common/pose_speed.py`).
+  - Leg odometry z is body height above the feet (unchanged on stairs).
+  - Soft stops: `0x21010C0E` sits the robot at once (0.95 s); `0x21020C0E` after about 1 s of walking (2.3 s).
+  - After the session the robot walked off by itself; our last command had been 0.1 m/s with no zero after it. The locomotion manager now sends zeros at shutdown. Power-cycle before motion tests.
+  - Rates: 198 Hz IMU/odometry, 10 Hz lidar, gaps ≤ 0.34 s.
+  - Footprint 0.57 x 0.39 m with legs.
+  - Arena: walls 0.56 m x 0.02 m; gaps 0.10-0.15 m at cell corners (not always); raised tiles up to 0.10 m (the start may be on one); opening 1 m.
+  - RUG high-step climbed the stairs and rolled the robot over descending.
+- **Decisions in force**
+  - Speed 0.1 m/s (RPP and the smoother).
+  - Lab-only AI gait switch (`lab_ai_gait.yaml`, now with the heartbeat).
+  - The configured `final_cell` wins over opening detection.
+  - Slice 0.10-0.40 m, to revisit with data.
+  - Detour estimate at 0.25 m/s.
+  - Footprint 0.57 x 0.39 m, clearance 0.35 m.
+  - Wall snapping implemented, off until validated.
+- **Data on the laptop**
+  - `~/bags/robot_session_20261120/p2_g3/`: G3 run.
+  - `~/bags/sim_data_20261120/`: part B walk, compressed, plus `B_walk_clean_195s` (the first 195 s before the stairs fall, uncompressed, topics `/livox/points`, `/leg_odom2`, `/imu/data`, `/tf_static`); `events.csv` with the part M answers; `analysis/` with maps and pictures.
+  - Do not let two processes read the compressed bag at once: both decompress into the same file.
+- **Next session plan:** `plans/ROBOT_SESSION_AUTONOMOUS.md`:
+  1. agent deploys and checks;
+  2. part A;
+  3. P2 G3 re-run with `--heartbeat`;
+  4. part C (normal, then AI);
+  5. AI gait by command;
+  6. autonomous run with the lab AI gait.
+- **Outstanding items**
+  1. Force-push approval for `mission_nav/p3-exploration`; then delete `mission_nav/p3-gate-local`.
+  2. P2: G3 re-run (`--heartbeat`), G4; decide where the fixes live (P2 branch or run from P3); P2 gate and merge.
+  3. P3: G4 lab mock arena (the autonomous run). AUTO: **G5/G6 failing on `arena_a`: Nav2 cannot plan to the final cell centre (2 of 2 runs, since the 0.39 m footprint), and the `arena_c` dead ends are intermittent; first job next time (entry "Full suite on the snapping commit")**; re-run the full suite on the final commit; `odom_bridge` shutdown exception intermittent (see the 2026-11-21 contract-samples entry); owner review of the `test_p3_attention` stand-in change and of the `test_p2_mux` pose change.
+  4. Opening detection unreliable on the real map. The fallback is in use; improve in P6.
+  5. Validate wall snapping on part A; Anton's agreement to the 6.1 wording.
+  6. Shared SPEC proposals, all held, for Luke and Anton:
+     - section 3 arena facts (0.56 m walls, raised tiles, gaps);
+     - 6.1 arena z = 0 is the start surface, and the wall snapping;
+     - section 6 frames (`odom_bridge`, `base_footprint`);
+     - the AI stairs rule;
+     - section 4 packages line;
+     - AGENTS.md 9 conventions.
+  7. Heartbeat default (config false; robot sessions override): owner decision.
+  8. Raised tiles in the slice (map as obstacles from the floor): decide with the layout and more data. The arena layout photo is still owed.
+  9. P4: AI gait by command (unlock UNVERIFIED), ToF hardware, stairs behaviour; RUG high-step unsafe on the descent.
+  10. Detour cap versus 0.1 m/s (SPEC 7.3, with Anton) if detours matter.

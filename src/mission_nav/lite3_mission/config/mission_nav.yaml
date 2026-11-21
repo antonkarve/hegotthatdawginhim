@@ -100,6 +100,18 @@ arena_frame:
     arena_wait_timeout_s: 30.0      # log an error if no arena frame by then (keeps waiting)
     check_rate_hz: 5.0
     odom_speed_window_s: 0.5        # speed from pose change (odometry twist holds its last value)
+    map_topic: /map
+    arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
+    occupied_min: 65                # occupancy >= this is a wall point
+    # Snap the frame to the walls around the start (owner chose this 2026-11-21; docs/SPEC.md
+    # 6.1 change proposed). OFF until validated on a part A recording: on the 2026-11-20
+    # walk the start view (97 wall points) gave +8.75 deg against +16.75 deg from the full map.
+    refine_from_walls: false
+    refine_wait_s: 15.0             # wait this long for a usable map, else the start pose
+    refine_radius_m: 4.0            # wall points within this of the start
+    refine_max_yaw_deg: 20.0        # larger yaw corrections are not applied
+    refine_max_shift_m: 0.3         # larger position corrections (per axis) are not applied
+    refine_min_points: 60           # fewer wall points (about 3 m of wall at 0.05 m): no refinement
 
 stairs_registry:
   ros__parameters:
