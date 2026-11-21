@@ -9,6 +9,7 @@ declines attention requests (core/attention.py) and drives accepted detours
 is P4/P5. Exploration complete returns to PAUSED (P6: FINISHING).
 """
 
+import math
 from typing import Optional, Set
 
 from action_msgs.msg import GoalStatus
@@ -19,7 +20,7 @@ from lite3_mission_nav_common.ros_params import DOUBLE, STRING, declare_typed
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import NavigateToPose, Spin
 from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
@@ -39,7 +40,8 @@ from lite3_mission.core.states import ContractState
 from lite3_mission.nodes.tf_util import lookup_2d
 
 PAUSE_QOS_DEPTH = 1
-EXPLORE, DETOUR = 'explore', 'detour'
+EXPLORE, DETOUR, FACE = 'explore', 'detour', 'face'
+DETOUR_PURPOSES = (DETOUR, FACE)
 
 
 def _seconds(stamp) -> float:
@@ -83,6 +85,9 @@ class MissionControlNode(Node):
             'detour_path_factor': DOUBLE,
             'nominal_speed_mps': DOUBLE,
             'approach_distance_m': DOUBLE,
+            'spin_action': STRING,
+            'face_tolerance_rad': DOUBLE,
+            'face_time_allowance_s': DOUBLE,
             'curtain_hint_max_age_s': DOUBLE,
         })
         if p['pause_publish_rate_hz'] <= 0.0 or p['loop_period_s'] <= 0.0:
@@ -144,6 +149,10 @@ class MissionControlNode(Node):
             self, PushCurtain, p['push_curtain_action'])
         self._set_gait = self.create_client(SetGait, p['set_gait_service'])
         self._nav = ActionClient(self, NavigateToPose, p['navigate_action'])
+        # Nav2's goal checker ignores heading (exploration goals), so an
+        # APPROACH detour to a point ends with a turn on the spot to face it.
+        self._spin = ActionClient(self, Spin, p['spin_action'])
+        self._face_yaw: Optional[float] = None     # map-frame yaw to face
         self._next_goal = self.create_client(
             NextGoal, p['next_goal_service'])
         self._nav2_manage = self.create_client(
@@ -228,13 +237,13 @@ class MissionControlNode(Node):
             return
         if self._goal_purpose is not None:
             overrun = self._attention.active_overrun(now) \
-                if self._goal_purpose == DETOUR else ''
+                if self._goal_purpose in DETOUR_PURPOSES else ''
             if now - self._goal_sent_s > self._params['goal_timeout_s']:
                 self.get_logger().warn(
                     f'{self._goal_purpose} goal timed out after '
                     f'{self._params["goal_timeout_s"]:.0f} s')
                 self._end_goal(self._goal_purpose)
-            elif self._goal_purpose == DETOUR and \
+            elif self._goal_purpose in DETOUR_PURPOSES and \
                     self._attention.active_expired(now):
                 self.get_logger().info('detour request expired')
                 self._end_goal(DETOUR)
@@ -368,6 +377,11 @@ class MissionControlNode(Node):
     # Nav2
 
     def _send_goal(self, pose: PoseStamped, purpose: str) -> None:
+        goal = NavigateToPose.Goal()
+        goal.pose = pose
+        self._send_action(self._nav, goal, purpose)
+
+    def _send_action(self, client: ActionClient, goal, purpose: str) -> None:
         self._seq += 1
         seq = self._seq
         self._goal_purpose = purpose
@@ -375,9 +389,7 @@ class MissionControlNode(Node):
         # A goal ends any period of waiting for exploration.
         self._wait_since_s = None
         self._goal_handle = None
-        goal = NavigateToPose.Goal()
-        goal.pose = pose
-        future = self._nav.send_goal_async(goal)
+        future = client.send_goal_async(goal)
         future.add_done_callback(lambda f: self._on_goal_response(f, seq))
 
     def _on_goal_response(self, future, seq: int) -> None:
@@ -427,10 +439,18 @@ class MissionControlNode(Node):
         End the current goal as failed and cancel it in Nav2.
 
         If ending it starts a queued detour at once, the old goal is left to
-        Nav2's preemption instead of being cancelled.
+        Nav2's preemption instead of being cancelled. A Spin (FACE) is a
+        different action that a new navigation goal does not preempt, so it
+        is always cancelled.
         """
         handle, seq = self._goal_handle, self._seq
+        was_spin = self._goal_purpose == FACE
         self._goal_done(purpose, succeeded=False)
+        if was_spin:
+            if handle is not None:
+                handle.cancel_goal_async()
+            # else: the late response is cancelled in _on_goal_response
+            return
         if self._goal_purpose is not None:   # a queued detour was sent
             if handle is None:
                 self._preempted.add(seq)
@@ -446,7 +466,10 @@ class MissionControlNode(Node):
             self._last_outcome = (NextGoal.Request.OUTCOME_REACHED
                                   if succeeded else
                                   NextGoal.Request.OUTCOME_FAILED)
-        elif purpose == DETOUR:
+        elif purpose == DETOUR and succeeded and self._start_face():
+            return
+        elif purpose in DETOUR_PURPOSES:
+            self._face_yaw = None
             req = self._attention.end_active(self._now())
             rid = req.request_id if req else '?'
             result = 'reached' if succeeded else 'not reached'
@@ -455,6 +478,32 @@ class MissionControlNode(Node):
                 f'{self._attention.remaining_s():.0f} s')
             self._event(Event.DETOUR_ENDED)
             self._try_queued()
+
+    def _start_face(self) -> bool:
+        """Turn to face a detour's target point; False if not needed."""
+        p = self._params
+        if self._face_yaw is None:
+            return False
+        robot = lookup_2d(self._tf_buffer, p['map_frame'],
+                          p['footprint_frame'])
+        turn = None if robot is None else math.atan2(
+            math.sin(self._face_yaw - robot.yaw),
+            math.cos(self._face_yaw - robot.yaw))
+        self._face_yaw = None
+        if turn is None or abs(turn) <= p['face_tolerance_rad']:
+            return False
+        if not self._spin.server_is_ready():
+            self.get_logger().warn('spin server not ready; detour ends '
+                                   'without facing the target')
+            return False
+        goal = Spin.Goal()
+        goal.target_yaw = float(turn)
+        goal.time_allowance.sec = int(p['face_time_allowance_s'])
+        self.get_logger().info(
+            f'detour reached; turning {math.degrees(turn):.0f} deg to face '
+            'the target')
+        self._send_action(self._spin, goal, FACE)
+        return True
 
     # Attention requests
 
@@ -494,6 +543,7 @@ class MissionControlNode(Node):
             self._drop_goal()            # abandoned, not failed; preempted
         x, y, yaw = self._attention.approach_pose(req, robot)
         mx, my = map_from_arena.apply(x, y)
+        self._face_yaw = yaw + map_from_arena.yaw if req.has_point else None
         pose = PoseStamped()
         pose.header.frame_id = p['map_frame']
         pose.header.stamp = self.get_clock().now().to_msg()
@@ -544,6 +594,7 @@ class MissionControlNode(Node):
         self._cross_stairs.destroy()
         self._push_curtain.destroy()
         self._nav.destroy()
+        self._spin.destroy()
         super().destroy_node()
 
 
