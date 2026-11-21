@@ -34,7 +34,8 @@ def sim_description(arena: str,
                     allowed: Optional[List[Tuple[int, int]]] = None,
                     keepout: Optional[List[Tuple[int, int]]] = None,
                     robot_env: Optional[dict] = None,
-                    odom_source: Optional[str] = None
+                    odom_source: Optional[str] = None,
+                    slice_on: bool = False
                     ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
@@ -43,7 +44,9 @@ def sim_description(arena: str,
     robot until opening detection is reliable (owner, 2026-11-20). Known
     lab layouts pass allowed cells and keepout cells, as config/arena_lab.yaml
     does on the robot; robot_env selects fake robot models (fake_robot.py);
-    odom_source sets odom_bridge's position source ('leg' or 'scan').
+    odom_source sets odom_bridge's position source ('leg' or 'scan');
+    slice_on runs the height slice (with the fake robot's 3D cloud,
+    FAKE_ROBOT_3D) instead of taking its 2D scan.
     """
     import arenas
     i, j = final_cell or getattr(arenas, arena)().final_cell()
@@ -72,7 +75,8 @@ def sim_description(arena: str,
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main),
             launch_arguments={
-                'robot_output': 'true', 'slice': 'false',
+                'robot_output': 'true',
+                'slice': 'true' if slice_on else 'false',
                 'locomotion_overrides':
                     os.path.join(HERE, 'sim_locomotion.yaml'),
                 'mission_overrides': overrides}.items()),
