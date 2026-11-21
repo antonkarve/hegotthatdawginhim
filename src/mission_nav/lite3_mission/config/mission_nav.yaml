@@ -19,7 +19,7 @@ mission_control:
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
     nav2_startup_retry_s: 5.0       # retry Nav2 start-up this often until it succeeds
-    nav2_manage_timeout_s: 60.0     # a Nav2 start-up or reset call with no reply counts as failed after this
+    nav2_manage_timeout_s: 60.0     # warn (and keep waiting) when a Nav2 start-up or reset has no reply after this
     map_frame: map
     footprint_frame: base_footprint
     arena_frame: arena

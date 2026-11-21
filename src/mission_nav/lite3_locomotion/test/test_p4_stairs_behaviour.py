@@ -1,6 +1,8 @@
 """
-P4 G8: stairs_behaviour with stand-ins for the ToF, IMU, set_gait and
-slam_toolbox's pause service and parameter.
+P4 G8: stairs_behaviour against stand-ins.
+
+Stand-ins for the ToF, IMU, set_gait and slam_toolbox's pause service and
+parameter.
 
 Scenario 1: a step ahead, the crossing climbs, then the ToF sees level
 floor: success, gaits stairs then normal, SLAM paused then resumed.
