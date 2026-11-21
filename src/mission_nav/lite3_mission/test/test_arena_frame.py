@@ -4,7 +4,7 @@ import math
 
 from lite3_mission.core.arena_frame import (
     arena_from_start_pose, refine_arena_frame, RefineParams,
-    StationaryDetector, wall_shift)
+    wall_shift)
 import numpy as np
 import pytest
 
@@ -34,22 +34,6 @@ def test_round_trip_arrays():
     px, py = np.array([0.0, 1.0, -2.0]), np.array([0.0, 4.0, 1.0])
     bx, by = tf.apply(*tf.inverse().apply(px, py))
     assert np.allclose(bx, px) and np.allclose(by, py)
-
-
-def test_stationary_detector():
-    det = StationaryDetector(0.02, 1.0)
-    assert not det.update(0.0, 0.0)
-    assert not det.update(0.9, 0.01)
-    assert det.update(1.0, 0.0)
-    assert not det.update(1.1, 0.05)        # moved: restart
-    assert not det.update(1.5, 0.0)
-    assert det.update(2.5, 0.0)
-    assert not det.update(2.6, float('nan'))
-
-
-def test_stationary_detector_rejects_bad_params():
-    with pytest.raises(ValueError):
-        StationaryDetector(0.0, 1.0)
 
 
 # Refinement to the walls (owner, 2026-11-21).

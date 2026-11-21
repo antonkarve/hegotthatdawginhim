@@ -14,7 +14,7 @@ on cell boundaries, each only within set limits.
 
 from dataclasses import dataclass
 import math
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 
@@ -24,26 +24,6 @@ from lite3_mission.core.grid import Transform2D
 def arena_from_start_pose(x: float, y: float, yaw: float) -> Transform2D:
     """Return map -> arena (the arena origin in map) from the start pose."""
     return Transform2D(x, y, math.atan2(math.sin(yaw), math.cos(yaw)))
-
-
-class StationaryDetector:
-    """True once planar speed has stayed below a threshold for hold_s."""
-
-    def __init__(self, speed_threshold: float, hold_s: float) -> None:
-        if speed_threshold <= 0.0 or hold_s < 0.0:
-            raise ValueError('speed_threshold > 0 and hold_s >= 0 required')
-        self._threshold = speed_threshold
-        self._hold_s = hold_s
-        self._still_since: Optional[float] = None
-
-    def update(self, t: float, speed: float) -> bool:
-        """Feed one speed sample at time t; return whether stationary."""
-        if not math.isfinite(speed) or abs(speed) >= self._threshold:
-            self._still_since = None
-            return False
-        if self._still_since is None or t < self._still_since:
-            self._still_since = t
-        return t - self._still_since >= self._hold_s
 
 
 @dataclass(frozen=True)
@@ -94,7 +74,7 @@ def wall_shift(w: np.ndarray, pitch: float) -> float:
     ang = np.arctan2(np.sum(np.sin(2 * math.pi * w / pitch)),
                      np.sum(np.cos(2 * math.pi * w / pitch)))
     phase = float(ang) * pitch / (2 * math.pi)
-    return ((phase - pitch / 2 + pitch / 2) % pitch) - pitch / 2
+    return (phase % pitch) - pitch / 2
 
 
 def refine_arena_frame(occ_xy: np.ndarray, start: Transform2D,
