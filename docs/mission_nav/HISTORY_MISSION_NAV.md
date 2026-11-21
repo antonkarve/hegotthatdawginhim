@@ -1053,3 +1053,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Commit tested: `807e645` on `mission_nav/p4-tof-stairs` (contains `mission_nav/p3-exploration` up to the Nav2 timeout correction), this desktop with `tools/fastdds_shm_only.xml`, `ROS_LOCALHOST_ONLY=0`, domain 77, `--executor sequential`, `lab_walk` bag present.
 - Tests: `colcon test` of `lite3_locomotion lite3_mission lite3_mission_nav_common lite3_mission_nav_interfaces lite3_tof transfer_interfaces`: 300 tests, 0 errors, 0 failures, 0 skipped (17 min), including all P1-P3 tests, the lab simulations and the P4 tests.
 - Open: P3 G4 and P4 HUMAN tests; owner decisions listed in the overnight entries
+
+## 2026-11-22 | P3 | Simulation accuracy without new software: real lab map, 3D sensing, ToF
+- By: Claude Code (agent), on Luke's request ("Do the no-download improvements first")
+- Changed:
+  - `tools/map_to_arena.py` (new): aligns a saved SLAM map to the cell grid with `core/arena_frame.refine_arena_frame` and resamples it into the arena frame, with a check picture. The lidar-odometry map of the AI walk aligned with -4.5 deg and +0.16 m; walls lie on the cell edges, and the map confirms the inferred lab layout (walls (0, 0)-(0, 1) and (0, 1)-(0, 2), no wall between the i = 0 and i = 1 columns, the -i side of the stairs cell open, props in (0, 1)).
+  - `test/maps/arena_lab_real.{pgm,yaml}` (77 KB, test data); `arenas.from_map_yaml`; fake robot `FAKE_ROBOT_MAP` (the world from a map).
+  - `test/world3d.py` (new): 2.5D height world (walls 0.56 m; lab terrain in (1, 0) slotted and (1, 1) blocks up to 0.15 m, stairs in (0, 2) at 0.15 / 0.27 / 0.39 m up and down; patterns and step depths UNVERIFIED), ground pose under the footprint (z, roll, pitch), vectorised ray casting (10 800 lidar rays in 35 ms). `test_world3d.py` (6 tests).
+  - Fake robot `FAKE_ROBOT_3D=lab|flat`: stands on the height world (IMU roll and pitch), publishes `/livox/points` from the real mount (0.187, 0, 0.125 m, 15 deg down) and the mount on `/tf_static`, instead of a ready-made 2D scan, so `odom_bridge` tilt, the height slice and SLAM run as on the robot; publishes the 8 x 8 ToF image from the configured mount (UNVERIFIED) at 15 Hz.
+  - `sim_helpers.sim_description(slice_on=...)`.
+  - New tests `test_p3_sim_explore_lab_real.py` (real map, AI gait response) and `test_p3_sim_explore_lab_3d.py` (real map, heights, 3D cloud, height slice, AI gait response).
+- Results: real map: 5 of 5 allowed cells, 58 s, 0 collisions; real map with 3D sensing and the height slice: 5 of 5, 95 s, 0 collisions (the slice node dropped one cloud at start-up while TF warmed up). ToF check at (1.0, 2.04) facing a wall: upper zones 0.20 m (the wall), lower zones 0.30 m (the floor).
+- Next: Gazebo (Luke installing `ros-humble-ros-gz`) for physics-based sensors and the Lite 3 model; this desktop has an RTX 4070 Ti (12 GB) visible in WSL.
+- Tests: as above
+- Open: measured terrain patterns, stair depths and ToF mount would replace the approximations
