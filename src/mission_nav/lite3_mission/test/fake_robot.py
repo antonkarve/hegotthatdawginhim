@@ -28,7 +28,9 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   walls 0.56 m; with "lab" also the lab terrain and stairs); the robot stands
   on it (IMU roll and pitch from the ground under its feet) and publishes a
   /livox/points cloud from the real lidar mount (and that mount on
-  /tf_static) instead of /mission_nav/scan, so the height slice runs.
+  /tf_static) instead of /mission_nav/scan, so the height slice runs. It
+  also publishes the 8 x 8 ToF image (/mission_nav/tof, 32FC1, metres, NaN
+  past range) from the mount in locomotion.yaml (UNVERIFIED mount).
 - FAKE_ROBOT_ODOM=ai: AI-gait leg odometry error. False body velocity, a
   smoothed random process whose std grows with speed and turn rate, plus a
   sideways bias towards the turn, is integrated into the published
@@ -46,13 +48,14 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
-from sensor_msgs.msg import Imu, LaserScan, PointCloud2
+from sensor_msgs.msg import Image, Imu, LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Int32
 from tf2_ros import StaticTransformBroadcaster
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
+from lite3_locomotion.core.tof_geometry import ToFMount, zone_rays  # noqa
 import world3d  # noqa: E402
 
 ROBOT_CLOCK_BEHIND_S = 1794393761.66      # as in the lab_walk bag
@@ -69,6 +72,10 @@ LIDAR_XYZ = (0.187, 0.0, 0.125)
 LIDAR_PITCH_RAD = 2 * math.asin(0.131)
 LIDAR_RANGE_M = 8.0
 LIDAR_STEP_M = 0.03
+# ToF (locomotion.yaml stairs_behaviour: tof_mount_xyz, tof_mount_pitch_rad).
+TOF_MOUNT = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)
+TOF_HZ = 15.0
+TOF_RANGE_M = 3.5
 
 # AI gait response (dead time s, time constant s) per axis vx, vy, wz.
 AI_GAIT = ((0.08, 0.16), (0.08, 0.14), (0.02, 0.06))
@@ -124,6 +131,9 @@ class FakeRobot(Node):
             mount.transform.rotation.y = math.sin(LIDAR_PITCH_RAD / 2)
             mount.transform.rotation.w = math.cos(LIDAR_PITCH_RAD / 2)
             self._static.sendTransform(mount)
+            self._tof_rays = zone_rays(TOF_MOUNT)
+            self._tof = self.create_publisher(Image, '/mission_nav/tof', 10)
+            self.create_timer(1.0 / TOF_HZ, self._publish_tof)
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
@@ -273,6 +283,25 @@ class FakeRobot(Node):
         header.stamp = self.get_clock().now().to_msg()
         header.frame_id = 'livox_frame'
         self._cloud.publish(point_cloud2.create_cloud_xyz32(header, pts))
+
+    def _publish_tof(self) -> None:
+        w = self._world
+        gz, roll, pitch = w.ground_pose(self.x, self.y, self.yaw,
+                                        HALF_LENGTH_M, HALF_WIDTH_M)
+        body = _rot(roll, pitch, self.yaw)
+        base = np.array([self.x, self.y, gz + BODY_HEIGHT_M])
+        origin = base + body @ np.array(TOF_MOUNT.xyz)
+        sensor = body @ _rot(0.0, TOF_MOUNT.pitch, 0.0)
+        ranges = w.cast(origin, self._tof_rays @ sensor.T, TOF_RANGE_M, 0.01)
+        ranges = np.where(np.isfinite(ranges), ranges, np.nan)
+        msg = Image()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'tof_link'
+        msg.height = msg.width = TOF_MOUNT.side
+        msg.encoding = '32FC1'
+        msg.step = 4 * TOF_MOUNT.side
+        msg.data = ranges.astype('<f4').tobytes()
+        self._tof.publish(msg)
 
 
 def _rot(roll: float, pitch: float, yaw: float) -> np.ndarray:
