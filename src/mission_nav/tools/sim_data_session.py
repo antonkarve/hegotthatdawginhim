@@ -334,6 +334,17 @@ class Session(base.Session):
         self.start_launch()
         self.check_robot_link()
 
+    def _exit_ai(self, tag: str) -> None:
+        """Send exit AI once; on failure tell the owner, never raise."""
+        try:
+            self.driver._code.publish(base.MotionSimpleCMD(
+                cmd_code=AI_EXIT_CODE, size=0, type=0))
+            self.event(tag, 'code', 'exit AI 0x2101052B')
+            time.sleep(base.STILL_S)
+        except Exception as exc:      # never skip the stops that follow
+            print(f'  EXIT AI NOT SENT ({exc!r}): exit AI from the App or '
+                  'remote.', flush=True)
+
     def part_c(self) -> None:
         """Command response through our stack, normal gait then AI."""
         self.event('C', 'step', 'command response on open floor')
@@ -345,6 +356,7 @@ class Session(base.Session):
                 print('Skipping part C: precondition not met.')
                 return
         bag = self.record('C_response', LIDAR_TOPICS + CMD_TOPICS)
+        in_ai = False
         try:
             self.start_launch()
             self.check_robot_link()
@@ -373,6 +385,9 @@ class Session(base.Session):
                                     '(before entering AI).')
                 self.driver.lock_release_on = True
                 self.wait(base.STILL_S)
+                # The locomotion manager sends enter AI before it replies,
+                # so exit AI is owed from the moment the request goes out.
+                in_ai = True
                 result = self.driver.set_gait(0)
                 self.event('C-ai', 'set_gait', f'0 (lab AI) -> {result}')
                 self.wait(base.STILL_S)
@@ -380,12 +395,12 @@ class Session(base.Session):
                 self.ask('C-ai', 'App: mode (auto/manual)? Do the remote '
                                  'sticks drive it (y/n)?', '')
                 self.responses('ai')
-                self.driver._code.publish(base.MotionSimpleCMD(
-                    cmd_code=AI_EXIT_CODE, size=0, type=0))
-                self.event('C-ai', 'code', 'exit AI 0x2101052B')
-                self.wait(base.STILL_S)
+                in_ai = False
+                self._exit_ai('C-ai')
                 self.stop_launch()
         finally:
+            if in_ai:
+                self._exit_ai('C-ai')
             self.driver.teleop_on = False
             self.driver.set_lock()
             self.stop_launch()
@@ -428,8 +443,10 @@ class Session(base.Session):
             self.ask('W', 'App: mode (auto/manual) and gait? (manual '
                           'expected)', '')
             self.wait(base.STILL_S)
+            # The locomotion manager sends enter AI before it replies, so
+            # exit AI is owed from the moment the request goes out.
+            in_ai = True
             result = self.driver.set_gait(0)
-            in_ai = True              # exit AI is sent from here on, whatever
             self.event('W', 'set_gait', f'0 (lab AI) -> {result}')
             self.wait(base.STILL_S)
             if not self.ask('W', 'Does the App show the AI state? (y/n)',
@@ -467,14 +484,7 @@ class Session(base.Session):
             self.event('W', 'still_end')
         finally:
             if in_ai:
-                try:
-                    self.driver._code.publish(base.MotionSimpleCMD(
-                        cmd_code=AI_EXIT_CODE, size=0, type=0))
-                    self.event('W', 'code', 'exit AI 0x2101052B')
-                    time.sleep(base.STILL_S)
-                except Exception as exc:      # never skip the stops below
-                    print(f'  EXIT AI NOT SENT ({exc!r}): exit AI from the '
-                          'App or remote.', flush=True)
+                self._exit_ai('W')
             self.stop_launch()
             self._stop(bag)
             self.event('W', 'bag_stop')
