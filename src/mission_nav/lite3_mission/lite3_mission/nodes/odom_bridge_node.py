@@ -5,9 +5,16 @@ Turns the robot's leg odometry and IMU into a usable odom frame: restamps
 both from the robot clock onto the local ROS clock, takes heading and
 position from leg odometry and roll/pitch from the IMU, and publishes
 odom -> base_footprint -> base_link TF and odometry for Nav2.
+
+With odom_source "scan", position comes from scan matching on the 2D slice
+(core/scan_odom.py) instead of leg odometry; heading stays leg odometry's.
+For the AI gait, whose leg odometry reports false translation (history
+2026-11-22). Default "leg".
 """
 
-from typing import Optional, Tuple
+from collections import deque
+import math
+from typing import Deque, Optional, Tuple
 
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Quaternion, TransformStamped
@@ -17,11 +24,13 @@ from lite3_mission_nav_common.spin import run
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Imu
+from sensor_msgs.msg import Imu, LaserScan
 from tf2_ros import TransformBroadcaster
 
 from lite3_mission.core.clock_sync import OffsetEstimator
 from lite3_mission.core.frames import rpy_from_quat, split_pose
+from lite3_mission.core.scan_odom import (
+    scan_points, ScanOdometry, ScanOdomParams)
 from lite3_mission.core.tilt_buffer import TiltBuffer
 from lite3_mission.core.tilt_fallback import TiltFallback
 
@@ -59,6 +68,12 @@ class OdomBridgeNode(Node):
             'imu_fallback_s': DOUBLE,
             'warn_throttle_s': DOUBLE,
             'odom_queue_depth': INTEGER,
+            'odom_source': STRING,
+            'scan_topic': STRING,
+            'scan_max_residual_m': DOUBLE,
+            'scan_max_step_m': DOUBLE,
+            'scan_min_points': INTEGER,
+            'scan_history_s': DOUBLE,
         })
         p = self._params
         self._offset = OffsetEstimator(p['offset_window_s'],
@@ -74,6 +89,22 @@ class OdomBridgeNode(Node):
             qos_profile_sensor_data)
         self._imu_sub = self.create_subscription(
             Imu, p['imu_topic'], self._on_imu, qos_profile_sensor_data)
+        if p['odom_source'] not in ('leg', 'scan'):
+            raise ValueError("odom_source must be 'leg' or 'scan'")
+        self._scan_odom: Optional[ScanOdometry] = None
+        # (corrected stamp, leg x, leg y, leg yaw), oldest first.
+        self._leg_hist: Deque[Tuple[float, float, float, float]] = deque()
+        if p['odom_source'] == 'scan':
+            self._scan_odom = ScanOdometry(ScanOdomParams(
+                max_residual_m=p['scan_max_residual_m'],
+                max_step_m=p['scan_max_step_m'],
+                min_points=p['scan_min_points']))
+            self._scan_sub = self.create_subscription(
+                LaserScan, p['scan_topic'], self._on_scan,
+                qos_profile_sensor_data)
+            self.get_logger().info(
+                f'odom_bridge: position from scan matching on '
+                f'{p["scan_topic"]}')
         self.get_logger().info('odom_bridge started')
 
     def _on_imu(self, msg: Imu) -> None:
@@ -113,8 +144,44 @@ class OdomBridgeNode(Node):
         pos = msg.pose.pose.position
         q = msg.pose.pose.orientation
         _, _, yaw = rpy_from_quat((q.x, q.y, q.z, q.w))
-        footprint, base = split_pose(pos.x, pos.y, pos.z, yaw, roll, pitch)
+        x, y = pos.x, pos.y
+        if self._scan_odom is not None:
+            self._leg_hist.append((corrected_s, x, y, yaw))
+            while self._leg_hist and self._leg_hist[0][0] < \
+                    corrected_s - self._params['scan_history_s']:
+                self._leg_hist.popleft()
+            x += self._scan_odom.offset[0]
+            y += self._scan_odom.offset[1]
+        footprint, base = split_pose(x, y, pos.z, yaw, roll, pitch)
         self._publish(msg, corrected, footprint, base)
+
+    def _leg_at(self, t: float) -> Optional[Tuple[float, float, float]]:
+        """Leg pose (x, y, yaw) at corrected time t, interpolated."""
+        h = self._leg_hist
+        if not h or t < h[0][0] or t > h[-1][0] + 0.2:
+            return None
+        if t >= h[-1][0]:
+            return h[-1][1:]
+        for a, b in zip(h, list(h)[1:]):
+            if a[0] <= t <= b[0]:
+                f = (t - a[0]) / max(b[0] - a[0], 1e-9)
+                dyaw = math.atan2(math.sin(b[3] - a[3]), math.cos(b[3] - a[3]))
+                return (a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]),
+                        a[3] + f * dyaw)
+        return None
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        leg = self._leg_at(_seconds(msg.header.stamp))
+        if leg is None:
+            return
+        pts = scan_points(msg.ranges, msg.angle_min, msg.angle_increment,
+                          msg.range_min, msg.range_max)
+        self._scan_odom.update(pts, *leg)
+        so = self._scan_odom
+        self.get_logger().info(
+            f'scan odometry: {so.accepted} matched, {so.rejected} rejected, '
+            f'offset ({so.offset[0]:+.2f}, {so.offset[1]:+.2f}) m',
+            throttle_duration_sec=self._params['warn_throttle_s'])
 
     def _publish(self, msg: Odometry, stamp: Time, footprint, base) -> None:
         p = self._params

@@ -44,9 +44,14 @@ def bag_replay_description() -> Tuple[launch.LaunchDescription,
             cmd=['ros2', 'bag', 'play', BAG, '--clock', '--topics',
                  *BAG_TOPICS],
             output='log')
+        # Optional parameter file for the lite3_mission nodes (e.g.
+        # odom_source: scan for an AI-gait recording); unset for the gates.
+        overrides = os.environ.get('LITE3_MISSION_OVERRIDES')
+        args = {'mission_overrides': overrides}.items() if overrides else None
         actions = [
             IncludeLaunchDescription(PythonLaunchDescriptionSource(
-                _share('launch', 'mission_nav_bag.launch.py'))),
+                _share('launch', 'mission_nav_bag.launch.py')),
+                launch_arguments=args),
             TimerAction(period=BAG_START_DELAY_S, actions=[bag_play]),
         ]
     actions.append(launch_testing.actions.ReadyToTest())
