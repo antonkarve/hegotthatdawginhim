@@ -26,7 +26,7 @@ Safety rules (AGENTS.md 5): the agent never runs anything that moves the robot. 
 How the code handles it (`config/arena_lab.yaml`):
 - **Stairs (0, 2):**
   - Exploration only targets the five other cells (`allowed_cells`) and treats everything outside them as wall.
-  - Nav2 is kept out of the stairs cell, grown by 0.2 m, through its keepout filter (`stairs_registry` `lab_keepout_cells`).
+  - Nav2 is kept out of the stairs cell, grown by 0.1 m, through its keepout filter (`stairs_registry` `lab_keepout_cells`).
 - **Terrain (1, 0) and (1, 1):** the height slice now starts at 0.20 m, so terrain up to 0.15 m does not map as an obstacle. The robot crosses it in the lab AI gait.
 - **Final cell:** the cell with the opening, written into `arena_lab.yaml` before the run.
 
