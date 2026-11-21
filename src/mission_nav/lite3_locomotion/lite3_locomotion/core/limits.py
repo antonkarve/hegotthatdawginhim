@@ -63,15 +63,24 @@ class Watchdog:
 
 
 class StoppedDetector:
-    """True once the measured speed has stayed below a threshold for hold_s."""
+    """
+    True once the measured speed has stayed below a threshold for hold_s.
 
-    def __init__(self, speed_threshold_mps: float, hold_s: float) -> None:
+    Never True when the last measurement is older than max_age_s: without
+    fresh odometry the robot may be moving (C4 must fail safe).
+    """
+
+    def __init__(self, speed_threshold_mps: float, hold_s: float,
+                 max_age_s: float) -> None:
         self._threshold = speed_threshold_mps
         self._hold_s = hold_s
+        self._max_age_s = max_age_s
         self._below_since: Optional[float] = None
+        self._last_update: Optional[float] = None
 
     def update(self, t: float, speed_mps: float) -> None:
         """Feed a speed measurement taken at time t."""
+        self._last_update = t
         if math.isfinite(speed_mps) and abs(speed_mps) < self._threshold:
             if self._below_since is None:
                 self._below_since = t
@@ -79,7 +88,10 @@ class StoppedDetector:
             self._below_since = None
 
     def stopped(self, t: float) -> bool:
-        """Return True if below the threshold continuously for hold_s."""
+        """Return True if below the threshold for hold_s, with fresh data."""
+        if self._last_update is None or \
+                t - self._last_update > self._max_age_s:
+            return False
         return self._below_since is not None and \
             t - self._below_since >= self._hold_s
 

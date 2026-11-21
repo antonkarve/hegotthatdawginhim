@@ -59,7 +59,7 @@ def test_watchdog_boundary():
 
 
 def test_stopped_detector_needs_hold():
-    d = StoppedDetector(0.03, 0.5)
+    d = StoppedDetector(0.03, 0.5, 10.0)
     d.update(0.0, 0.01)
     assert not d.stopped(0.4)
     d.update(0.5, 0.02)
@@ -67,7 +67,7 @@ def test_stopped_detector_needs_hold():
 
 
 def test_stopped_detector_resets_on_motion():
-    d = StoppedDetector(0.03, 0.5)
+    d = StoppedDetector(0.03, 0.5, 10.0)
     d.update(0.0, 0.0)
     d.update(0.4, 0.1)
     d.update(0.6, 0.0)
@@ -76,10 +76,23 @@ def test_stopped_detector_resets_on_motion():
 
 
 def test_stopped_detector_non_finite_counts_as_moving():
-    d = StoppedDetector(0.03, 0.5)
+    d = StoppedDetector(0.03, 0.5, 10.0)
     d.update(0.0, 0.0)
     d.update(0.3, NAN)
     assert not d.stopped(1.0)
+
+
+def test_stopped_detector_stale_odometry_is_not_stopped():
+    """C4 fails safe: no fresh odometry means the robot may be moving."""
+    d = StoppedDetector(0.03, 0.5, 0.5)
+    assert not d.stopped(0.0)                  # no data yet
+    d.update(0.0, 0.0)
+    d.update(1.0, 0.0)
+    assert d.stopped(1.0)
+    assert d.stopped(1.5)
+    assert not d.stopped(1.6)                  # last sample 0.6 s old
+    d.update(1.7, 0.0)
+    assert d.stopped(1.7)                      # below since 0.0, fresh again
 
 
 def _grid(value):

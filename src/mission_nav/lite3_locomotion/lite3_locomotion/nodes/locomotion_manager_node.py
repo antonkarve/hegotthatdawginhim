@@ -63,6 +63,7 @@ class LocomotionManagerNode(Node):
             'cmd_zero_tolerance': DOUBLE,
             'stopped_speed_mps': DOUBLE,
             'stopped_hold_s': DOUBLE,
+            'stopped_max_age_s': DOUBLE,
             'normal_gait_code': INTEGER,
             'terrain_gait_code': INTEGER,
             'allowed_codes': INTEGER_ARRAY,
@@ -89,7 +90,8 @@ class LocomotionManagerNode(Node):
                               p['terrain_max_speed_mps'])
         self._watchdog = Watchdog(p['watchdog_timeout_s'])
         self._stopped = StoppedDetector(p['stopped_speed_mps'],
-                                        p['stopped_hold_s'])
+                                        p['stopped_hold_s'],
+                                        p['stopped_max_age_s'])
         self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
         self._allow = allow_list_for(p['allowed_codes'], p['lab_ai_gait'])
         self._pending_codes: List[int] = []
