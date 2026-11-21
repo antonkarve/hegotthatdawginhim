@@ -338,7 +338,7 @@ def test_camera_that_never_starts_raises_an_alert(make):
 
 
 def test_one_pass_resolves_only_at_finishing_with_two_queries(make):
-    r = make(scene_min_requests=2)
+    r = make(scene_min_requests=2, provisional_submissions=False)
     r.drive([(2.5, 0.0), (3.06, 0.0), (3.6, 0.0)])        # one pass of the clinic
     assert wait(lambda: any((q.cell_x, q.cell_y) == (3, 0)
                             for q in r.requests))
@@ -347,6 +347,27 @@ def test_one_pass_resolves_only_at_finishing_with_two_queries(make):
     r.state.publish(MissionState(state=MissionState.STATE_FINISHING))
     assert wait(lambda: 'M01' in r.by_task())
     assert r.by_task()['M01'][-1].scene_type == 'clinic'
+
+
+def test_one_query_submitted_provisionally_before_finishing(make):
+    r = make(scene_min_requests=2)
+    r.drive([(2.5, 0.0), (3.06, 0.0), (3.6, 0.0)])        # one pass of the clinic
+    assert wait(lambda: 'M01' in r.by_task())
+    assert r.by_task()['M01'][-1].scene_type == 'clinic'
+
+
+def test_run_deadline_flushes_without_finishing(make):
+    r = make(run_deadline_s=1.5, w_course=0.5, scene_min_score=0.5)
+    r.results.publish(SceneResult(
+        request_id=99, backend='course', cell_x=7, cell_y=7, success=True,
+        scene_type='clinic', object_labels=[], hazard_labels=[],
+        printed_person_visible=True, confidence=0.9))
+    time.sleep(2.5)
+    assert r.subs == []                  # mission not started: no clock
+    r.state.publish(MissionState(state=MissionState.STATE_EXPLORING))
+    assert wait(lambda: 'M05' in r.by_task(), 5.0)
+    assert (r.by_task()['M05'][0].pos_x, r.by_task()['M05'][0].pos_y) \
+        == pytest.approx((7.14, 7.14))
 
 
 def test_pose_jump_pauses_queries_then_resumes(make):

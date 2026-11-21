@@ -71,6 +71,7 @@ EXPECTED = {
         'pos_y': 'float',
         'message': 'string',
         'score': 'float',
+        'provisional': 'boolean',
     },
     TaskStatus: {
         'header': 'std_msgs/Header',

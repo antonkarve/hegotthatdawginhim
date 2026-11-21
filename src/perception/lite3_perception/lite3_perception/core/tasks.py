@@ -2,16 +2,29 @@
 Task candidates, assignment and the submit and overwrite rules (spec 11).
 
 ROS-free. TaskBook.decide() looks at the cell map and the QR tally and
-returns the submissions to send now:
-  - none submitted yet: the best candidate once it reaches
+returns the submissions to send now. A candidate is confirmed when its
+cell's scene is resolved (CellMap: enough queries agree) and provisional
+when the scene only leads without the query count; QR candidates are
+always confirmed. With provisional submissions on, both kinds are
+submitted as they come, because only the latest submission per task counts
+and a wrong one scores the same as none.
+
+The preferred candidate of a task is its best confirmed one, unless its
+best provisional one leads that by overwrite_margin (a neighbour's scene
+can leak into two queries too, and survivor or item votes then decide):
+  - none submitted yet: the preferred candidate once it reaches
     submit_threshold;
-  - already submitted: a different candidate only when it leads the
-    submitted one, scored now, by overwrite_margin (a tie keeps the
-    submitted one). A submitted hypothesis that no longer exists (its
-    cell's scene was re-resolved) scores 0, so its changed version
-    replaces it once it has overwrite_margin of support;
+  - already submitted, of the other kind: the preferred candidate at
+    submit_threshold replaces it (it already won the comparison between
+    kinds, which has no gap, so this cannot flip back and forth);
+  - already submitted, of the same kind: a different candidate replaces
+    it only when it leads it, scored now, by overwrite_margin (a tie keeps
+    the submitted one). A submitted hypothesis that no longer exists (its
+    cell's scene changed) scores 0 and is no longer confirmed;
   - on FINISHING, a task with no submission gets its best candidate if it
     reaches finishing_min_score.
+With provisional submissions off, provisional candidates are used only on
+FINISHING.
 """
 
 from collections import Counter
@@ -36,10 +49,11 @@ class Candidate:
     cell: Optional[Cell] = None
     message: str = ''
     score: float = 0.0
+    confirmed: bool = True
 
     @property
     def key(self) -> Tuple:
-        """Return what the submission says, without the score."""
+        """Return what the submission says, without score or kind."""
         return (self.scene_type, self.label, self.cell, self.message)
 
     def pos(self, pitch: float) -> Optional[Tuple[float, float]]:
@@ -103,7 +117,8 @@ class TaskBook:
     def __init__(self, competition: Competition, item_min_score: float,
                  submit_threshold: float, overwrite_margin: float,
                  finishing_min_score: float,
-                 survivor_tasks_distinct_cells: bool = True) -> None:
+                 survivor_tasks_distinct_cells: bool = True,
+                 provisional: bool = False) -> None:
         """Set the rules; tasks come from competition.yaml in YAML order."""
         self.comp = competition
         self.item_min = item_min_score
@@ -111,6 +126,7 @@ class TaskBook:
         self.margin = overwrite_margin
         self.finishing_min = finishing_min_score
         self.distinct = survivor_tasks_distinct_cells
+        self.provisional = provisional
         self.submitted: Dict[str, Candidate] = {}
 
     # Hypotheses ----------------------------------------------------------
@@ -125,7 +141,8 @@ class TaskBook:
             score = cmap.item_score(cell, task.label)
             if score >= min_score and score > 0:
                 out.append(Candidate(task.task_id, task.task_type, scene,
-                                     task.label, cell, '', score))
+                                     task.label, cell, '', score,
+                                     cmap.resolved(cell) == scene))
         return out
 
     def _survivor_target(self, task, qr: QrTally) -> Optional[str]:
@@ -149,7 +166,8 @@ class TaskBook:
             score = cmap.survivor_score(cell)
             if score >= min_score and score > 0:
                 out.append(Candidate(task.task_id, task.task_type, scene, '',
-                                     cell, '', score))
+                                     cell, '', score,
+                                     cmap.resolved(cell) == scene))
         return out
 
     def hypotheses(self, cmap: CellMap, qr: QrTally, min_score: float,
@@ -157,8 +175,10 @@ class TaskBook:
         """
         Every hypothesis per task at or above min_score, best first.
 
-        finishing: cells whose scene lacks only the query count also count.
+        Confirmed hypotheses come before provisional ones, which are
+        included with provisional submissions on or when finishing.
         """
+        finishing = finishing or self.provisional
         out: Dict[str, List[Candidate]] = {}
         taken: set = set()
         for task in self.comp.tasks:
@@ -176,7 +196,7 @@ class TaskBook:
                               score=float(best[1]))]
             else:
                 hyps = []
-            hyps.sort(key=lambda c: (-c.score, c.cell or (0, 0)))
+            hyps = self._order(hyps)
             out[task.task_id] = hyps
             if kind == 'survivor':
                 chosen = self.submitted.get(task.task_id) or (
@@ -185,16 +205,36 @@ class TaskBook:
                     taken.add(chosen.cell)
         return out
 
+    def _order(self, hyps: List[Candidate]) -> List[Candidate]:
+        """Preferred candidate first, then by score."""
+        hyps = sorted(hyps, key=lambda c: (-c.score, not c.confirmed,
+                                           c.cell or (0, 0)))
+        conf = next((c for c in hyps if c.confirmed), None)
+        prov = next((c for c in hyps if not c.confirmed), None)
+        if conf is not None and (prov is None
+                                 or prov.score < conf.score + self.margin):
+            hyps.remove(conf)
+            hyps.insert(0, conf)
+        return hyps
+
     def _score_now(self, cmap: CellMap, qr: QrTally, sub: Candidate) -> float:
         """Return the support of a submitted hypothesis now; 0 if gone."""
         if sub.task_type == 'qr':
             return float(qr.counts[sub.message])
-        if sub.cell is None or cmap.resolved(sub.cell) != sub.scene_type \
+        if sub.cell is None or cmap.leading(sub.cell) != sub.scene_type \
                 or sub.scene_type == NONE_SCENE:
             return 0.0
         if sub.task_type == 'survivor':
             return cmap.survivor_score(sub.cell)
         return cmap.item_score(sub.cell, sub.label)
+
+    @staticmethod
+    def _confirmed_now(cmap: CellMap, sub: Candidate) -> bool:
+        """Whether a submitted hypothesis is confirmed by the map now."""
+        if sub.task_type == 'qr':
+            return True
+        return sub.cell is not None and sub.scene_type != NONE_SCENE and \
+            cmap.resolved(sub.cell) == sub.scene_type
 
     # Decisions -----------------------------------------------------------
 
@@ -216,8 +256,13 @@ class TaskBook:
                     out.append(best)
                 continue
             if best.key == sub.key:
+                if best.confirmed and not sub.confirmed:
+                    self.submitted[task.task_id] = best   # now confirmed
                 continue
-            if best.score >= self._score_now(cmap, qr, sub) + self.margin:
+            if best.confirmed != self._confirmed_now(cmap, sub):
+                if best.score >= self.threshold:
+                    out.append(best)
+            elif best.score >= self._score_now(cmap, qr, sub) + self.margin:
                 out.append(best)
         for c in out:
             self.submitted[c.task_id] = c

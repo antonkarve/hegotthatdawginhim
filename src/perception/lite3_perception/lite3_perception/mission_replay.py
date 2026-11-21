@@ -120,7 +120,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
             'task_id': msg.task_id, 'task_type': msg.task_type,
             'scene_type': msg.scene_type, 'label': msg.label,
             'pos': [round(msg.pos_x, 2), round(msg.pos_y, 2)]
-            if msg.has_pos else None, 'message': msg.message}))
+            if msg.has_pos else None, 'message': msg.message,
+            'provisional': msg.provisional}))
 
     def on_cell_map(msg):
         # Text markers 'scene [items] S<n>' at cell centres ('?' unresolved).

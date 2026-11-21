@@ -155,7 +155,7 @@ reporter:
     track_max_age_s: 2.0                              # a track unseen this long ends
     min_viewpoint_change_m: 0.4
     scene_min_score: 1.0
-    scene_min_requests: 2                             # a scene resolves only with votes from this many different queries (a neighbour's scene can leak into one view); FINISHING may submit with one
+    scene_min_requests: 2                             # a scene is confirmed only with votes from this many different queries (a neighbour's scene can leak into one view)
     overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
     # Hints and requests (10.6, 10.7)
     hint_rate_hz: 2.0
@@ -169,6 +169,8 @@ reporter:
     survivor_tasks_distinct_cells: true
     submit_threshold: 1.0
     finishing_min_score: 0.5
+    provisional_submissions: true                     # submit candidates whose scene lacks only the query count; a confirmed one replaces them at once (11.3)
+    run_deadline_s: 300.0                             # final submissions this long after the mission leaves UNKNOWN/PAUSED, even without FINISHING; run is about 6 min with the drone launch (tentative, booklet p. 4); 0 = off
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
     fake_report_task_id: M03
