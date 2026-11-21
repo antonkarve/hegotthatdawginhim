@@ -115,10 +115,16 @@ python3 src/mission_nav/tools/p2_g3_session.py --floor --heartbeat --out $S/p2_g
 python3 src/mission_nav/tools/sim_data_session.py --out $S/data --parts C
 ```
 
-- Needs 4.2 passed. Open floor, 1.5 m clear all round; `lite3_auto` when asked.
+- Needs 4.2 passed (passed 2026-11-21, owner to confirm). Open floor, 1.5 m clear all round.
+- **Order of mode commands (found 2026-11-21, first part C run: no motion in either gait):**
+  - A gait code drops the robot back to manual mode: the remote sticks drive it and our velocity is ignored.
+  - Auto mode cannot be set inside the AI state (spec 2.7).
+  - So the script now asks for `lite3_auto` **after** the normal gait code, and **before** entering AI. Run it exactly when asked.
 - Five 4 s moves (0.1 m/s forward, ±0.4 rad/s turns, 0.05 m/s, an arc), heartbeat on, first in the normal gait.
-- Then the same moves in the AI gait (enter AI, then 1 s later the AI basic gait; exit AI at the end), if the App shows AI mode is unlocked.
-- Answer what the App shows.
+- Then the same moves in the AI gait (enter AI, then 1 s later the AI basic gait; exit AI at the end).
+- Answer what the App shows: gait, AI on or off, auto or manual. Also say whether the remote sticks drive the robot: they do in manual mode and don't in auto mode while our launch runs.
+- E-stop: the remote's stand/sit button. The sticks are overridden while our launch runs in auto mode (P2 G3, 2026-11-21).
+- If the network drops mid-test, exit AI from the App or remote before handing the robot over.
 
 The agent pulls the bag. **4.4 goes ahead only if all of these hold in the AI gait:**
 1. The App shows AI after the enter command.
@@ -147,7 +153,7 @@ The robot uses the AI gait from start to finish, including both terrain cells. I
    - `starting Nav2`, then `Nav2 active`.
 
    **Do not start if the keepout line is missing.** It is the only thing keeping the robot off the stairs; the first steps are below the 0.20 m slice and do not map as obstacles.
-3. Terminal B: `lite3_auto`, then `ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 0}"`. Expect `success: true` and the App showing AI.
+3. Terminal B: `lite3_auto` first (auto mode cannot be set inside AI), then `ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 0}"`. Expect `success: true` and the App showing AI and auto. Use the same order that worked in 4.3; if the robot ignored velocity in AI there, do not run 4.4.
 4. Terminal C (third ssh), recording:
    ```bash
    ros2 bag record -o $S/auto_run_1 --compression-mode file --compression-format zstd \
@@ -182,7 +188,9 @@ Optional, perception practice: during a run, the agent can replay perception's m
 
 ## 6. Known limits going in
 
-- **Never verified on the robot:** the AI unlock, the AI codes, whether `/cmd_vel` is obeyed in the AI state (4.3 checks all three), and the AI gait on terrain (4.4 is the first try).
+- **AI state:**
+  - Verified 2026-11-21: the AI unlock, enter AI `0x21010528` and AI basic gait `0x2101052A`; the App showed AI.
+  - Never verified: whether `/cmd_vel` is obeyed in the AI state with the robot in auto mode (the 4.3 re-run checks it), and the AI gait on terrain (4.4 is the first try).
 - **Height slice 0.20-0.40 m (changed from 0.10 m, 2026-11-21):**
   - Anything lower than 0.20 m above the feet does not map: the first stair steps, low debris.
   - The stairs keepout is the only protection there. Watch the stairs.
