@@ -892,3 +892,21 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the documented meaning (auto: respond to the onboard computer; manual: respond to the operator) disagreed with P2 G3 step 11, and the part C failure is explained only by inference. The check separates the mode question from the gait question.
 - Tests: `--auto-test --parts C` (domain 86, localhost only) with a stand-in robot that subscribes `/cmd_vel` and `/simple_cmd` and integrates `/cmd_vel` into `/leg_odom2`: all three probes detected, the launch stopped and restarted, the normal-gait moves followed, rc 0. The first try showed the threshold must scale with `--auto-test`'s time scale (fixed). flake8 clean.
 - Open: run it on the robot at the start of the part C re-run.
+
+## 2026-11-21 | P3 | Part C re-run: mode check shows lite3_auto never enters auto mode (corrects the gait-code explanation)
+- By: Luke (ran it; stopped it during the normal-gait moves); analysed by Claude Code (agent)
+- Commit tested: `56ae82b` (deployed to `~/mn_ws_p3`, `session_checks` ALL PASS). Data: `~/session_20261121/data_c2/` on the robot (bag closed normally, zstd).
+- Mode check (our launch and heartbeat running; pulse 0.1 m/s for 2 s, motion from `/leg_odom2`):
+  - `lite3_manual`: App "manual, flat"; sticks drive; pulse still (0.00 m). As documented.
+  - `lite3_auto`: App "not sure, flat"; sticks still drive; pulse still (0.00 m). Expected: sticks ignored, pulse moves.
+  - `lite3_manual` again: App "not sure"; sticks drive; pulse still.
+  - Launch stopped (heartbeat off): App manual; sticks drive.
+  - Then the REG gait code (success), then `lite3_auto`: App "manual flat"; the first two moves did not move the robot. Luke stopped part C ("the robot does not move when commanded and only moves manually via the controller"); the agent interrupted the script, and its safe stop ran. The script logged an RCLError at shutdown: rclpy's own SIGINT handler had already invalidated the context. Cosmetic; the launch and recorder stopped.
+- `/simple_cmd` in our bag: `0x21010C02` (205 s), `0x21010C03` (261 s), `0x21010C02` (329 s), `0x21010300` (384 s), `0x21010C03` (394 s), 517 heartbeats. The alias codes were published, but the robot never entered auto.
+- Correction: the earlier explanation ("a gait code drops the robot from auto to manual", entries above) is wrong. Here the robot was in manual before any gait code and stayed there after `lite3_auto`. Both part C failures are explained by the robot never entering auto mode. In P2 G3 the robot was evidently already in auto when the bag started; no auto code was recorded before steps 4-6, which moved.
+- Candidate causes:
+  1. The lab alias `ros2 topic pub ... --once` (in `~/.bashrc` on `.79`) waits for one matching subscriber (Humble `-w` defaults to 1 with `--once`), publishes once and exits. Our recorder can be that subscriber, so the message may leave before the robot's bridge `lite3_domain_bridge_9` has matched the new publisher.
+  2. Auto mode may only be accepted from the App: DEEP Robotics' perception manual 5.2 and user manual 3.9.3 describe the App's Settings > Auto Mode only. The `0x21010C03` code comes from the organisers' excerpt and third parties.
+- Next test (owner, flat floor, mode check only): auto via the App toggle; then auto via `ros2 topic pub -r 2 -t 6 /simple_cmd ... 0x21010C03` (repeated over 3 s).
+- Housekeeping: reading the bag decompressed a 1.4 GB copy, `C_response_0.db3`, next to the `.zstd` original on the robot (disk 83% used); left for Luke to remove (agent delete was blocked).
+- Open: the auto-mode path; the AI gait check and the autonomous run wait for it.
