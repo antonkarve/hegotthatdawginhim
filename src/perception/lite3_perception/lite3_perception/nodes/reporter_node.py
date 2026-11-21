@@ -54,6 +54,7 @@ from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
     choose_frame, make_grid, mosaic, OccGrid, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
+from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
     FeatureSighting, HintTracker, Requests, second_view_cells)
 from lite3_perception.core.images import (
@@ -129,10 +130,12 @@ class ReporterNode(Node):
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
-            'detections_startup_s', 'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
+            'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
+            'pose_hold_s', 'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'map_max_cells', 'qr_message_min_words',
+            'scene_min_requests',
             'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
             'qr_approach_after', 'approach_priority',
@@ -155,7 +158,8 @@ class ReporterNode(Node):
         self._cmap = CellMap({'course': p['w_course'], 'cloud': p['w_cloud']},
                              p['w_local_survivor'], p['vlm_min_conf'],
                              p['scene_min_score'], p['overwrite_margin'],
-                             p['min_viewpoint_change_m'])
+                             p['min_viewpoint_change_m'],
+                             p['scene_min_requests'])
         self._book = TaskBook(self._competition, p['item_min_score'],
                               p['submit_threshold'], p['overwrite_margin'],
                               p['finishing_min_score'],
@@ -184,6 +188,8 @@ class ReporterNode(Node):
         self._finishing_done = False
         self._grid: Optional[OccGrid] = None
         self._robot = None                        # (t, x, y)
+        self._pose_guard = PoseGuard(p['pose_max_speed_mps'],
+                                     p['pose_jump_min_m'], p['pose_hold_s'])
         self._request_id = 0
         self._last_detection: Dict[str, Optional[float]] = {
             n: None for n in self._cameras}
@@ -364,8 +370,9 @@ class ReporterNode(Node):
         p = self._params
         now = self.get_clock().now().nanoseconds * 1e-9
         changed = False
+        trusted = self._pose_guard.trusted
         for d, a in zip(dets, tracker.update(stamp, boxes)):
-            if not a.persistent:
+            if not a.persistent or not trusted:
                 continue
             cam = (d.camera_position.x, d.camera_position.y,
                    d.camera_position.z)
@@ -494,6 +501,20 @@ class ReporterNode(Node):
             return
         t = _stamp(tf.header)
         x, y = tf.transform.translation.x, tf.transform.translation.y
+        event = self._pose_guard.update(t, x, y)
+        if event == LOST:
+            self._trigger.abandon()
+            step, speed = self._pose_guard.last_jump
+            self._alert(f'reporter: pose jumped {step:.1f} m at {speed:.1f} '
+                        'm/s (SLAM failure?); queries, votes and hints '
+                        'paused')
+        elif event is not None:
+            self._alert(f'reporter: pose steady for '
+                        f'{p["pose_hold_s"]:g} s; queries, votes and hints '
+                        'resumed', error=False)
+        if not self._pose_guard.trusted:
+            self._robot = None
+            return
         prev = self._trigger.current
         self._robot = (t, x, y)
         q = self._trigger.update(
