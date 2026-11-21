@@ -433,8 +433,9 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 ### 5.9 stairs_behaviour
 
 - **Serves:** `/mission_nav/cross_stairs`. **Publishes:** `/cmd_vel/behaviour`. **Uses:** ToF, IMU, `set_gait`, SLAM pause service.
-- **Behaviour:** section 2.7, steps 2-6.
-- **Parameters:** `climb_speed_mps` (0.1), `max_heading_error_rad`, `crossing_timeout_s` (30), `exit_level_frames` (5), `exit_max_pitch_rad`, `abort_max_pitch_rad`, ToF column indices for line-up.
+- **Behaviour:** section 2.7, steps 2-6, as the ROS-free state machine `core/stairs_crossing.py` (line up, confirm a rise, stairs gait and SLAM pause, climb holding heading, exit on level floor and small pitch, normal gait and SLAM resume; any abort stops and keeps the AI state, P4-D5), stepped by a 10 Hz timer (P4, 2026-11-22). ToF geometry in `core/tof_geometry.py` (zones evenly over 60 x 60 deg, mount and radial distance as parameters, UNVERIFIED). With the planned mount the riser hides the tread, so the ToF sees a rise but cannot tell a step from a wall at the same distance; the lidar slice (a wall shows, a 0.15 m step does not) is the confirmation (TODO: combine).
+- **Gait (locomotion manager, P4):** `stairs_gait_enabled` (false by default) lets `GAIT_STAIRS` send enter AI, then the AI basic gait, only with the robot in a stairs cell or a 4-neighbour (`stairs_cells`, TF `arena -> base_footprint`; P4-D6); a normal gait from the AI state sends exit AI first, and the moving-mode code after exit AI.
+- **Parameters:** `climb_speed_mps` (0.1), `max_heading_error_rad`, `crossing_timeout_s` (30), `exit_level_frames` (5), `exit_max_pitch_rad`, `abort_max_pitch_rad`, ToF column indices for line-up, line-up and confirm limits, ToF mount; all in `locomotion.yaml`.
 
 ### 5.10 curtain_behaviour
 
@@ -448,7 +449,8 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Publishes:** `/mission_nav/tof` at the sensor rate.
 - **Behaviour:** parse frames (`core/serial_protocol.py`), drop corrupt frames, reconnect on serial loss, mark invalid zones as NaN.
 - **Parameters:** `port`, `baud`, `frame_id` (`tof_link`), `reconnect_period_s` (1).
-- **Firmware:** `firmware/esp32_tof/` reads the VL53L7CX over I2C (stm32duino or Adafruit library) and writes framed distances to USB serial. Frame format: TODO(mission_nav), defined in P4.
+- **Firmware:** `firmware/esp32_tof/` reads the VL53L7CX over I2C (STM32duino VL53L7CX library) and writes binary frames to USB serial (P4-D2, 2026-11-22): `'T' 'F'`, version 1, sequence `uint16`, zone count `n`, `n` distances `uint16` mm (0 = no target), `n` target-status bytes, CRC-16/CCITT-FALSE over version to the last status byte; little-endian, 115200 baud. Compiled for the ESP32 (not yet flashed). Host parser `lite3_tof/core/serial_protocol.py`.
+- **Node (P4, 2026-11-22):** `serial_enabled` (false until the sensor is mounted); non-blocking reads in a timer; zones valid when the status is in `valid_status` (5, 9; UNVERIFIED) and the range in `[min_range_m, max_range_m]`, otherwise NaN; reconnects every `reconnect_period_s`.
 - **Sensor (ST and Pololu product pages):** ST VL53L7CX, 4 x 4 or 8 x 8 zones, 60 x 60 degree field of view (90 degrees diagonal), range up to 3.5 m, up to 60 Hz, I2C (address 0x52). Processing cost is negligible (64 values per frame).
 - **Mount:** front of the robot, angled about 30-45 degrees forward of straight down (tunable) for look-ahead. Exact mount TODO(mission_nav), measured in P4 for the URDF.
 - **Uses:** stair line-up and confirmation, stair exit detection, drop-off and low-obstacle detection, curtain check.
