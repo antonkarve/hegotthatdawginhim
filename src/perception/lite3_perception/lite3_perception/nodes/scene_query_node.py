@@ -10,8 +10,13 @@ executor thread.
 backend_mode: live (the run), replay (bag tests: recorded replies from
 replay_path, logged at WARN), or disabled (launch tests and bag replays
 without a cache: every request fails at once, nothing is sent).
+
+A stats line every stats_log_period_s gives each backend's successes,
+failures by cause, and the cloud tokens and estimated cost (cloud prices
+from the parameters), also totalled since start.
 """
 
+from collections import Counter
 import os
 import threading
 from typing import Dict
@@ -76,6 +81,9 @@ class SceneQueryNode(Node):
             'cloud_cooldown_s': DOUBLE,
             'cloud_thinking_level': STRING,
             'cloud_url': STRING,
+            'cloud_price_in_per_m': DOUBLE,
+            'cloud_price_out_per_m': DOUBLE,
+            'stats_log_period_s': DOUBLE,
         })
         self._competition = comp = load_or_exit(self, p['competition_path'])
         mode = p['backend_mode']
@@ -117,6 +125,9 @@ class SceneQueryNode(Node):
                 backend, self._prompt, p['timeout_s'], p['retries'],
                 p['max_queue'], breaker, self._on_result, self._on_breaker)
         self._lock = threading.Lock()
+        self._stats = {n: Counter() for n in p['backends']}
+        self._cost_total_usd = 0.0
+        self.create_timer(p['stats_log_period_s'], self._log_stats)
         self.create_subscription(SceneRequest, p['scene_requests_topic'],
                                  self._on_request, internal_qos.INTERNAL)
         self.get_logger().info(
@@ -194,11 +205,51 @@ class SceneQueryNode(Node):
                 out.qr_visible = parsed.qr_visible
                 out.confidence = parsed.confidence
                 out.evidence = parsed.evidence
+        self._count(backend, out.success, out.error, reply.usage)
         if not out.success:
-            self.get_logger().warn(
+            # One logger per backend, so one backend's failures cannot
+            # throttle away another's.
+            self.get_logger().get_child(backend).warn(
                 f'{backend} request {request_id} cell {cell}: {out.error} '
                 f'(attempts {attempts})', throttle_duration_sec=2.0)
         self._results_pub.publish(out)
+
+    def _count(self, backend: str, ok: bool, error: str, usage) -> None:
+        cost = vb.estimate_cost_usd(
+            usage or {}, self._params['cloud_price_in_per_m'],
+            self._params['cloud_price_out_per_m']) if backend == 'cloud' \
+            else 0.0
+        with self._lock:
+            c = self._stats.setdefault(backend, Counter())
+            if ok:
+                c['ok'] += 1
+            else:
+                c['failed: ' + (error.split(':')[0][:40] or '?')] += 1
+            for k, v in (usage or {}).items():
+                if k in ('promptTokenCount', 'candidatesTokenCount',
+                         'thoughtsTokenCount'):
+                    c[k] += int(v)
+            c['cost_microusd'] += int(round(cost * 1e6))
+            self._cost_total_usd += cost
+
+    def _log_stats(self) -> None:
+        with self._lock:
+            stats = {n: dict(c) for n, c in self._stats.items()}
+            total = self._cost_total_usd
+            for c in self._stats.values():
+                c.clear()
+        parts = []
+        for name, c in stats.items():
+            cost = c.pop('cost_microusd', 0) / 1e6
+            tokens = ' '.join(f'{k[:-10]} {c.pop(k)}' for k in sorted(c)
+                              if k.endswith('TokenCount'))
+            text = ', '.join(f'{k} {v}' for k, v in sorted(c.items())) \
+                or 'idle'
+            if name == 'cloud':
+                text += f' (tokens {tokens or "0"}; US${cost:.4f})'
+            parts.append(f'{name}: {text}')
+        self.get_logger().info('scene_query: ' + '; '.join(parts) +
+                               f'; cloud since start US${total:.4f}')
 
     def _on_breaker(self, backend: str, change: str) -> None:
         self._alert(f'scene_query: {backend} circuit breaker {change}')

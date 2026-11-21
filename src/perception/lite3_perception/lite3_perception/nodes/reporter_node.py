@@ -52,7 +52,7 @@ from lite3_perception.core.cells import (
 from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
-    choose_frame, mosaic, OccGrid, RateRing, view_is_open)
+    choose_frame, make_grid, mosaic, OccGrid, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.hints import (
     FeatureSighting, HintTracker, Requests, second_view_cells)
@@ -129,10 +129,11 @@ class ReporterNode(Node):
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
-            'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
+            'detections_startup_s', 'fake_report_score', 'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m')})
         specs.update({name: INTEGER for name in (
-            'max_queries_per_cell', 'mosaic_max_width_px',
+            'max_queries_per_cell', 'map_max_cells', 'qr_message_min_words',
+            'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
             'qr_approach_after', 'approach_priority',
             'second_view_priority')})
@@ -159,7 +160,8 @@ class ReporterNode(Node):
                               p['submit_threshold'], p['overwrite_margin'],
                               p['finishing_min_score'],
                               p['survivor_tasks_distinct_cells'])
-        self._qr = QrTally()
+        self._qr = QrTally(self._competition.scene_synonyms,
+                           p['qr_message_min_words'])
         self._trigger = CellTrigger(
             self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
             p['query_retreat_m'], p['max_queries_per_cell'])
@@ -186,6 +188,7 @@ class ReporterNode(Node):
         self._last_detection: Dict[str, Optional[float]] = {
             n: None for n in self._cameras}
         self._lost = {n: False for n in self._cameras}
+        self._started = time.monotonic()
         self._reports: Dict[str, Report] = {
             t.task_id: self._empty_report(t) for t in self._competition.tasks}
         self._fake = p['publish_fake_report']
@@ -317,10 +320,16 @@ class ReporterNode(Node):
     def _on_map(self, msg: OccupancyGrid) -> None:
         o = msg.info.origin
         yaw = 2.0 * math.atan2(o.orientation.z, o.orientation.w)
-        self._grid = OccGrid(msg.info.resolution, o.position.x, o.position.y,
-                             yaw, msg.info.width, msg.info.height,
-                             list(msg.data))
+        i = msg.info
+        self._grid = make_grid(i.resolution, o.position.x, o.position.y, yaw,
+                               i.width, i.height, msg.data,
+                               self._params['map_max_cells'])
         self._map_frame = msg.header.frame_id
+        if self._grid is None:
+            self.get_logger().warn(
+                f'map {i.width} x {i.height} over map_max_cells; open-view '
+                'check off until a smaller map arrives',
+                throttle_duration_sec=30.0)
 
     def _on_mission_state(self, msg: MissionState) -> None:
         t = self.get_clock().now().nanoseconds * 1e-9
@@ -604,8 +613,14 @@ class ReporterNode(Node):
     def _on_watchdog(self) -> None:
         now = time.monotonic()
         timeout = self._params['detections_timeout_s']
+        startup = self._params['detections_startup_s']
         for name, last in self._last_detection.items():
             if last is None:
+                # A camera that never sent anything is lost too.
+                if not self._lost[name] and now - self._started > startup:
+                    self._lost[name] = True
+                    self._alert(f'reporter: no detections from {name} '
+                                f'since start (> {startup:g} s)')
                 continue
             lost = now - last > timeout
             if lost != self._lost[name]:

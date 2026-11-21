@@ -368,7 +368,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 - **Purpose:** the only client of the VLM backends.
 - **Subscribes:** `/perception/scene_requests`. **Publishes:** `/perception/scene_results`.
-- **Behaviour:** every request goes to both backends independently (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread.
+- **Behaviour:** every request goes to both backends independently (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread. Failure warnings are throttled per backend. A stats line every `stats_log_period_s` (30) gives each backend's successes and failures by cause, and the cloud tokens and estimated cost (`cloud_price_in_per_m`, `cloud_price_out_per_m`), with the cloud total since start.
 - **Replay backend (bag tests only):** with `backend_mode: replay` and `replay_path` (a reply file saved by `tools/vlm_eval.py`), each backend answers from the recorded replies for the request's cell, in order (the n-th request for a cell gets the n-th recorded reply, the last one repeated), after the recorded latency. A cell with no recorded reply gets `success=false`. It is set only by test launch arguments, never in `perception.yaml`, and the node logs it at `WARN` at startup.
 
 ### 6.5 reporter
@@ -377,7 +377,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 - **Subscribes:** `/perception/located`, `/perception/qr`, `/perception/scene_results`, `/perception/task_status`, camera images (frame buffers), `/imu/data` (sharpness), `/mission/state`, TF.
 - **Publishes:** `/perception/scene_requests`, `/perception/task_submissions`, `/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/perception/debug/cell_map`.
 - **Logic:** sections 10 and 11.
-- **Detection-loss alert:** if no message arrives on `/perception/detections/<camera>` for `detections_timeout_s` (3) per camera, raise one alert on `/perception/alerts` and log it at `ERROR`; raise one more when messages resume. Empty arrays count as messages, so this means the detector, or the link to it (6.8), has stopped. It applies in both compute modes.
+- **Detection-loss alert:** if no message arrives on `/perception/detections/<camera>` for `detections_timeout_s` (3) per camera, raise one alert on `/perception/alerts` and log it at `ERROR`; raise one more when messages resume. A camera with no message at all within `detections_startup_s` (20) of the reporter's start raises the same alert. Empty arrays count as messages, so this means the detector, or the link to it (6.8), has stopped. It applies in both compute modes.
 - **As built (P6, 2026-11-21):**
   - Logic in `core/cell_map.py` (votes, resolution), `core/tasks.py` (candidates, submit and overwrite rules, final submissions), `core/cell_trigger.py` (passes and query moments), `core/hints.py` (hints with stable ids, attention requests), `core/frames.py` (frame ring, frame choice, open-view ray cast, mosaics); the node only wires topics and TF.
   - **Frame ring memory:** each camera's frames are kept at `frame_buffer_hz` (4) for `frame_buffer_s` (5), so about 20 frames per camera instead of every raw frame (raw side frames are 1.8 MB).
@@ -563,6 +563,7 @@ Range is essential: angle alone cannot separate a far spectator from a near prin
   2. Cast a ray from the camera along the box-centre bearing across `/map`, up to that bound plus `blind_zone_range_margin_m` (0.15), and take the first occupied cell (value at least `map_occupied_threshold`) as the wall the print is on.
   3. Position: that wall point backed off `blind_zone_wall_backoff_m` (0.1) towards the camera, so the margin bias keeps it on the camera's side. The height check (9.3) uses the wall range.
   4. No wall within reach, no map, or no `map -> arena` TF: no position, as without the fallback.
+  5. Maps larger than `map_max_cells` (4,000,000; a SLAM failure) are dropped, in lidar_fusion and the reporter: the fallback and the open-view check are off until a smaller map arrives. Maps are held as one byte per cell.
 
   A person behind a wall with hidden feet has a box bottom at the wall top, whose floor hit is far beyond the bound, so the fallback does not place them. The lidar fusion stats line counts the fallback's positions (`blind_zone`).
 - **Front depth camera:** for detections with no lidar points in the front camera, use the Orbbec depth inside the box.
@@ -683,7 +684,7 @@ The task list itself (IDs, types, targets) comes from the YAML, so changes to M0
 - **Object and hazard:** hypothesis = (label, cell, the cell's resolved scene); score = the cell's label score. The best hypothesis with score >= `item_min_score` (1.0) is the candidate.
 - **Survivor:** hypothesis = (cell, the cell's resolved scene); score = the cell's survivor score. Survivor tasks are filled in YAML order, and a cell assigned to an earlier survivor task is excluded from later ones (`survivor_tasks_distinct_cells`, true).
   - `from_qr`: the target scene is the first scene name found in a decoded QR message (`qr_text.py`, using `scene_synonyms`). Until then, `fallback` applies: `any` uses any remaining survivor; `wait` submits nothing.
-- **QR:** message = the most frequently decoded text (first decoded wins ties).
+- **QR:** message = the most frequently decoded text that reads as a message (first decoded wins ties). A message names a scene or has at least `qr_message_min_words` (3) words. Practice arenas hold stray codes ("J", "I", "27199", Anton 2026-11-21) that are not part of any mission: they are decoded and counted (QR tests use them) but never submitted.
 - **Position:** `pos` = cell centre [x, y] in `arena`, rounded to 2 decimals.
 
 ### 11.3 Submit early, overwrite only on a clear lead

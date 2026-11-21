@@ -36,3 +36,16 @@ def scene_in_message(text: str,
             if best is None or key < best:
                 best = key
     return None if best is None else best[2]
+
+
+def is_message(text: str, synonyms: Mapping[str, Sequence[str]],
+               min_words: int) -> bool:
+    """
+    Whether a QR text reads as a mission message, not a stray code.
+
+    A message names a scene or has at least min_words words. Stray codes
+    seen in practice arenas ("J", "I", "27199") are neither.
+    """
+    if scene_in_message(text, synonyms):
+        return True
+    return len(re.findall(r'[A-Za-z]+', text)) >= min_words

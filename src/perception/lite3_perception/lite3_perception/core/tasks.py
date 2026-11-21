@@ -20,7 +20,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from lite3_perception.core.cell_map import CellMap, NONE_SCENE
 from lite3_perception.core.competition import Competition
-from lite3_perception.core.qr_text import scene_in_message
+from lite3_perception.core.qr_text import is_message, scene_in_message
 
 Cell = Tuple[int, int]
 
@@ -50,12 +50,27 @@ class Candidate:
 
 
 class QrTally:
-    """Decoded QR texts, counted; first decoded wins ties."""
+    """
+    Decoded QR texts, counted; first decoded wins ties.
 
-    def __init__(self) -> None:
+    With synonyms given, only texts that read as messages (is_message) are
+    answers; other texts (stray codes) are counted but never best().
+    """
+
+    def __init__(self, synonyms: Optional[Mapping[str, Sequence[str]]] = None,
+                 min_words: int = 3) -> None:
         """Start empty."""
         self.counts: Counter = Counter()
         self._order: List[str] = []
+        self._synonyms = synonyms
+        self._min_words = min_words
+
+    def answers(self) -> List[str]:
+        """Texts that may answer the QR task, in first-decoded order."""
+        if self._synonyms is None:
+            return list(self._order)
+        return [t for t in self._order
+                if is_message(t, self._synonyms, self._min_words)]
 
     def add(self, text: str) -> None:
         """Count one decode."""
@@ -64,11 +79,12 @@ class QrTally:
         self.counts[text] += 1
 
     def best(self) -> Optional[Tuple[str, int]]:
-        """(text, count) of the most decoded text, or None."""
-        if not self._order:
+        """(text, count) of the most decoded answer text, or None."""
+        texts = self.answers()
+        if not texts:
             return None
-        text = max(self._order, key=lambda t: (self.counts[t],
-                                               -self._order.index(t)))
+        text = max(texts, key=lambda t: (self.counts[t],
+                                         -self._order.index(t)))
         return text, self.counts[text]
 
     def first_scene(self, synonyms: Mapping[str, Sequence[str]]

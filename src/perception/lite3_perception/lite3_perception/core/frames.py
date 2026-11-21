@@ -199,6 +199,28 @@ class OccGrid:
     data: Sequence[int]
 
 
+def make_grid(resolution: float, origin_x: float, origin_y: float,
+              origin_yaw: float, width: int, height: int, data: Any,
+              max_cells: int) -> Optional[OccGrid]:
+    """
+    Build an OccGrid holding the values as one int8 array (1 byte per cell).
+
+    None if the grid has more than max_cells cells: a map that large is a
+    SLAM failure (the arena is about 10 m across), and keeping it would
+    cost hundreds of MB per map message.
+    """
+    if width * height > max_cells:
+        return None
+    try:
+        values = np.frombuffer(data, dtype=np.int8)    # array('b'), bytes
+    except TypeError:
+        values = np.asarray(data, dtype=np.int8)       # a list
+    if values.size != width * height:
+        return None
+    return OccGrid(resolution, origin_x, origin_y, origin_yaw, width, height,
+                   values)
+
+
 def first_occupied(grid: OccGrid, x: float, y: float, yaw: float,
                    max_range_m: float, occupied: int = 50) -> Optional[float]:
     """

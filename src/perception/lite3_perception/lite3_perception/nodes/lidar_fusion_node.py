@@ -29,7 +29,7 @@ from vision_msgs.msg import Detection2DArray
 
 from lite3_perception.core.cloud import CloudBuffer
 from lite3_perception import internal_qos
-from lite3_perception.core.frames import first_occupied, OccGrid
+from lite3_perception.core.frames import first_occupied, make_grid, OccGrid
 from lite3_perception.core.fusion import (
     Detection, FusionParams, locate_frame, WallRay)
 from lite3_perception.core.geometry import Box
@@ -97,6 +97,7 @@ class LidarFusionNode(Node):
             'blind_zone_range_margin_m': DOUBLE,
             'blind_zone_wall_backoff_m': DOUBLE,
             'map_occupied_threshold': INTEGER,
+            'map_max_cells': INTEGER,
             'stats_log_period_s': DOUBLE,
         })
         self._p = p
@@ -192,10 +193,16 @@ class LidarFusionNode(Node):
     def _on_map(self, msg: OccupancyGrid) -> None:
         o = msg.info.origin
         yaw = 2.0 * math.atan2(o.orientation.z, o.orientation.w)
-        self._grid = OccGrid(msg.info.resolution, o.position.x, o.position.y,
-                             yaw, msg.info.width, msg.info.height,
-                             msg.data)
+        i = msg.info
+        self._grid = make_grid(i.resolution, o.position.x, o.position.y, yaw,
+                               i.width, i.height, msg.data,
+                               self._p['map_max_cells'])
         self._map_frame = msg.header.frame_id
+        if self._grid is None:
+            self.get_logger().warn(
+                f'map {i.width} x {i.height} over map_max_cells; '
+                'blind-zone fallback off until a smaller map arrives',
+                throttle_duration_sec=30.0)
 
     def _walls(self) -> Optional[WallRay]:
         """Wall ray-cast in arena on the latest map; None without one."""

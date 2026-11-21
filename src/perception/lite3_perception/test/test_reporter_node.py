@@ -323,3 +323,14 @@ def test_detection_loss_alert_and_recovery(rig):
     r.dets['left'].publish(Detection2DArray())
     assert wait(lambda: any('left resumed' in a for a in r.alerts), 3.0)
     assert sum('left stopped' in a for a in r.alerts) == 1
+
+
+def test_camera_that_never_starts_raises_an_alert(make):
+    r = make(detections_startup_s=1.0)
+    r.dets['left'].publish(Detection2DArray())
+    r.dets['front'].publish(Detection2DArray())
+    assert wait(lambda: any('no detections from right since start' in a
+                            for a in r.alerts), 4.0)
+    assert not any('from left since start' in a for a in r.alerts)
+    r.dets['right'].publish(Detection2DArray())
+    assert wait(lambda: any('right resumed' in a for a in r.alerts), 3.0)
