@@ -8,6 +8,8 @@ Scenario 1: a step ahead, the crossing climbs, then the ToF sees level
 floor: success, gaits stairs then normal, SLAM paused then resumed.
 Scenario 2: the IMU pitch jumps during the climb: abort, zero velocity, no
 normal gait (the AI state is kept, P4-D5).
+Scenario 3: the lidar slice shows a wall where the ToF sees the rise: abort
+before any gait request (P4-D9).
 """
 
 import array
@@ -35,7 +37,7 @@ from rclpy.action import ActionClient
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image, Imu
+from sensor_msgs.msg import Image, Imu, LaserScan
 from slam_toolbox.srv import Pause
 
 MOUNT = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)   # locomotion.yaml
@@ -43,6 +45,8 @@ BASE_H = 0.30
 STEP = cast(MOUNT, 0.0, 0.0, BASE_H, [Box(0.75, 3.0, -2.0, 2.0, 0.15)])
 FLAT = cast(MOUNT, 0.0, 0.0, BASE_H)
 CLIMB_BEFORE_FLAT_S = 2.0
+RISE_X = 0.75                 # the step of STEP
+NEXT_RISER_X = 1.03           # what the slice shows of real stairs
 
 
 @pytest.mark.rostest
@@ -69,6 +73,9 @@ class Stubs:
         self.pitch = 0.0
         self.climb_since = None
         self.cmds = []
+        self.scan_x = NEXT_RISER_X
+        self.scan_pub = n.create_publisher(LaserScan, '/mission_nav/scan',
+                                           qos_profile_sensor_data)
         self.tof_pub = n.create_publisher(Image, '/mission_nav/tof',
                                           qos_profile_sensor_data)
         self.imu_pub = n.create_publisher(Imu, '/imu/data',
@@ -124,6 +131,20 @@ class Stubs:
         img.step = 32
         img.data = array.array('f', ranges).tobytes()
         self.tof_pub.publish(img)
+        scan = LaserScan()
+        scan.header.stamp = img.header.stamp
+        scan.header.frame_id = 'base_footprint'
+        scan.angle_min, scan.angle_increment = -math.pi, math.radians(0.5)
+        scan.range_min, scan.range_max = 0.45, 12.0
+        n = 720
+        scan.angle_max = scan.angle_min + (n - 1) * scan.angle_increment
+        # A surface across the robot's path at scan_x, 1 m wide.
+        scan.ranges = [
+            self.scan_x / math.cos(a) if abs(a) < math.atan2(0.5, self.scan_x)
+            else math.inf
+            for a in (scan.angle_min + i * scan.angle_increment
+                      for i in range(n))]
+        self.scan_pub.publish(scan)
         imu = Imu()
         imu.orientation.y = math.sin(self.pitch / 2)
         imu.orientation.w = math.cos(self.pitch / 2)
@@ -197,6 +218,22 @@ class TestStairsBehaviour(unittest.TestCase):
         self.assertEqual(s.gaits, [SetGait.Request.GAIT_STAIRS])
         time.sleep(0.3)
         self.assertEqual(s.cmds[-1], (0.0, 0.0))
+
+    def test_3_wall_is_not_climbed(self):
+        """A wall in the slice at the rise: abort before any gait request."""
+        s = self.s
+        s.gaits.clear()
+        s.cmds.clear()
+        s.pitch, s.climb_since = 0.0, None
+        s.scan_x = RISE_X + 0.01
+        time.sleep(0.5)
+        res = s.cross()
+        s.scan_x = NEXT_RISER_X
+        self.assertIsNotNone(res, 'no result')
+        self.assertFalse(res.success)
+        self.assertEqual(res.error, 'wall ahead, not a step')
+        self.assertEqual(s.gaits, [])
+        self.assertTrue(all(vx == 0.0 for vx, _ in s.cmds))
 
 
 @launch_testing.post_shutdown_test()
