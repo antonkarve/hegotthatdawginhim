@@ -5,6 +5,7 @@
 mission_control:
   ros__parameters:
     mission_state_topic: /mission/state
+    mission_start_topic: /mission/start  # std_msgs/Header, latched; published once at the first accepted start (stamp = start time)
     pause_topic: /mission_nav/pause
     hints_topic: /perception/hints
     attention_topic: /perception/attention

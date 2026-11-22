@@ -7,6 +7,8 @@ exploration node for the next goal and sends it to Nav2; it accepts or
 declines attention requests (core/attention.py) and drives accepted detours
 (APPROACHING). Hints are stored and logged (core/hints.py); acting on them
 is P4/P5. Exploration complete returns to PAUSED (P6: FINISHING).
+The first accepted start of the run is also announced once on the mission
+start topic (latched), so perception knows when to begin reporting.
 """
 
 import math
@@ -25,7 +27,7 @@ from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Header
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
@@ -55,6 +57,7 @@ class MissionControlNode(Node):
         super().__init__('mission_control')
         p = self._params = declare_typed(self, {
             'mission_state_topic': STRING,
+            'mission_start_topic': STRING,
             'pause_topic': STRING,
             'hints_topic': STRING,
             'attention_topic': STRING,
@@ -132,6 +135,9 @@ class MissionControlNode(Node):
             contract_qos.MISSION_STATE)
         self._pause_pub = self.create_publisher(
             Bool, p['pause_topic'], PAUSE_QOS_DEPTH)
+        self._start_pub = self.create_publisher(
+            Header, p['mission_start_topic'], contract_qos.LATCHED)
+        self._mission_started = False
         self._hints_sub = self.create_subscription(
             Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
         self._attention_sub = self.create_subscription(
@@ -211,11 +217,22 @@ class MissionControlNode(Node):
             self._last_outcome = NextGoal.Request.OUTCOME_NONE
             self._wait_since_s = None
             self._event(Event.START, 'start service')
+            self._announce_start()
             response.success = True
             response.message = 'exploring'
             return response
         self.get_logger().warn(f'start refused: {response.message}')
         return response
+
+    def _announce_start(self) -> None:
+        """Publish the mission start once; a restart after a stop does not."""
+        if self._mission_started:
+            return
+        self._mission_started = True
+        msg = Header()
+        msg.stamp = self.get_clock().now().to_msg()
+        self._start_pub.publish(msg)
+        self.get_logger().info('mission start announced')
 
     def _on_stop(self, request: Trigger.Request,
                  response: Trigger.Response) -> Trigger.Response:
