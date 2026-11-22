@@ -369,12 +369,13 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 - **Purpose:** the decision-maker of the section; runs the state machine (2.5).
 - **Subscribes:** `/perception/hints`, `/perception/attention`, `/reports` (optional, for logging), `/map`, TF.
-- **Publishes:** `/mission/state` (contract QoS), `/mission_nav/pause`.
+- **Publishes:** `/mission/state` (contract QoS), `/mission_nav/pause`, `/mission/start` (`std_msgs/Header`, reliable, transient local, keep last 1; `mission_start_topic`).
 - **Clients:** Nav2 `NavigateToPose` action, `/mission_nav/cross_stairs`, `/mission_nav/push_curtain`, `/mission_nav/set_gait`.
 - **Behaviour:** starts PAUSED with the lock set; on the start signal (TODO) releases the lock and explores. Handles attention requests per 2.10, stairs per 2.7, curtains per 2.8, terrain per 2.9. Internal sub-states (recovering, waiting for Nav2) are reported as the current contract state (D6).
 - **Parameters:** `detour_max_s` (20), `detour_budget_fraction` (0.25), `expected_run_s` (360; booklet p. 4, about 6 min, tentative), `curtain_hint_max_age_s` (1.0), `hint_confirm_*` thresholds, topic names.
 - **Facing an APPROACH target:** Nav2's goal checker ignores heading (`yaw_goal_tolerance` 6.3 rad, exploration goals), so after an APPROACH detour to a point is reached, mission control turns the robot on the spot with Nav2's Spin behaviour (`spin_action`, plugin added to `behavior_server`) to face the point, unless already within `face_tolerance_rad` (0.3). The turn counts as detour time; a Spin is always cancelled explicitly (a new navigation goal does not preempt it) (2026-11-22).
 - **Limits on a running detour:** a detour ends when its measured time reaches `detour_max_s` or the remaining budget, not only on arrival, expiry or cancel (2026-11-22).
+- **Mission start (2026-11-23, Luke, for perception):** at the first accepted call of the start service (`/mission_nav/start`, which the operator calls once the robot is in autonomous mode), mission control publishes one `std_msgs/Header` on `/mission/start`, its stamp the start time, latched so a late or restarted subscriber still receives it. A restart after a stop does not publish again: it is the same run. Perception uses it to know when to start reporting. Not yet in the shared contract (SPEC 7.1): proposed, needs both owners. Mission control cannot see the robot's auto mode itself (`0x21010C03` gives no report through `transfer`, UNVERIFIED), so the start call is the signal.
 - **Service-call timeouts** (AGENTS.md 9): `next_goal_timeout_s` (5; a call with no reply is dropped and counts as "not ready", so a dead exploration node faults to PAUSED after `next_goal_wait_s`); `nav2_manage_timeout_s` (60; a Nav2 start-up with no reply counts as failed: reset, then retry).
 
 ### 5.2 exploration (O4: method open)

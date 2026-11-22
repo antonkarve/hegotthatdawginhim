@@ -30,6 +30,7 @@ from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Header
 from std_srvs.srv import Trigger
 
 PITCH = 1.02
@@ -78,6 +79,9 @@ class Stubs:
         n.create_subscription(MissionState, '/mission/state',
                               lambda m: self.states.append(m.state),
                               state_qos, callback_group=cb)
+        self.starts = []                # /mission/start messages
+        n.create_subscription(Header, '/mission/start', self.starts.append,
+                              contract_qos.LATCHED, callback_group=cb)
         n.create_service(NextGoal, '/mission_nav/next_goal', self._next,
                          callback_group=cb)
         n.create_service(ManageLifecycleNodes,
@@ -200,6 +204,7 @@ class TestAttention(unittest.TestCase):
         s = self.s
         AR = AttentionRequest
         self.assertTrue(s.wait(lambda: S.STATE_PAUSED in s.states))
+        self.assertEqual(s.starts, [], 'mission start before the start call')
         ok = False
         end = time.monotonic() + 30.0
         while not ok and time.monotonic() < end:
@@ -209,6 +214,8 @@ class TestAttention(unittest.TestCase):
                 time.sleep(1.0)
         self.assertTrue(ok, 'start refused')
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_EXPLORING))
+        self.assertTrue(s.wait(lambda: len(s.starts) == 1))
+        self.assertGreater(s.starts[0].stamp.sec, 0)
         self.assertTrue(s.wait(lambda: len(s.goals) >= 1))
         self.assertAlmostEqual(s.goals[0][0], 0.5)
 
@@ -263,6 +270,21 @@ class TestAttention(unittest.TestCase):
                                     S.STATE_APPROACHING, S.STATE_EXPLORING,
                                     S.STATE_APPROACHING, S.STATE_EXPLORING,
                                     S.STATE_PAUSED])
+
+        # A late subscriber still gets the start (latched); a restart after
+        # the stop does not announce it again.
+        late = []
+        s.node.create_subscription(Header, '/mission/start', late.append,
+                                   contract_qos.LATCHED)
+        self.assertTrue(s.wait(lambda: len(late) == 1))
+        self.assertEqual(late[0].stamp, s.starts[0].stamp)
+        res = s.call(s.start)
+        self.assertTrue(res is not None and res.success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_EXPLORING))
+        time.sleep(1.0)
+        self.assertEqual(len(s.starts), 1)
+        res = s.call(s.stop)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
 
 
 @launch_testing.post_shutdown_test()
