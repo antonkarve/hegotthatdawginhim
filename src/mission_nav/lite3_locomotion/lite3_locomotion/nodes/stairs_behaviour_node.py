@@ -15,6 +15,8 @@ import array
 import math
 from typing import Optional
 
+import numpy as np
+
 from geometry_msgs.msg import Twist
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, INTEGER_ARRAY, STRING,
@@ -28,10 +30,10 @@ from rclpy.action.server import ServerGoalHandle
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.task import Future
-from sensor_msgs.msg import Image, Imu
+from sensor_msgs.msg import Image, Imu, LaserScan
 from slam_toolbox.srv import Pause
 
-from lite3_locomotion.core.stairs import StairsParams
+from lite3_locomotion.core.stairs import corridor_ahead, StairsParams
 from lite3_locomotion.core.stairs_crossing import (
     CrossingMachine, CrossingParams, Inputs, REQ_NORMAL_GAIT, REQ_PAUSE_SLAM,
     REQ_RESUME_SLAM, REQ_STAIRS_GAIT)
@@ -90,6 +92,14 @@ class StairsBehaviourNode(Node):
             'tof_fov_deg': DOUBLE,
             'tof_radial': BOOL,
             'base_height_m': DOUBLE,
+            'lidar_confirm_enabled': BOOL,
+            'scan_topic': STRING,
+            'scan_corridor_half_width_m': DOUBLE,
+            'scan_min_range_m': DOUBLE,
+            'scan_margin_m': DOUBLE,
+            'min_tread_m': DOUBLE,
+            'scan_wall_min_hits': INTEGER,
+            'confirm_ticks': INTEGER,
         })
         if p['control_period_s'] <= 0.0:
             raise ValueError('control_period_s must be positive')
@@ -105,7 +115,11 @@ class StairsBehaviourNode(Node):
                 exit_max_pitch_rad=p['exit_max_pitch_rad'],
                 abort_max_pitch_rad=p['abort_max_pitch_rad'],
                 max_heading_error_rad=p['max_heading_error_rad'],
-                crossing_timeout_s=p['crossing_timeout_s']),
+                crossing_timeout_s=p['crossing_timeout_s'],
+                scan_min_range_m=p['scan_min_range_m'],
+                scan_margin_m=p['scan_margin_m'],
+                min_tread_m=p['min_tread_m'],
+                scan_wall_min_hits=p['scan_wall_min_hits']),
             side=8, left_cols=tuple(p['tof_lineup_left_columns']),
             right_cols=tuple(p['tof_lineup_right_columns']),
             climb_speed_mps=p['climb_speed_mps'],
@@ -115,7 +129,11 @@ class StairsBehaviourNode(Node):
             lineup_settle_ticks=p['lineup_settle_ticks'],
             confirm_timeout_s=p['confirm_timeout_s'],
             request_timeout_s=p['request_timeout_s'],
-            data_timeout_s=p['data_timeout_s'])
+            data_timeout_s=p['data_timeout_s'],
+            lidar_confirm=p['lidar_confirm_enabled'],
+            confirm_ticks=p['confirm_ticks'])
+        self._scan_ahead: Optional[np.ndarray] = None
+        self._scan_t = -math.inf
         self._tof: Optional[list] = None
         self._tof_t = -math.inf
         self._roll = self._pitch = self._yaw = 0.0
@@ -129,6 +147,9 @@ class StairsBehaviourNode(Node):
                                  qos_profile_sensor_data)
         self.create_subscription(Imu, p['imu_topic'], self._on_imu,
                                  qos_profile_sensor_data)
+        if p['lidar_confirm_enabled']:
+            self.create_subscription(LaserScan, p['scan_topic'],
+                                     self._on_scan, qos_profile_sensor_data)
         self._gait = self.create_client(SetGait, p['set_gait_service'])
         self._slam_pause = self.create_client(Pause, p['slam_pause_service'])
         self._slam_param = self.create_client(GetParameters,
@@ -147,6 +168,16 @@ class StairsBehaviourNode(Node):
             return
         self._tof = list(array.array('f', bytes(msg.data)))
         self._tof_t = self._now()
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        # The slice is in base_footprint: x forward, level (slice.yaml).
+        r = np.asarray(msg.ranges, dtype=float)
+        a = msg.angle_min + msg.angle_increment * np.arange(len(r))
+        ok = np.isfinite(r) & (r >= msg.range_min) & (r <= msg.range_max)
+        xy = np.stack([r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])], axis=1)
+        self._scan_ahead = corridor_ahead(
+            xy, self._params['scan_corridor_half_width_m'])
+        self._scan_t = self._now()
 
     def _on_imu(self, msg: Imu) -> None:
         self._roll, self._pitch, self._yaw = _rpy(msg.orientation)
@@ -190,7 +221,8 @@ class StairsBehaviourNode(Node):
             self._params['base_height_m'])
         replies, self._replies = self._replies, {}
         out = m.step(Inputs(t, self._tof, pts, t - self._tof_t, self._yaw,
-                            self._pitch, replies))
+                            self._pitch, replies, self._scan_ahead,
+                            t - self._scan_t))
         tw = Twist()
         tw.linear.x, tw.angular.z = out.vx, out.wz
         self._cmd_pub.publish(tw)

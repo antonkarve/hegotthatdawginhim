@@ -3,8 +3,9 @@
 import math
 
 from lite3_locomotion.core.stairs import (
-    abort_reason, ExitDetector, level_floor, lineup_error, StairsParams,
-    stepped_profile)
+    abort_reason, corridor_ahead, ExitDetector, level_floor, lidar_verdict,
+    lineup_error, rise_distance, StairsParams, STEP, stepped_profile, UNSURE,
+    WALL)
 from lite3_locomotion.core.tof_geometry import (
     Box, cast, points_level, ToFMount, zone_rays)
 import numpy as np
@@ -101,3 +102,29 @@ def test_abort_reasons():
     assert abort_reason(2 * math.pi - 0.1, 0.0, 1.0, P) == ''   # wraps
     assert 'pitch' in abort_reason(0.0, -0.7, 1.0, P)
     assert 'timeout' in abort_reason(0.0, 0.0, 31.0, P)
+
+
+def test_rise_distance_is_the_riser_face():
+    _, pts = scene([Box(0.75, 3.0, -2.0, 2.0, 0.15)])
+    assert rise_distance(pts, P) == pytest.approx(0.75, abs=0.03)
+    _, flat = scene()
+    assert rise_distance(flat, P) is None
+
+
+def test_corridor_keeps_points_straight_ahead():
+    xy = np.array([[0.8, 0.0], [0.9, 0.14], [0.7, 0.3], [-0.6, 0.0],
+                   [1.5, -0.1]])
+    assert sorted(corridor_ahead(xy, 0.15)) == [0.8, 0.9, 1.5]
+    assert len(corridor_ahead(np.empty((0, 2)), 0.15)) == 0
+
+
+def test_lidar_verdict_step_wall_unsure():
+    wall = np.full(P.scan_wall_min_hits, 0.76)
+    assert lidar_verdict(0.75, wall, P) == WALL
+    assert lidar_verdict(0.75, np.full(20, 1.03), P) == STEP    # next riser
+    assert lidar_verdict(0.75, np.empty(0), P) == STEP
+    # A few stray returns are not a wall.
+    assert lidar_verdict(0.75, wall[:P.scan_wall_min_hits - 1], P) == STEP
+    # Nearer than the slice can show a wall: no verdict.
+    assert lidar_verdict(0.47, np.empty(0), P) == UNSURE
+    assert lidar_verdict(None, wall, P) == UNSURE

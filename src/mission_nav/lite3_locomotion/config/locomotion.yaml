@@ -103,6 +103,14 @@ stairs_behaviour:
     tof_fov_deg: 60.0
     tof_radial: true                # distance along the zone ray (UNVERIFIED)
     base_height_m: 0.30             # base_link above the feet, standing
+    lidar_confirm_enabled: true     # a rise seen by the ToF must not be a wall in the lidar slice (P4-D9)
+    scan_topic: /mission_nav/scan   # the height slice (base_footprint); its band must stay above the first step (slice.yaml min_height 0.20, step 0.15 m)
+    scan_corridor_half_width_m: 0.15   # scan returns this close to straight ahead are judged
+    scan_min_range_m: 0.45          # slice.yaml range_min: nearer returns are dropped, so a nearer wall cannot be seen
+    scan_margin_m: 0.05             # the rise must be this far past scan_min_range_m to judge
+    min_tread_m: 0.12               # returns nearer than the rise plus this are a wall; the next riser is a tread farther (depth UNVERIFIED)
+    scan_wall_min_hits: 5           # returns at the rise needed to call it a wall
+    confirm_ticks: 3                # consecutive "step" verdicts before the gait switch
 
 curtain_behaviour:
   ros__parameters:

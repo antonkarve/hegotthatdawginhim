@@ -29,6 +29,11 @@ class StairsParams:
     abort_max_pitch_rad: float = 0.6
     max_heading_error_rad: float = 0.2
     crossing_timeout_s: float = 30.0
+    # Lidar confirmation of a rise (lidar_verdict).
+    scan_min_range_m: float = 0.45    # the slice drops returns nearer
+    scan_margin_m: float = 0.05       # rise this far past it to judge
+    min_tread_m: float = 0.12         # scan return this far behind the rise
+    scan_wall_min_hits: int = 5       # returns at the rise to call a wall
 
 
 def lineup_error(ranges: Sequence[float], side: int,
@@ -69,6 +74,44 @@ def stepped_profile(points: np.ndarray, p: StairsParams) -> Optional[bool]:
     if len(floor) == 0 or len(raised) < 3:
         return False
     return bool(np.median(raised[:, 0]) > np.median(floor[:, 0]))
+
+
+def rise_distance(points: np.ndarray, p: StairsParams) -> Optional[float]:
+    """Return how far ahead (m) the rise seen by the ToF starts, or None."""
+    v = _valid(points)
+    raised = v[v[:, 2] >= p.min_rise_m - p.floor_tol_m]
+    if len(raised) < 3:
+        return None
+    return float(np.percentile(raised[:, 0], 20.0))
+
+
+def corridor_ahead(xy: np.ndarray, half_width_m: float) -> np.ndarray:
+    """Return the forward distances of scan points straight ahead."""
+    if len(xy) == 0:
+        return np.empty(0)
+    m = (xy[:, 0] > 0.0) & (np.abs(xy[:, 1]) <= half_width_m)
+    return xy[m, 0]
+
+
+WALL, STEP, UNSURE = 'wall', 'step', 'unsure'
+
+
+def lidar_verdict(rise_x: Optional[float], ahead: np.ndarray,
+                  p: StairsParams) -> str:
+    """
+    Tell a step from a wall with the lidar slice.
+
+    The slice (0.20-0.40 m above the feet) passes over a first step of up
+    to 0.15 m, so a step shows nothing where the ToF sees the rise: the
+    nearest returns are the next riser, a tread farther on, or none. A wall
+    shows returns at the rise. ahead: forward distances of the scan points
+    in the corridor ahead (corridor_ahead). UNSURE if the ToF gives no rise
+    distance or the rise is too near for the slice to show a wall there.
+    """
+    if rise_x is None or rise_x < p.scan_min_range_m + p.scan_margin_m:
+        return UNSURE
+    at_rise = int(np.sum(ahead < rise_x + p.min_tread_m))
+    return WALL if at_rise >= p.scan_wall_min_hits else STEP
 
 
 def level_floor(points: np.ndarray, p: StairsParams) -> Optional[bool]:

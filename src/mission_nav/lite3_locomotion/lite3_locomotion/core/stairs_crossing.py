@@ -9,7 +9,9 @@ body velocity for /cmd_vel/behaviour and requests (stairs gait, normal gait,
 SLAM pause and resume). Stages:
 
   LINEUP   turn until the left and right ToF columns agree (squared up)
-  CONFIRM  a rise ahead must be seen (stairs.stepped_profile)
+  CONFIRM  a rise ahead must be seen (stairs.stepped_profile) and, with
+           lidar_confirm, the lidar slice must show it is not a wall
+           (stairs.lidar_verdict) for confirm_ticks ticks in a row
   SWITCH   request the stairs gait and the SLAM pause; wait for both
   CLIMB    walk at climb_speed_mps holding the heading at the climb start;
            exit on level floor and small pitch (stairs.ExitDetector)
@@ -25,7 +27,8 @@ from typing import List, Optional
 import numpy as np
 
 from lite3_locomotion.core.stairs import (
-    abort_reason, ExitDetector, lineup_error, StairsParams, stepped_profile)
+    abort_reason, ExitDetector, lidar_verdict, lineup_error, rise_distance,
+    StairsParams, STEP, stepped_profile, WALL)
 
 LINEUP, CONFIRM, SWITCH, CLIMB, RETURN, DONE, ABORTED = (
     'lineup', 'confirm', 'switch', 'climb', 'return', 'done', 'aborted')
@@ -50,6 +53,8 @@ class CrossingParams:
     confirm_timeout_s: float
     request_timeout_s: float           # gait / SLAM replies
     data_timeout_s: float              # no ToF frame for this long: abort
+    lidar_confirm: bool = False        # tell a step from a wall by the scan
+    confirm_ticks: int = 3             # consecutive "step" verdicts needed
 
 
 @dataclass
@@ -63,6 +68,8 @@ class Inputs:
     yaw: float
     pitch: float
     replies: dict = field(default_factory=dict)   # request -> (ok, error)
+    scan_ahead: Optional[np.ndarray] = None   # corridor returns, forward m
+    scan_age_s: float = math.inf
 
 
 @dataclass
@@ -92,6 +99,8 @@ class CrossingMachine:
         self.error = ''
         self._stage_t = t0
         self._squared = 0
+        self._confirmed = 0
+        self._unsure = 'no step ahead'
         self._pending: dict = {}           # request -> time sent
         self._done_req: set = set()
         self._heading_ref: Optional[float] = None
@@ -124,6 +133,17 @@ class CrossingMachine:
             if inp.t - sent > self.p.request_timeout_s:
                 return f'{name}: no reply'
         return ''
+
+    def _lidar(self, inp: Inputs) -> str:
+        """Lidar verdict on the rise ahead; notes why it is unsure."""
+        if inp.scan_ahead is None or inp.scan_age_s > self.p.data_timeout_s:
+            self._unsure = 'no scan to confirm the step'
+            return ''
+        verdict = lidar_verdict(rise_distance(inp.tof_points, self.p.stairs),
+                                inp.scan_ahead, self.p.stairs)
+        if verdict not in (STEP, WALL):
+            self._unsure = 'step too near to confirm with the lidar'
+        return verdict
 
     def step(self, inp: Inputs) -> Output:
         """Advance one control tick."""
@@ -158,11 +178,19 @@ class CrossingMachine:
                                  min(p.max_turn_rps, -p.lineup_gain * e))
         elif self.stage == CONFIRM:
             seen = stepped_profile(inp.tof_points, p.stairs)
-            if seen:
+            verdict = STEP if seen else ''
+            if seen and p.lidar_confirm:
+                verdict = self._lidar(inp)
+                if verdict == WALL:
+                    return self._abort('wall ahead, not a step', t)
+            self._confirmed = self._confirmed + 1 if verdict == STEP else 0
+            if not seen:
+                self._unsure = 'no step ahead'
+            if self._confirmed >= (p.confirm_ticks if p.lidar_confirm else 1):
                 self._go(SWITCH, t)
                 self._request(out, [REQ_STAIRS_GAIT, REQ_PAUSE_SLAM], t)
             elif t - self._stage_t > p.confirm_timeout_s:
-                return self._abort('no step ahead', t)
+                return self._abort(self._unsure, t)
         elif self.stage == SWITCH:
             if {REQ_STAIRS_GAIT, REQ_PAUSE_SLAM} <= self._done_req:
                 self._go(CLIMB, t)
