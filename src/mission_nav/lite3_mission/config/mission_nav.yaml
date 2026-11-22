@@ -96,6 +96,9 @@ odom_bridge:
     imu_fallback_s: 0.5             # unmatched samples are skipped; tilt 0 only after this long
     warn_throttle_s: 5.0            # min interval between repeated warnings
     odom_queue_depth: 10            # /mission_nav/odom publisher depth
+    jump_filter_enabled: true       # remove one-sample position jumps of /leg_odom2 (estimator switch at AI enter/exit, history 2026-11-23)
+    jump_speed_mps: 2.0             # a step over this speed x the stamp interval, plus the margin, is a jump (command limit 1.0 m/s)
+    jump_margin_m: 0.05
     odom_source: leg                # leg | scan: position from scan matching on the 2D slice (AI gait, history 2026-11-22)
     scan_topic: /mission_nav/scan
     scan_max_residual_m: 0.05       # median ICP match distance to accept a scan match
