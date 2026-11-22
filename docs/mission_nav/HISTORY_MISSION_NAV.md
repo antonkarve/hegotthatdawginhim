@@ -1137,3 +1137,8 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the ToF sees a rise but cannot tell a step from a wall (the riser hides the tread); the open item from the P4 start entry. The height slice passes over a first step of 0.15 m and shows the next riser a tread farther on, while a wall returns at the rise. Without the check, a wrong stairs hint would send the robot into a wall in the AI gait. Limits: needs the slice running; a rise nearer than 0.50 m cannot be judged (the slice drops returns under 0.45 m), so the line-up pose must stand at least that far back; depends on the slice band staying above the first step.
 - Tests: `test_stairs.py` +3, `test_stairs_crossing.py` +6 (step confirmed, nothing behind, wall aborts with no gait request, no or stale scan, rise too near, verdict must hold); `test_p4_stairs_behaviour.py` gains a scan stand-in and scenario 3 (wall: abort, no gait, no forward command), 3 of 3 runs; new `lite3_mission/test/test_stairs_lidar_geometry.py` (lab height world through the lidar mount and slice: stairs read "step" and a wall "wall" at 0.55, 0.65, 0.75 and 0.90 m; 8 cases). flake8 and pep257 pass in both packages.
 - Open: tread depth and the real slice view of the stairs (HUMAN, with the P4 single-step test); mission control does not yet call `cross_stairs`.
+
+## 2026-11-23 | P4 | Full AUTO suite after the jump filter and the lidar step check: 343 passed
+- By: Claude Code (agent)
+- Tests: `colcon test --executor sequential` over the mission_nav packages on `13a965c` (branch `mission_nav/mission-start`; shared-memory DDS profile, domain 77): 343 tests, 0 errors, 0 failures, 0 skipped.
+- Open: none
