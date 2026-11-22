@@ -1083,3 +1083,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `test_p3_sim_explore_lab_gz.py` (real lab map, heights, Gazebo lidar and ToF, height slice, AI gait response): 5 of 5 allowed cells, 60 s, 0 collisions, never in the stairs cell.
   - `test_p3_sim_explore_lab_3d.py` rerun after the fake robot change: 5 of 5, 76 s.
 - Open: the Gazebo tests need a display or GPU OpenGL (they fail, not skip, without one); no Lite 3 visual model or props (survivors, signs) in the world yet, so the camera sees only walls, terrain and floor; the real Mid-360 scan pattern is non-repetitive, while this is a regular grid
+
+## 2026-11-22 | P4 | Full suite with the Gazebo simulation: 309 of 310, one test-harness flake fixed
+- By: Claude Code (agent)
+- Commit tested: `c2f5faa` on `mission_nav/p4-tof-stairs`, this desktop (`fastdds_shm_only.xml`, domain 77, `--executor sequential`), packages `lite3_locomotion lite3_mission lite3_mission_nav_common lite3_mission_nav_interfaces lite3_tof transfer_interfaces lite3_sim`: 310 tests, 1 failure (21 min).
+- The failure: `test_p4_stairs_gait` (set_gait from the cell before the stairs) got `not_stopped`. The probe publishes odometry only while it spins, and `_set_gait` first blocked in `wait_for_service`; under suite load that outlasted `stopped_max_age_s` (0.5 s), so the node correctly refused (C4 fails safe). The code is right; the probe now keeps odometry flowing while it waits for the service. Pass criteria unchanged.
+- Tests: `test_p4_stairs_gait.py` alone 5 of 5 before the fix, 3 of 3 after, 2 of 2 with all 16 CPUs loaded; lint passes. All other tests, including the new Gazebo tests, passed in the suite.
+- Open: none

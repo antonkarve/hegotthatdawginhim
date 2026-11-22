@@ -94,7 +94,12 @@ class TestStairsGait(unittest.TestCase):
             rclpy.spin_once(self.node, timeout_sec=0.05)
 
     def _set_gait(self, gait):
-        self.assertTrue(self.gait.wait_for_service(timeout_sec=10.0))
+        # Keep odometry flowing while waiting: a blocking wait can outlast
+        # stopped_max_age_s under load, and the node then refuses (fails safe).
+        end = time.monotonic() + 10.0
+        while not self.gait.service_is_ready() and time.monotonic() < end:
+            self._spin(0.05)
+        self.assertTrue(self.gait.service_is_ready())
         fut = self.gait.call_async(SetGait.Request(gait=gait))
         end = time.monotonic() + 5.0
         while not fut.done() and time.monotonic() < end:
