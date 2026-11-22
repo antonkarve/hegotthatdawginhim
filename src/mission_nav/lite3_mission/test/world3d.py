@@ -15,7 +15,7 @@ UNVERIFIED approximations.
 """
 
 import math
-from typing import Callable, Dict, Tuple
+from typing import Callable, Dict, Sequence, Tuple
 
 import numpy as np
 
@@ -62,8 +62,14 @@ class HeightWorld:
     """Height grid with lookup, ground pose and ray casting."""
 
     def __init__(self, walls: Grid, floors: Dict[Cell, HeightFn],
-                 pitch: float = PITCH) -> None:
-        """Build heights from a wall grid (OCC pixels) and cell floors."""
+                 pitch: float = PITCH, boxes: Sequence = ()) -> None:
+        """
+        Build heights from a wall grid (OCC pixels) and cell floors.
+
+        boxes (sim_props.Box) are objects standing on flat floor: their
+        pixels get the box height (also where the grid marks them occupied)
+        and are recorded in box_mask.
+        """
         self.res = walls.resolution
         self.ox, self.oy = walls.origin_x, walls.origin_y
         h, w = walls.shape
@@ -76,6 +82,12 @@ class HeightWorld:
             inside = (np.abs(lx) <= pitch / 2) & (np.abs(ly) <= pitch / 2)
             heights = np.where(inside, fn(lx, ly), heights)
         heights = np.where(walls.data == OCC, WALL_HEIGHT_M, heights)
+        self.box_mask = np.zeros((h, w), bool)
+        for b in boxes:
+            inside = (np.abs(x - b.cx) <= b.sx / 2) & \
+                (np.abs(y - b.cy) <= b.sy / 2)
+            heights = np.where(inside, b.sz, heights)
+            self.box_mask |= inside
         self.h = heights.astype(np.float32)
 
     def height(self, x, y) -> np.ndarray:

@@ -1,0 +1,24 @@
+# Props for the lab arena simulation (FAKE_ROBOT_PROPS). A made-up test
+# layout, not the competition's: two survivor cells with a survivor print on
+# one wall and its QR code on a side wall (booklet p. 7), one hazard sign,
+# two toy objects. Sizes are estimates from the lab photos (perception
+# fixtures): survivor prints about 0.20 x 0.43 m, QR sheets 0.15 m
+# (booklet: 0.10-0.15 m). Format: test/sim_props.py.
+prints:
+  # (0, 1): the -x wall has props against it in the real map, so the
+  # survivor and its QR code share the +y wall, as in the lab photo.
+  - {name: survivor_a, cell: [0, 1], side: +y, offset: -0.12, z: 0.30,
+     size: [0.20, 0.43], texture: survivor_a.png}
+  - {name: qr_a, cell: [0, 1], side: +y, offset: 0.12, z: 0.30,
+     size: [0.15, 0.15], texture: qr_a.png}
+  - {name: survivor_b, cell: [1, 2], side: +y, offset: 0.0, z: 0.30,
+     size: [0.20, 0.39], texture: survivor_b.png}
+  - {name: qr_b, cell: [1, 2], side: +x, offset: 0.0, z: 0.30,
+     size: [0.15, 0.15], texture: qr_b.png}
+  - {name: hazard_flammable, cell: [1, 0], side: +x, offset: 0.0, z: 0.30,
+     size: [0.20, 0.245], texture: hazard_flammable.png}
+objects:
+  - {name: medical_kit, cell: [1, 2], offset: [0.32, -0.32],
+     size: [0.20, 0.14, 0.10], texture: object_medical_kit.png}
+  - {name: water, cell: [0, 0], offset: [-0.32, -0.32],
+     size: [0.12, 0.12, 0.22], texture: object_water.png}

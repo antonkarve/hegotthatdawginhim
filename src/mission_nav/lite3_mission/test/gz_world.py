@@ -20,7 +20,7 @@ it carries the sensors at the mounts the fake robot uses:
 
 Run as a script to write a world for viewing:
     python3 gz_world.py <out dir> [--map <map.yaml>] [--floors lab|flat]
-        [--arena arena_lab] [--camera]
+        [--arena arena_lab] [--camera] [--props <props.yaml>]
 """
 
 import argparse
@@ -33,6 +33,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
+import sim_props  # noqa: E402
 import world3d  # noqa: E402
 
 # Mounts and sensor settings shared with fake_robot.py (which imports them).
@@ -249,7 +250,7 @@ def _mesh_model(name: str, path: str, rgb: str) -> str:
 
 
 def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
-              z0: float, camera: bool) -> str:
+              z0: float, camera: bool, extra: str = '') -> str:
     """Return the world: sensors system, light, floor, meshes, robot."""
     models = ''.join(_mesh_model(*m) for m in meshes)
     return f"""<?xml version="1.0"?>
@@ -262,7 +263,7 @@ def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
   <plugin filename="ignition-gazebo-scene-broadcaster-system"
           name="ignition::gazebo::systems::SceneBroadcaster"/>
   <scene>
-    <ambient>0.5 0.5 0.5 1</ambient>
+    <ambient>0.8 0.8 0.8 1</ambient>
     <background>0.7 0.8 0.9 1</background>
     <shadows>false</shadows>
   </scene>
@@ -270,6 +271,11 @@ def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
     <pose>0 0 10 0 0 0</pose>
     <diffuse>0.9 0.9 0.9 1</diffuse>
     <direction>-0.4 0.2 -1</direction>
+    <cast_shadows>false</cast_shadows>
+  </light>
+  <light type="directional" name="fill">
+    <diffuse>0.5 0.5 0.5 1</diffuse>
+    <direction>0.5 -0.6 -0.4</direction>
     <cast_shadows>false</cast_shadows>
   </light>
   <model name="floor">
@@ -282,35 +288,43 @@ def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
           <ambient>0.55 0.5 0.45 1</ambient></material>
       </visual>
     </link>
-  </model>{models}{robot_sdf(x0, y0, z0, camera)}
+  </model>{models}{extra}{robot_sdf(x0, y0, z0, camera)}
 </world>
 </sdf>
 """
 
 
 def write_world(out_dir: str, world: 'world3d.HeightWorld', x0: float = 0.0,
-                y0: float = 0.0, camera: bool = False) -> str:
+                y0: float = 0.0, camera: bool = False,
+                props: Optional['sim_props.Props'] = None) -> str:
     """
     Write the meshes and world.sdf into out_dir; return the SDF path.
 
     Walls and floor features (terrain, stairs) are separate meshes so they
-    differ in colour for the camera.
+    differ in colour for the camera: walls like the lab's OSB boards,
+    features like the aluminium stairs (lab photos). Props (sim_props) are
+    textured models; their floor boxes are left out of the meshes.
     """
     os.makedirs(out_dir, exist_ok=True)
-    walls = world.h >= world3d.WALL_HEIGHT_M
+    h_all = np.where(world.box_mask, 0.0, world.h)
+    walls = h_all >= world3d.WALL_HEIGHT_M
     meshes = []
-    for name, h, rgb in (('walls', np.where(walls, world.h, 0.0),
-                          '0.85 0.85 0.8'),
-                         ('features', np.where(walls, 0.0, world.h),
-                          '0.35 0.45 0.65')):
+    for name, h, rgb in (('walls', np.where(walls, h_all, 0.0),
+                          '0.78 0.62 0.42'),
+                         ('features', np.where(walls, 0.0, h_all),
+                          '0.62 0.64 0.68')):
         verts, faces = height_mesh(h, world.res, world.ox, world.oy)
         path = os.path.abspath(os.path.join(out_dir, name + '.obj'))
         write_obj(path, verts, faces)
         meshes.append((name, path, rgb))
     gz, _, _ = world.ground_pose(x0, y0, 0.0, 0.285, 0.195)
     sdf = os.path.join(out_dir, 'world.sdf')
+    extra = ''
+    if props is not None:
+        extra = sim_props.sdf(sim_props.place_prints(world, props.prints),
+                              props.boxes)
     with open(sdf, 'w') as f:
-        f.write(world_sdf(meshes, x0, y0, gz + BODY_HEIGHT_M, camera))
+        f.write(world_sdf(meshes, x0, y0, gz + BODY_HEIGHT_M, camera, extra))
     return sdf
 
 
@@ -321,9 +335,22 @@ def world_from_env(arena_name: str, env: Optional[Dict[str, str]] = None
     path = env.get('FAKE_ROBOT_MAP', '')
     truth = arenas.from_map_yaml(path) if path else \
         arenas.render(getattr(arenas, arena_name)())
+    boxes = ()
+    props = props_from_env(env)
+    if props is not None:
+        boxes = props.boxes
+        sim_props.mark_objects(truth, boxes)
     floors = world3d.LAB_FLOORS if env.get('FAKE_ROBOT_3D', '') == 'lab' \
         else {}
-    return world3d.HeightWorld(truth, floors)
+    return world3d.HeightWorld(truth, floors, boxes=boxes)
+
+
+def props_from_env(env: Optional[Dict[str, str]] = None
+                   ) -> Optional['sim_props.Props']:
+    """Return the props named by FAKE_ROBOT_PROPS, or None."""
+    env = os.environ if env is None else env
+    path = env.get('FAKE_ROBOT_PROPS', '')
+    return sim_props.load(path) if path else None
 
 
 def bridge_args(camera: bool) -> List[str]:
@@ -341,20 +368,31 @@ def bridge_args(camera: bool) -> List[str]:
     return args
 
 
-def gz_env(plugin_dir: str, partition: str) -> Dict[str, str]:
+def gz_env(plugin_dir: str, partition: str,
+           gpu: Optional[bool] = None) -> Dict[str, str]:
     """
     Return the environment for the Gazebo server and the bridge.
 
-    The GL version override makes ogre2 run on the WSL GPU driver (d3d12),
-    which reports GL 4.2 although the calls ogre2 needs work (verified
-    2026-11-22: without it, the GPU lidar aborts in GL3PlusTextureGpu::copyTo).
-    Transport stays on loopback in its own partition, so parallel runs and
-    other machines do not mix.
+    Rendering is software (Mesa llvmpipe) by default: correct, and real time
+    with all sensors on this desktop. gpu=True (default from LITE3_SIM_GPU=1)
+    uses the WSL GPU driver (d3d12) with a GL version override, without
+    which ogre2 aborts in GL3PlusTextureGpu::copyTo; with it the depth test
+    is wrong at close range (a 0.15 m sheet 0.2 m from the camera is hidden
+    by the floor behind it; seen 2026-11-22), so use it only where nothing
+    is close to the cameras. Transport stays on loopback in its own
+    partition, so parallel runs and other machines do not mix.
     """
-    return {'IGN_GAZEBO_SYSTEM_PLUGIN_PATH': plugin_dir,
-            'MESA_GL_VERSION_OVERRIDE': '4.5',
-            'MESA_GLSL_VERSION_OVERRIDE': '450',
-            'IGN_PARTITION': partition, 'IGN_IP': '127.0.0.1'}
+    if gpu is None:
+        gpu = os.environ.get('LITE3_SIM_GPU', '') == '1'
+    env = {'IGN_GAZEBO_SYSTEM_PLUGIN_PATH': plugin_dir,
+           'IGN_PARTITION': partition, 'IGN_IP': '127.0.0.1'}
+    if gpu:
+        env.update({'MESA_GL_VERSION_OVERRIDE': '4.5',
+                    'MESA_GLSL_VERSION_OVERRIDE': '450'})
+    else:
+        env.update({'LIBGL_ALWAYS_SOFTWARE': '1',
+                    'GALLIUM_DRIVER': 'llvmpipe'})
+    return env
 
 
 def main() -> int:
@@ -365,11 +403,15 @@ def main() -> int:
     ap.add_argument('--floors', default='lab')
     ap.add_argument('--arena', default='arena_lab')
     ap.add_argument('--camera', action='store_true')
+    ap.add_argument('--props', default='')
     a = ap.parse_args()
     if a.map:
         os.environ['FAKE_ROBOT_MAP'] = a.map
+    if a.props:
+        os.environ['FAKE_ROBOT_PROPS'] = a.props
     os.environ['FAKE_ROBOT_3D'] = a.floors
-    sdf = write_world(a.out, world_from_env(a.arena), camera=a.camera)
+    sdf = write_world(a.out, world_from_env(a.arena), camera=a.camera,
+                      props=props_from_env())
     print(sdf)
     return 0
 

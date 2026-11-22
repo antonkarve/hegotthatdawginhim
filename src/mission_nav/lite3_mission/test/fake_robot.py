@@ -44,6 +44,9 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   /mission_nav/tof. FAKE_ROBOT_GZ_CAMERA=1 also relays the front camera
   (/camera/color/image_raw and camera_info, /camera/depth/image_raw 16UC1
   mm) and publishes the Orbbec frames on /tf_static.
+- FAKE_ROBOT_PROPS=<props.yaml> (test/props/): floor objects are obstacles
+  (occupancy and heights); with FAKE_ROBOT_GZ, Gazebo also renders the
+  wall prints (survivors, QR codes, hazard signs) and textured objects.
 """
 
 import math
@@ -54,6 +57,7 @@ from geometry_msgs.msg import Pose, Pose2D, Twist
 from nav_msgs.msg import Odometry
 import numpy as np
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
@@ -65,6 +69,7 @@ from tf2_ros import StaticTransformBroadcaster
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
 import gz_world  # noqa: E402
+import sim_props  # noqa: E402
 from lite3_locomotion.core.tof_geometry import ToFMount, zone_rays  # noqa
 import world3d  # noqa: E402
 
@@ -114,6 +119,9 @@ class FakeRobot(Node):
         world = os.environ.get('FAKE_ROBOT_MAP', '')
         self._truth = arenas.from_map_yaml(world) if world else \
             arenas.render(getattr(arenas, arena_name)())
+        props = gz_world.props_from_env()
+        self._boxes = props.boxes if props is not None else ()
+        sim_props.mark_objects(self._truth, self._boxes)
         self._occ = self._truth.data == arenas.OCC
         self.x, self.y, self.yaw = x0, y0, yaw0
         self._cmd = Twist()
@@ -136,7 +144,8 @@ class FakeRobot(Node):
         self._ground_z = 0.0
         if mode:
             floors = world3d.LAB_FLOORS if mode == 'lab' else {}
-            self._world = world3d.HeightWorld(self._truth, floors)
+            self._world = world3d.HeightWorld(self._truth, floors,
+                                              boxes=self._boxes)
             self._rays = world3d.lidar_rays()
             self._cloud = self.create_publisher(PointCloud2, '/livox/points',
                                                 10)
@@ -476,6 +485,11 @@ def main() -> None:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RCLError:
+        # A message arriving during shutdown (publisher context already
+        # invalid); anything else is a real error.
+        if rclpy.ok():
+            raise
     node.destroy_node()
     if rclpy.ok():
         rclpy.shutdown()

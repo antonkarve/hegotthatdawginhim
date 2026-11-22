@@ -231,7 +231,8 @@ src/mission_nav/
       mission_nav.launch.py         all mission_nav nodes
       mission_nav_bag.launch.py     same, with use_sim_time for bag replay
     test/                           unit and launch tests; also the closed-loop simulation (not collected):
-                                    fake_robot.py, arenas.py, world3d.py (2.5D heights), gz_world.py (Gazebo world)
+                                    fake_robot.py, arenas.py, world3d.py (2.5D heights), gz_world.py (Gazebo world),
+                                    sim_props.py and props/ (survivor, QR, hazard prints and floor objects)
   lite3_locomotion/                 ament_python
     lite3_locomotion/
       nodes/
