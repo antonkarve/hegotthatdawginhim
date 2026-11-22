@@ -100,7 +100,8 @@ def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
     import gz_world
     from launch_ros.actions import Node
     sdf = gz_world.write_world(out_dir, gz_world.world_from_env(
-        arena, robot_env), camera=camera)
+        arena, robot_env), camera=camera,
+        props=gz_world.props_from_env(robot_env))
     env = gz_world.gz_env(
         os.path.join(get_package_prefix('lite3_sim'), 'lib', 'lite3_sim'),
         f'lite3_sim_{os.getpid()}')

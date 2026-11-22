@@ -5,7 +5,9 @@ As test_p3_sim_explore_lab_3d (real lab map, lab terrain and stairs, height
 slice, AI gait response), but Gazebo renders the lidar (Mid-360 field of
 view on the real mount) and the ToF from the same height world
 (gz_world.py), with the robot moved kinematically to the fake robot's true
-pose. Checks as for arena_lab.
+pose. The lab props (test/props/arena_lab.yaml: survivor prints, QR codes,
+a hazard sign, two floor boxes as obstacles) and the front camera are on,
+so the whole simulated sensor set runs. Checks as for arena_lab.
 """
 
 import os
@@ -24,7 +26,8 @@ FINAL = (1, 2)
 ROBOT_ENV = {'FAKE_ROBOT_GAIT': 'ai', 'FAKE_ROBOT_SEED': '1',
              'FAKE_ROBOT_3D': 'lab',
              'FAKE_ROBOT_MAP': os.path.join(HERE, 'maps',
-                                            'arena_lab_real.yaml')}
+                                            'arena_lab_real.yaml'),
+             'FAKE_ROBOT_PROPS': os.path.join(HERE, 'props', 'arena_lab.yaml')}
 
 
 @pytest.mark.rostest
@@ -32,7 +35,7 @@ def generate_test_description():
     """Launch Gazebo, the fake robot (real map) and mission_nav."""
     return sim_description(ARENA, final_cell=FINAL, allowed=ALLOWED,
                            keepout=KEEPOUT, robot_env=ROBOT_ENV,
-                           slice_on=True, gz=True)
+                           slice_on=True, gz=True, gz_camera=True)
 
 
 class TestExploreLabGz(unittest.TestCase):
