@@ -1,5 +1,8 @@
 """
-odom_bridge robustness: clock jump, IMU dropout, odometry ahead of IMU, stale odometry.
+odom_bridge robustness against faults seen on the robot.
+
+Clock jump, IMU dropout, odometry ahead of IMU, stale odometry, position
+jump.
 
 Fake /leg_odom2 and /imu/data are stamped with a robot clock far behind the
 local clock (SPEC_MISSION_NAV.md section 2.11). One node runs through the
@@ -31,6 +34,7 @@ AHEAD_X = 55.0
 STALL_S = 0.5               # link stall: both streams silent (seen up to 1.25 s)
 STALE_AGE_S = 0.5              # below offset_reset_s, so not taken as a jump
 MAX_STAMP_ERROR_S = 0.2
+JUMP_M = 2.7                 # leg odometry reset at the first AI entry (2026-11-20 bag)
 
 
 @pytest.mark.rostest
@@ -61,7 +65,7 @@ class TestOdomBridgeRobustness(OdomBridgeProbe, unittest.TestCase):
         return odom
 
     def _feed(self, duration_s: float, shift_s: float = 0.0,
-              imu: bool = True) -> None:
+              imu: bool = True, x: float = POSITION[0]) -> None:
         q_full = quat_from_rpy(ROLL, PITCH, YAW)
         end = time.monotonic() + duration_s
         while time.monotonic() < end:
@@ -73,7 +77,7 @@ class TestOdomBridgeRobustness(OdomBridgeProbe, unittest.TestCase):
                 o = msg.orientation
                 o.x, o.y, o.z, o.w = q_full
                 self.imu_pub.publish(msg)
-            self.odom_pub.publish(self._odom(stamp_s, POSITION[0]))
+            self.odom_pub.publish(self._odom(stamp_s, x))
             rclpy.spin_once(self.node, timeout_sec=1.0 / RATE_HZ)
 
     def _spin(self, duration_s: float) -> None:
@@ -138,6 +142,16 @@ class TestOdomBridgeRobustness(OdomBridgeProbe, unittest.TestCase):
         stamps = [RclTime.from_msg(m.header.stamp).nanoseconds
                   for m in self.received]
         self.assertEqual(stamps, sorted(stamps), 'odometry stamps not increasing')
+
+        # Estimator switch (AI enter or exit): the leg position jumps in one
+        # sample while the robot stands; the published position carries on.
+        self.received.clear()
+        self._feed(0.5, shift_s=REBOOT_SHIFT_S, x=POSITION[0] + JUMP_M)
+        xs = [m.pose.pose.position.x for m in self.received]
+        self.assertTrue(xs, 'no odometry after the position jump')
+        for x in xs:
+            self.assertAlmostEqual(x, POSITION[0], places=3,
+                                   msg='position jump was passed on')
 
 
 @launch_testing.post_shutdown_test()

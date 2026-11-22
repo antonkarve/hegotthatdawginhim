@@ -29,6 +29,7 @@ from tf2_ros import TransformBroadcaster
 
 from lite3_mission.core.clock_sync import OffsetEstimator
 from lite3_mission.core.frames import rpy_from_quat, split_pose
+from lite3_mission.core.pose_jump import JumpFilter
 from lite3_mission.core.scan_odom import (
     scan_points, ScanOdometry, ScanOdomParams)
 from lite3_mission.core.tilt_buffer import TiltBuffer
@@ -68,6 +69,9 @@ class OdomBridgeNode(Node):
             'imu_fallback_s': DOUBLE,
             'warn_throttle_s': DOUBLE,
             'odom_queue_depth': INTEGER,
+            'jump_filter_enabled': BOOL,
+            'jump_speed_mps': DOUBLE,
+            'jump_margin_m': DOUBLE,
             'odom_source': STRING,
             'scan_topic': STRING,
             'scan_max_residual_m': DOUBLE,
@@ -81,6 +85,9 @@ class OdomBridgeNode(Node):
         self._imu = TiltBuffer(p['imu_buffer_s'])
         self._fallback = TiltFallback(p['imu_fallback_s'])
         self._last_stamp: Optional[float] = None
+        self._jump: Optional[JumpFilter] = None
+        if p['jump_filter_enabled']:
+            self._jump = JumpFilter(p['jump_speed_mps'], p['jump_margin_m'])
         self._tf = TransformBroadcaster(self)
         self._odom_pub = self.create_publisher(
             Odometry, p['odom_topic'], p['odom_queue_depth'])
@@ -145,6 +152,13 @@ class OdomBridgeNode(Node):
         q = msg.pose.pose.orientation
         _, _, yaw = rpy_from_quat((q.x, q.y, q.z, q.w))
         x, y = pos.x, pos.y
+        if self._jump is not None:
+            jumps = self._jump.jumps
+            x, y = self._jump.update(stamp, x, y)
+            if self._jump.jumps != jumps:
+                self.get_logger().warn(
+                    f'leg odometry jumped {self._jump.last_jump_m:.2f} m in '
+                    'one sample (estimator switch); removed')
         if self._scan_odom is not None:
             self._leg_hist.append((corrected_s, x, y, yaw))
             while self._leg_hist and self._leg_hist[0][0] < \

@@ -16,7 +16,8 @@ it carries the sensors at the mounts the fake robot uses:
   the fake robot samples it along the zone rays (tof_geometry.zone_rays);
 - front camera (optional): colour 640 x 480, 69.6 degrees horizontal, and
   depth 640 x 480, 81 degrees, on the Orbbec mount from the robot's
-  /tf_static (docs/SPEC.md section 6; pitch about 20 degrees, UNVERIFIED).
+  /tf_static: (0.2523, -0.0005, 0.0741) m, pitch 20.0 degrees (quaternion
+  y 0.1736; read from bag walk_cells__2026-11-20, 2026-11-23).
 
 Run as a script to write a world for viewing:
     python3 gz_world.py <out dir> [--map <map.yaml>] [--floors lab|flat]
