@@ -234,9 +234,24 @@ def robot_sdf(x0: float, y0: float, z0: float, camera: bool) -> str:
   </model>"""
 
 
-def world_sdf(mesh_path: str, x0: float, y0: float, z0: float,
-              camera: bool) -> str:
-    """Return the world: sensors system, light, floor, arena mesh, robot."""
+def _mesh_model(name: str, path: str, rgb: str) -> str:
+    return f"""
+  <model name="{name}">
+    <static>true</static>
+    <link name="link">
+      <visual name="v">
+        <geometry><mesh><uri>file://{path}</uri></mesh></geometry>
+        <material><diffuse>{rgb} 1</diffuse><ambient>{rgb} 1</ambient>
+        </material>
+      </visual>
+    </link>
+  </model>"""
+
+
+def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
+              z0: float, camera: bool) -> str:
+    """Return the world: sensors system, light, floor, meshes, robot."""
+    models = ''.join(_mesh_model(*m) for m in meshes)
     return f"""<?xml version="1.0"?>
 <sdf version="1.8">
 <world name="{WORLD_NAME}">
@@ -267,17 +282,7 @@ def world_sdf(mesh_path: str, x0: float, y0: float, z0: float,
           <ambient>0.55 0.5 0.45 1</ambient></material>
       </visual>
     </link>
-  </model>
-  <model name="arena">
-    <static>true</static>
-    <link name="link">
-      <visual name="v">
-        <geometry><mesh><uri>file://{mesh_path}</uri></mesh></geometry>
-        <material><diffuse>0.85 0.85 0.8 1</diffuse>
-          <ambient>0.85 0.85 0.8 1</ambient></material>
-      </visual>
-    </link>
-  </model>{robot_sdf(x0, y0, z0, camera)}
+  </model>{models}{robot_sdf(x0, y0, z0, camera)}
 </world>
 </sdf>
 """
@@ -285,15 +290,27 @@ def world_sdf(mesh_path: str, x0: float, y0: float, z0: float,
 
 def write_world(out_dir: str, world: 'world3d.HeightWorld', x0: float = 0.0,
                 y0: float = 0.0, camera: bool = False) -> str:
-    """Write arena.obj and world.sdf into out_dir; return the SDF path."""
+    """
+    Write the meshes and world.sdf into out_dir; return the SDF path.
+
+    Walls and floor features (terrain, stairs) are separate meshes so they
+    differ in colour for the camera.
+    """
     os.makedirs(out_dir, exist_ok=True)
-    verts, faces = height_mesh(world.h, world.res, world.ox, world.oy)
-    mesh = os.path.abspath(os.path.join(out_dir, 'arena.obj'))
-    write_obj(mesh, verts, faces)
+    walls = world.h >= world3d.WALL_HEIGHT_M
+    meshes = []
+    for name, h, rgb in (('walls', np.where(walls, world.h, 0.0),
+                          '0.85 0.85 0.8'),
+                         ('features', np.where(walls, 0.0, world.h),
+                          '0.35 0.45 0.65')):
+        verts, faces = height_mesh(h, world.res, world.ox, world.oy)
+        path = os.path.abspath(os.path.join(out_dir, name + '.obj'))
+        write_obj(path, verts, faces)
+        meshes.append((name, path, rgb))
     gz, _, _ = world.ground_pose(x0, y0, 0.0, 0.285, 0.195)
     sdf = os.path.join(out_dir, 'world.sdf')
     with open(sdf, 'w') as f:
-        f.write(world_sdf(mesh, x0, y0, gz + BODY_HEIGHT_M, camera))
+        f.write(world_sdf(meshes, x0, y0, gz + BODY_HEIGHT_M, camera))
     return sdf
 
 
