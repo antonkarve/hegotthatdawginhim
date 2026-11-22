@@ -129,7 +129,7 @@ class HeightWorld:
 def lidar_rays(azimuths: int = 360, elev_min_deg: float = -7.0,
                elev_max_deg: float = 22.0, elev_step_deg: float = 1.0
                ) -> np.ndarray:
-    """Unit rays in the lidar frame: a regular stand-in for the Mid-360."""
+    """Return unit rays in the lidar frame (a regular Mid-360 stand-in)."""
     az = np.radians(np.arange(azimuths) * 360.0 / azimuths)
     el = np.radians(np.arange(elev_min_deg, elev_max_deg + 1e-9,
                               elev_step_deg))

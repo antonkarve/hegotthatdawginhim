@@ -230,7 +230,8 @@ src/mission_nav/
     launch/
       mission_nav.launch.py         all mission_nav nodes
       mission_nav_bag.launch.py     same, with use_sim_time for bag replay
-    test/
+    test/                           unit and launch tests; also the closed-loop simulation (not collected):
+                                    fake_robot.py, arenas.py, world3d.py (2.5D heights), gz_world.py (Gazebo world)
   lite3_locomotion/                 ament_python
     lite3_locomotion/
       nodes/
@@ -253,6 +254,8 @@ src/mission_nav/
       core/serial_protocol.py       frame parsing
     config/tof.yaml
     test/
+  lite3_sim/                        ament_cmake; Gazebo Fortress system plugin that moves the robot model to the
+                                    fake robot's pose (simulation only; builds empty without Gazebo, 2026-11-22)
   lite3_mission_nav_interfaces/     ament_cmake; section-internal types (section 4)
   lite3_mission_nav_common/         ament_python; contract QoS, typed parameters, node entry point
                                     (shared by the three Python packages; added in P0, decision P0-D1)
