@@ -6,7 +6,8 @@ import tempfile
 import time
 from typing import List, Optional, Tuple
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import (get_package_prefix,
+                                         get_package_share_directory)
 from geometry_msgs.msg import Pose2D, Twist
 import launch
 from launch.actions import ExecuteProcess, IncludeLaunchDescription
@@ -35,7 +36,9 @@ def sim_description(arena: str,
                     keepout: Optional[List[Tuple[int, int]]] = None,
                     robot_env: Optional[dict] = None,
                     odom_source: Optional[str] = None,
-                    slice_on: bool = False
+                    slice_on: bool = False,
+                    gz: bool = False,
+                    gz_camera: bool = False
                     ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
@@ -46,7 +49,9 @@ def sim_description(arena: str,
     does on the robot; robot_env selects fake robot models (fake_robot.py);
     odom_source sets odom_bridge's position source ('leg' or 'scan');
     slice_on runs the height slice (with the fake robot's 3D cloud,
-    FAKE_ROBOT_3D) instead of taking its 2D scan.
+    FAKE_ROBOT_3D) instead of taking its 2D scan; gz renders the sensors
+    in Gazebo (gz_world.py; needs FAKE_ROBOT_3D in robot_env), gz_camera
+    adds the front camera.
     """
     import arenas
     i, j = final_cell or getattr(arenas, arena)().final_cell()
@@ -68,10 +73,16 @@ def sim_description(arena: str,
         f.write(text)
     main = os.path.join(get_package_share_directory('lite3_mission'),
                         'launch', 'mission_nav.launch.py')
-    return launch.LaunchDescription([
+    robot_env = dict(robot_env or {})
+    gz_actions = []
+    if gz:
+        gz_actions, extra = _gazebo(arena, robot_env, gz_camera,
+                                    os.path.dirname(overrides))
+        robot_env.update(extra)
+    return launch.LaunchDescription(gz_actions + [
         ExecuteProcess(cmd=['python3', os.path.join(HERE, 'fake_robot.py'),
                             arena], output='screen',
-                       additional_env=robot_env or {}),
+                       additional_env=robot_env),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main),
             launch_arguments={
@@ -82,6 +93,29 @@ def sim_description(arena: str,
                 'mission_overrides': overrides}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
+
+
+def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
+    """Return (Gazebo server and bridge actions, fake robot env additions)."""
+    import gz_world
+    from launch_ros.actions import Node
+    sdf = gz_world.write_world(out_dir, gz_world.world_from_env(
+        arena, robot_env), camera=camera)
+    env = gz_world.gz_env(
+        os.path.join(get_package_prefix('lite3_sim'), 'lib', 'lite3_sim'),
+        f'lite3_sim_{os.getpid()}')
+    actions = [
+        ExecuteProcess(cmd=['ign', 'gazebo', '-s', '-r', '-v', '2', sdf],
+                       output='screen', additional_env=env,
+                       sigterm_timeout='5'),
+        Node(package='ros_gz_bridge', executable='parameter_bridge',
+             arguments=gz_world.bridge_args(camera), output='screen',
+             additional_env=env),
+    ]
+    extra = {'FAKE_ROBOT_GZ': '1'}
+    if camera:
+        extra['FAKE_ROBOT_GZ_CAMERA'] = '1'
+    return actions, extra
 
 
 def cell_of(x: float, y: float) -> Tuple[int, int]:

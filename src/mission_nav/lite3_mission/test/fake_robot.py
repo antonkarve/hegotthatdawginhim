@@ -1,7 +1,7 @@
 """
 Fake robot for the P3 closed-loop simulation (P3-D8; not collected by pytest).
 
-Run as a script: python3 fake_robot.py <arena name> [<start x> <start y>].
+Run as a script: python3 fake_robot.py <arena name> [<x> <y> [<yaw>]].
 It stands in for the Lite 3 and its drivers on an isolated ROS domain:
 
 - integrates the locomotion manager's velocity output (/sim/cmd_vel,
@@ -35,26 +35,36 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   smoothed random process whose std grows with speed and turn rate, plus a
   sideways bias towards the turn, is integrated into the published
   /leg_odom2 pose (heading stays true). FAKE_ROBOT_SEED fixes the noise.
+- FAKE_ROBOT_GZ=1 (with FAKE_ROBOT_3D): Gazebo renders the sensors
+  (gz_world.py; the world is written from the same height world). The fake
+  robot sends its true pose (with ground height and tilt) to Gazebo on
+  /sim/gz/pose_cmd and relays the rendered data, restamped with ROS time
+  and the real frames: the lidar cloud to /livox/points (no-return points
+  dropped) and the ToF depth image, sampled along the zone rays, to
+  /mission_nav/tof. FAKE_ROBOT_GZ_CAMERA=1 also relays the front camera
+  (/camera/color/image_raw and camera_info, /camera/depth/image_raw 16UC1
+  mm) and publishes the Orbbec frames on /tf_static.
 """
 
 import math
 import os
 import sys
 
-from geometry_msgs.msg import Pose2D, Twist
+from geometry_msgs.msg import Pose, Pose2D, Twist
 from nav_msgs.msg import Odometry
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
-from sensor_msgs.msg import Image, Imu, LaserScan, PointCloud2
+from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Int32
 from tf2_ros import StaticTransformBroadcaster
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
+import gz_world  # noqa: E402
 from lite3_locomotion.core.tof_geometry import ToFMount, zone_rays  # noqa
 import world3d  # noqa: E402
 
@@ -62,20 +72,26 @@ ROBOT_CLOCK_BEHIND_S = 1794393761.66      # as in the lab_walk bag
 STEP_HZ = 50.0
 SCAN_HZ = 10.0
 ODOM_HZ = 50.0
-BODY_HEIGHT_M = 0.32
+BODY_HEIGHT_M = gz_world.BODY_HEIGHT_M
 HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195    # 0.57 x 0.39 m incl. legs (owner, 2026-11-20)
 SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
 # Lidar mount, base_link -> livox_frame (bag /tf_static, spec 2.11).
-LIDAR_XYZ = (0.187, 0.0, 0.125)
-LIDAR_PITCH_RAD = 2 * math.asin(0.131)
+LIDAR_XYZ = gz_world.LIDAR_XYZ
+LIDAR_PITCH_RAD = gz_world.LIDAR_PITCH_RAD
 LIDAR_RANGE_M = 8.0
 LIDAR_STEP_M = 0.03
 # ToF (locomotion.yaml stairs_behaviour: tof_mount_xyz, tof_mount_pitch_rad).
-TOF_MOUNT = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)
-TOF_HZ = 15.0
-TOF_RANGE_M = 3.5
+TOF_MOUNT = ToFMount(xyz=gz_world.TOF_XYZ, pitch=gz_world.TOF_PITCH_RAD,
+                     fov=gz_world.TOF_FOV_RAD)
+TOF_HZ = gz_world.TOF_HZ
+TOF_RANGE_M = gz_world.TOF_RANGE_M
+# Orbbec frames (driver names, docs/SPEC.md section 6). The optical frames
+# are the standard camera convention (z forward, x right, y down).
+CAMERA_FRAMES = ('camera_link', 'camera_color_frame',
+                 'camera_color_optical_frame', 'camera_depth_frame',
+                 'camera_depth_optical_frame')
 
 # AI gait response (dead time s, time constant s) per axis vx, vy, wz.
 AI_GAIT = ((0.08, 0.16), (0.08, 0.14), (0.02, 0.06))
@@ -92,13 +108,14 @@ ODOM_LATERAL_BIAS = 0.35           # m/s sideways towards the turn at 1 rad/s
 class FakeRobot(Node):
     """Kinematic robot on a synthetic arena."""
 
-    def __init__(self, arena_name: str, x0: float, y0: float) -> None:
+    def __init__(self, arena_name: str, x0: float, y0: float,
+                 yaw0: float = 0.0) -> None:
         super().__init__('fake_robot')
         world = os.environ.get('FAKE_ROBOT_MAP', '')
         self._truth = arenas.from_map_yaml(world) if world else \
             arenas.render(getattr(arenas, arena_name)())
         self._occ = self._truth.data == arenas.OCC
-        self.x, self.y, self.yaw = x0, y0, 0.0
+        self.x, self.y, self.yaw = x0, y0, yaw0
         self._cmd = Twist()
         self._cmd_t = -1e9
         self._collisions = 0
@@ -113,8 +130,10 @@ class FakeRobot(Node):
         self._odom_x, self._odom_y = x0, y0     # published (erroneous) pose
         self._err = np.zeros(2)
         mode = os.environ.get('FAKE_ROBOT_3D', '')
+        self._gz = os.environ.get('FAKE_ROBOT_GZ', '') == '1'
         self._world = None
         self._tilt = (0.0, 0.0)
+        self._ground_z = 0.0
         if mode:
             floors = world3d.LAB_FLOORS if mode == 'lab' else {}
             self._world = world3d.HeightWorld(self._truth, floors)
@@ -130,10 +149,16 @@ class FakeRobot(Node):
              mount.transform.translation.z) = LIDAR_XYZ
             mount.transform.rotation.y = math.sin(LIDAR_PITCH_RAD / 2)
             mount.transform.rotation.w = math.cos(LIDAR_PITCH_RAD / 2)
-            self._static.sendTransform(mount)
             self._tof_rays = zone_rays(TOF_MOUNT)
             self._tof = self.create_publisher(Image, '/mission_nav/tof', 10)
-            self.create_timer(1.0 / TOF_HZ, self._publish_tof)
+            self._update_ground()
+            if self._gz:
+                self._setup_gz(mount)
+            else:
+                self._static.sendTransform(mount)
+                self.create_timer(1.0 / TOF_HZ, self._publish_tof)
+        elif self._gz:
+            raise RuntimeError('FAKE_ROBOT_GZ needs FAKE_ROBOT_3D')
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
@@ -148,6 +173,106 @@ class FakeRobot(Node):
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
+
+    def _setup_gz(self, mount: TransformStamped) -> None:
+        self._gz_pose = self.create_publisher(Pose, gz_world.TOPIC_POSE, 10)
+        self.create_subscription(PointCloud2, gz_world.TOPIC_LIDAR + '/points',
+                                 self._on_gz_cloud, 10)
+        self.create_subscription(Image, gz_world.TOPIC_TOF, self._on_gz_tof,
+                                 10)
+        # ToF zone rays as pixels of the depth camera (x forward, y left,
+        # z up; image column 0 on the left, row 0 at the top).
+        f = (gz_world.TOF_PIXELS / 2) / math.tan(gz_world.TOF_FOV_RAD / 2)
+        c = gz_world.TOF_PIXELS / 2
+        r = self._tof_rays
+        self._tof_px = np.clip(np.floor(c - f * r[:, 1] / r[:, 0]), 0,
+                               gz_world.TOF_PIXELS - 1).astype(int)
+        self._tof_py = np.clip(np.floor(c - f * r[:, 2] / r[:, 0]), 0,
+                               gz_world.TOF_PIXELS - 1).astype(int)
+        frames = [mount]
+        if os.environ.get('FAKE_ROBOT_GZ_CAMERA', '') == '1':
+            frames += self._camera_frames()
+            self._color = self.create_publisher(
+                Image, '/camera/color/image_raw', 10)
+            self._color_info = self.create_publisher(
+                CameraInfo, '/camera/color/camera_info', 10)
+            self._depth = self.create_publisher(
+                Image, '/camera/depth/image_raw', 10)
+            base = gz_world.TOPIC_COLOR.rsplit('/', 1)[0]
+            self.create_subscription(Image, gz_world.TOPIC_COLOR,
+                                     self._on_gz_color, 10)
+            self.create_subscription(CameraInfo, base + '/camera_info',
+                                     self._on_gz_color_info, 10)
+            self.create_subscription(Image, gz_world.TOPIC_DEPTH,
+                                     self._on_gz_depth, 10)
+        self._static.sendTransform(frames)
+
+    def _camera_frames(self):
+        def tf(parent, child, xyz=(0.0, 0.0, 0.0), q=(0.0, 0.0, 0.0, 1.0)):
+            t = TransformStamped()
+            t.header.stamp = self.get_clock().now().to_msg()
+            t.header.frame_id, t.child_frame_id = parent, child
+            (t.transform.translation.x, t.transform.translation.y,
+             t.transform.translation.z) = xyz
+            (t.transform.rotation.x, t.transform.rotation.y,
+             t.transform.rotation.z, t.transform.rotation.w) = q
+            return t
+        link, color, color_opt, depth, depth_opt = CAMERA_FRAMES
+        optical = _quat(-math.pi / 2, 0.0, -math.pi / 2)
+        return [tf('base_link', link, gz_world.CAMERA_XYZ,
+                   _quat(0.0, gz_world.CAMERA_PITCH_RAD, 0.0)),
+                tf(link, color), tf(color, color_opt, q=optical),
+                tf(link, depth), tf(depth, depth_opt, q=optical)]
+
+    def _on_gz_cloud(self, msg: PointCloud2) -> None:
+        pts = xyz_from_cloud(msg)
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        header = msg.header
+        header.stamp = self.get_clock().now().to_msg()
+        header.frame_id = 'livox_frame'
+        self._cloud.publish(point_cloud2.create_cloud_xyz32(header, pts))
+
+    def _on_gz_tof(self, msg: Image) -> None:
+        depth = np.frombuffer(bytes(msg.data), dtype='<f4').reshape(
+            msg.height, msg.width)
+        d = depth[self._tof_py, self._tof_px]
+        r = d / self._tof_rays[:, 0]            # along the zone ray
+        r = np.where(np.isfinite(r) & (r <= TOF_RANGE_M), r, np.nan)
+        out = Image()
+        out.header.stamp = self.get_clock().now().to_msg()
+        out.header.frame_id = 'tof_link'
+        out.height = out.width = TOF_MOUNT.side
+        out.encoding = '32FC1'
+        out.step = 4 * TOF_MOUNT.side
+        out.data = r.astype('<f4').tobytes()
+        self._tof.publish(out)
+
+    def _on_gz_color(self, msg: Image) -> None:
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = CAMERA_FRAMES[2]
+        self._color.publish(msg)
+
+    def _on_gz_color_info(self, msg: CameraInfo) -> None:
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = CAMERA_FRAMES[2]
+        self._color_info.publish(msg)
+
+    def _on_gz_depth(self, msg: Image) -> None:
+        depth = np.frombuffer(bytes(msg.data), dtype='<f4')
+        mm = np.where(np.isfinite(depth), np.round(depth * 1000.0), 0)
+        out = Image()
+        out.header.stamp = self.get_clock().now().to_msg()
+        out.header.frame_id = CAMERA_FRAMES[4]
+        out.height, out.width = msg.height, msg.width
+        out.encoding = '16UC1'
+        out.step = 2 * msg.width
+        out.data = np.clip(mm, 0, 65535).astype('<u2').tobytes()
+        self._depth.publish(out)
+
+    def _update_ground(self) -> None:
+        gz, roll, pitch = self._world.ground_pose(
+            self.x, self.y, self.yaw, HALF_LENGTH_M, HALF_WIDTH_M)
+        self._ground_z, self._tilt = gz, (roll, pitch)
 
     def _on_cmd(self, msg: Twist) -> None:
         self._cmd = msg
@@ -183,6 +308,15 @@ class FakeRobot(Node):
             self.x, self.y, self.yaw = nx, ny, nyaw
             self._vx, self._vy, self._wz = vx, vy, wz
         self._integrate_odom(dt)
+        if self._world is not None:
+            self._update_ground()
+        if self._gz:
+            p = Pose()
+            p.position.x, p.position.y = self.x, self.y
+            p.position.z = self._ground_z + BODY_HEIGHT_M
+            (p.orientation.x, p.orientation.y, p.orientation.z,
+             p.orientation.w) = _quat(*self._tilt, self.yaw)
+            self._gz_pose.publish(p)
         self._coll.publish(Int32(data=self._collisions))
         self._pose.publish(Pose2D(x=self.x, y=self.y, theta=self.yaw))
 
@@ -243,7 +377,8 @@ class FakeRobot(Node):
 
     def _publish_scan(self) -> None:
         if self._world is not None:
-            self._publish_cloud()
+            if not self._gz:
+                self._publish_cloud()
             return
         g = self._truth
         step = g.resolution / 2.0
@@ -268,11 +403,8 @@ class FakeRobot(Node):
 
     def _publish_cloud(self) -> None:
         w = self._world
-        gz, roll, pitch = w.ground_pose(self.x, self.y, self.yaw,
-                                        HALF_LENGTH_M, HALF_WIDTH_M)
-        self._tilt = (roll, pitch)
-        body = _rot(roll, pitch, self.yaw)
-        base = np.array([self.x, self.y, gz + BODY_HEIGHT_M])
+        body = _rot(*self._tilt, self.yaw)
+        base = np.array([self.x, self.y, self._ground_z + BODY_HEIGHT_M])
         origin = base + body @ np.array(LIDAR_XYZ)
         lidar = body @ _rot(0.0, LIDAR_PITCH_RAD, 0.0)
         ranges = w.cast(origin, self._rays @ lidar.T, LIDAR_RANGE_M,
@@ -286,10 +418,8 @@ class FakeRobot(Node):
 
     def _publish_tof(self) -> None:
         w = self._world
-        gz, roll, pitch = w.ground_pose(self.x, self.y, self.yaw,
-                                        HALF_LENGTH_M, HALF_WIDTH_M)
-        body = _rot(roll, pitch, self.yaw)
-        base = np.array([self.x, self.y, gz + BODY_HEIGHT_M])
+        body = _rot(*self._tilt, self.yaw)
+        base = np.array([self.x, self.y, self._ground_z + BODY_HEIGHT_M])
         origin = base + body @ np.array(TOF_MOUNT.xyz)
         sensor = body @ _rot(0.0, TOF_MOUNT.pitch, 0.0)
         ranges = w.cast(origin, self._tof_rays @ sensor.T, TOF_RANGE_M, 0.01)
@@ -302,6 +432,18 @@ class FakeRobot(Node):
         msg.step = 4 * TOF_MOUNT.side
         msg.data = ranges.astype('<f4').tobytes()
         self._tof.publish(msg)
+
+
+def xyz_from_cloud(msg: PointCloud2) -> np.ndarray:
+    """Return the float32 x, y, z of every point, (n, 3), any other fields."""
+    off = {f.name: f.offset for f in msg.fields}
+    dtype = np.dtype({'names': ['x', 'y', 'z'],
+                      'formats': ['<f4'] * 3,
+                      'offsets': [off['x'], off['y'], off['z']],
+                      'itemsize': msg.point_step})
+    n = msg.width * msg.height
+    rec = np.frombuffer(bytes(msg.data), dtype=dtype, count=n)
+    return np.column_stack([rec['x'], rec['y'], rec['z']])
 
 
 def _rot(roll: float, pitch: float, yaw: float) -> np.ndarray:
@@ -327,8 +469,9 @@ def main() -> None:
     name = sys.argv[1] if len(sys.argv) > 1 else 'arena_a'
     x0 = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
     y0 = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
+    yaw0 = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
     rclpy.init(args=[a for a in sys.argv if a.startswith('--')] or None)
-    node = FakeRobot(name, x0, y0)
+    node = FakeRobot(name, x0, y0, yaw0)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
