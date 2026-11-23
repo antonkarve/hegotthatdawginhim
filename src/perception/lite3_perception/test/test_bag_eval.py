@@ -172,3 +172,15 @@ def test_hint_check_features_pairs_and_false_hints():
     assert by['cu'].ok and len(by['cu'].orders) == 2
     assert not by['o1'].ok and by['o1'].hint_ids == (11, 12)
     assert [h.hint_id for h in false] == [13]     # 60 s: outside the pose
+
+
+def test_replay_cache_round_trip_with_hints(tmp_path):
+    from lite3_perception.core.bag_eval import HintRecord, QrRecord
+    from lite3_perception.replay import load_hints, load_replay, save_records
+    path = str(tmp_path / 'cache')
+    hint = HintRecord(1.0, 7, 'stairs', (4, 1), (4, 1), 0.8)
+    qr = QrRecord(t=2.0, camera='left', text='x', box=(1.0, 2.0, 3.0, 4.0))
+    save_records(path, frames(1.0, 1.5), [qr], [hint])
+    located, qrs = load_replay(path)
+    assert len(located) == 2 and qrs == [qr]
+    assert load_hints(path) == [hint]

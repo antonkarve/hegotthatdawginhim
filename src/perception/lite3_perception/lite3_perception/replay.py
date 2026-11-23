@@ -141,7 +141,15 @@ def save_records(path: str, records: List[Record],
         for q in qr or []:
             f.write(json.dumps({'kind': 'qr', **q.__dict__}) + '\n')
         for h in hints or []:
-            f.write(json.dumps({'kind': 'hint', **h.__dict__}) + '\n')
+            d = dict(h.__dict__)
+            d['hint_kind'] = d.pop('kind')       # 'kind' tags the record
+            f.write(json.dumps({'kind': 'hint', **d}) + '\n')
+
+
+def _is_hint(d: dict) -> bool:
+    # Caches written before 2026-11-24 13:00 lost the 'hint' tag to the
+    # hint's own kind; their hint lines are the ones with a hint_id.
+    return d.get('kind') == 'hint' or 'hint_id' in d
 
 
 def load_hints(path: str) -> List[HintRecord]:
@@ -150,9 +158,11 @@ def load_hints(path: str) -> List[HintRecord]:
     with open(path) as f:
         for line in f:
             d = json.loads(line)
-            if d.pop('kind', '') == 'hint':
+            if _is_hint(d):
+                kind = d.pop('hint_kind', None) or d.pop('kind')
+                d.pop('kind', None)
                 d['near'], d['far'] = tuple(d['near']), tuple(d['far'])
-                out.append(HintRecord(**d))
+                out.append(HintRecord(kind=kind, **d))
     return out
 
 
@@ -162,9 +172,9 @@ def load_replay(path: str) -> Tuple[List[Record], List[QrRecord]]:
     with open(path) as f:
         for line in f:
             d = json.loads(line)
-            kind = d.pop('kind', 'located')
-            if kind == 'hint':
+            if _is_hint(d):
                 continue
+            kind = d.pop('kind', 'located')
             if kind == 'qr':
                 d['box'] = tuple(d['box'])
                 qr.append(QrRecord(**d))
