@@ -32,7 +32,7 @@ slam_toolbox:
     debug_logging: false
     throttle_scans: 1
     transform_publish_period: 0.02 #if 0 never publishes odometry
-    map_update_interval: 2.0 # fresher map for exploration
+    map_update_interval: 1.0 # s between map publications (was 2.0; 2026-11-24, with the smaller travel step)
     resolution: 0.05
     min_laser_range: 0.45 # matches slice range_min
     max_laser_range: 12.0 # matches slice range_max
@@ -45,7 +45,7 @@ slam_toolbox:
     # General Parameters
     use_scan_matching: true
     use_scan_barycenter: true
-    minimum_travel_distance: 0.2 # small rooms
+    minimum_travel_distance: 0.1 # m between processed scans: one correction per second at 0.1 m/s (was 0.2; 2026-11-24). Smaller steps keep each match well inside the 0.25 m search window and are needed before the speed is raised
     minimum_travel_heading: 0.2 # rad
     scan_buffer_size: 10
     scan_buffer_maximum_scan_distance: 10.0
