@@ -1,1 +1,16 @@
 t_start_s,t_end_s,kind,cell_i,cell_j,x_m,y_m,cameras,in_view,size_cm,offset_m,mission_state,notes
+0,18.7,start; terrain,0,1,,,front,o1@front,,,,
+26.9,34,overlay,2,1,,,right,st@right,,,,
+40.7,46.8,overlay; terrain; scene_pass,2,1,,,left,o1@left; o2@left; s1@left; s2@left,,,,
+52,59,overlay; terrain; scene_pass,2,1,,,left; front,st@left; o1@front; s1@front; s2@front,,,,
+76,82,scene_pass; stairs; survivor; qr,1,0,,,left; right,st@left; s1@right; p1@right; q1@right; h1@right,10,0,,
+97,101,scene_pass; survivor; qr,0,0,0.5,0,left; front; right,p1@left; q1@left; s1@front; h1@front; o1@right; o2@right,10,0.5,,
+118,121,scene_pass; overlay,1,2,,,left; right,s2@left; s3@right,,,,
+125,131,scene_pass; terrain; overlay,1,2,,,front; right,s3@front; o1@right; st@right,,,,
+137,142,scene_pass; terrain; overlay,1,2,,,left; front; right,s3@left; o1@front; s2@right,,,,
+154,157,scene_pass; terrain; overlay,1,2,,,left; front,o1@left; st@left; s2@front,,,,
+168,175,stairs; terrain,1,0,,,left; front,o1@left; st@front,,,,
+182,187,curtain,3,0,,,left,o3@left,,,,
+206,221,scene_pass; survivor,4,0,,,front; right,s4@front; p2@right,,,,
+233,242,curtain,3,1,,,front,o3@front,,,,"crossing from (3, 1) to (3, 0)"
+256,262,terrain; curtain,3,2,,,front; right,o5@front; o3@right,,,,"crossing from (3, 2) to (4, 2)"

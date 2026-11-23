@@ -176,3 +176,46 @@ def test_stop_mission_state():
     data['stops'][0]['mission_state'] = 'FLYING'
     with pytest.raises(TruthError, match='mission_state'):
         parse_truth(data, VOCAB)
+
+
+def test_shift_rows_moves_cells_and_positions_into_arena():
+    from lite3_perception.core.truth import shift_rows
+    rows = [{'id': 'p1', 'cell_i': '0', 'cell_j': '0', 'x_m': '0.25',
+             'y_m': '-0.5', 'height_m': '0.35'},
+            {'id': 's1', 'cell_i': '2', 'cell_j': '1', 'x_m': '', 'y_m': ''},
+            {'task_id': 'M04', 'cell_i': '', 'cell_j': ''}]
+    out = shift_rows(rows, (0, 1), 1.02)
+    assert (out[0]['cell_i'], out[0]['cell_j']) == ('0', '-1')
+    assert float(out[0]['x_m']) == pytest.approx(0.25)
+    assert float(out[0]['y_m']) == pytest.approx(-1.52)
+    assert out[0]['height_m'] == '0.35'
+    assert (out[1]['cell_i'], out[1]['cell_j'], out[1]['y_m']) == \
+        ('2', '0', '')
+    assert out[2]['cell_i'] == ''
+    assert rows[0]['cell_j'] == '0'          # input left untouched
+    data = csv_to_truth([dict(out[0], kind='print', wall='-y')], [],
+                        'b', 'A')
+    assert data['prints'][0]['cell'] == [0, -1]
+
+
+def test_objects_and_hazards_are_items_stops_can_reference():
+    items = [item(id='s1', kind='scene', cell_i=0, cell_j=1,
+                  scene='market'),
+             item(id='h1', kind='hazard', cell_i=0, cell_j=1,
+                  label_or_text='flammable', height_m=0.35),
+             item(id='f1', kind='object', cell_i=0, cell_j=1,
+                  label_or_text='food')]
+    rows = [stop(t_start_s=0, t_end_s=5, kind='scene_pass', cell_i=0,
+                 cell_j=1, cameras='front', in_view='h1@front; f1@front')]
+    data = csv_to_truth(items, rows, 'b', 'A')
+    assert data['cells'][0]['hazards'] == ['flammable']
+    assert data['scene_items'] == [
+        {'id': 'h1', 'cell': [0, 1], 'kind': 'hazard', 'label': 'flammable',
+         'height_m': 0.35},
+        {'id': 'f1', 'cell': [0, 1], 'kind': 'object', 'label': 'food'}]
+    t = parse_truth(data, VOCAB)
+    assert t.items['h1']['list'] == 'scene_items'
+    assert [s.id for s in t.stops[0].in_view] == ['h1', 'f1']
+    data['scene_items'][0]['label'] = 'food'
+    with pytest.raises(TruthError, match='label'):
+        parse_truth(data, VOCAB)

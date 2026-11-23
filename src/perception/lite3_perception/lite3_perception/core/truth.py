@@ -33,7 +33,8 @@ FEATURE_KINDS = ('stairs', 'terrain', 'curtain')
 MISSION_STATES = ('ON_STAIRS', 'ON_TERRAIN', 'PUSHING_CURTAIN')
 TASK_FIELDS = ('cell', 'scene', 'label', 'message')
 CENTRE_BLOCKED = (True, False, 'partial')
-ITEM_LISTS = ('prints', 'qr_codes', 'obstacles', 'features', 'person_areas')
+ITEM_LISTS = ('prints', 'qr_codes', 'obstacles', 'features', 'person_areas',
+              'scene_items')
 
 TOP_REQUIRED = {'bag', 'layout', 'cells', 'stops'}
 TOP_OPTIONAL = {'start_pose_note', 'arena', 'pose_valid_s', 'notes',
@@ -168,6 +169,38 @@ def _in_view(value: Optional[str], where: str) -> List[Dict[str, Any]]:
     return out
 
 
+def shift_rows(rows: Iterable[Dict[str, Any]], origin_cell: Sequence[int],
+               pitch: float) -> List[Dict[str, Any]]:
+    """
+    Move CSV rows from the annotator's map grid into arena cells.
+
+    origin_cell is the annotator's index of the arena origin (the start
+    cell). It is subtracted from cell_i and cell_j, and origin_cell * pitch
+    from x_m and y_m. The axes must already agree with arena (+x the start
+    heading, +y to its left). Blank fields stay blank; other fields are
+    copied unchanged, so a bad value still fails in csv_to_truth().
+    """
+    out = []
+    for row in rows:
+        row = dict(row)
+        for key, xy_key, off in (('cell_i', 'x_m', origin_cell[0]),
+                                 ('cell_j', 'y_m', origin_cell[1])):
+            for name, step in ((key, 1.0), (xy_key, pitch)):
+                value = row.get(name)
+                if _blank(value):
+                    continue
+                try:
+                    number = float(value)
+                except ValueError:
+                    continue
+                shifted = number - off * step
+                row[name] = (str(int(shifted)) if name == key
+                             and shifted == int(shifted)
+                             else f'{round(shifted, 3):g}')
+        out.append(row)
+    return out
+
+
 def tasks_from_csv(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """
     Read the expected answers from tasks.csv rows.
@@ -260,7 +293,13 @@ def csv_to_truth(items: Iterable[Dict[str, Any]],
             if label is None:
                 raise TruthError(f'{where}: an {kind} row needs its label')
             cells[tuple(cell)][kind + 's'].append(label)
-            item = {}
+            item.update(kind=kind, label=label)
+            height = _num(row, 'height_m', where)
+            if height is not None:
+                item['height_m'] = height
+            if _text(row, 'wall'):
+                item['wall'] = _text(row, 'wall')
+            lists['scene_items'].append(item)
         elif kind == 'obstacle':
             item['label'] = label or note
             lists['obstacles'].append(item)
@@ -438,6 +477,7 @@ def parse_truth(data: Any, vocab: Vocab,
         'obstacles': {'xy', 'label', 'note'},
         'features': {'xy', 'kind', 'note'},
         'person_areas': {'xy', 'note'},
+        'scene_items': {'xy', 'kind', 'label', 'wall', 'height_m', 'note'},
     }
     for name in ITEM_LISTS:
         for n, item in enumerate(data.get(name) or []):
@@ -449,6 +489,12 @@ def parse_truth(data: Any, vocab: Vocab,
                 _member(item['wall'], WALLS, f'{where}.wall')
             if name == 'features':
                 _member(item.get('kind'), FEATURE_KINDS, f'{where}.kind')
+            if name == 'scene_items':
+                _member(item.get('kind'), ('object', 'hazard'),
+                        f'{where}.kind')
+                _member(item.get('label'),
+                        vocab.object_labels if item['kind'] == 'object'
+                        else vocab.hazard_labels, f'{where}.label')
             if name == 'qr_codes' and not isinstance(item.get('text'), str):
                 raise TruthError(f'{where}: text is required')
             if name in ('prints', 'qr_codes') and cell not in cells:

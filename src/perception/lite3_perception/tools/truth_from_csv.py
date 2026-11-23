@@ -11,7 +11,11 @@ inside --pose-valid with the annotated position, and lists soft problems
 Usage (workspace sourced):
   python3 tools/truth_from_csv.py docs/perception/truth/walk_cells_A_<date> \
       --bag bags/walk_cells_A_<date> --layout A --base-height 0.34 \
-      [--pose-valid 0 76.6] [--start-note "..."]
+      [--pose-valid 0 76.6] [--start-note "..."] [--cell-offset 0 1]
+
+--cell-offset I J: the CSVs use the annotator's own grid, in which the start
+cell (the arena origin) is cell (I, J); every cell, position and task cell
+is shifted into arena before conversion. Axes must already agree.
 """
 
 import argparse
@@ -32,7 +36,7 @@ from lite3_perception.core.projection import invert, make_transform
 from lite3_perception.core.tf_tree import StaticTree
 from lite3_perception.core.truth import (
     arena_block, arena_from_poses, consistency, csv_to_truth, parse_truth,
-    tasks_from_csv, TruthError)
+    shift_rows, tasks_from_csv, TruthError)
 
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(PACKAGE, 'config')
@@ -87,6 +91,8 @@ def main() -> int:
     parser.add_argument('--base-frame', default='base_link')
     parser.add_argument('--arena', default=ARENA,
                         help='shared arena.yaml with cell_pitch_m')
+    parser.add_argument('--cell-offset', type=int, nargs=2, metavar=('I', 'J'),
+                        help="the start cell's index in the CSVs' grid")
     parser.add_argument('--out', help='default: <folder>/truth.yaml')
     args = parser.parse_args()
 
@@ -97,6 +103,9 @@ def main() -> int:
             rows[name] = list(csv.DictReader(f))
     comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
     pitch = load_cell_pitch(args.arena)
+    if args.cell_offset:
+        for name in rows:
+            rows[name] = shift_rows(rows[name], args.cell_offset, pitch)
     bag_name = os.path.basename(os.path.normpath(args.bag))
     try:
         data = csv_to_truth(rows['items'], rows['stops'], bag_name,
@@ -128,11 +137,18 @@ def main() -> int:
         f'{args.base_height} m; replaces the bag map -> arena on replay')
     if args.pose_valid:
         head['pose_valid_s'] = list(args.pose_valid)
+    if args.cell_offset:
+        head['notes'] = (f'CSVs annotated on a grid whose cell '
+                         f'{tuple(args.cell_offset)} is the start cell; '
+                         f'shifted into arena here')
     data = {**head, **data}
     tasks_csv = os.path.join(args.folder, 'tasks.csv')
     if os.path.isfile(tasks_csv):
         with open(tasks_csv, encoding='utf-8-sig', newline='') as f:
-            data['tasks'] = tasks_from_csv(list(csv.DictReader(f)))
+            task_rows = list(csv.DictReader(f))
+        if args.cell_offset:
+            task_rows = shift_rows(task_rows, args.cell_offset, pitch)
+        data['tasks'] = tasks_from_csv(task_rows)
     try:
         truth = parse_truth(data, comp.vocab,
                             [t.task_id for t in comp.tasks])
