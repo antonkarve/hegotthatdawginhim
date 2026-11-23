@@ -7,3 +7,9 @@ our_classes: [survivor, qr_code, curtain, stairs, uneven_terrain]
 class_maps:
   yolo11n_coco:            # COCO has no curtain, stairs, terrain or QR classes
     person: survivor
+  lite3_p8:                # our fine-tuned detector (P8): its classes are ours
+    survivor: survivor
+    qr_code: qr_code
+    curtain: curtain
+    stairs: stairs
+    uneven_terrain: uneven_terrain

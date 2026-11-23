@@ -145,15 +145,19 @@ def test_compute_fallback_on_one_machine(tmp_path):
              f'cameras_path:={cameras_path}'],
             start_new_session=True, stdout=log, stderr=subprocess.STDOUT)
         time.sleep(8.0)
+        # Its parameters under a wildcard key, as the node is renamed.
+        with open(os.path.join(SHARE, 'config', 'perception.yaml')) as f:
+            relay_params = yaml.safe_load(f)['image_relay']['ros__parameters']
+        relay_params = dict(relay_params, build_commit='0000000',
+                            relay_topic_prefix='/perception/relay_check')
+        check_yaml = tmp_path / 'relay_check.yaml'
+        with open(check_yaml, 'w') as f:
+            yaml.safe_dump({'/**': {'ros__parameters': relay_params}}, f)
         bad_relay = subprocess.Popen(
             ['ros2', 'run', 'lite3_perception', 'image_relay_node',
              '--ros-args', '-r', '__node:=image_relay_check',
-             '--params-file', os.path.join(SHARE, 'config',
-                                           'perception.yaml'),
-             '--params-file', cameras_path,
-             '-p', 'build_commit:=0000000',
-             '-p', 'relay_topic_prefix:=/perception/relay_check',
-             '-p', 'stats_log_period_s:=30.0'],
+             '--params-file', str(check_yaml),
+             '--params-file', cameras_path],
             start_new_session=True, stdout=log, stderr=subprocess.STDOUT)
         end = time.monotonic() + 15.0
         while time.monotonic() < end:
