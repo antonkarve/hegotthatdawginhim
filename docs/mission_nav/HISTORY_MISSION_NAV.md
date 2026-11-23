@@ -1142,3 +1142,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - By: Claude Code (agent)
 - Tests: `colcon test --executor sequential` over the mission_nav packages on `13a965c` (branch `mission_nav/mission-start`; shared-memory DDS profile, domain 77): 343 tests, 0 errors, 0 failures, 0 skipped.
 - Open: none
+
+## 2026-11-23 | P2 | Owner decision A1: P2 is gated on the P3 branch; `mission_nav/p2-locomotion` retired
+- By: Luke (decision, 2026-11-23: "A1: Proceed as recommended"); carried out by Claude Code (agent)
+- Changed: branch `mission_nav/p2-locomotion` deleted locally and on origin (last commit `0ddc89d`). Its 25 commits are all in `mission_nav/p3-exploration` by patch, except `0ddc89d` (stdin from /dev/null in `p2_g3_session.py`), whose change is present there in the later version of the script (checked: `stdin=subprocess.DEVNULL`).
+- Why: the P2 branch lacked the robot fixes of 2026-11-20 (zeros at shutdown, pose-based stillness, the `test_p2_mux` pose change, session-script fixes); P2 G3 was already re-run from the P3 workspace (`1646b8a`). The P2 gates (G3 sign-off, G4) run on the P3 line, and P2 merges to `main` inside P3 once both gates pass. Alternative rejected: port the fixes back and gate P2 separately.
+- Tests: none
+- Open: P2 G3 sign-off (Luke), P2 G4, P3 G4
