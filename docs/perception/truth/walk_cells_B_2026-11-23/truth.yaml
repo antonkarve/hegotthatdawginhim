@@ -75,6 +75,7 @@ features:
 - id: o4
   cell: [2, 0]
   kind: curtain
+  wall: +x
 - id: o5
   cell: [3, 0]
   kind: terrain
