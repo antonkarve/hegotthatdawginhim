@@ -407,6 +407,8 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 ### 6.7 image_relay
 
+Built 2026-11-24 (`nodes/image_relay_node.py`, `launch/perception_workstation.launch.py`, `compute` and `detector_model` launch arguments, `build_info.py`); AUTO test `test_bag_compute_fallback.py`.
+
 - **Purpose:** send the workstation detector only the frames it will process, compressed, so the side cameras' raw images (about 55 MB/s each) never cross Wi-Fi. Runs on the NUC, only with `compute:=workstation` (6.8).
 - **Subscribes:** camera images per `cameras.yaml` (the same topics and transports the onboard detector uses); `/mission/state`.
 - **Publishes:** `/perception/relay/<camera>/compressed` (`sensor_msgs/CompressedImage`, JPEG), header copied from the source image (stamp and optical frame unchanged). QoS best effort, keep last 1.
@@ -450,7 +452,7 @@ ros2 launch lite3_perception perception_workstation.launch.py
 **Rules and checks:**
 
 - **Same commit on both machines.** Both launch files log `git rev-parse --short HEAD`. The detector publishes its commit as a read-only parameter `build_commit`; image_relay reads it at startup and raises an alert on `/perception/alerts` on a mismatch or if it cannot read it within 10 s.
-- **Latency** is measured on the NUC: the arrival time of a detection minus its image stamp, both on the NUC's clock, so no clock sync is needed. lidar_fusion and qr_reader log its median and p95. Everything else uses image stamps, so correctness does not depend on the workstation's clock.
+- **Latency** is measured on the NUC: the arrival time of a detection minus its image stamp, both on the NUC's clock, so no clock sync is needed. lidar_fusion and qr_reader log its median and p95. (`core/latency.py`, in their stats lines; built 2026-11-24.) Everything else uses image stamps, so correctness does not depend on the workstation's clock.
 - **Link loss:** detections stop, so local survivor votes, hints and the QR crop path stop. The VLM path and the QR full-frame scan (6.3), which reads most codes, continue, and the reporter's detection-loss alert (6.5) fires. A local standby detector with automatic failover is deferred (section 17).
 - **Hint age:** mission_nav acts only on curtain hints under about 1 s old (`docs/SPEC.md` 7.3). The offload latency comes out of that budget; mission_nav is told when this mode is used.
 - **DDS over Wi-Fi:** the large messages are the relay images, best effort, keep last 1. Detections are small and reliable. The interface restriction for DDS on the robot is the shared TODO in `docs/SPEC.md` section 3.
@@ -568,6 +570,7 @@ For every `survivor` detection:
 4. If it exceeds `survivor_max_top_height_m` (0.6), set `valid=false`, publish on the debug topic, and give no survivor vote.
 5. If the box's top edge is within `survivor_top_edge_px` (8) of the image top, the box is cut off and step 3 measured only its visible part (the legs of a person standing close: walk A 2026-11-23, 60-64 s): set `valid=false` with reason `survivor top cut off` (added 2026-11-24, Anton). 0 turns it off.
 6. If fewer than `survivor_near_min_share` (0.35) of the lidar points in the box lie within `survivor_near_margin_m` (0.25) of the target's range, the box shows mostly something farther away: the person is seen through a gap and the nearest cluster is a post or panel edge in front (walk A 2026-11-23, 89-91 s: a person seated outside the arena between two panels, 8-10% of the box's points near the placed range). Set `valid=false` with reason `survivor seen through a gap` (added 2026-11-24). Only with at least `survivor_near_min_points` (30) points in the box and a range of at least `survivor_near_min_range_m` (0.45; the lidar sees little closer), and not for blind-zone positions (9.4). 0 turns it off. Tuned on 29 detections of walk A: rejects the seated person, keeps all 24 of p1's.
+7. If the box's bottom edge, at the target's range, is higher than `survivor_max_bottom_height_m` (0.45), the box shows something above or behind a wall, not a print on it: prints hang on the 0.55 m walls and are at least about 0.1 m tall. Set `valid=false` with reason `survivor above the wall top` (added 2026-11-24, after walk B showed a head over a panel 0.4 m from the robot, placed on the panel with a top of 0.57-0.60 m; checked on walk A only, since B is the held-out bag). 0 turns it off.
 
 Range is essential: angle alone cannot separate a far spectator from a near print. The remaining gap (a person far back, located on a wall in front of them) is reduced by the VLM's `printed_person_visible`. A depth-consistency test is deferred; add it only if testing shows false survivors getting through.
 

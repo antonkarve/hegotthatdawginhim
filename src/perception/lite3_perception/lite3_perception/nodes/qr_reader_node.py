@@ -30,6 +30,7 @@ from vision_msgs.msg import BoundingBox2D, Detection2DArray
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core.latency import LatencyStats
 from lite3_perception.core.camera_health import fallback_rate, FrameWatch
 from lite3_perception.core.detection import LatestSlots, RateGate
 from lite3_perception.core.frames import StampBuffer
@@ -118,6 +119,7 @@ class QrReaderNode(Node):
         self._buffer = StampBuffer(p['image_buffer_s'])
         self._slots = LatestSlots()
         self._crops = deque()
+        self._latency = LatencyStats()
         self._cond = threading.Condition()
         self._paused = False
         self._closing = False
@@ -165,6 +167,8 @@ class QrReaderNode(Node):
 
     def _detections_callback(self, camera: str):
         def cb(msg: Detection2DArray) -> None:
+            self._latency.add(self.get_clock().now().nanoseconds * 1e-9,
+                              _stamp_s(msg.header))
             qr = self._params['qr_class']
             boxes = [(d.bbox.center.position.x, d.bbox.center.position.y,
                       d.bbox.size_x, d.bbox.size_y) for d in msg.detections
@@ -332,7 +336,8 @@ class QrReaderNode(Node):
                 f'({s["crop_upscaled"]} upscaled) {crop_ms:.1f} ms, '
                 f'{s["crop_decodes"]} decodes, {s["crops_dropped"]} dropped, '
                 f'{s["no_frame"]} without frame')
-        self.get_logger().info('qr_reader: ' + '; '.join(parts))
+        self.get_logger().info('qr_reader: ' + '; '.join(parts) + '; '
+                               + self._latency.text())
 
     def destroy_node(self) -> None:
         """Stop the worker."""

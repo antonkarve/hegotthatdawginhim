@@ -27,6 +27,7 @@ from sensor_msgs_py import point_cloud2
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 
+from lite3_perception.core.latency import LatencyStats
 from lite3_perception.core.cloud import CloudBuffer
 from lite3_perception import internal_qos
 from lite3_perception.core.frames import first_occupied, make_grid, OccGrid
@@ -138,6 +139,7 @@ class LidarFusionNode(Node):
         self._clouds = CloudBuffer(max_age_s=p['cloud_max_age_s'])
         self._pending_clouds: Deque[Tuple[float, str, np.ndarray, float]] = \
             deque(maxlen=MAX_PENDING_CLOUDS)
+        self._latency = LatencyStats()
         self._pending: Deque[Tuple[str, Detection2DArray, float]] = \
             deque(maxlen=MAX_PENDING_DETECTIONS)
         self._stats = dict(frames=0, detections=0, positioned=0, rejected=0,
@@ -235,7 +237,10 @@ class LidarFusionNode(Node):
         return walls
 
     def _on_detections(self, name: str, msg: Detection2DArray) -> None:
-        self._pending.append((name, msg, self._now()))
+        now = self._now()
+        st = msg.header.stamp
+        self._latency.add(now, st.sec + st.nanosec * 1e-9)
+        self._pending.append((name, msg, now))
 
     # ------------------------------------------------------------ processing
 
@@ -352,7 +357,8 @@ class LidarFusionNode(Node):
     def _log_stats(self) -> None:
         s = self._stats
         self.get_logger().info(
-            'lidar_fusion: ' + ', '.join(f'{k} {v}' for k, v in s.items()))
+            'lidar_fusion: ' + ', '.join(f'{k} {v}' for k, v in s.items())
+            + '; ' + self._latency.text())
         for k in s:
             s[k] = 0
 
