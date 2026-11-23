@@ -8,7 +8,7 @@ detector:
     detections_topic_prefix: /perception/detections   # + /<camera>
     debug_image_topic_prefix: /perception/debug       # + /<camera>/image (+ /compressed)
     mission_state_topic: /mission/state
-    model_path: yolo11n_coco_416_openvino             # dir; relative = under the package's models/ (tools/models.yaml)
+    model_path: lite3_p8_y11n_416_openvino            # dir; relative = under the package's models/ (tools/models.yaml)
     class_map: auto                                   # key in classes.yaml; auto = the map that fits the model (detector_model:= swaps)
     device: CPU
     num_threads: 2                                    # OpenVINO inference threads; caps CPU taken from SLAM/Nav2

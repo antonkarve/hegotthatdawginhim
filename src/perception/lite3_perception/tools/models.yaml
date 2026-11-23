@@ -34,3 +34,33 @@ yolo11n_coco_416_int8_openvino:
   files:
     yolo11n.bin: 428105118d4100f8c9b7d12c95e130f81575ce78dfa99e167f21427978277c5c
     yolo11n.xml: 9c36a212ebc6fb9f72e885c7f05b5a68769ebac8d147497e815522c9e85d8a45
+
+# P8 fine-tuned detector (our five classes), trained 2026-11-24 on the GTX
+# 980 (~/venvs/lite3-train, CUDA 12.6 PyTorch) from yolo11n.pt with
+# ~/perception_logs/p8_train (dataset bags/p8_dataset, Gemini labels,
+# PLAN_P8_PERCEPTION.md). Deployed (perception.yaml model_path).
+lite3_p8_y11n_416_openvino:
+  source_weights: lite3_p8_y11n.pt
+  source_sha256: 85d6ed1c67cd263835e71f683deb8c3e10d8af24f9500d8493b18153f7252a61
+  imgsz: 416
+  int8: false
+  calibration_data: null
+  ultralytics: 8.4.215
+  classes: 5
+  command: tools/export_detector.py --weights models/lite3_p8_y11n.pt --imgsz 416 --name lite3_p8_y11n_416
+  files:
+    lite3_p8_y11n.bin: 024e6b3200827d30c1294dbfe44b29846422b84711746b1298eef28ec0ee30c5
+    lite3_p8_y11n.xml: 5940016c0c3ddf51bc3b8da309336fbfaade6a88830f77dff3e331155b3e710d
+
+lite3_p8_y11n_416_int8_openvino:
+  source_weights: lite3_p8_y11n.pt
+  source_sha256: 85d6ed1c67cd263835e71f683deb8c3e10d8af24f9500d8493b18153f7252a61
+  imgsz: 416
+  int8: true
+  calibration_data: bags/p8_dataset/p8.yaml   # our frames (validation split)
+  ultralytics: 8.4.215
+  classes: 5
+  command: tools/export_detector.py --weights models/lite3_p8_y11n.pt --imgsz 416 --name lite3_p8_y11n_416 --int8 --data bags/p8_dataset/p8.yaml
+  files:
+    lite3_p8_y11n.bin: 144742b9009a368def8046b07b808bf6f73da099f3139be95057b8f9354aa7ba
+    lite3_p8_y11n.xml: a106509b424049ee69ad982313f9483a918015545afda4aa871a0cf93930e58a
