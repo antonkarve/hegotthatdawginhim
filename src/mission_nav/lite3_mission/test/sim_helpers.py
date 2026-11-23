@@ -38,7 +38,8 @@ def sim_description(arena: str,
                     odom_source: Optional[str] = None,
                     slice_on: bool = False,
                     gz: bool = False,
-                    gz_camera: bool = False
+                    gz_camera: bool = False,
+                    competition: bool = False
                     ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
@@ -52,13 +53,24 @@ def sim_description(arena: str,
     FAKE_ROBOT_3D) instead of taking its 2D scan; gz renders the sensors
     in Gazebo (gz_world.py; needs FAKE_ROBOT_3D in robot_env), gz_camera
     adds the front camera.
+
+    competition=True is a competition run on a competition-shaped arena
+    (3 x 5 cells plus the final cell): nothing about the layout is
+    configured, and the final cell comes from the arena-shape rule. For the
+    other arenas, which have another shape, that rule is switched off.
     """
     import arenas
-    i, j = final_cell or getattr(arenas, arena)().final_cell()
     overrides = os.path.join(tempfile.mkdtemp(prefix='p3_sim_'),
                              'mission_overrides.yaml')
-    text = ('exploration:\n  ros__parameters:\n'
-            f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n')
+    if competition:
+        if final_cell or allowed or keepout:
+            raise ValueError('a competition run takes no layout settings')
+        text = 'exploration:\n  ros__parameters:\n    final_cell_set: false\n'
+    else:
+        i, j = final_cell or getattr(arenas, arena)().final_cell()
+        text = ('exploration:\n  ros__parameters:\n'
+                f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n'
+                '    arena_block_short_cells: 0\n')
     if allowed:
         flat = ', '.join(str(v) for c in allowed for v in c)
         text += f'    allowed_cells_set: true\n    allowed_cells: [{flat}]\n'

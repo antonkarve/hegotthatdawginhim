@@ -69,6 +69,9 @@ class ExplorationNode(Node):
             'arena_window_cells': INTEGER,
             'opening_clear_depth_cells': INTEGER,
             'max_arena_cells': INTEGER,
+            'arena_block_short_cells': INTEGER,
+            'arena_block_long_cells': INTEGER,
+            'arena_block_max_unknown_sides': INTEGER,
             'min_frontier_size_m': DOUBLE,
             'frontier_search_m': DOUBLE,
             'frontier_penalty_m': DOUBLE,
@@ -112,7 +115,10 @@ class ExplorationNode(Node):
                                  p['side_end_margin_m'], p['wall_min_frac'],
                                  p['open_min_frac'], p['arena_window_cells'],
                                  p['opening_clear_depth_cells'],
-                                 p['max_arena_cells']),
+                                 p['max_arena_cells'],
+                                 p['arena_block_short_cells'],
+                                 p['arena_block_long_cells'],
+                                 p['arena_block_max_unknown_sides']),
                 thresholds=GridThresholds(p['free_max'], p['occupied_min']),
                 clearance_m=p['robot_clearance_m'],
                 min_frontier_size_m=p['min_frontier_size_m'],
@@ -134,6 +140,7 @@ class ExplorationNode(Node):
         self._map_received_s = -1e9
         self._map_used_s = -1e9
         self._goal_ended_s = -1e9
+        self._last_door = None
         self._last_opening = None
 
         self._tf_buffer = Buffer()
@@ -190,6 +197,12 @@ class ExplorationNode(Node):
         self.get_logger().debug(
             f'map update {grid.shape} in {time.monotonic() - t0:.2f} s')
         model = self._explorer.model
+        if model.door != self._last_door:
+            self._last_door = model.door
+            if model.door is not None:
+                self.get_logger().info(
+                    f'arena block found by shape; doorway {model.door}; '
+                    f'final cell {model.final_cell}')
         if model.opening != self._last_opening:
             self._last_opening = model.opening
             if model.opening is not None:

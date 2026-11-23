@@ -45,6 +45,7 @@ exploration:
   ros__parameters:
     final_cell_set: true
     final_cell: [$FI, $FJ]
+    arena_block_short_cells: 0
 EOF
 if [ -n "${ALLOWED:-}" ]; then
   cat >> "$OUT/mission_overrides.yaml" <<EOF

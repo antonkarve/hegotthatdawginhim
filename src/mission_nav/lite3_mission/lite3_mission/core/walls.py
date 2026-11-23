@@ -20,6 +20,15 @@ is not installed (booklet p. 8), so the outer wall has one opening.
   opening; its start region is the arena and the cell inside it is the
   detected final cell. Every suspected opening stays excluded even after a
   confirmation, since a wrong confirmation must never open a way out.
+- The arena's shape, when it is known (booklet v6.3, section H: a 3 x 5
+  block of cells plus the final cell outside it), gives the final cell
+  whichever of its walls is missing: a block of that size around the start
+  fits if its boundary is WALL except for exactly one OPEN side, the
+  doorway, with at most block_max_unknown sides UNKNOWN. If exactly one
+  block fits, the position beyond its doorway is the final cell, and the
+  final cell's other three sides are excluded like suspected openings, so
+  the robot cannot leave through the missing one. This takes precedence
+  over the opening found above.
 """
 
 from collections import deque
@@ -47,6 +56,9 @@ class WallParams:
     window_cells: int           # search window half-size around the start
     clear_depth_cells: int      # wall-free positions needed beyond an opening
     max_arena_cells: int        # largest region accepted as the arena
+    block_short_cells: int = 0  # known arena block, e.g. 3 x 5; 0: not used
+    block_long_cells: int = 0
+    block_max_unknown: int = 0  # boundary sides that may still be UNKNOWN
 
 
 @dataclass
@@ -58,10 +70,16 @@ class WallModel:
     opening: Optional[SideKey] = None
     final_cell: Optional[CellIndex] = None
     arena: Optional[Set[CellIndex]] = None
+    block: Optional[Set[CellIndex]] = None      # arena block found by shape
+    door: Optional[SideKey] = None              # its doorway to the final cell
 
     def exclusions(self) -> List[SideKey]:
         """Return the sides exploration must treat as walls."""
-        return list(self.suspected)
+        out = list(self.suspected)
+        if self.door is not None:
+            out += [s for s in sides_of(self.final_cell)
+                    if s != self.door and s not in out]
+        return out
 
 
 def window_positions(start: CellIndex, n: int) -> List[CellIndex]:
@@ -193,6 +211,47 @@ def _region(states: Dict[SideKey, str], seed: CellIndex, origin: CellIndex,
     return seen, border
 
 
+def block_candidates(start: CellIndex, short: int,
+                     long: int) -> List[Set[CellIndex]]:
+    """Return every short x long block, either way round, holding start."""
+    out = []
+    for ni, nj in sorted({(short, long), (long, short)}):
+        for oi in range(ni):
+            for oj in range(nj):
+                i0, j0 = start[0] - oi, start[1] - oj
+                out.append({(i0 + a, j0 + b)
+                            for a in range(ni) for b in range(nj)})
+    return out
+
+
+def find_block(states: Dict[SideKey, str], start: CellIndex, p: WallParams
+               ) -> Optional[Tuple[Set[CellIndex], SideKey, CellIndex]]:
+    """
+    Return (block, doorway side, final cell) for the one block that fits.
+
+    None if no block fits, if several do, or if the shape is not configured.
+    """
+    if p.block_short_cells <= 0 or p.block_long_cells <= 0:
+        return None
+    fits = []
+    for block in block_candidates(start, p.block_short_cells,
+                                  p.block_long_cells):
+        doors, unknown = [], 0
+        for c in sorted(block):
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nb = (c[0] + d[0], c[1] + d[1])
+                if nb in block:
+                    continue
+                st = states.get(side_between(c, nb), UNKNOWN)
+                if st == OPEN:
+                    doors.append((side_between(c, nb), nb))
+                elif st != WALL:
+                    unknown += 1
+        if len(doors) == 1 and unknown <= p.block_max_unknown:
+            fits.append((block, doors[0][0], doors[0][1]))
+    return fits[0] if len(fits) == 1 else None
+
+
 def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
             p: WallParams, start: CellIndex = (0, 0)) -> WallModel:
     """Find suspected and confirmed openings, the arena and the final cell."""
@@ -218,4 +277,8 @@ def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
         model.opening = key
         model.arena = region
         model.final_cell = a if a in region else b
+    found = find_block(states, start, p)
+    if found is not None:
+        model.block, model.door, model.final_cell = found
+        model.arena = model.block | {model.final_cell}
     return model
