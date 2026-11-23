@@ -17,7 +17,7 @@ from lite3_interfaces.msg import MissionState
 from lite3_mission_nav_common import contract_qos
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Int32
+from std_msgs.msg import Bool, Int32
 from tf2_msgs.msg import TFMessage
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import MarkerArray
@@ -163,6 +163,10 @@ class SimRecord:
         n.create_subscription(Twist, '/cmd_vel/nav', self._cmd, 10)
         n.create_subscription(MarkerArray, '/mission_nav/exploration/markers',
                               self._markers, 10)
+        self.locked = True
+        self.lock_time = 0.0
+        self.finished_in_final = False
+        n.create_subscription(Bool, '/mission_nav/pause', self._lock, 10)
         self.start_client = n.create_client(Trigger, '/mission_nav/start')
 
     def close(self) -> None:
@@ -190,15 +194,31 @@ class SimRecord:
         raise AssertionError('mission_nav did not accept start')
 
     def run_until_paused(self, limit_s: float) -> Optional[float]:
-        """Spin until the state returns to PAUSED; return when, or None."""
+        """
+        Spin until the run has ended; return when, or None.
+
+        Ended: the state is back to PAUSED after exploring, or the robot has
+        stopped in the final cell (FINISHING with the pause lock set).
+        """
         end = time.monotonic() + limit_s
         while time.monotonic() < end:
             rclpy.spin_once(self.node, timeout_sec=0.1)
-            if self.states and self.states[-1][1] == MissionState.STATE_PAUSED \
-                    and any(s == MissionState.STATE_EXPLORING
-                            for _, s in self.states):
+            if not self.states or not any(
+                    s == MissionState.STATE_EXPLORING
+                    for _, s in self.states):
+                continue
+            last = self.states[-1][1]
+            if last == MissionState.STATE_PAUSED:
                 return self.states[-1][0]
+            if last == MissionState.STATE_FINISHING and self.locked:
+                self.finished_in_final = True
+                return self.lock_time
         return None
+
+    def _lock(self, msg) -> None:
+        if msg.data and not self.locked:
+            self.lock_time = time.monotonic()
+        self.locked = msg.data
 
     def _tf_static(self, msg) -> None:
         for t in msg.transforms:

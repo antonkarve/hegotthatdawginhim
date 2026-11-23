@@ -341,8 +341,7 @@ def world_from_env(arena_name: str, env: Optional[Dict[str, str]] = None
     if props is not None:
         boxes = props.boxes
         sim_props.mark_objects(truth, boxes)
-    floors = world3d.LAB_FLOORS if env.get('FAKE_ROBOT_3D', '') == 'lab' \
-        else {}
+    floors = world3d.floors_for(env.get('FAKE_ROBOT_3D', ''))
     return world3d.HeightWorld(truth, floors, boxes=boxes)
 
 

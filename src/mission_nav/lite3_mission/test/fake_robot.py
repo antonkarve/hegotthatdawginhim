@@ -24,7 +24,7 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
 - FAKE_ROBOT_MAP=<map.yaml>: the world is a saved map in the arena frame
   (e.g. test/maps/arena_lab_real.yaml, from the real lab arena) instead of
   the synthetic arena; the arena name still sets the checks.
-- FAKE_ROBOT_3D=lab|flat: 3D sensing. The world gets heights (world3d.py:
+- FAKE_ROBOT_3D=lab|v63|flat: 3D sensing. The world gets heights (world3d.py:
   walls 0.56 m; with "lab" also the lab terrain and stairs); the robot stands
   on it (IMU roll and pitch from the ground under its feet) and publishes a
   /livox/points cloud from the real lidar mount (and that mount on
@@ -154,7 +154,7 @@ class FakeRobot(Node):
         self._tilt = (0.0, 0.0)
         self._ground_z = 0.0
         if mode:
-            floors = world3d.LAB_FLOORS if mode == 'lab' else {}
+            floors = world3d.floors_for(mode)
             self._world = world3d.HeightWorld(self._truth, floors,
                                               boxes=self._boxes)
             self._rays = world3d.lidar_rays()
