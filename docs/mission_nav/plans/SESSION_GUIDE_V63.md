@@ -199,6 +199,14 @@ Tell me the result of each of the three steps.
 
 7. Watch. Use `rr status` now and then: it shows the state and the last log lines.
 
+   **Twice during the run, while the robot is walking**, measure the computer's load (takes 10 s, changes nothing):
+
+   ```bash
+   rr cpu
+   ```
+
+   It prints the busiest processes and saves them. You do not need to read them; they come back with the logs in Part 5.
+
    **Stop at once** (`rr stop`, or the stand/sit button) if the robot:
    - puts a foot on the first stair;
    - heads into a wall;
@@ -263,4 +271,5 @@ rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.10.7
 | `rr down` | Stop the software |
 | `rr status` | State and last log lines |
 | `rr rec <name>` / `rr recstop` | Record a bag / stop recording |
+| `rr cpu` | Measure CPU and memory load (10 s) and save it |
 | `rr stairs <i> <j>` | Practice only: mark the stairs cell |

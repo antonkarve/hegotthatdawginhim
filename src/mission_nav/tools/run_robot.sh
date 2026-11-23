@@ -14,6 +14,8 @@
 #   run_robot.sh status             mission state and the last log lines
 #   run_robot.sh rec <name>         record a bag of the run into the log folder
 #   run_robot.sh recstop            stop the recording
+#   run_robot.sh cpu                CPU and memory load now (10 s average), saved
+#                                   to the log folder
 #   run_robot.sh stairs <i> <j>     PRACTICE ONLY: mark cell (i, j) as stairs, as a
 #                                   perception hint would. The robot keeps out of
 #                                   it and may try to cross it. Entering a layout
@@ -95,6 +97,17 @@ recstop() {
   sleep 2; rm -f "$RECPID"; echo "recording stopped"
 }
 
+cpu() {
+  # Two top samples 10 s apart: the second is the average over that time.
+  local out="$LOGS/cpu_$(date +%Y%m%d_%H%M%S).txt"
+  { echo "state: $(grep -o 'mission state: [A-Z_]*' "$(log)" 2>/dev/null | tail -1 | cut -d' ' -f3)"
+    top -b -d 10 -n 2 -w 160 | awk '/^top -/{n++} n==2' | head -24
+    free -m | head -2
+  } > "$out" 2>&1
+  cat "$out"
+  echo "saved to $out"
+}
+
 stairs() {
   local i=${1:?cell i (cells from the start cell (0, 0): +i forward, +j left)} j=${2:?cell j}
   echo "PRACTICE ONLY (not allowed in competition): stairs hint for cell ($i, $j)"
@@ -126,5 +139,6 @@ case "$cmd" in
   rec) rec "$@" ;;
   recstop) recstop ;;
   stairs) stairs "$@" ;;
-  *) sed -n '2,24p' "$0"; exit 2 ;;
+  cpu) cpu ;;
+  *) sed -n '2,26p' "$0"; exit 2 ;;
 esac
