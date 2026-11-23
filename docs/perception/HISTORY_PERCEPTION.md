@@ -1713,3 +1713,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Gate (P8): evaluation on the held-out set: survivor >= baseline, PASS. INT8 vs FP32: survivor recall +5.2 points and qr_code recall equal: INT8 is not worse, but strictly outside "within 5 points" (it is higher); reported for Anton. Parity (`check_parity.py`, 16 walk B frames, both exports): PASS. Stairs is the weak class (labels spot-checked only).
 - Decision: deploy FP32 as the default (survivor recall far above the baseline, and hints need the curtain, stairs and terrain classes); INT8 is the onboard fallback in the compute ladder.
 - Open: P1 rates and P8 hints with the new model on walk B (running); inference time on the NUC (P8 inference-time test: same architecture and imgsz as P1, so the dev-machine check applies).
+
+## 2026-11-24 | P2-P8 | Gate status at the end of the unattended session
+- By: Claude. Branch `perception/p6-reporter-rebased` at `f07fb6a` (rebased onto `origin/main` `f8d9976`). `colcon test --packages-select lite3_perception lite3_perception_interfaces` (domain 83, localhost only): 653 + 4 tests, 0 failures, 10 skipped (bag and network tests, run separately below). An earlier failure of `test_detector_node.py` (front fallback rate) was CPU starvation by an orphaned detector process from a bag test; killed, 3/3 alone and the full suite pass.
+- Bag runs with the deployed P8 model on walk B (held out; B's own mounts for replays; commit `cfdc54f`, tests re-read on `615774d` after a cache-format fix):
+  | Gate | Result |
+  |---|---|
+  | P1 G3 rates (`test_bag_rates.py`) | PASS: front 9.86 Hz (99%), sides 3.00 Hz (100%) |
+  | P2 G3 located (`test_bag_located.py`) | PASS: 96% of persistent detections positioned (target 80%) |
+  | P2 H1 overlays | REVIEW for Anton: `~/perception_logs/2026-11-24_B_H1_overlays/` (B mounts) |
+  | P2 H2 survivor cells | FAIL 6/8 (COCO: 3/8): p1@front 91 s placed in (1, 1) not (0, 1) (print 0.05 m inside its cell, measured 0.2-0.3 m off); p2@left 162 s detected but never positioned |
+  | P2 H3 people outside | PASS: no valid track at any people stop (labels to confirm, decision 3) |
+  | P3 Q3 QR stops | every centre sighting decodes (96 decodes, no wrong text); FAIL only on coverage, no 15 cm code (decision 4) |
+  | P4 V3 cloud | recorded: 64/64 valid, latency median 1.42 s, p95 1.98 s; scene 42/64, hazards 48/64, printed person 49/64 (objects not annotated) |
+  | P4 V3 course, P6 R6 | NET, for Anton (RI_network) |
+  | P6 R5 mission replay | FAIL on coverage (decision 5): no wrong submission at any time, no query during injected states; M04 right, M03 right (provisional); M01, M02, M05 never submitted (cells never queried); 0/4 scenes resolved |
+  | P7 joint launch, compute fallback, box scaling | PASS (`PLAN_P7_PERCEPTION.md`) |
+  | P8 evaluation, parity, inference time | PASS: survivor AP50 0.744 vs 0.001; parity both exports; 23.09 vs 23.15 ms per frame |
+  | P8 INT8 within 5 points | survivor recall +5.2 points (higher), qr equal: for Anton |
+  | P8 hints (`test_bag_hints.py`) | spec criterion PASS: every feature one hint_id, right kind and cells, curtain from both sides; added criterion (no hint matching no feature) FAIL, 17 extra ids (most 1-4 messages; minimum-count proposal for Anton, not tuned on B) |
+  | P8 REVIEW debug images | not made yet |
+- Walk A (development, P8 model): sweep: only p1 accepted, no people; H2 p1@right 76 s still missed; H3 2 tracks valid but never positioned (decision 2); hints right for every feature in the valid window.
+- Cloud spend of the session: about US$2.18 (ledger `~/perception_logs/vlm_spend.jsonl`, US$2.12, plus the 3.5-flash pilot priced low by about US$0.05 and the live R5 run, about US$0.005, logged only in scene_query's stats).
