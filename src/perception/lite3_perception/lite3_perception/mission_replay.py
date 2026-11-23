@@ -30,7 +30,8 @@ from lite3_perception.contract_qos import MISSION_STATE
 from lite3_perception.core.projection import matrix_quaternion
 from lite3_perception.internal_qos import INTERNAL, TASKS
 from lite3_perception.replay import (
-    _stop, bag_cameras_yaml, BAG_STATIC, READY_TIMEOUT_S, STATIC_QOS)
+    _stop, bag_cameras_yaml, BAG_STATIC, mount_statics, READY_TIMEOUT_S,
+    STATIC_QOS)
 from lite3_perception_interfaces.msg import SceneRequest, TaskSubmission
 
 STATES = {
@@ -56,7 +57,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
                    state_windows: Sequence[Tuple[float, float, str]] = (),
                    stop_at_s: float = 0.0, log=print, launch_log: str = '',
                    pitch: float = 1.02, vlm_mode: str = 'replay',
-                   competition_path: str = '') -> MissionRecord:
+                   competition_path: str = '',
+                   extrinsics: str = '') -> MissionRecord:
     """
     Run the replay; return the record (times in bag seconds).
 
@@ -65,7 +67,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
     vlm_mode 'live' queries the real backends with the reporter's own
     mosaics (development only: it spends cloud credit); reply_file is then
     unused. competition_path: a competition.yaml with this bag's own tasks
-    (default: the installed one).
+    (default: the installed one). extrinsics: side-camera mounts replacing
+    the bag's ('' keeps them).
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
@@ -87,7 +90,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
     node = rclpy.create_node('lite3_mission_probe')
     rec = MissionRecord()
     now = [0.0]
-    statics = {}
+    mounts = mount_statics(extrinsics)
+    statics = dict(mounts)
     static_pub = node.create_publisher(TFMessage, '/tf_static', STATIC_QOS)
     state_pub = node.create_publisher(MissionState, '/mission/state',
                                       MISSION_STATE)
@@ -105,6 +109,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
     def on_static(msg):
         for tf in msg.transforms:
             if arena is not None and tf.child_frame_id == 'arena':
+                continue
+            if tf.child_frame_id in mounts:
                 continue
             statics[tf.child_frame_id] = tf
         static_pub.publish(TFMessage(transforms=list(statics.values())))

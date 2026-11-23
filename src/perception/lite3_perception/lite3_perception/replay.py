@@ -8,8 +8,10 @@ with --clock, and records every LocatedDetection as a core/bag_eval Record.
 
 The bag's /tf_static is remapped and relayed by this process, so the
 truth.yaml arena (re-derived from the start stop) replaces the recorded
-map -> arena. Records are cached as JSON lines: a second test on the same
-bag and code reads the cache instead of replaying again.
+map -> arena, and a walk's own side-camera mounts (an extrinsics.yaml,
+mount_statics()) can replace the recorded ones. Records are cached as JSON
+lines: a second test on the same bag and code reads the cache instead of
+replaying again.
 """
 
 import json
@@ -40,6 +42,39 @@ DRAIN_S = 3.0
 STATIC_QOS = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                         reliability=ReliabilityPolicy.RELIABLE)
 BAG_STATIC = '/bag_tf_static'
+
+
+def mount_statics(path: str) -> dict:
+    """{child frame: TransformStamped} for the side-camera mounts in path."""
+    from lite3_perception.core.extrinsics import load, static_frames
+    out = {}
+    if not path:
+        return out
+    parent, mounts = load(path)
+    for f in static_frames(parent, mounts):
+        tf = TransformStamped()
+        tf.header.frame_id, tf.child_frame_id = f.parent, f.child
+        (tf.transform.translation.x, tf.transform.translation.y,
+         tf.transform.translation.z) = f.translation
+        (tf.transform.rotation.x, tf.transform.rotation.y,
+         tf.transform.rotation.z, tf.transform.rotation.w) = f.quaternion
+        out[f.child] = tf
+    return out
+
+
+def walk_extrinsics(truth_path: str) -> str:
+    """
+    Return the side-camera mounts file for a walk.
+
+    LITE3_EXTRINSICS, else extrinsics.yaml next to its truth.yaml, else ''
+    (the bag's recorded mounts).
+    """
+    path = os.environ.get('LITE3_EXTRINSICS', '')
+    if path:
+        return path
+    near = os.path.join(os.path.dirname(os.path.abspath(truth_path)),
+                        'extrinsics.yaml') if truth_path else ''
+    return near if near and os.path.isfile(near) else ''
 
 
 def bag_topics(bag: str) -> dict:
@@ -124,13 +159,15 @@ def load_records(path: str) -> List[Record]:
 
 
 def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
-               launch_log: str = '') -> Tuple[List[Record], List[QrRecord]]:
+               launch_log: str = '', extrinsics: str = ''
+               ) -> Tuple[List[Record], List[QrRecord]]:
     """
     Play the bag through perception; return located detections and decodes.
 
     arena: map -> arena (4 x 4) replacing the bag's, or None to keep it.
     Times are bag seconds from the start of the recording, as truth.yaml.
     launch_log: file for the launch output (node logs, stats lines).
+    extrinsics: side-camera mounts replacing the bag's ('' keeps them).
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
@@ -148,7 +185,10 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     node = rclpy.create_node('lite3_replay_probe')
     records: List[Record] = []
     qr: List[QrRecord] = []
-    statics = {}
+    mounts = mount_statics(extrinsics)
+    statics = dict(mounts)
+    if mounts:
+        log(f'side-camera mounts from {extrinsics}')
     static_pub = node.create_publisher(TFMessage, '/tf_static', STATIC_QOS)
 
     def publish_statics():
@@ -157,6 +197,8 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     def on_static(msg):
         for tf in msg.transforms:
             if arena is not None and tf.child_frame_id == 'arena':
+                continue
+            if tf.child_frame_id in mounts:
                 continue
             statics[tf.child_frame_id] = tf
         publish_statics()
@@ -228,7 +270,7 @@ def replay_located(bag: str, arena: Optional[np.ndarray],
 
 
 def cached_replay(bag: str, arena: Optional[np.ndarray], cache: str,
-                  log=print) -> Tuple[List[Record], List[QrRecord]]:
+                  log=print, extrinsics: str = '') -> Tuple[List[Record], List[QrRecord]]:
     """
     replay_bag, cached in the file cache (reused if it exists).
 
@@ -238,7 +280,8 @@ def cached_replay(bag: str, arena: Optional[np.ndarray], cache: str,
         log(f'using cached replay {cache}')
         return load_replay(cache)
     records, qr = replay_bag(bag, arena, log,
-                             cache + '.launch.log' if cache else '')
+                             cache + '.launch.log' if cache else '',
+                             extrinsics)
     if cache:
         save_records(cache, records, qr)
     return records, qr

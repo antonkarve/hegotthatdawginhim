@@ -41,7 +41,7 @@ from lite3_perception.core.cells import load_cell_pitch
 from lite3_perception.core.competition import load_competition
 from lite3_perception.core.images import decode_compressed, ImageDecodeError
 from lite3_perception.core.truth import load_truth
-from lite3_perception.replay import cached_replay
+from lite3_perception.replay import cached_replay, walk_extrinsics
 from rclpy.serialization import deserialize_message
 import rosbag2_py
 from sensor_msgs.msg import CompressedImage
@@ -132,7 +132,8 @@ def main() -> int:
     end = args.end if args.end is not None else (
         valid[1] if valid[1] is not None else math.inf)
 
-    records, _ = cached_replay(args.bag, truth.arena, args.cache)
+    records, _ = cached_replay(args.bag, truth.arena, args.cache,
+                               extrinsics=walk_extrinsics(args.truth))
     tracks = people_sweep(truth, records, tracking, pitch,
                           p['cell_margin_threshold_m'], p['cell_bias_m'],
                           start, end, args.match_m)

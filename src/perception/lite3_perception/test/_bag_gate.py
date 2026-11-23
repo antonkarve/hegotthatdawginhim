@@ -34,10 +34,17 @@ def _truth_or_skip(gate: str):
     return truth
 
 
+def truth_path() -> str:
+    """LITE3_TRUTH, or truth.yaml in the bag directory."""
+    return os.environ.get('LITE3_TRUTH', '') or os.path.join(
+        os.environ.get('LITE3_BAG_WALK_CELLS', ''), 'truth.yaml')
+
+
 def _replay(truth):
-    from lite3_perception.replay import cached_replay
+    from lite3_perception.replay import cached_replay, walk_extrinsics
     return cached_replay(os.environ['LITE3_BAG_WALK_CELLS'], truth.arena,
-                         os.environ.get('LITE3_REPLAY_CACHE', ''))
+                         os.environ.get('LITE3_REPLAY_CACHE', ''),
+                         extrinsics=walk_extrinsics(truth_path()))
 
 
 def gate_setup(gate: str):

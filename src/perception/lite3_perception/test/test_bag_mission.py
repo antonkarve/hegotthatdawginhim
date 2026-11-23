@@ -26,7 +26,7 @@ mosaics instead of the reply file. A skip does not pass the gate.
 
 import os
 
-from _bag_gate import _truth_or_skip
+from _bag_gate import _truth_or_skip, truth_path
 import pytest
 
 PITCH = 1.02
@@ -58,6 +58,7 @@ def test_bag_mission_replay():
         pytest.skip('set LITE3_VLM_REPLAY to a reply file from vlm_eval.py '
                     '(a skip does not pass the gate)')
     from lite3_perception.mission_replay import mission_replay
+    from lite3_perception.replay import walk_extrinsics
     windows = [(s.t[0], s.t[1], s.mission_state) for s in truth.stops
                if s.mission_state]
     stop_at = truth.pose_valid_s[1] if truth.pose_valid_s and \
@@ -68,7 +69,8 @@ def test_bag_mission_replay():
                          launch_log=(cache + '.mission.log') if cache
                          else '', vlm_mode=mode,
                          competition_path=os.environ.get(
-                             'LITE3_COMPETITION', ''))
+                             'LITE3_COMPETITION', ''),
+                         extrinsics=walk_extrinsics(truth_path()))
     print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
     for t, cell, rid in rec.requests:
         print(f'  query {t:6.1f} s cell {cell} request {rid}')
