@@ -30,6 +30,7 @@ from vision_msgs.msg import BoundingBox2D, Detection2DArray
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core.camera_health import fallback_rate, FrameWatch
 from lite3_perception.core.detection import LatestSlots, RateGate
 from lite3_perception.core.frames import StampBuffer
 from lite3_perception.core.images import (
@@ -42,6 +43,7 @@ from lite3_perception.ros_params import (
 
 PAUSE_STATES = (MissionState.STATE_ON_STAIRS, MissionState.STATE_ON_TERRAIN)
 WORKER_POLL_S = 0.2
+HEALTH_PERIOD_S = 0.5
 STAT_KEYS = ('scanned', 'scan_decodes', 'scan_ms',
              'undecoded_finds', 'crops', 'crop_decodes', 'crop_upscaled',
              'crop_ms', 'crops_dropped', 'no_frame')
@@ -83,6 +85,12 @@ class QrReaderNode(Node):
             'image_buffer_s': DOUBLE,
             'detector_reduced_rate_cameras': STRING_ARRAY,
             'detector_side_rate_reduced_hz': DOUBLE,
+            'fallback_camera': STRING,
+            'fallback_watch_cameras': STRING_ARRAY,
+            'fallback_scan_rate_hz': DOUBLE_ARRAY,
+            'detector_fallback_rate_hz': DOUBLE_ARRAY,
+            'camera_lost_s': DOUBLE,
+            'camera_startup_s': DOUBLE,
             'count_undecoded': BOOL,
             'stats_log_period_s': DOUBLE,
         })
@@ -93,7 +101,18 @@ class QrReaderNode(Node):
             self.get_logger().fatal(
                 'scan_cameras must name known cameras, one scan_rate_hz each')
             raise SystemExit(1)
+        fallback, watched = p['fallback_camera'], p['fallback_watch_cameras']
+        if (fallback and fallback not in self._cameras) or \
+                set(watched) - set(self._cameras) or fallback in watched:
+            self.get_logger().fatal(
+                'fallback_camera and fallback_watch_cameras must name known '
+                'cameras, and the fallback camera must not be watched')
+            raise SystemExit(1)
+        self._base_scan = dict(zip(scan, rates))
         self._scan_gates = {c: RateGate(r) for c, r in zip(scan, rates)}
+        self._watch = FrameWatch(watched, p['camera_lost_s'],
+                                 p['camera_startup_s'], time.monotonic())
+        self._lost = frozenset()
         self._buffer_gates = {n: RateGate(c.detector_rate_hz)
                               for n, c in self._cameras.items()}
         self._buffer = StampBuffer(p['image_buffer_s'])
@@ -122,6 +141,8 @@ class QrReaderNode(Node):
             MissionState, p['mission_state_topic'], self._on_mission_state,
             contract_qos.MISSION_STATE)
         self.create_timer(p['stats_log_period_s'], self._log_stats)
+        if fallback:
+            self.create_timer(HEALTH_PERIOD_S, self._on_health)
         self._worker = threading.Thread(target=self._work,
                                         name='qr_worker', daemon=True)
         self._worker.start()
@@ -133,6 +154,7 @@ class QrReaderNode(Node):
 
     def _image_callback(self, camera: str):
         def cb(msg) -> None:
+            self._watch.seen(camera, time.monotonic())
             stamp = _stamp_s(msg.header)
             if self._buffer_gates[camera].offer(stamp):
                 self._buffer.put(camera, stamp, msg)
@@ -179,6 +201,33 @@ class QrReaderNode(Node):
             self._slots.clear()
         self.get_logger().info('QR scan paused' if paused
                                else 'QR scan resumed')
+
+    def _on_health(self) -> None:
+        lost = self._watch.lost(time.monotonic())
+        if lost == self._lost:
+            return
+        self._lost = lost
+        p = self._params
+        name = p['fallback_camera']
+        # The buffer keeps the frames the detector will process, so it
+        # follows the detector's fallback rate.
+        self._buffer_gates[name].set_rate(fallback_rate(
+            self._cameras[name].detector_rate_hz,
+            p['detector_fallback_rate_hz'], len(lost)))
+        if name not in self._scan_gates:
+            return
+        rate = fallback_rate(self._base_scan[name],
+                             p['fallback_scan_rate_hz'], len(lost))
+        self._scan_gates[name].set_rate(rate)
+        self.get_logger().warn(
+            f'no frames from {", ".join(sorted(lost))}: {name} scan at '
+            f'{rate:g} Hz' if lost else f'all watched cameras sending: '
+            f'{name} scan at {rate:g} Hz')
+
+    def fallback_state(self):
+        """Lost watched cameras and the fallback scan rate (tests)."""
+        gate = self._scan_gates.get(self._params['fallback_camera'])
+        return self._lost, gate.rate_hz if gate else None
 
     # Worker ----------------------------------------------------------------
 

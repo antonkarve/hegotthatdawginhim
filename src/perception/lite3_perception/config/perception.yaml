@@ -18,6 +18,14 @@ detector:
     max_detections: 50                                # per frame
     reduced_rate_cameras: [left, right]               # slowed on ON_STAIRS, ON_TERRAIN
     side_rate_reduced_hz: 1.0
+    # Lost side cameras (spec 6.1): their compute goes to the front camera,
+    # at fallback_rate_hz[n - 1] with n watched cameras lost (provisional:
+    # 10 + 3 Hz per lost side keeps the detector's total frame rate).
+    fallback_camera: front                            # "" = off
+    fallback_watch_cameras: [left, right]
+    fallback_rate_hz: [13.0, 16.0]
+    camera_lost_s: 3.0                                # no frame this long: lost
+    camera_startup_s: 20.0                            # no frame this long after start: lost
     publish_debug_image: false
     debug_image_max_width: 640
     debug_jpeg_quality: 80
@@ -73,6 +81,16 @@ qr_reader:
     # side_rate_reduced_hz.
     detector_reduced_rate_cameras: [left, right]
     detector_side_rate_reduced_hz: 1.0
+    # Lost side cameras (spec 6.3): the front camera scans at
+    # fallback_scan_rate_hz[n - 1] with n watched cameras lost (provisional;
+    # a side frame has 3x the pixels of a front frame).
+    # detector_fallback_rate_hz must match the detector's fallback_rate_hz.
+    fallback_camera: front                            # "" = off
+    fallback_watch_cameras: [left, right]
+    fallback_scan_rate_hz: [3.0, 5.0]
+    detector_fallback_rate_hz: [13.0, 16.0]
+    camera_lost_s: 3.0
+    camera_startup_s: 20.0
     count_undecoded: true                             # stats: codes found but not decoded (APPROACH question, 6.3)
     stats_log_period_s: 30.0
 
