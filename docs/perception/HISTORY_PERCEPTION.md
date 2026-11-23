@@ -1698,3 +1698,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   6. **Missions for A and B** (`competition.yaml`, `tasks.csv` in the truth folders): M01 labels read from the video; M05 uses `scene_type: any` because the QR names the market and neither market has a survivor.
   7. **Shared `docs/SPEC.md`** (walls 0.55 m): edited at Anton's request, stashed during the rebase (`git stash list`: "shared wall height edit"), to be committed by Anton with `ALLOW_SHARED=1`.
   8. **For Luke:** walk A's SLAM failure follows IMU starvation (2026-11-24 entry); his slice comment "below the lowest wall top (0.35 m)" is out of date (walls 0.55 m); whether mission_nav acts on a SECOND_VIEW `point`; mission_nav was built from `main` here only to run the P7 joint test.
+
+## 2026-11-24 | P8 | Fine-tuned detector trained, evaluated and deployed
+- By: Claude (unattended session; Anton approved Gemini labelling)
+- Changed: `models/lite3_p8_y11n_416_openvino/`, `models/lite3_p8_y11n_416_int8_openvino/`, `tools/models.yaml`, `config/perception.yaml` (`model_path` the P8 model, `class_map: auto`), `config/classes.yaml` (`lite3_p8`), spec 7.
+- Training: YOLO11n from COCO weights, imgsz 416, batch 32, degrees 10, early stop at epoch 76 (best 56), 1.7 h on the GTX 980. Validation (last 15% of each training bag): mAP50 survivor 0.906, qr_code 0.598, curtain 0.733, stairs 0.682, uneven_terrain 0.640.
+- Held-out walk B (310 frames, Gemini 3.5-flash labels, survivor and QR labels reviewed), our OpenVINO pipeline, score 0.35:
+  | model | survivor AP50 (IoU 0.25) | survivor R / P | qr AP50, R | curtain AP50 | stairs AP50, R | terrain AP50 |
+  |---|---|---|---|---|---|---|
+  | COCO baseline | 0.001 (0.024) | 0.000 / 0.000 (IoU 0.25: 0.069 / 0.049) | none | none | none | none |
+  | P8 FP32 | 0.744 (0.855) | 0.638 / 0.787 | 0.995, 1.00 | 0.738 | 0.354, 0.21 | 0.715 |
+  | P8 INT8 | 0.738 (0.849) | 0.690 / 0.800 | 0.995, 1.00 | 0.745 | 0.322, 0.19 | 0.713 |
+  The COCO model boxes the person inside a print, the labels the whole sheet (IoU about 0.37), so its AP50 is near 0 by convention; at IoU 0.25 it is still far below.
+- Gate (P8): evaluation on the held-out set: survivor >= baseline, PASS. INT8 vs FP32: survivor recall +5.2 points and qr_code recall equal: INT8 is not worse, but strictly outside "within 5 points" (it is higher); reported for Anton. Parity (`check_parity.py`, 16 walk B frames, both exports): PASS. Stairs is the weak class (labels spot-checked only).
+- Decision: deploy FP32 as the default (survivor recall far above the baseline, and hints need the curtain, stairs and terrain classes); INT8 is the onboard fallback in the compute ladder.
+- Open: P1 rates and P8 hints with the new model on walk B (running); inference time on the NUC (P8 inference-time test: same architecture and imgsz as P1, so the dev-machine check applies).

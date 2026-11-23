@@ -478,6 +478,7 @@ Scenes, objects and hazards are not detector classes; they come from the VLMs.
 
 1. **Pretrained first.** COCO-pretrained YOLO11: `person` maps to `survivor`. COCO has no curtain, stairs, terrain or QR classes.
 2. **Fine-tune our own model on the five classes.** Photos of our printed survivors, QR codes, curtains, stairs and terrain in the lab, plus practice-arena photos from 23 Nov. Auto-label on the workstation with an open-vocabulary detector (YOLO-World or Grounding DINO), check every label by hand, then train YOLO11n (or YOLO11s if the CPU budget allows). Scripts live in `tools/`.
+   Done 2026-11-24 (`lite3_p8_y11n_416_openvino`, deployed; INT8 `lite3_p8_y11n_416_int8_openvino`): labelled with Gemini instead of YOLO-World or Grounding DINO (Anton, 2026-11-24), trained on the dev machine's GTX 980; `PLAN_P8_PERCEPTION.md`. `class_map: auto` picks the `classes.yaml` map that fits the model.
 
 ### Runtime
 
