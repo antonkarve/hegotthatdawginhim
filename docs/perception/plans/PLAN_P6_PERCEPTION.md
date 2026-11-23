@@ -84,7 +84,7 @@ Gate tests (added; spec 15, P6):
 | R9 | AUTO | `test_camera_health.py`, `test_detector_node.py`, `test_qr_reader_node.py` | As spec 15, P6 |
 | R10 | HUMAN | Side-camera loss on the standing robot | As spec 15, P6; procedure below |
 
-Test changes to approve (Anton):
+Test changes (approved by Anton, 2026-11-23):
 - `test_side_cameras_launch.py::test_launch_file_creates_two_v4l2_camera_nodes` (P1 G5) now passes `supervise:=false`, since the default launch runs the supervisor; its checks are unchanged, and a new test covers the default.
 - `test_detector_node.py`: the two existing detector instances run with `fallback_camera: ""`, because the test never sends right-camera frames and the fallback would otherwise raise the front rate under `test_front_detections_copy_header`; their pass criteria are unchanged. A third instance tests the fallback.
 
