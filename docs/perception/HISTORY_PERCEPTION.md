@@ -1669,3 +1669,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   Per-frame fits agree within each bag (B pitch 6.25-8.75 on all frames). Same intrinsics and image size in all three bags. A's fit is visibly better than the old file (posts line up; stair steps); B's lidar sees only the upper wall band on the sides, so its fit rests mostly on the wall-top edge. Only B shows the stated pitch-down. Nothing written to `extrinsics.yaml`.
 - Tests: `test_truth.py`, `test_competition.py` 55 passed; flake8 and pep257 clean on the changed files.
 - Open: which mounts each bag was recorded with (asked Anton). Replays (G3, H2, H3, R5) wait for the extrinsics; R5 also needs VLM replies for these bags (live Gemini or a `vlm_eval.py` cache).
+
+## 2026-11-24 | P2-P8 | Owner decisions before the development push
+- By: Anton (recorded by Claude)
+- Changed: none (decisions).
+- Decisions:
+  - Mounts: the 10 deg pitch-down mount was on the robot for both walks; it moved during the walks. Each walk uses its own fitted calibration for replays (the walks are for testing the navigation stack). The cameras will be mounted more securely for later testing and the challenge, so the final calibration comes from a new recording.
+  - Hazard signs: the HAZARDS bag supplies test frames; include unclear views (blurred, partly hidden, oblique, far) to stress the prompt, not only clear ones.
+  - P8 labelling: Gemini (cloud VLM) may be used to annotate training and evaluation frames, every label still checked; the whole cloud budget (S$13.20) may be spent, Anton can top up on request. Planned first: a pilot to measure the cost per image.
+- Tests: none.
+- Open: downloads (training venv with CUDA 12.6 PyTorch, YOLO-World weights, ros-humble-slam-toolbox and ros-humble-pointcloud-to-laserscan) by Anton.
