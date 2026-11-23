@@ -145,7 +145,7 @@ source install/setup.bash
 
 **Pass:** the build ends with `Summary: N packages finished` and no failed packages.
 
-**Python package check.** The perception code is built and tested against Ubuntu's own Python packages: NumPy 1.21.5, SciPy 1.8 and OpenCV 4.5.4, the same as on the NUC. The workstation also has newer packages installed system-wide with pip in `/usr/local`, by someone else, probably for another stack: NumPy 2.2.6 and OpenCV 5.0.0. Python prefers those, and they break the perception code. SciPy fails at import (`_ARRAY_API not found`), and `lidar_fusion_node` dies on OpenCV 5 (`no attribute 'undistortPointsIter'`). Do not uninstall them. The terminal line below puts Ubuntu's package folder `/usr/lib/python3/dist-packages` on `PYTHONPATH` whenever `/usr/local` holds a NumPy or OpenCV. Python then finds Ubuntu's versions first, the launched nodes inherit the setting, and nothing system-wide changes. On a machine without those packages, such as the NUC, the line changes nothing. After opening a terminal with it, check:
+**Python package check.** The perception code is built and tested against Ubuntu's own Python packages: NumPy 1.21.5, SciPy 1.8 and OpenCV 4.5.4, the same as on the NUC. The workstation also has newer packages installed system-wide with pip in `/usr/local`, by someone else, probably for another stack: NumPy 2.2.6 and OpenCV 5.0.0. Python prefers those, and they break the perception code. SciPy fails at import (`_ARRAY_API not found`), and `lidar_fusion_node` dies on OpenCV 5 (`no attribute 'undistortPointsIter'`). Do not uninstall them. The `lite3` terminal function below puts Ubuntu's package folder `/usr/lib/python3/dist-packages` on `PYTHONPATH` whenever `/usr/local` holds a NumPy or OpenCV. Python then finds Ubuntu's versions first, the launched nodes inherit the setting, and nothing system-wide changes. On a machine without those packages, such as the NUC, that part changes nothing. After opening a terminal with it, check:
 
 ```bash
 python3 -c "import numpy, scipy.sparse, cv2, openvino, zxingcpp; print(numpy.__version__, cv2.__version__, cv2.__file__)"
@@ -160,13 +160,27 @@ On Monday, run `git pull --ff-only` again in case I pushed a fix. If the hash ch
 
 Nothing gets committed on the workstation or the NUC. I commit the results from the dev machine (section 8).
 
-**Every terminal** on the workstation or the NUC starts with:
+**Every terminal** on the workstation or the NUC starts with `lite3`, a shell function you add once to `~/.bashrc` on each machine. It sets the domain, sources ROS and the workspace, and on the workstation puts Ubuntu's packages ahead of `/usr/local`. It runs only when you type it, so other people using the same account keep their own setup. Do not put the line itself in `~/.bashrc`: every shell on the account would then prefer Ubuntu's NumPy and OpenCV, and could break whoever needs the `/usr/local` ones.
+
+First look at what `~/.bashrc` already does. If it sources `~/install/setup.bash` or sets another `ROS_DOMAIN_ID`, ask Luke before changing those lines, since they may be his:
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && { ls -d /usr/local/lib/python3.10/dist-packages/{numpy,cv2} >/dev/null 2>&1 && export PYTHONPATH=$PYTHONPATH:/usr/lib/python3/dist-packages; true; }
+grep -n "install/setup\|ROS_DOMAIN_ID\|PYTHONPATH\|lite3()" ~/.bashrc
 ```
 
-The last part must come after `source install/setup.bash`, so that the workspace and ROS paths stay ahead of the system folder.
+Then add the function, once per machine (skip this if the grep already shows `lite3()`):
+
+```bash
+cat >> ~/.bashrc <<'BASHRC'
+
+# lite3 perception terminal: workspace, domain 9, Ubuntu's NumPy/OpenCV ahead of /usr/local
+lite3() {
+  export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && { ls -d /usr/local/lib/python3.10/dist-packages/{numpy,cv2} >/dev/null 2>&1 && export PYTHONPATH=$PYTHONPATH:/usr/lib/python3/dist-packages; true; }
+}
+BASHRC
+```
+
+Open a new terminal, type `lite3`, and run the package check above. In this guide, "the usual line" means `lite3`. Without the function, paste its body instead. The `PYTHONPATH` part must come after `source install/setup.bash`, so that the workspace and ROS paths stay ahead of the system folder.
 
 ---
 
