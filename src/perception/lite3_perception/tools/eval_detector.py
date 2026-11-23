@@ -8,7 +8,9 @@ images listed in a split file (p8_dataset_yaml.py), and scores it against
 the YOLO label files (core/labels.py evaluate): AP50 per class, and recall
 and precision at the deployed score threshold. The COCO model is scored on
 the same images with person -> survivor (its only mapped class), as the
-baseline of the P8 gate ("survivor >= pretrained baseline").
+baseline of the P8 gate ("survivor >= pretrained baseline"). The COCO model
+boxes the person in a print, the labels (Gemini) the whole sheet, so the
+baseline is compared at --iou 0.25 as well as 0.5.
 
 Usage (workspace sourced):
   python3 tools/eval_detector.py --model models/<name>_openvino \
@@ -47,6 +49,9 @@ def main() -> int:
     ap.add_argument('--class-map', required=True)
     ap.add_argument('--list', required=True)
     ap.add_argument('--score', type=float, default=0.35)
+    ap.add_argument('--iou', type=float, default=0.5,
+                    help='overlap for a match; 0.25 also counts a box on '
+                    'the person in a print against a box on the sheet')
     ap.add_argument('--threads', type=int, default=4)
     ap.add_argument('--out', default='')
     args = ap.parse_args()
@@ -76,11 +81,12 @@ def main() -> int:
         preds[image] = [(Label(d.class_name, (d.x1 + d.x2) / 2 / w,
                                (d.y1 + d.y2) / 2 / h, (d.x2 - d.x1) / w,
                                (d.y2 - d.y1) / h), d.score) for d in dets]
-    metrics = evaluate(truth, preds, CLASSES, args.score)
+    metrics = evaluate(truth, preds, CLASSES, args.score, args.iou)
     mapped = set(cmap._mapping.values())
     print(f'{os.path.basename(model_dir)} on {len(truth)} images '
-          f'(score {args.score}):')
-    print(f'  {"class":15s} {"truths":>6s} {"AP50":>6s} {"recall":>7s} '
+          f'(score {args.score}, IoU {args.iou}):')
+    ap_name = f'AP{int(round(args.iou * 100))}'
+    print(f'  {"class":15s} {"truths":>6s} {ap_name:>6s} {"recall":>7s} '
           f'{"precision":>9s}')
     rows = {}
     for m in metrics:
@@ -99,6 +105,7 @@ def main() -> int:
         with open(args.out, 'w') as f:
             yaml.safe_dump({'model': os.path.basename(model_dir),
                             'images': len(truth), 'score': args.score,
+                            'iou': args.iou,
                             'classes': rows}, f, sort_keys=False)
     return 0
 
