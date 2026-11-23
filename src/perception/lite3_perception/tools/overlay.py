@@ -86,13 +86,14 @@ def _model_from_yaml(path):
 
 def _read(args, image_topic, info_topic):
     """Return (tree, model, cloud frame, first stamp, [(stamp, image, points)])."""
-    topics = ['/tf_static', info_topic, args.cloud_topic,
-              image_topic, image_topic + '/compressed']
+    # Walk bags record side images throttled under /bag (tools/bag_throttle.py).
+    candidates = [image_topic + '/compressed',
+                  '/bag' + image_topic + '/compressed', image_topic]
+    topics = ['/tf_static', info_topic, args.cloud_topic] + candidates
     reader, present = _open(args.bag, topics)
     tree, model, cloud_frame = StaticTree(), None, None
     image_stamps = []
-    use_topic = (image_topic + '/compressed'
-                 if image_topic + '/compressed' in present else image_topic)
+    use_topic = next((t for t in candidates if t in present), image_topic)
     while reader.has_next():
         topic, data, _ = reader.read_next()
         if topic == '/tf_static':

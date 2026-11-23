@@ -1,1 +1,6 @@
 task_id,cell_i,cell_j,scene,label,message
+M01,0,2,clinic,medical_kit,
+M02,0,2,clinic,radioactive,
+M03,3,2,kitchen,,
+M04,,,,,My friend is in the market.
+M05,0,1,workshop,,

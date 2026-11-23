@@ -1,5 +1,6 @@
 task_id,cell_i,cell_j,scene,label,message
-M02,0,0,,high_voltage,
+M01,0,2,workshop,hand_tools,
+M02,0,0,kitchen,high_voltage,
 M03,0,0,kitchen,,
 M04,,,,,My friend is in the market.
 M05,4,0,cleaning_room,,

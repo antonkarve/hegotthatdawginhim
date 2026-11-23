@@ -1,1 +1,16 @@
 id,kind,cell_i,cell_j,x_m,y_m,wall,height_m,size_cm,label_or_text,scene,centre_blocked,notes
+o1,terrain,1,0,,,,,,,,,blocks
+o2,terrain,1,1,,,,,,,,,slants
+o3,terrain,2,1,,,,,,,,,slots
+o4,curtain,2,0,,,+x,,,,,,
+o5,terrain,3,0,,,,,,,,,roller
+st,stairs,4,1,,,,,,,,,
+s1,scene,0,1,0.45,0.8,,,,,workshop,partial,
+s2,scene,0,2,0.4,2.25,,,,,clinic,no,
+s3,scene,4,2,4,2.1,,,,,market,yes,
+s4,scene,3,2,2.9,1.85,,,,,kitchen,yes,
+p1,survivor,0,1,0.24,1.5,+y,0.35,,,,,
+q1,qr,0,1,0.24,1.5,+y,0.35,10,My friend is in the market.,,,
+p2,survivor,3,2,2.85,2.5,+y,0.35,,,,,
+h1,hazard,0,2,0.4,2.25,,0.35,,radioactive,,,
+h2,hazard,3,2,2.9,2,,0.35,,flammable,,,

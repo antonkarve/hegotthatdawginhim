@@ -55,8 +55,8 @@ class MissionRecord:
 def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
                    state_windows: Sequence[Tuple[float, float, str]] = (),
                    stop_at_s: float = 0.0, log=print, launch_log: str = '',
-                   pitch: float = 1.02, vlm_mode: str = 'replay'
-                   ) -> MissionRecord:
+                   pitch: float = 1.02, vlm_mode: str = 'replay',
+                   competition_path: str = '') -> MissionRecord:
     """
     Run the replay; return the record (times in bag seconds).
 
@@ -64,7 +64,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
     EXPLORING outside them. stop_at_s: stop the bag there (0: play it all).
     vlm_mode 'live' queries the real backends with the reporter's own
     mosaics (development only: it spends cloud credit); reply_file is then
-    unused.
+    unused. competition_path: a competition.yaml with this bag's own tasks
+    (default: the installed one).
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
@@ -78,6 +79,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
             'dry_run:=true']
     if reply_file:
         args.append(f'vlm_replay_path:={reply_file}')
+    if competition_path:
+        args.append(f'competition_path:={competition_path}')
     launch = subprocess.Popen(args, start_new_session=True, stdout=out,
                               stderr=subprocess.STDOUT)
     rclpy.init()

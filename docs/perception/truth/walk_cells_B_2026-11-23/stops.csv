@@ -1,1 +1,29 @@
 t_start_s,t_end_s,kind,cell_i,cell_j,x_m,y_m,cameras,in_view,size_cm,offset_m,mission_state,notes
+0,24.8,start; terrain; overlay,0,0,,,front,o1@front,,,,
+30.5,32,overlay; terrain,0,0,,,right,o1@right,,,,
+36.5,39,overlay,0,0,,,,,,,,
+44,48.5,overlay; terrain,0,0,,,left,o1@left,,,,
+63,68,terrain,1,0,,,front,o2@front,,,,
+72,75,scene_pass; survivor; qr,1,1,,,left,s1@left; p1@left; q1@left,10,,,
+78,81,scene_pass; qr; terrain,1,1,,,left; front; right,o1@left; s1@front; q1@front; s2@right,10,,,
+83,88,survivor; qr,0,1,,,right,q1@right; p1@right,10,,,
+91,97,scene_pass; terrain; qr; survivor,1,1,,,left; front,o1@left; s1@front; p1@front; q1@front,10,,,
+100,104,scene_pass,1,1,,,left,s1@left,,,,
+107,109,scene_pass,1,2,,,left; right,s2@left; h1@left; s4@right,,,,
+113,116,scene_pass; terrain,1,2,,,left; front,o2@left; s1@left; s2@front; h1@front,,,,
+117,120,scene_pass,0,2,0.3,2,front,s2@front; h1@front,,,,
+122,125,scene_pass,0,2,0.3,2,left; right,s2@left; h1@left; s4@right,,,,
+128,130,scene_pass,0,2,0.3,2,front,s4@front,,,,
+135,139,scene_pass; survivor; terrain; curtain,2,2,,,front; right,s4@front; p2@front; o3@right; o4@right; h2@front,,,,
+141,145,scene_pass; survivor; terrain,3,2,2.9,2,left; front; right,p2@left; s4@front; h2@front; o3@right,,,,
+147,150,scene_pass; survivor,3,2,2.9,2,left,p2@left; h2@left; s4@left,,,,
+152,157,terrain; survivor,3,2,2.9,2,left; right,o3@left; p2@right,,,,
+162,166,scene_pass; survivor; terrain,2,2,,,left; front; right,s4@left; p2@left; h2@left; o3@front; o4@front; s2@right,,,,
+169,175,terrain,2,1,,,,,,,ON_TERRAIN,kind added: crossing the slots (o3)
+180,185,curtain,2,0,,,left,o4@left,,,,
+187,194,curtain; terrain,2,0,,,left; front,o3@left; o4@front,,,,
+195,198,curtain; terrain,2,0,,,,,,,PUSHING_CURTAIN,was PUSHING_CURTAIN; ON_TERRAIN: one state per stop; through the curtain (o4) onto the roller (o5); cell from the stops either side
+200,204,stairs,4,0,,,left,st@left,,,,
+206,214,stairs; curtain; terrain,4,0,,,left; front,o4@left; o5@left; st@front,,,,
+215,222,stairs,4,1,,,,,,,ON_STAIRS,kind and cell added: on the stairs (st)
+226,230,scene_pass; stairs,4,1,,,left; right,s3@left; st@right,,,,"cell (4, 2) -> (4, 1): SLAM at (4.46, 1.30). scene props were moved to an unexpected location by previous group making it very difficult to view properly. Don't need to use this scene as a phase gate - but if the VLM can detect then that's a bonus"

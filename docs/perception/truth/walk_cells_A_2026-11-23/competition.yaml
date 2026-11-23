@@ -1,0 +1,45 @@
+# Walk A (2026-11-23) mission: the installed competition.yaml with this
+# layout's own tasks, one per theme of M01-M05 (Anton, 2026-11-24): the
+# booklet tasks have no answer in this arena. Used by test_bag_mission.py
+# through LITE3_COMPETITION. Answers in tasks.csv next to this file.
+#
+
+group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
+scoring:
+  url: http://192.168.10.141:8001/task_report
+vlm:
+  course:
+    url: http://192.168.10.141:8000
+  cloud:
+    provider: gemini                # Anton, 2026-11-21
+    model: gemini-3.1-flash-lite    # chosen in P4 on walk A (2026-11-21); thinkingLevel MINIMAL
+    api_key_env: CLOUD_VLM_API_KEY
+
+vocab:                              # booklet v5.1, p. 11
+  task_types: [object, hazard, survivor, qr]
+  scene_types: [kitchen, market, workshop, clinic, cleaning_room]
+  object_labels: [medical_kit, hand_tools, food, water, utensils]
+  hazard_labels: [high_voltage, radioactive, chemical, biological, flammable]
+
+scene_synonyms:                     # for reading scene names in QR messages
+  kitchen: [kitchen]
+  market: [market]
+  workshop: [workshop]
+  clinic: [clinic]
+  cleaning_room: [cleaning room, cleaning_room]
+
+tasks:
+  M01:                              # equipment: hand_tools (workshop, A has no clinic)
+    task_type: object
+    label: hand_tools
+  M02:                              # warning sign: high_voltage (kitchen (0, 0) in the CSV grid)
+    task_type: hazard
+    label: high_voltage
+  M03:                              # survivor in the room for food preparation
+    task_type: survivor
+    scene_type: kitchen
+  M04:                              # the first survivor's QR message
+    task_type: qr
+  M05:                              # another survivor (p2, cleaning room); the QR names the
+    task_type: survivor             # market, which has no survivor here, so
+    scene_type: any                 # from_qr would have no answer

@@ -259,8 +259,13 @@ stops:
   - {id: o3, camera: right, distance_m: null}
   note: crossing from (3, 2) to (4, 2)
 tasks:
+  M01:
+    cell: [0, 1]
+    scene: workshop
+    label: hand_tools
   M02:
     cell: [0, -1]
+    scene: kitchen
     label: high_voltage
   M03:
     cell: [0, -1]
