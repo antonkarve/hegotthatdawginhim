@@ -1,0 +1,115 @@
+#!/bin/bash
+# Predefined start, restart and stop procedure for a robot run (booklet v6.3,
+# section H: "teams may execute predefined startup/restart procedures").
+# Runs on the robot computer, from the workspace root (e.g. ~/mn_ws_p3).
+# The stack runs detached from the terminal, so a dropped ssh session does
+# not stop the run; "down" stops it (zero velocity is sent first).
+#
+#   run_robot.sh up [launch args]   start the stack and wait until it is ready
+#   run_robot.sh go                 start (or resume) the autonomous run
+#   run_robot.sh manual             manual intervention: our output off, remote drives
+#   run_robot.sh stop               pause: robot held still by our stack
+#   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared)
+#   run_robot.sh down               stop the stack
+#   run_robot.sh status             mission state and the last log lines
+#   run_robot.sh rec <name>         record a bag of the run into the log folder
+#   run_robot.sh recstop            stop the recording
+#
+# Launch args are passed to mission_nav.launch.py after robot_output:=true,
+# e.g.  run_robot.sh up stairs_gait:=false
+set -u
+WS=${MN_WS:-$PWD}
+LOGS=${MN_LOGS:-$HOME/mn_logs}
+PIDFILE=$LOGS/stack.pid
+RECPID=$LOGS/rec.pid
+READY_TIMEOUT_S=${MN_READY_TIMEOUT_S:-120}
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
+
+[ -f "$WS/install/setup.bash" ] || { echo "run from the workspace root (no install/setup.bash in $WS)"; exit 2; }
+# shellcheck disable=SC1091
+source /opt/ros/humble/setup.bash
+# shellcheck disable=SC1091
+source "$WS/install/setup.bash"
+mkdir -p "$LOGS"
+
+running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+call() { timeout 10 ros2 service call "/mission_nav/$1" std_srvs/srv/Trigger "{}" 2>&1 | tail -1; }
+log() { ls -t "$LOGS"/launch_*.log 2>/dev/null | head -1; }
+
+up() {
+  if running "$PIDFILE"; then echo "already running (pid $(cat "$PIDFILE")); use restart"; return 1; fi
+  local out="$LOGS/launch_$(date +%Y%m%d_%H%M%S).log"
+  setsid nohup ros2 launch lite3_mission mission_nav.launch.py robot_output:=true "$@" \
+    > "$out" 2>&1 < /dev/null &
+  echo $! > "$PIDFILE"
+  echo "started (pid $!), log $out; waiting for the stack (up to ${READY_TIMEOUT_S} s)"
+  local t=0
+  while [ $t -lt "$READY_TIMEOUT_S" ]; do
+    if ! running "$PIDFILE"; then echo "FAILED: the launch exited"; tail -15 "$out"; return 1; fi
+    if grep -q "Nav2 active" "$out" && grep -q "arena frame published" "$out"; then
+      echo "READY after ${t} s"
+      grep -E "robot output|heartbeat|lab_ai_gait|lab only|keepout mask|arena frame published|Nav2 active" "$out" | sed 's/^.*\]: //' | sort -u
+      return 0
+    fi
+    sleep 2; t=$((t + 2))
+  done
+  echo "NOT READY after ${READY_TIMEOUT_S} s (robot must stand still for the arena frame). Last lines:"
+  grep -E "arena_frame|Nav2|ERROR|WARN" "$out" | tail -8
+  return 1
+}
+
+down() {
+  recstop >/dev/null 2>&1
+  if ! running "$PIDFILE"; then echo "not running"; rm -f "$PIDFILE"; return 0; fi
+  local pid; pid=$(cat "$PIDFILE")
+  kill -INT -- "-$pid" 2>/dev/null || kill -INT "$pid"
+  for _ in $(seq 1 20); do running "$PIDFILE" || break; sleep 0.5; done
+  if running "$PIDFILE"; then kill -TERM -- "-$pid" 2>/dev/null; sleep 2; fi
+  if running "$PIDFILE"; then kill -KILL -- "-$pid" 2>/dev/null; fi
+  rm -f "$PIDFILE"
+  echo "stopped"
+}
+
+rec() {
+  local name=${1:?name the recording, e.g. run_1}
+  if running "$RECPID"; then echo "already recording"; return 1; fi
+  setsid nohup ros2 bag record -o "$LOGS/${name}_$(date +%H%M%S)" \
+    --compression-mode file --compression-format zstd \
+    /mission/state /mission/start /mission_nav/exploration/markers /map /tf /tf_static \
+    /mission_nav/odom /mission_nav/scan /mission_nav/tof /mission_nav/stairs_cells \
+    /mission_nav/keepout_mask /mission_nav/pause /cmd_vel /cmd_vel/nav /cmd_vel/mux \
+    /cmd_vel/behaviour /simple_cmd /plan /rosout /livox/points /imu/data /leg_odom2 \
+    /joint_states /perception/hints /perception/attention /reports \
+    > "$LOGS/rec_${name}.log" 2>&1 < /dev/null &
+  echo $! > "$RECPID"
+  echo "recording to $LOGS/${name}_* (pid $!)"
+}
+
+recstop() {
+  running "$RECPID" || { echo "not recording"; rm -f "$RECPID"; return 0; }
+  kill -INT -- "-$(cat "$RECPID")" 2>/dev/null || kill -INT "$(cat "$RECPID")"
+  sleep 2; rm -f "$RECPID"; echo "recording stopped"
+}
+
+status() {
+  if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
+  running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
+  local f; f=$(log)
+  [ -n "$f" ] || return 0
+  echo "state: $(grep -o 'mission state: [A-Z_]*' "$f" | tail -1 | cut -d' ' -f3)"
+  grep -E "mission_control\]|exploration\]|stairs_behaviour\]|locomotion_manager\]" "$f" | tail -8 | sed 's/^\[[a-z_0-9-]*\] //' | cut -c1-200
+}
+
+cmd=${1:-status}; shift || true
+case "$cmd" in
+  up) up "$@" ;;
+  go) call start ;;
+  manual) call manual ;;
+  stop) call stop ;;
+  restart) down; up "$@" ;;
+  down) down ;;
+  status) status ;;
+  rec) rec "$@" ;;
+  recstop) recstop ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
+esac
