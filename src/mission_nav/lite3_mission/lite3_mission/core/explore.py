@@ -19,7 +19,7 @@ be reached, a STAIRS goal gives the line-up point in the cell before stairs
 not yet crossed and the crossing direction.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
@@ -31,7 +31,8 @@ from lite3_mission.core.frontiers import assign_goals, find_frontiers
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
 from lite3_mission.core.walls import (
-    WALL, WallModel, WallParams, analyse, read_sides, window_positions)
+    analyse, edge_padded, read_sides, side_state, WALL, WallModel,
+    WallParams, window_positions)
 
 Point = Tuple[float, float]
 CELL, FRONTIER, FINAL, STAIRS = 'cell', 'frontier', 'final', 'stairs'
@@ -53,8 +54,9 @@ class ExploreParams:
     frontier_memory_m: float        # radius of a dropped or visited frontier
     robot_search_m: float           # find a safe start pixel within this
     virtual_wall_half_m: float      # half-thickness of a painted opening
-    lineup_distance_m: float = 0.65  # stairs line-up, before the cell side
+    lineup_distance_m: float = 0.51  # stairs line-up, before the cell side
     lineup_search_m: float = 0.15   # safe pixel this near the line-up point
+    stairs_side_band_m: float = 0.08    # band read across a stairs cell side
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ class Explorer:
     _frontier_marks: List[List] = field(default_factory=list)
     stairs_cells: FrozenSet[CellIndex] = frozenset()
     _stairs_done: Set[CellIndex] = field(default_factory=set)
-    _stairs_failures: Dict[CellIndex, int] = field(default_factory=dict)
+    _stairs_failures: Dict[Tuple, int] = field(default_factory=dict)
     _final_done: bool = False
     _final_failures: int = 0
 
@@ -226,10 +228,15 @@ class Explorer:
         """
         Return the nearest line-up point before stairs not yet crossed.
 
-        The approach is from a neighbouring cell through a side that is not
-        a wall, with the opposite side not a wall either (the way out). The
-        line-up point lies lineup_distance_m before that side, on the line
-        through the two cell centres; the goal yaw is the crossing direction.
+        The approach is from any side whose line-up point can be reached.
+        Sides with no wall on their line, and none on the opposite side
+        (the way out), are tried first; the stairs cell's sides are read in
+        a narrow band (stairs_side_band_m), so that the second riser, a
+        tread inside the cell, does not count as a wall. The line-up point
+        lies lineup_distance_m before the side, on the line through the two
+        cell centres; the goal yaw is the crossing direction. A side from
+        which the approach or the crossing failed max_attempts times is
+        left out.
 
         Stairs are crossed one way only: none is offered once the start
         cell can no longer be reached from the robot, which means it is
@@ -244,16 +251,15 @@ class Explorer:
         pitch = p.cells.pitch
         search = int(round(p.lineup_search_m / grid.resolution))
         best = None
-        states = self.model.states if self.model is not None else {}
+        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
+        padded, free, occ = edge_padded(grid, p.thresholds)
         for cell in sorted(self.stairs_cells - self._stairs_done):
-            if self._stairs_failures.get(cell, 0) >= p.cells.max_attempts:
-                continue
             for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if self._stairs_failures.get((cell, d), 0) >= \
+                        p.cells.max_attempts:
+                    continue
                 near = (cell[0] - d[0], cell[1] - d[1])
                 far = (cell[0] + d[0], cell[1] + d[1])
-                if states.get(side_between(near, cell)) == WALL or \
-                        states.get(side_between(cell, far)) == WALL:
-                    continue
                 ax = (cell[0] - 0.5 * d[0]) * pitch - d[0] * p.lineup_distance_m
                 ay = (cell[1] - 0.5 * d[1]) * pitch - d[1] * p.lineup_distance_m
                 mx, my = self.map_from_arena.apply(ax, ay)
@@ -263,12 +269,21 @@ class Explorer:
                 rc = nearest_true(self._safe, (int(r), int(c)), search)
                 if rc is None or not np.isfinite(dist[rc]):
                     continue
+                # Sides that read as a wall come last, not never: the map
+                # of a stairs cell is unreliable, and the crossing itself
+                # refuses a wall before anything changes.
+                walled = sum(
+                    side_state(padded, free, occ, self.map_from_arena,
+                               side_between(a, b), narrow) == WALL
+                    for a, b in ((near, cell), (cell, far)))
                 cost = float(dist[rc]) * grid.resolution
-                if best is None or cost < best.cost_m:
+                if best is None or (walled, cost) < best[0]:
                     gx, gy = grid.to_world(rc[0], rc[1])
                     yaw = math.atan2(d[1], d[0]) + self.map_from_arena.yaw
-                    best = Goal(STAIRS, float(gx), float(gy), yaw, cell, cost)
-        return best
+                    best = ((walled, cost),
+                            Goal(STAIRS, float(gx), float(gy), yaw, cell,
+                                 cost))
+        return None if best is None else best[1]
 
     def report(self, goal: Goal, outcome: str) -> None:
         """Record the outcome of a goal sent earlier."""
@@ -278,8 +293,11 @@ class Explorer:
             if outcome == REACHED:
                 self._stairs_done.add(goal.cell)
             else:
-                self._stairs_failures[goal.cell] = \
-                    self._stairs_failures.get(goal.cell, 0) + 1
+                a = goal.yaw - self.map_from_arena.yaw
+                key = (goal.cell, (int(round(math.cos(a))),
+                                   int(round(math.sin(a)))))
+                self._stairs_failures[key] = \
+                    self._stairs_failures.get(key, 0) + 1
             return
         if goal.kind == FINAL:
             # The final cell may have been passed earlier, before it was

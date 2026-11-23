@@ -29,11 +29,17 @@ class StairsParams:
     abort_max_pitch_rad: float = 0.6
     max_heading_error_rad: float = 0.2
     crossing_timeout_s: float = 30.0
+    exit_near_m: float = 0.65         # exit: only zones this near are judged
+    climb_min_pitch_rad: float = 0.15  # exit: only after tilting this much
     # Lidar confirmation of a rise (lidar_verdict).
     scan_min_range_m: float = 0.45    # the slice drops returns nearer
     scan_margin_m: float = 0.05       # rise this far past it to judge
     min_tread_m: float = 0.12         # scan return this far behind the rise
     scan_wall_min_hits: int = 5       # returns at the rise to call a wall
+    # ToF confirmation of a near rise (tof_verdict).
+    tof_confirm_max_m: float = 0.55   # rise no farther than this to judge
+    face_tol_m: float = 0.05          # points this near the rise are its face
+    step_max_height_m: float = 0.19   # a face seen higher than this is a wall
 
 
 def lineup_error(ranges: Sequence[float], side: int,
@@ -114,26 +120,72 @@ def lidar_verdict(rise_x: Optional[float], ahead: np.ndarray,
     return WALL if at_rise >= p.scan_wall_min_hits else STEP
 
 
-def level_floor(points: np.ndarray, p: StairsParams) -> Optional[bool]:
-    """Return True if nearly all valid zones lie on the floor."""
+def tof_verdict(points: np.ndarray, rise_x: Optional[float],
+                p: StairsParams) -> str:
+    """
+    Tell a step from a wall with the ToF, for a rise near the robot.
+
+    In a 1 m cell the robot stands about 0.5 m from the first riser, nearer
+    than the lidar slice shows a wall (lidar_verdict). That near, the ToF's
+    upper rows look over a first step of 0.15 m onto the tread and the next
+    riser, a tread farther on, while a wall fills them at the rise itself.
+    So the face of the rise, seen higher than step_max_height_m by at least
+    two zones, is a wall.
+    UNSURE beyond tof_confirm_max_m (the upper rows no longer reach that
+    height at the face) or with too few points on the face.
+    """
+    if rise_x is None or rise_x > p.tof_confirm_max_m:
+        return UNSURE
     v = _valid(points)
+    face = v[(np.abs(v[:, 0] - rise_x) <= p.face_tol_m)
+             & (v[:, 2] >= p.min_rise_m - p.floor_tol_m)]
+    if len(face) < 3:
+        return UNSURE
+    # Two zones, so one noisy zone does not make a wall; the top row of
+    # zones is the only one that reaches that height at the far end.
+    return WALL if int(np.sum(face[:, 2] > p.step_max_height_m)) >= 2 \
+        else STEP
+
+
+def level_floor(points: np.ndarray, p: StairsParams,
+                max_x: float = math.inf) -> Optional[bool]:
+    """
+    Return True if nearly all valid zones lie on the floor.
+
+    Only zones no farther ahead than max_x are judged. None if fewer than
+    min_valid_zones of them are valid.
+    """
+    v = _valid(points)
+    v = v[v[:, 0] <= max_x]
     if len(v) < p.min_valid_zones:
         return None
     return bool(np.mean(np.abs(v[:, 2]) < p.floor_tol_m) >= p.level_fraction)
 
 
 class ExitDetector:
-    """Level floor and small pitch for exit_level_frames frames in a row."""
+    """
+    The end of the stairs: level floor near the robot and a level body.
+
+    Both for exit_level_frames frames in a row, and only after the body has
+    tilted by climb_min_pitch_rad, so the level floor before the first step
+    does not count. Only zones within exit_near_m are judged: the cell
+    after the stairs is 1 m long, so its far wall is in the ToF's view
+    while the robot steps off the last step.
+    """
 
     def __init__(self, p: StairsParams) -> None:
         """Start with no level frames counted."""
         self._p = p
         self._count = 0
+        self._tilted = False
 
     def update(self, points: np.ndarray, pitch: float) -> bool:
         """Add one ToF frame; return True once the exit condition holds."""
-        level = level_floor(points, self._p)
-        if level and abs(pitch) < self._p.exit_max_pitch_rad:
+        if abs(pitch) >= self._p.climb_min_pitch_rad:
+            self._tilted = True
+        level = level_floor(points, self._p, self._p.exit_near_m)
+        if self._tilted and level and \
+                abs(pitch) < self._p.exit_max_pitch_rad:
             self._count += 1
         else:
             self._count = 0

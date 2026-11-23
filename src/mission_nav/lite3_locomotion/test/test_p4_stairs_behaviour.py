@@ -44,7 +44,8 @@ MOUNT = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)   # locomotion.yaml
 BASE_H = 0.30
 STEP = cast(MOUNT, 0.0, 0.0, BASE_H, [Box(0.75, 3.0, -2.0, 2.0, 0.15)])
 FLAT = cast(MOUNT, 0.0, 0.0, BASE_H)
-CLIMB_BEFORE_FLAT_S = 2.0
+CLIMB_BEFORE_FLAT_S = 5.0     # after the gait request: settle 2.5 s, then climb
+TILT_S = (3.0, 4.5)           # the body is tilted on the steps in this window
 RISE_X = 0.75                 # the step of STEP
 NEXT_RISER_X = 1.03           # what the slice shows of real stairs
 
@@ -71,6 +72,7 @@ class Stubs:
         self.slam_paused = False
         self.slam_toggles = 0
         self.pitch = 0.0
+        self.auto_tilt = True
         self.climb_since = None
         self.cmds = []
         self.scan_x = NEXT_RISER_X
@@ -124,6 +126,10 @@ class Stubs:
         climbing = self.climb_since is not None and \
             time.monotonic() - self.climb_since > CLIMB_BEFORE_FLAT_S
         ranges = FLAT if climbing else STEP
+        pitch = self.pitch
+        if self.auto_tilt and self.climb_since is not None and \
+                TILT_S[0] < time.monotonic() - self.climb_since < TILT_S[1]:
+            pitch = 0.3
         img = Image()
         img.header.stamp = self.node.get_clock().now().to_msg()
         img.height = img.width = 8
@@ -146,8 +152,8 @@ class Stubs:
                       for i in range(n))]
         self.scan_pub.publish(scan)
         imu = Imu()
-        imu.orientation.y = math.sin(self.pitch / 2)
-        imu.orientation.w = math.cos(self.pitch / 2)
+        imu.orientation.y = math.sin(pitch / 2)
+        imu.orientation.w = math.cos(pitch / 2)
         self.imu_pub.publish(imu)
 
     def cross(self, timeout=40.0):
@@ -201,14 +207,15 @@ class TestStairsBehaviour(unittest.TestCase):
         """Pitch over the abort limit while climbing: stop, keep AI."""
         s = self.s
         s.gaits.clear()
+        s.auto_tilt = False
         s.climb_since = None
         s.slam_paused = False
 
         def tilt():
             while s.climb_since is None:
                 time.sleep(0.02)
-            time.sleep(0.5)
-            s.pitch = 0.8
+            time.sleep(3.5)                 # climbing by now
+            s.pitch = 1.0
         threading.Thread(target=tilt, daemon=True).start()
         res = s.cross()
         s.pitch = 0.0

@@ -8,14 +8,27 @@ and the replies to earlier requests, and carries out what comes back: a
 body velocity for /cmd_vel/behaviour and requests (stairs gait, normal gait,
 SLAM pause and resume). Stages:
 
+  TURN     turn to the crossing direction, if one is given (heading_error),
+           then sidestep onto the line through the line-up point along
+           that direction (cross_track): Nav2 delivers the robot with up
+           to 0.15 m of sideways error, and the cell after the stairs
+           leaves about that much room
   LINEUP   turn until the left and right ToF columns agree (squared up)
-  CONFIRM  a rise ahead must be seen (stairs.stepped_profile) and, with
-           lidar_confirm, the lidar slice must show it is not a wall
-           (stairs.lidar_verdict) for confirm_ticks ticks in a row
-  SWITCH   request the stairs gait and the SLAM pause; wait for both
+  CONFIRM  back off slowly while the rise is nearer than min_confirm_m
+           (the ToF needs floor in view before it); then
+           a rise ahead must be seen (stairs.stepped_profile) and, with
+           lidar_confirm, it must be shown not to be a wall for
+           confirm_ticks ticks in a row: by the lidar slice from 0.50 m
+           (stairs.lidar_verdict), by the ToF nearer (stairs.tof_verdict)
+  SWITCH   stand still stop_hold_s, request the stairs gait and the SLAM
+           pause, wait for both and for the gait sequence to finish
   CLIMB    walk at climb_speed_mps holding the heading at the climb start;
            exit on level floor and small pitch (stairs.ExitDetector)
-  RETURN   stop; request the normal gait and the SLAM resume; wait
+  CLEAR    walk on exit_clear_m, to about the middle of the cell after
+           the stairs and out of Nav2's keepout around them; stops early
+           if something rises nearer than exit_front_min_m ahead
+  RETURN   stop; after stop_hold_s request the normal gait and the SLAM
+           resume; wait for both and for the gait sequence to finish
   DONE     success
   ABORTED  stopped; the AI state is kept (P4-D5); error says why
 """
@@ -28,10 +41,11 @@ import numpy as np
 
 from lite3_locomotion.core.stairs import (
     abort_reason, ExitDetector, lidar_verdict, lineup_error, rise_distance,
-    StairsParams, STEP, stepped_profile, WALL)
+    StairsParams, STEP, stepped_profile, tof_verdict, WALL)
 
-LINEUP, CONFIRM, SWITCH, CLIMB, RETURN, DONE, ABORTED = (
-    'lineup', 'confirm', 'switch', 'climb', 'return', 'done', 'aborted')
+TURN, LINEUP, CONFIRM, SWITCH, CLIMB, CLEAR, RETURN, DONE, ABORTED = (
+    'turn', 'lineup', 'confirm', 'switch', 'climb', 'clear', 'return',
+    'done', 'aborted')
 REQ_STAIRS_GAIT, REQ_NORMAL_GAIT = 'stairs_gait', 'normal_gait'
 REQ_PAUSE_SLAM, REQ_RESUME_SLAM = 'pause_slam', 'resume_slam'
 
@@ -53,6 +67,19 @@ class CrossingParams:
     confirm_timeout_s: float
     request_timeout_s: float           # gait / SLAM replies
     data_timeout_s: float              # no ToF frame for this long: abort
+    turn_tol_rad: float = 0.1          # TURN ends within this of the direction
+    align_tol_m: float = 0.03          # and within this of the crossing line
+    align_gain: float = 1.0            # m/s sideways per metre off the line
+    align_speed_mps: float = 0.08
+    min_confirm_m: float = 0.45        # back off while the rise is nearer
+    backoff_speed_mps: float = 0.05
+    backoff_max_s: float = 4.0         # at most this long (0.2 m)
+    exit_clear_m: float = 0.0          # walk on this far after the last step
+    exit_front_min_m: float = 0.42     # but stop if a rise is nearer ahead
+    stop_hold_s: float = 0.0           # stand still this long before a gait
+    #                                    request (gait changes only from a stop)
+    gait_settle_s: float = 0.0         # wait after a gait reply: the manager
+    #                                    sends the rest of the codes on a timer
     lidar_confirm: bool = False        # tell a step from a wall by the scan
     confirm_ticks: int = 3             # consecutive "step" verdicts needed
 
@@ -70,6 +97,8 @@ class Inputs:
     replies: dict = field(default_factory=dict)   # request -> (ok, error)
     scan_ahead: Optional[np.ndarray] = None   # corridor returns, forward m
     scan_age_s: float = math.inf
+    heading_error: Optional[float] = None     # crossing direction - yaw
+    cross_track: Optional[float] = None       # m left of the crossing line
 
 
 @dataclass
@@ -77,6 +106,7 @@ class Output:
     """What the node must do this tick."""
 
     vx: float = 0.0
+    vy: float = 0.0
     wz: float = 0.0
     requests: List[str] = field(default_factory=list)
     stage: str = LINEUP
@@ -95,13 +125,19 @@ class CrossingMachine:
     def __init__(self, p: CrossingParams, t0: float) -> None:
         """Start lining up at time t0."""
         self.p = p
-        self.stage = LINEUP
+        self.stage = TURN
+        self._backoff_s = 0.0
+        self._last_t = t0
         self.error = ''
         self._stage_t = t0
         self._squared = 0
+        self.engaged = False            # the stairs gait was requested
         self._confirmed = 0
         self._unsure = 'no step ahead'
         self._pending: dict = {}           # request -> time sent
+        self._reply_t: Optional[float] = None
+        self._returning = False            # normal gait requested
+        self._clear_m = 0.0
         self._done_req: set = set()
         self._heading_ref: Optional[float] = None
         self._climb_t = t0
@@ -121,6 +157,24 @@ class CrossingMachine:
             self._pending[n] = t
             out.requests.append(n)
 
+    def _engage(self, out: Output, t: float) -> None:
+        """Request the stairs gait once the robot has stood still."""
+        if t - self._stage_t >= self.p.stop_hold_s:
+            self.engaged = True
+            self._request(out, [REQ_STAIRS_GAIT, REQ_PAUSE_SLAM], t)
+
+    def _return(self, out: Output, t: float) -> None:
+        """Request the normal gait once the robot has stood still."""
+        if t - self._stage_t >= self.p.stop_hold_s:
+            self._returning = True
+            self._request(out, [REQ_NORMAL_GAIT, REQ_RESUME_SLAM], t)
+
+    def _settled(self, t: float) -> bool:
+        """Return whether gait_settle_s has passed since the last reply."""
+        if self._reply_t is None:
+            self._reply_t = t
+        return t - self._reply_t >= self.p.gait_settle_s
+
     def _replies(self, inp: Inputs) -> str:
         """Take replies; return an error if a request failed or timed out."""
         for name, (ok, err) in inp.replies.items():
@@ -129,20 +183,30 @@ class CrossingMachine:
                 if not ok:
                     return f'{name} refused: {err}'
                 self._done_req.add(name)
+                self._reply_t = inp.t
         for name, sent in self._pending.items():
             if inp.t - sent > self.p.request_timeout_s:
                 return f'{name}: no reply'
         return ''
 
     def _lidar(self, inp: Inputs) -> str:
-        """Lidar verdict on the rise ahead; notes why it is unsure."""
+        """
+        Step or wall for the rise ahead; notes why it is unsure.
+
+        The lidar slice judges a rise from 0.50 m, the ToF a nearer one.
+        """
+        st = self.p.stairs
+        rise = rise_distance(inp.tof_points, st)
+        verdict = tof_verdict(inp.tof_points, rise, st)
+        if verdict in (STEP, WALL) and (
+                rise is None or rise < st.scan_min_range_m + st.scan_margin_m):
+            return verdict
         if inp.scan_ahead is None or inp.scan_age_s > self.p.data_timeout_s:
             self._unsure = 'no scan to confirm the step'
             return ''
-        verdict = lidar_verdict(rise_distance(inp.tof_points, self.p.stairs),
-                                inp.scan_ahead, self.p.stairs)
+        verdict = lidar_verdict(rise, inp.scan_ahead, st)
         if verdict not in (STEP, WALL):
-            self._unsure = 'step too near to confirm with the lidar'
+            self._unsure = 'could not tell a step from a wall'
         return verdict
 
     def step(self, inp: Inputs) -> Output:
@@ -154,7 +218,25 @@ class CrossingMachine:
         err = self._replies(inp)
         if err:
             return self._abort(err, t)
-        if self.stage in (LINEUP, CONFIRM, CLIMB) and (
+        dt, self._last_t = t - self._last_t, t
+        if self.stage == TURN:
+            err = inp.heading_error
+            off = inp.cross_track
+            turned = err is None or abs(_wrap(err)) < p.turn_tol_rad
+            if turned and (off is None or abs(off) < p.align_tol_m):
+                self._go(LINEUP, t)
+            elif t - self._stage_t > p.lineup_timeout_s:
+                return self._abort('could not turn to the stairs', t)
+            else:
+                wz = 0.0 if err is None else max(-p.max_turn_rps, min(
+                    p.max_turn_rps, p.heading_gain * _wrap(err)))
+                # Sidestep only once facing the stairs: left of the line
+                # (positive) is corrected by moving right.
+                vy = 0.0 if not turned or off is None else max(
+                    -p.align_speed_mps,
+                    min(p.align_speed_mps, -p.align_gain * off))
+                return Output(stage=TURN, vy=vy, wz=wz)
+        if self.stage in (LINEUP, CONFIRM, CLIMB, CLEAR) and (
                 inp.tof_ranges is None or inp.tof_age_s > p.data_timeout_s):
             if t - self._stage_t > p.data_timeout_s:
                 return self._abort('no ToF data', t)
@@ -177,6 +259,15 @@ class CrossingMachine:
                     out.wz = max(-p.max_turn_rps,
                                  min(p.max_turn_rps, -p.lineup_gain * e))
         elif self.stage == CONFIRM:
+            rise = rise_distance(inp.tof_points, p.stairs)
+            if rise is not None and rise < p.min_confirm_m and \
+                    self._backoff_s < p.backoff_max_s:
+                # Too near for the ToF to see floor before the rise.
+                self._backoff_s += dt
+                self._stage_t = t           # the confirm time starts after
+                self._confirmed = 0
+                out.vx = -p.backoff_speed_mps
+                return out
             seen = stepped_profile(inp.tof_points, p.stairs)
             verdict = STEP if seen else ''
             if seen and p.lidar_confirm:
@@ -188,11 +279,14 @@ class CrossingMachine:
                 self._unsure = 'no step ahead'
             if self._confirmed >= (p.confirm_ticks if p.lidar_confirm else 1):
                 self._go(SWITCH, t)
-                self._request(out, [REQ_STAIRS_GAIT, REQ_PAUSE_SLAM], t)
+                self._engage(out, t)
             elif t - self._stage_t > p.confirm_timeout_s:
                 return self._abort(self._unsure, t)
         elif self.stage == SWITCH:
-            if {REQ_STAIRS_GAIT, REQ_PAUSE_SLAM} <= self._done_req:
+            if not self.engaged:
+                self._engage(out, t)
+            elif {REQ_STAIRS_GAIT, REQ_PAUSE_SLAM} <= self._done_req and \
+                    self._settled(t):
                 self._go(CLIMB, t)
                 self._heading_ref = inp.yaw
                 self._climb_t = t
@@ -202,14 +296,30 @@ class CrossingMachine:
             if why:
                 return self._abort(why, t)
             if self._exit.update(inp.tof_points, inp.pitch):
-                self._go(RETURN, t)
-                self._request(out, [REQ_NORMAL_GAIT, REQ_RESUME_SLAM], t)
+                self._go(CLEAR, t)
+                self._clear_m = 0.0
             else:
                 out.vx = p.climb_speed_mps
                 out.wz = max(-p.max_turn_rps,
                              min(p.max_turn_rps, -p.heading_gain * herr))
+        if self.stage == CLEAR:
+            front = rise_distance(inp.tof_points, p.stairs)
+            if self._clear_m >= p.exit_clear_m or (
+                    front is not None and front < p.exit_front_min_m):
+                self._go(RETURN, t)
+                self._returning = False
+                self._return(out, t)
+            else:
+                herr = _wrap(inp.yaw - self._heading_ref)
+                self._clear_m += p.climb_speed_mps * dt
+                out.vx = p.climb_speed_mps
+                out.wz = max(-p.max_turn_rps,
+                             min(p.max_turn_rps, -p.heading_gain * herr))
         elif self.stage == RETURN:
-            if {REQ_NORMAL_GAIT, REQ_RESUME_SLAM} <= self._done_req:
+            if not self._returning:
+                self._return(out, t)
+            elif {REQ_NORMAL_GAIT, REQ_RESUME_SLAM} <= self._done_req and \
+                    self._settled(t):
                 self._go(DONE, t)
                 return Output(stage=DONE, finished=True, success=True)
         out.stage = self.stage

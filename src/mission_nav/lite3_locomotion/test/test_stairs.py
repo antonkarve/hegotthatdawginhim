@@ -4,8 +4,8 @@ import math
 
 from lite3_locomotion.core.stairs import (
     abort_reason, corridor_ahead, ExitDetector, level_floor, lidar_verdict,
-    lineup_error, rise_distance, StairsParams, STEP, stepped_profile, UNSURE,
-    WALL)
+    lineup_error, rise_distance, StairsParams, STEP, stepped_profile,
+    tof_verdict, UNSURE, WALL)
 from lite3_locomotion.core.tof_geometry import (
     Box, cast, points_level, ToFMount, zone_rays)
 import numpy as np
@@ -83,7 +83,11 @@ def test_too_few_zones_no_decision():
 def test_exit_needs_consecutive_level_frames_and_small_pitch():
     det = ExitDetector(P)
     _, flat = scene()
-    _, step = scene([Box(0.75, 3.0, -2.0, 2.0, 0.15)])
+    _, step = scene([Box(0.55, 3.0, -2.0, 2.0, 0.15)])
+    # Level floor before the climb does not count.
+    for _ in range(2 * P.exit_level_frames):
+        assert det.update(flat, 0.0) is False
+    assert det.update(flat, 0.3) is False            # tilted on the steps
     for _ in range(P.exit_level_frames - 1):
         assert det.update(flat, 0.0) is False
     assert det.update(step, 0.0) is False            # resets the count
@@ -128,3 +132,31 @@ def test_lidar_verdict_step_wall_unsure():
     # Nearer than the slice can show a wall: no verdict.
     assert lidar_verdict(0.47, np.empty(0), P) == UNSURE
     assert lidar_verdict(None, wall, P) == UNSURE
+
+
+@pytest.mark.parametrize('dist', [0.36, 0.42, 0.50])
+def test_tof_verdict_near_step_and_wall(dist):
+    _, step = scene([Box(dist, dist + 0.20, -2.0, 2.0, 0.15),
+                     Box(dist + 0.20, 3.0, -2.0, 2.0, 0.27)])
+    assert tof_verdict(step, rise_distance(step, P), P) == STEP
+    _, wall = scene([Box(dist, 3.0, -2.0, 2.0, 0.56)])
+    assert tof_verdict(wall, rise_distance(wall, P), P) == WALL
+
+
+def test_tof_verdict_unsure_far_away_or_without_a_rise():
+    _, step = scene([Box(0.80, 3.0, -2.0, 2.0, 0.15)])
+    assert tof_verdict(step, rise_distance(step, P), P) == UNSURE
+    _, flat = scene()
+    assert tof_verdict(flat, None, P) == UNSURE
+
+
+def test_exit_with_the_wall_of_the_next_cell_in_view():
+    # Stepping off the last step in a 1 m cell: floor near the robot, the
+    # cell's far wall 0.75 m ahead. Only the near zones are judged.
+    det = ExitDetector(P)
+    _, wall_ahead = scene([Box(0.75, 3.0, -2.0, 2.0, 0.56)])
+    det.update(wall_ahead, 0.3)
+    done = False
+    for _ in range(P.exit_level_frames):
+        done = det.update(wall_ahead, 0.0)
+    assert done is True

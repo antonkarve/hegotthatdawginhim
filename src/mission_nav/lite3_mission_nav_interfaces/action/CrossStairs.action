@@ -3,5 +3,6 @@ float32 crossing_heading                # rad, map
 ---
 bool success
 string error                            # empty on success; abort reason otherwise
+bool engaged                            # the stairs gait had been requested: on failure the robot may be in the AI state or on the steps
 ---
 string stage                            # lineup | climbing | platform | descending | exiting

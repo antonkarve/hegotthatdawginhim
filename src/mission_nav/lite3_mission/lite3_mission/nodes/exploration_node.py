@@ -77,6 +77,7 @@ class ExplorationNode(Node):
             'stairs_cells_topic': STRING,
             'stairs_lineup_distance_m': DOUBLE,
             'stairs_lineup_search_m': DOUBLE,
+            'stairs_side_band_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
             'arena_block_max_unknown_sides': INTEGER,
@@ -137,7 +138,8 @@ class ExplorationNode(Node):
                 robot_search_m=p['robot_search_m'],
                 virtual_wall_half_m=p['virtual_wall_half_m'],
                 lineup_distance_m=p['stairs_lineup_distance_m'],
-                lineup_search_m=p['stairs_lineup_search_m']),
+                lineup_search_m=p['stairs_lineup_search_m'],
+                stairs_side_band_m=p['stairs_side_band_m']),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch

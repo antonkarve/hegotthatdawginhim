@@ -7,13 +7,16 @@ facing +x.
 
 Scenario 1: exploration answers a cell goal, then a stairs goal with the
 crossing direction +y, then the final cell. Expected: Nav2 to the line-up
-point, a Spin of +90 degrees, the CrossStairs action with that pose and
-direction (ON_STAIRS while it runs, lock off), back to EXPLORING, then
+point, then the CrossStairs action with that pose and direction (the
+behaviour does the turning; ON_STAIRS while it runs, lock off), back to
+EXPLORING, then
 FINISHING, and on arrival the lock set with the state still FINISHING.
 Scenario 2: the manual service during a goal gives MANUAL with the lock
 set and the goal cancelled; start resumes exploring without a second
 mission start message.
-Scenario 3: a failed crossing ends in PAUSED and is reported as failed.
+Scenario 3: a crossing that fails after the gait switch ends in PAUSED.
+Scenario 4: a crossing refused before the gait switch (a wall, not a step)
+goes back to EXPLORING, reported as failed, and the next goal is asked for.
 """
 
 import math
@@ -87,6 +90,7 @@ class Stubs:
         self.nav_goals, self.spins, self.crossings = [], [], []
         self.hold_nav = threading.Event()       # set: Nav2 goals stay open
         self.cross_ok = True
+        self.cross_engaged = True
         self.in_crossing = threading.Event()
         self.finish_crossing = threading.Event()
         state_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
@@ -174,7 +178,8 @@ class Stubs:
             handle.succeed()
             return CrossStairs.Result(success=True)
         handle.abort()
-        return CrossStairs.Result(success=False, error='pitch 46 deg')
+        return CrossStairs.Result(success=False, error='pitch 46 deg',
+                                  engaged=self.cross_engaged)
 
     def call(self, client, timeout=5.0):
         """Call a Trigger service; return the response or None."""
@@ -228,10 +233,9 @@ class TestFlow(unittest.TestCase):
         s.script = [R.KIND_CELL, R.KIND_STAIRS, R.KIND_FINAL]
         self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
-        # Line-up goal, then a quarter turn left, then the crossing.
+        # Line-up goal, then the crossing; no Nav2 Spin.
         self.assertEqual(s.nav_goals[-1], pytest.approx(LINEUP))
-        self.assertEqual(len(s.spins), 1)
-        self.assertAlmostEqual(s.spins[0], HEADING, places=3)
+        self.assertEqual(s.spins, [])
         self.assertEqual(s.crossings[0], pytest.approx((*LINEUP, HEADING)))
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_STAIRS))
         time.sleep(1.5)
@@ -284,7 +288,7 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(len(s.starts), 1, 'mission start announced twice')
 
     def test_3_failed_crossing_pauses(self):
-        """A crossing that aborts: PAUSED, lock set, reported as failed."""
+        """A crossing that aborts on the steps: PAUSED, lock set."""
         s = self.s
         self.assertTrue(s.call(s.stop).success)
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
@@ -299,6 +303,25 @@ class TestFlow(unittest.TestCase):
         time.sleep(1.0)
         self.assertEqual(s.states[-1], S.STATE_PAUSED)
         self.assertEqual(len(s.outcomes), 1, 'asked for a goal after a fault')
+
+    def test_4_refused_crossing_carries_on(self):
+        """Refused before the gait switch: explore on, outcome failed."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok, s.cross_engaged = False, False
+        s.outcomes.clear()
+        s.hold_nav.clear()
+        s.script = [R.KIND_STAIRS, R.KIND_CELL]
+        n = len(s.nav_goals)
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
+        self.assertEqual(s.outcomes[1], NextGoal.Request.OUTCOME_FAILED)
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) >= n + 2))
+        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
+        self.assertFalse(s.locks[-1])
 
 
 @launch_testing.post_shutdown_test()

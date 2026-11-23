@@ -295,7 +295,7 @@ class Session(base.Session):
         self.event(step, 'expected', expect)
         return app, sticks, moved
 
-    def mode_check(self) -> None:
+    def mode_check(self, mode_only: bool = False) -> None:
         """
         Check manual and auto mode before any gait code (owner, 2026-11-21).
 
@@ -326,6 +326,12 @@ class Session(base.Session):
         self.ask('C-mode-no-launch', 'App: mode (auto/manual)?', '')
         print(f'  launch stopped     sticks {sticks}')
         auto_ok = results[1][4].startswith('moved')
+        if mode_only:
+            print('\nAUTO MODE ' + ('WORKED: the probe moved the robot.'
+                                    if auto_ok else
+                                    'DID NOT WORK: the probe did not move '
+                                    'the robot.'))
+            return
         if not auto_ok and not self.ask(
                 'C-mode', 'The probe did not move the robot in auto mode. '
                           'Continue with the gait moves anyway? (y/n)',
@@ -344,6 +350,27 @@ class Session(base.Session):
         except Exception as exc:      # never skip the stops that follow
             print(f'  EXIT AI NOT SENT ({exc!r}): exit AI from the App or '
                   'remote.', flush=True)
+
+    def part_d(self) -> None:
+        """Mode check only: no gait code and no moves beyond the 2 s probe."""
+        self.event('D', 'step', 'mode check only (auto-mode test)')
+        for q in [f'Open flat floor, {base.CLEAR_AHEAD_M} m clear ahead, '
+                  'nobody within 1 m? (y/n)',
+                  'Remote in hand, ready to E-stop? (y/n)']:
+            if not self.ask('D', q, 'y').lower().startswith('y'):
+                print('Skipping part D: precondition not met.')
+                return
+        bag = self.record('D_mode', CMD_TOPICS)
+        try:
+            self.start_launch()
+            self.check_robot_link()
+            self.mode_check(mode_only=True)
+        finally:
+            self.driver.teleop_on = False
+            self.driver.set_lock()
+            self.stop_launch()
+            self._stop(bag)
+            self.event('D', 'bag_stop')
 
     def part_c(self) -> None:
         """Command response through our stack, normal gait then AI."""
@@ -522,8 +549,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument('--out', default=None)
     ap.add_argument('--parts', default='MABC',
-                    help='any of M (measurements), A, B, C, W (AI-mode '
-                         'arena walk); default MABC')
+                    help='any of M (measurements), A, B, C, D (mode check '
+                         'only), W (AI-mode arena walk); default MABC')
     ap.add_argument('--auto-test', action='store_true',
                     help='agent self-test only; refused unless '
                          'ROS_LOCALHOST_ONLY=1')
@@ -544,7 +571,7 @@ def main() -> int:
         for part in args.parts.upper():
             {'M': session.measurements, 'A': session.part_a,
              'B': session.part_b, 'C': session.part_c,
-             'W': session.part_w}[part]()
+             'D': session.part_d, 'W': session.part_w}[part]()
     except KeyboardInterrupt:
         session.event('end', 'interrupted')
     except Exception as exc:          # stop safely on any failure, then report

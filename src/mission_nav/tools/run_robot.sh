@@ -14,6 +14,10 @@
 #   run_robot.sh status             mission state and the last log lines
 #   run_robot.sh rec <name>         record a bag of the run into the log folder
 #   run_robot.sh recstop            stop the recording
+#   run_robot.sh stairs <i> <j>     PRACTICE ONLY: mark cell (i, j) as stairs, as a
+#                                   perception hint would. The robot keeps out of
+#                                   it and may try to cross it. Entering a layout
+#                                   by hand is not allowed in competition.
 #
 # Launch args are passed to mission_nav.launch.py after robot_output:=true,
 # e.g.  run_robot.sh up stairs_gait:=false
@@ -91,6 +95,16 @@ recstop() {
   sleep 2; rm -f "$RECPID"; echo "recording stopped"
 }
 
+stairs() {
+  local i=${1:?cell i (cells from the start cell (0, 0): +i forward, +j left)} j=${2:?cell j}
+  echo "PRACTICE ONLY (not allowed in competition): stairs hint for cell ($i, $j)"
+  timeout 15 ros2 topic pub -r 2 -t 6 /perception/hints lite3_interfaces/msg/Hint \
+    "{header: {frame_id: arena}, hint_id: 9001, kind: 2, near_cell_x: $i, near_cell_y: $j, far_cell_x: $i, far_cell_y: $j, confidence: 0.9}" \
+    > /dev/null 2>&1
+  local f; f=$(log)
+  grep -E "stairs in cell|stairs cells|keepout mask published" "$f" | tail -3 | sed 's/^.*\]: //'
+}
+
 status() {
   if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
   running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
@@ -111,5 +125,6 @@ case "$cmd" in
   status) status ;;
   rec) rec "$@" ;;
   recstop) recstop ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  stairs) stairs "$@" ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac
