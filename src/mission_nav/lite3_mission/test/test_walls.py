@@ -9,8 +9,8 @@ from arenas import (
 from lite3_mission.core.cells import CellParams, free_fraction
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.walls import (
-    OPEN, UNKNOWN, WALL, WallParams, analyse, block_candidates, read_sides,
-    window_positions)
+    OPEN, UNKNOWN, WALL, WallParams, analyse, block_candidates,
+    possible_final_sides, read_sides, window_positions)
 import numpy as np
 import pytest
 
@@ -214,3 +214,33 @@ def test_block_candidates_cover_both_orientations():
     blocks = block_candidates((0, 0), 3, 5)
     assert len(blocks) == 30
     assert all(len(b) == 15 and (0, 0) in b for b in blocks)
+
+
+def test_open_area_inside_the_arena_is_not_kept_as_an_opening():
+    # (1, 1) and (2, 1) of arena_v63 have no wall at all, so the doorways of
+    # the dead-end cells (0, 1) and (3, 1) look like openings onto open
+    # floor. With the shape known they cannot be the final cell's missing
+    # wall, and are not excluded.
+    without, _ = _v63(('v', 5, 2), 0.0, WP16)
+    assert ('v', 0, 1) in without.exclusions()
+    assert ('v', 2, 1) in without.exclusions()
+    model, _ = _v63(('v', 5, 2), 0.0, WPB)
+    assert ('v', 0, 1) not in model.exclusions()
+    assert ('v', 2, 1) not in model.exclusions()
+    assert ('v', 5, 2) in model.exclusions()        # the real one stays
+
+
+def test_suspicions_kept_when_the_arena_is_not_the_configured_shape():
+    spec = arena_a()                                # 4 x 3: no 3 x 5 block
+    grid = render(spec)
+    states = read_sides(grid, TH, Transform2D(), WPB)
+    assert possible_final_sides(states, (0, 0), WPB, set()) is None
+    free = grid.free(TH)
+    observed = {c for c in window_positions((0, 0), WPB.window_cells + 1)
+                if free_fraction(grid, free, Transform2D(), c, CP)
+                >= CP.min_free_frac}
+    assert spec.opening in analyse(states, observed, WPB).exclusions()
+
+
+def test_everything_stays_suspect_before_anything_is_known():
+    assert possible_final_sides({}, (0, 0), WPB, set())     # not None, not empty
