@@ -27,7 +27,12 @@ cell_prompt: |
   - "object_labels": the objects visible in the cell, from this list only:
     {object_labels}. Use [] if none.
   - "hazard_labels": hazard warning signs visible in the cell, from this
-    list only: {hazard_labels}. Use [] if none.
+    list only: {hazard_labels}. Use [] if none. The signs are usually
+    yellow triangles with a black pictogram: high_voltage is a lightning
+    bolt, radioactive a trefoil, chemical a corrosive symbol (liquid
+    dripping onto a hand and a surface) or a flask, biological the
+    biohazard symbol, flammable a flame. Name every sign you can identify,
+    even if it is small, blurred, tilted or partly hidden.
   - "printed_person_visible": true if a printed picture of a person (a
     survivor) is visible on a wall or prop of this cell, else false. Real
     people outside the arena do not count.

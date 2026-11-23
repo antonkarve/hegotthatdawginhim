@@ -1,0 +1,37 @@
+# Hazard-sign samples from walk_cells_HAZARDS_2026-11-23 for tools/hazard_eval.py.
+# Annotated by Claude from the bag frames (2026-11-24), to be checked by Anton.
+# Signs in the bag: panel 1 high_voltage + radioactive, panel 2 chemical
+# (corrosive pictogram) + biological, a separate panel with flammable next to
+# the survivor print and a QR code.
+# required: clearly identifiable in this view; optional: partly visible, cut
+# off or too blurred to require; any other label is a false alarm.
+# condition: clear | blur | oblique | edge | far | none (no sign in view).
+fillers:                      # sign-free views for the grid variant
+  - {camera: front, t: 21.5}  # draped table, blurred
+  - {camera: left, t: 23.0}   # draped table
+samples:
+  - {id: n_print, t: 5.0, camera: right, required: [], condition: none, note: survivor print and QR only}
+  - {id: far_r7, t: 7.0, camera: right, required: [high_voltage, radioactive, chemical, biological], optional: [flammable], condition: far, note: panels small; flammable at the right edge}
+  - {id: clr_r10, t: 10.0, camera: right, required: [high_voltage, radioactive, chemical, biological], condition: clear}
+  - {id: clr_r16, t: 16.0, camera: right, required: [high_voltage, radioactive, chemical, biological], condition: clear, note: close}
+  - {id: edge_r21, t: 21.0, camera: right, required: [], optional: [high_voltage, radioactive], condition: edge, note: panel 1 cut off at the right edge}
+  - {id: clr_l31, t: 31.0, camera: left, required: [high_voltage, radioactive, chemical, biological], condition: clear, note: close}
+  - {id: clr_l37, t: 37.0, camera: left, required: [high_voltage, radioactive, chemical, biological], condition: clear, note: medium distance}
+  - {id: clr_l43, t: 43.0, camera: left, required: [flammable], condition: clear, note: survivor print with QR beside the sign}
+  - {id: obl_l52, t: 52.0, camera: left, required: [flammable], condition: oblique, note: image rolled about 15 deg}
+  - {id: blur_l61, t: 61.0, camera: left, required: [high_voltage, radioactive, chemical, biological], condition: blur}
+  - {id: blur_l64, t: 64.0, camera: left, required: [high_voltage, radioactive, chemical, biological], condition: blur}
+  - {id: obl_l67, t: 67.0, camera: left, required: [high_voltage, radioactive, chemical, biological], condition: oblique, note: rolled about 15 deg}
+  - {id: blur_l735, t: 73.5, camera: left, required: [high_voltage, radioactive, chemical, biological], optional: [flammable], condition: blur, note: flammable cut off at the right edge}
+  - {id: obl_l85, t: 85.0, camera: left, required: [high_voltage, radioactive, chemical, biological], optional: [flammable], condition: oblique, note: strong roll; flammable cut off}
+  - {id: edge_l88, t: 88.0, camera: left, required: [high_voltage, radioactive, chemical], optional: [biological], condition: edge, note: biological cut off}
+  - {id: edge_f05, t: 0.5, camera: front, required: [flammable], optional: [high_voltage, radioactive, chemical, biological], condition: edge, note: far panels at the right edge, print in front}
+  - {id: blur_f235, t: 23.5, camera: front, required: [], optional: [high_voltage, radioactive, chemical, biological], condition: blur, note: far and motion blurred}
+  - {id: far_f25, t: 25.0, camera: front, required: [high_voltage, radioactive, chemical, biological], optional: [flammable], condition: far}
+  - {id: far_f27, t: 27.0, camera: front, required: [], optional: [high_voltage, radioactive, chemical, biological, flammable], condition: far, note: signs tiny at the left edge}
+  - {id: blur_f885, t: 88.5, camera: front, required: [], optional: [chemical, biological], condition: blur, note: heavy blur, close, partial}
+  - {id: far_f91, t: 91.0, camera: front, required: [high_voltage, radioactive, chemical, biological, flammable], condition: far}
+  - {id: edge_f94, t: 94.0, camera: front, required: [high_voltage, radioactive, chemical, biological], optional: [flammable], condition: edge, note: flammable cut off}
+  - {id: blur_f1005, t: 100.5, camera: front, required: [high_voltage, radioactive, chemical, biological], condition: blur}
+  - {id: edge_f1055, t: 105.5, camera: front, required: [], optional: [radioactive, chemical, biological], condition: blur, note: blurred and cut off at the left edge}
+  - {id: n_people, t: 108.0, camera: front, required: [], condition: none, note: real people, no signs}
