@@ -68,6 +68,9 @@ exploration:
     arena_window_cells: 8           # cells searched around the start
     opening_clear_depth_cells: 2    # wall-free positions beyond an opening (lab floor)
     max_arena_cells: 16             # largest region accepted as the arena: 3 x 5 cells plus the final cell (booklet v6.3, section H)
+    arena_block_short_cells: 3      # known arena shape (booklet v6.3, H): a 3 x 5 block; the one position beyond its single doorway is the final cell. 0: shape not used
+    arena_block_long_cells: 5
+    arena_block_max_unknown_sides: 3   # of the block's 16 boundary sides, this many may still be unmapped (props hide walls)
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
     frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties

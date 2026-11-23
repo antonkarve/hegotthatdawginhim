@@ -9,7 +9,8 @@ from arenas import (
 from lite3_mission.core.cells import CellParams, free_fraction
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.walls import (
-    OPEN, UNKNOWN, WALL, WallParams, analyse, read_sides, window_positions)
+    OPEN, UNKNOWN, WALL, WallParams, analyse, block_candidates, read_sides,
+    window_positions)
 import numpy as np
 import pytest
 
@@ -135,25 +136,81 @@ def test_wall_at_the_map_edge_still_reads_as_wall():
 
 
 # Booklet v6.3: 3 x 5 cells plus the final cell outside the block; the start
-# heading need not point at it. The missing wall is the final cell's far
-# side or its side away from the block. Its third outer side, which looks
-# along the block's outer wall (('h', 5, 1) here), is not detected: the
-# positions beyond it have a wall, so it is not taken for an opening (known
-# limit, history 2026-11-23).
-@pytest.mark.parametrize('opening', [('v', 5, 2), ('h', 5, 2)])
-@pytest.mark.parametrize('yaw', [0.0, math.pi / 2, math.pi, -math.pi / 2])
-def test_final_cell_outside_the_block_is_found(opening, yaw):
+# heading need not point at it, and the missing wall may be any of the final
+# cell's three outer sides. ('h', 5, 1) looks along the block's outer wall:
+# the opening rule misses it (the positions beyond have a wall), the shape
+# rule does not.
+V63_OPENINGS = [('v', 5, 2), ('h', 5, 2), ('h', 5, 1)]
+YAWS = [0.0, math.pi / 2, math.pi, -math.pi / 2]
+WP16 = replace(WP, max_arena_cells=16)
+WPB = replace(WP16, block_short_cells=3, block_long_cells=5,
+              block_max_unknown=3)
+
+
+def _v63(opening, yaw, wp, grid_fn=None):
     spec = arena_v63(opening)
     # The arena frame turned about the start: cells keep their layout, the
     # robot's forward direction (+i) points another way in the world.
     tf = Transform2D(0.3, -0.2, yaw)
-    wp = replace(WP, max_arena_cells=16)
     grid = render(spec, arena_in_world=tf)
+    if grid_fn is not None:
+        grid = grid_fn(grid, spec, tf)
     states = read_sides(grid, TH, tf, wp)
     free = grid.free(TH)
     observed = {c for c in window_positions((0, 0), wp.window_cells + 1)
                 if free_fraction(grid, free, tf, c, CP) >= CP.min_free_frac}
-    model = analyse(states, observed, wp)
+    return analyse(states, observed, wp), spec
+
+
+@pytest.mark.parametrize('opening', V63_OPENINGS[:2])
+@pytest.mark.parametrize('yaw', YAWS)
+def test_opening_rule_finds_the_final_cell_outside_the_block(opening, yaw):
+    model, _ = _v63(opening, yaw, WP16)
     assert model.opening == opening
     assert model.final_cell == (5, 2)
     assert len(model.arena) == 16
+    assert model.block is None                  # shape not configured
+
+
+@pytest.mark.parametrize('opening', V63_OPENINGS)
+@pytest.mark.parametrize('yaw', YAWS)
+def test_shape_rule_finds_the_final_cell_whichever_wall_is_missing(
+        opening, yaw):
+    model, spec = _v63(opening, yaw, WPB)
+    assert model.final_cell == (5, 2)
+    assert model.door == ('v', 4, 2)
+    assert model.block == set(spec.cells) - {(5, 2)}
+    assert model.arena == set(spec.cells)
+    # The robot is kept in: the final cell's other sides are excluded.
+    for side in [('v', 5, 2), ('h', 5, 2), ('h', 5, 1)]:
+        assert side in model.exclusions()
+    assert model.door not in model.exclusions()
+
+
+def test_shape_rule_waits_while_too_much_of_the_boundary_is_unknown():
+    def hide_far_end(grid, spec, tf):
+        return hide_side(hide_side(hide_side(hide_side(
+            grid, spec, ('v', 4, 0), tf), spec, ('v', 4, 1), tf),
+            spec, ('h', 4, 2), tf), spec, ('h', 3, 2), tf)
+    model, _ = _v63(('h', 5, 1), 0.0, WPB, hide_far_end)
+    assert model.block is None and model.door is None
+
+
+@pytest.mark.parametrize('spec_fn', [arena_a, arena_b, arena_c])
+def test_shape_rule_is_silent_on_other_arenas(spec_fn):
+    spec = spec_fn()
+    grid = render(spec)
+    states = read_sides(grid, TH, Transform2D(), WPB)
+    free = grid.free(TH)
+    observed = {c for c in window_positions((0, 0), WPB.window_cells + 1)
+                if free_fraction(grid, free, Transform2D(), c, CP)
+                >= CP.min_free_frac}
+    model = analyse(states, observed, WPB)
+    assert model.block is None
+    assert model.final_cell == spec.final_cell()    # the opening rule still
+
+
+def test_block_candidates_cover_both_orientations():
+    blocks = block_candidates((0, 0), 3, 5)
+    assert len(blocks) == 30
+    assert all(len(b) == 15 and (0, 0) in b for b in blocks)
