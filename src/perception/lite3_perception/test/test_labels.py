@@ -1,0 +1,40 @@
+"""Tests for core/labels.py."""
+
+from lite3_perception.core.labels import (
+    from_box_2d, from_yolo_lines, iou, Label, to_yolo_lines)
+import pytest
+
+CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
+
+
+def test_box_2d_is_ymin_xmin_ymax_xmax_per_mille():
+    lab = from_box_2d('qr_code', [100, 200, 300, 600])
+    assert (lab.cx, lab.cy) == pytest.approx((0.4, 0.2))
+    assert (lab.w, lab.h) == pytest.approx((0.4, 0.2))
+
+
+def test_box_2d_clamped_ordered_and_tiny_dropped():
+    lab = from_box_2d('survivor', [-50, 900, 400, 1200])
+    assert lab.corners() == pytest.approx((0.9, 0.0, 1.0, 0.4))
+    swapped = from_box_2d('survivor', [400, 600, 100, 200])
+    assert swapped.corners() == pytest.approx((0.2, 0.1, 0.6, 0.4))
+    assert from_box_2d('qr_code', [100, 100, 102, 300]) is None
+    assert from_box_2d('qr_code', [1, 2, 3]) is None
+    assert from_box_2d('qr_code', [1, 'a', 3, 4]) is None
+
+
+def test_yolo_round_trip_and_unknown_class_dropped():
+    labels = [Label('stairs', 0.5, 0.5, 0.2, 0.4),
+              Label('person', 0.1, 0.1, 0.1, 0.1)]
+    lines = to_yolo_lines(labels, CLASSES)
+    assert lines == ['3 0.500000 0.500000 0.200000 0.400000']
+    back = from_yolo_lines(lines + ['bad line', '9 0 0 1 1'], CLASSES)
+    assert back == [labels[0]]
+
+
+def test_iou():
+    a = Label('survivor', 0.5, 0.5, 0.2, 0.2)
+    assert iou(a, a) == pytest.approx(1.0)
+    assert iou(a, Label('survivor', 0.6, 0.5, 0.2, 0.2)) == \
+        pytest.approx(1 / 3)
+    assert iou(a, Label('survivor', 0.9, 0.9, 0.1, 0.1)) == 0.0
