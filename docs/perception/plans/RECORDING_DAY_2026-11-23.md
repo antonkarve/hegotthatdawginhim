@@ -236,6 +236,8 @@ About 3 minutes, about US$0.003. Watch in RViz on the workstation, frame `arena`
 
 ```bash
 OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
+. ~/.config/lite3/cloud_vlm.env && [ -n "$CLOUD_VLM_API_KEY" ] && echo key set   # must print: key set
+git rev-parse --short HEAD | tee -a $OUT/commit.txt
 cd src/perception/lite3_perception
 LITE3_VLM_MODE=live LITE3_BAG_WALK_CELLS=$HOME/hegotthatdawginhim/bags/walk_cells_A_2026-11-20 \
   LITE3_TRUTH=$HOME/hegotthatdawginhim/docs/perception/truth/walk_cells_A_2026-11-20/truth.yaml \
@@ -244,7 +246,7 @@ LITE3_VLM_MODE=live LITE3_BAG_WALK_CELLS=$HOME/hegotthatdawginhim/bags/walk_cell
 cd ~/hegotthatdawginhim
 ```
 
-This is a development run, since walk A is not the gate bag. Expected: M05 (0, 1) market, and M04 "My friend is in the market.". Note any wrong submission and when it appeared.
+This is a development run, since walk A is not the gate bag. The replay stops at 76.6 s, where SLAM fails in walk A, so pytest reports two expected failures: "M04 never submitted", because the mission QR code first decodes at about 85.5 s, and "0/1 scene cells resolved", because walk A passes the market cell only once. Expected: M05 (0, 1) market, provisional, and no wrong submission. In `$OUT/P6_R6_A/run.mission.log`, check: no traceback; `scene_query started (live): course on, cloud on`; `cloud: ok` in the stats lines. Note any wrong submission and when it appeared.
 
 ---
 
@@ -498,7 +500,7 @@ Do not look at walk B results to change anything. It is held out.
 
 ### 7.3 R6 on walk B (P6)
 
-As 3.3, with walk B's bag and truth, and `LITE3_REPLAY_CACHE=$OUT/P6_R6_B/run`. Keep the `OUT=` first line. Watch RViz.
+As 3.3, with walk B's bag and truth, and `LITE3_REPLAY_CACHE=$OUT/P6_R6_B/run`. Keep the first three lines (`OUT`, the key, the commit). Watch RViz.
 
 **Pass:** you review the display and the printed submissions, and record and explain any wrong submission (the time, and what it said).
 
