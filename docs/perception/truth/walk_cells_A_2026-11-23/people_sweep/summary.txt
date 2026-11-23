@@ -1,0 +1,10 @@
+window 0-92.3 s, match within 0.5 m
+32 persistent survivor tracks, 6 accepted (valid and positioned), 4 match no print, 11 valid but never positioned
+matched:
+  front#11 66.2-70.2 s -> p1 at (0.21, -1.48)
+  front#17 70.5-70.5 s -> p1 at (0.23, -1.48)
+candidates:
+  c1 front#1 11.5-11.5 s, 1 dets, xy (1.85, 0.58) cell (2, 0), range 1.70 m, top 0.54 m
+  c2 front#7 60.2-62.0 s, 9 dets, xy (-0.35, -0.49) cell (0, 0), range 0.99 m, top 0.47 m
+  c3 front#9 63.4-63.5 s, 2 dets, xy (-0.33, -0.45) cell (0, 0), range 1.19 m, top 0.36 m
+  c4 left#52 89.4-90.7 s, 3 dets, xy (1.45, -1.44) cell (1, -1), range 0.64 m, top 0.56 m
