@@ -48,6 +48,10 @@ lidar_fusion:
     cluster_tolerance_m: 0.1
     min_cluster_points: 5
     survivor_max_top_height_m: 0.6
+    survivor_near_min_share: 0.35                     # survivor seen through a gap: < this share of box points near its range (0: off; spec 9.3)
+    survivor_near_margin_m: 0.25
+    survivor_near_min_points: 30
+    survivor_near_min_range_m: 0.45                   # closer: the lidar sees too little
     survivor_top_edge_px: 8.0                         # box top this close to the image top: rejected, height unknown (0: off; spec 9.3)
     height_check_classes: [survivor]                  # spec 9.3
     floor_ray_classes: [uneven_terrain]               # position from the floor ray (spec 8.4)

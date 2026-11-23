@@ -14,8 +14,8 @@ from typing import Callable, FrozenSet, List, Optional, Sequence, Tuple
 import numpy as np
 
 from lite3_perception.core.geometry import (
-    Box, check_survivor, nearest_cluster, points_in_box, REJECT_TOP_CUT_OFF,
-    survivor_top_height)
+    Box, check_survivor, nearest_cluster, points_in_box, REJECT_SEEN_THROUGH,
+    REJECT_TOP_CUT_OFF, survivor_top_height)
 from lite3_perception.core.projection import (
     apply, apply_ray, CameraModel, floor_hit, height_at_range,
     horizontal_distance)
@@ -44,6 +44,17 @@ class FusionParams:
     # A survivor box whose top is within this many pixels of the image top
     # is cut off, so its height is unknown (spec 9.3); 0 turns it off.
     survivor_top_edge_px: float = 0.0
+    # A survivor placed on a lidar cluster whose box shows mostly points
+    # farther away is seen through a gap past that cluster (a person
+    # outside the arena between two panels, spec 9.3): fewer than
+    # survivor_near_min_share of the box's points within
+    # survivor_near_margin_m of its range rejects it, if the box has at
+    # least survivor_near_min_points and the range is at least
+    # survivor_near_min_range_m (the lidar sees little closer). 0: off.
+    survivor_near_min_share: float = 0.0
+    survivor_near_margin_m: float = 0.25
+    survivor_near_min_points: int = 30
+    survivor_near_min_range_m: float = 0.45
 
 
 @dataclass(frozen=True)
@@ -143,12 +154,28 @@ def locate_frame(detections: Sequence[Detection], camera: CameraModel,
                         camera_position, params, walls) for d in detections]
 
 
+def _seen_through(box_points: np.ndarray, t_arena_opt: np.ndarray,
+                  camera_position: np.ndarray, range_m: float,
+                  params: FusionParams) -> bool:
+    """Return True if most lidar points in the box lie well beyond range_m."""
+    if params.survivor_near_min_share <= 0 or not math.isfinite(range_m) \
+            or range_m < params.survivor_near_min_range_m \
+            or box_points.shape[0] < params.survivor_near_min_points:
+        return False
+    pts = apply(t_arena_opt, box_points)
+    dist = np.hypot(pts[:, 0] - camera_position[0],
+                    pts[:, 1] - camera_position[1])
+    near = float(np.mean(dist <= range_m + params.survivor_near_margin_m))
+    return near < params.survivor_near_min_share
+
+
 def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
                 points_opt: np.ndarray, uv: np.ndarray, in_front: np.ndarray,
                 camera_position: np.ndarray, params: FusionParams,
                 walls: Optional[WallRay] = None) -> Located:
     position: Optional[np.ndarray] = None
     floor: Optional[np.ndarray] = None
+    box_points = np.zeros((0, 3))
     if det.class_name in params.floor_ray_classes or \
             det.class_name in params.floor_point_classes:
         floor = _floor_point(camera, t_arena_opt, det.box)
@@ -157,7 +184,8 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         position = floor
     elif uv.shape[0]:
         mask = points_in_box(uv, in_front, det.box.shrunk(params.box_shrink))
-        cluster = nearest_cluster(points_opt[mask], np.zeros(3),
+        box_points = points_opt[mask]
+        cluster = nearest_cluster(box_points, np.zeros(3),
                                   params.cluster_tolerance_m,
                                   params.min_cluster_points)
         if cluster is not None:
@@ -186,6 +214,9 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         # (legs of a person standing close), so its height is unknown.
         if valid and det.box.top_centre()[1] < params.survivor_top_edge_px:
             valid, reason = False, REJECT_TOP_CUT_OFF
+        if valid and blind is None and _seen_through(
+                box_points, t_arena_opt, camera_position, range_m, params):
+            valid, reason = False, REJECT_SEEN_THROUGH
 
     return Located(
         detection=det,

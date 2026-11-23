@@ -17,6 +17,7 @@ from lite3_perception.core.projection import height_at_range
 
 REJECT_TOP_TOO_HIGH = 'survivor top too high'
 REJECT_TOP_CUT_OFF = 'survivor top cut off'
+REJECT_SEEN_THROUGH = 'survivor seen through a gap'
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ import dataclasses
 
 from lite3_perception.core.fusion import Detection, FusionParams, locate_frame
 from lite3_perception.core.geometry import (
-    Box, REJECT_TOP_CUT_OFF, REJECT_TOP_TOO_HIGH)
+    Box, REJECT_SEEN_THROUGH, REJECT_TOP_CUT_OFF, REJECT_TOP_TOO_HIGH)
 from lite3_perception.core.projection import (
     apply, CameraModel, invert, rpy_matrix)
 
@@ -234,3 +234,29 @@ def test_survivor_box_cut_off_by_image_top_is_rejected():
     (off,) = locate_frame([Detection('survivor', 0.6, cut)], CAMERA, t,
                           apply(invert(t), legs), PARAMS)  # 0: check off
     assert off.valid
+
+
+def test_survivor_seen_through_a_gap_is_rejected():
+    # A person 3 m away seen past a thin post 0.6 m away: the post is the
+    # nearest cluster, so the height is measured at 0.6 m and passes; most
+    # of the box's points are on the person, far behind.
+    t = camera_to_arena()
+    post = plane(0.6, (-0.02, 0.02), (0.0, 0.6), step=0.01)
+    person = plane(3.0, (-0.25, 0.25), (0.0, 1.0))
+    box = box_around(np.array([[3.0, -0.25, 0.0], [3.0, 0.25, 1.0]]), t)
+    params = dataclasses.replace(PARAMS, survivor_near_min_share=0.35)
+    cloud = np.vstack([post, person])
+    (seen,) = locate_frame([Detection('survivor', 0.6, box)], CAMERA, t,
+                           apply(invert(t), cloud), params)
+    assert seen.has_position and seen.range_m == pytest.approx(0.6, abs=0.03)
+    assert seen.top_height_m < 0.6
+    assert not seen.valid and seen.reject_reason == REJECT_SEEN_THROUGH
+    (off,) = locate_frame([Detection('survivor', 0.6, box)], CAMERA, t,
+                          apply(invert(t), cloud), PARAMS)   # 0: check off
+    assert off.valid
+    # A print on a wall: the box's points are all at its range.
+    print_box = box_around(np.array([[WALL_X, -0.1, 0.05],
+                                     [WALL_X, 0.1, 0.35]]), t)
+    (printed,) = locate_frame([Detection('survivor', 0.8, print_box)], CAMERA,
+                              t, apply(invert(t), scene()), params)
+    assert printed.valid
