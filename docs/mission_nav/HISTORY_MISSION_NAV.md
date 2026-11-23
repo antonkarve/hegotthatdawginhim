@@ -1211,3 +1211,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Also changed after that run: a crossing refused for want of ToF data ends PAUSED at once (no other side of the stairs would do better); `test_mission_flow_v63.py` scenario 5.
 - Re-run on the fixed tree, each alone: `test_interfaces`, `test_contract_topics`, `test_mission_flow_v63` (5 scenarios), `test_p3_attention`, `test_p3_sim_explore_lab`, `test_p3_sim_explore_lab_gz`, `test_p3_sim_explore_a`, `test_v63_sim_competition` (448 s): all pass. flake8 and pep257 pass.
 - Open: a clean full-suite run on the final commit (started after this entry; result in the next one).
+
+## 2026-11-23 | P3-P6 | Second full suite on the v6.3 logic: 404 tests, 5 environment failures; re-runs
+- By: Claude Code (agent)
+- Tests: `colcon test --executor sequential` over the mission_nav packages on `35fb759`: 404 tests, 0 errors, 5 failures, 0 skipped. The five (`test_launch` exit codes, `test_p1_bag_replay`, `test_p1_pause`, `test_p3_sim_explore_c`, `test_p3_sim_explore_lab`) are different tests from the first run's and all show nodes unable to hear each other ("/map was never published", "/slam_toolbox/get_parameters not available", "mission_nav did not accept start", with `RTPS_TRANSPORT_SHM ... open_and_lock_file failed`). Three of them do not use `sim_helpers`, so its clean-up does not reach them, and two do, so that clean-up is not a complete cure.
+- Re-run one at a time, stale shared-memory files removed before each: `test_launch`, `test_p1_pause`, `test_p1_bag_replay`, `test_p3_sim_explore_lab` pass. `test_p3_sim_explore_c` failed once (205 s, output not kept) and then passed 4 of 4 (194-195 s each, every cell passed, 0 collisions, final cell (1, 0) reached). This test was intermittent before today (entries of 2026-11-21).
+- Conclusion: no failure traced to the day's code after the fixes of the previous entry, but **there is no clean full-suite run on the final commit**. Full-suite runs on this desktop are unreliable until the shared-memory fault is understood (it began this afternoon; the 343-test run at 13a965c was clean).
+- Also: `plans/SESSION_GUIDE_V63.md` results-copy command corrected (`9f00ce1`).
+- Open: root cause of the shared-memory fault on this desktop; one unexplained `test_p3_sim_explore_c` failure; a clean full-suite run.
