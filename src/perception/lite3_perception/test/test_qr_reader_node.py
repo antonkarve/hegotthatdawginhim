@@ -192,6 +192,43 @@ def test_scan_rates_per_camera(rig):
     assert 400 < bbox.center.position.x < 600 and bbox.size_x > 100
 
 
+def test_front_scan_rate_rises_while_left_is_silent(rig):
+    """Fallback (6.3): front 1 Hz, 4 Hz with left lost, 1 Hz again."""
+    r = rig(fallback_watch_cameras=['left'], fallback_scan_rate_hz=[4.0],
+            detector_fallback_rate_hz=[20.0], camera_lost_s=1.0,
+            camera_startup_s=1000.0)
+    img, _ = _frame(BIG)
+    plain, _ = _frame()
+    seconds = 4.0
+    counts, rates = [], []
+    start = 100.0
+    for left_sending in (True, False, True):
+        if left_sending:
+            r.stream('left', plain, 1.0, start)    # left seen again
+            start += 1.0
+        else:
+            time.sleep(2.0)                        # > camera_lost_s
+        rates.append(r.node.fallback_state()[1])
+        before = len(r.texts('front'))
+        threads = [threading.Thread(target=r.stream,
+                                    args=('front', img, seconds, start))]
+        if left_sending:
+            threads.append(threading.Thread(
+                target=r.stream, args=('left', plain, seconds, start)))
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        start += seconds
+        time.sleep(0.5)
+        counts.append(len(r.texts('front')) - before)
+    assert rates == [1.0, 4.0, 1.0], rates
+    normal1, boosted, normal2 = counts
+    assert 3 <= normal1 <= 5, counts
+    assert 14 <= boosted <= 18, counts
+    assert 3 <= normal2 <= 5, counts
+
+
 def test_paused_scan_but_crops_continue(rig):
     """No scans during ON_STAIRS or ON_TERRAIN; crops still decode."""
     r = rig()

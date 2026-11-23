@@ -15,6 +15,7 @@ from vision_msgs.msg import (
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core.camera_health import fallback_rate, FrameWatch
 from lite3_perception.core.detection import (
     ClassMap, Detection, DetectionConfigError, draw_detections,
     LatestSlots, load_yaml, postprocess, preprocess, RateGate)
@@ -25,12 +26,13 @@ from lite3_perception.core.openvino_model import (
     load_model_info, ModelLoadError, OpenVinoDetector, resolve_model_dir)
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
-    BOOL, DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_cameras,
-    declare_typed)
+    BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, STRING, STRING_ARRAY,
+    declare_cameras, declare_typed)
 
 REDUCED_RATE_STATES = (MissionState.STATE_ON_STAIRS,
                        MissionState.STATE_ON_TERRAIN)
 WORKER_POLL_S = 0.5
+HEALTH_PERIOD_S = 0.5
 
 
 def _stamp_s(header: Header) -> float:
@@ -78,6 +80,11 @@ class DetectorNode(Node):
             'max_detections': INTEGER,
             'reduced_rate_cameras': STRING_ARRAY,
             'side_rate_reduced_hz': DOUBLE,
+            'fallback_camera': STRING,
+            'fallback_watch_cameras': STRING_ARRAY,
+            'fallback_rate_hz': DOUBLE_ARRAY,
+            'camera_lost_s': DOUBLE,
+            'camera_startup_s': DOUBLE,
             'publish_debug_image': BOOL,
             'debug_image_max_width': INTEGER,
             'debug_jpeg_quality': INTEGER,
@@ -91,10 +98,15 @@ class DetectorNode(Node):
             self.get_logger().fatal(
                 f'reduced_rate_cameras has unknown cameras: {sorted(unknown)}')
             raise SystemExit(1)
+        self._check_fallback()
 
         self._gates = {name: RateGate(cam.detector_rate_hz)
                        for name, cam in self._cameras.items()}
         self._reduced = False
+        self._watch = FrameWatch(p['fallback_watch_cameras'],
+                                 p['camera_lost_s'], p['camera_startup_s'],
+                                 time.monotonic())
+        self._lost = frozenset()
         self._slots = LatestSlots()
         self._stats_lock = threading.Lock()
         self._processed: Dict[str, int] = {n: 0 for n in self._cameras}
@@ -125,6 +137,8 @@ class DetectorNode(Node):
             contract_qos.MISSION_STATE)
         self._stats_timer = self.create_timer(
             p['stats_log_period_s'], self._log_stats)
+        if p['fallback_camera']:
+            self.create_timer(HEALTH_PERIOD_S, self._on_health)
 
         self._worker = threading.Thread(
             target=self._work, name='detector_worker', daemon=True)
@@ -155,10 +169,27 @@ class DetectorNode(Node):
             self.get_logger().fatal(f'detector model not usable: {e}')
             raise SystemExit(1) from e
 
+    def _check_fallback(self) -> None:
+        p = self._params
+        fallback, watched = p['fallback_camera'], p['fallback_watch_cameras']
+        problem = None
+        if fallback and fallback not in self._cameras:
+            problem = f'fallback_camera {fallback} is not a camera'
+        elif set(watched) - set(self._cameras):
+            problem = 'fallback_watch_cameras has unknown cameras'
+        elif fallback and (fallback in watched
+                           or fallback in p['reduced_rate_cameras']):
+            problem = ('fallback_camera must not be watched or in '
+                       'reduced_rate_cameras')
+        if problem:
+            self.get_logger().fatal(problem)
+            raise SystemExit(1)
+
     # ------------------------------------------------------------ executor
 
     def _image_callback(self, camera: str):
         def cb(msg) -> None:
+            self._watch.seen(camera, time.monotonic())
             stamp = _stamp_s(msg.header)
             if self._gates[camera].offer(stamp):
                 self._slots.put(camera, stamp, msg)
@@ -176,6 +207,26 @@ class DetectorNode(Node):
         self.get_logger().info(
             'side cameras at reduced rate' if reduced
             else 'side cameras at normal rate')
+
+    def _on_health(self) -> None:
+        lost = self._watch.lost(time.monotonic())
+        if lost == self._lost:
+            return
+        self._lost = lost
+        p = self._params
+        name = p['fallback_camera']
+        rate = fallback_rate(self._cameras[name].detector_rate_hz,
+                             p['fallback_rate_hz'], len(lost))
+        self._gates[name].set_rate(rate)
+        self.get_logger().warn(
+            f'no frames from {", ".join(sorted(lost))}: {name} at '
+            f'{rate:g} Hz' if lost else f'all watched cameras sending: '
+            f'{name} at {rate:g} Hz')
+
+    def fallback_state(self):
+        """Lost watched cameras and the fallback camera's rate (tests)."""
+        name = self._params['fallback_camera']
+        return self._lost, self._gates[name].rate_hz if name else None
 
     def _log_stats(self) -> None:
         with self._stats_lock:

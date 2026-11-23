@@ -4,8 +4,11 @@ P1 G8: detector node behaviour with synthetic camera input.
 Needs the exported model installed with the package (see
 test_model_fixture.py); without it the detector exits and these tests fail.
 
-Two detector instances run: 'detector' with the debug image on, and
-'detector_nodebug' with it off and its own topic prefixes.
+Three detector instances run: 'detector' with the debug image on,
+'detector_nodebug' with it off and its own topic prefixes, and
+'fallback/detector', which raises the front rate while the left camera is
+silent (spec 6.1). The first two have the fallback off, so their rates are
+the configured ones even though no right-camera frames are sent.
 """
 
 import os
@@ -51,13 +54,24 @@ def _detector(name, namespace, extra):
 
 @pytest.mark.rostest
 def generate_test_description():
-    """Launch two detectors: debug image on and off."""
+    """Launch three detectors: debug image on and off, fallback on."""
     return LaunchDescription([
-        _detector('detector', '', {'publish_debug_image': True}),
+        _detector('detector', '', {'publish_debug_image': True,
+                                   'fallback_camera': ''}),
         _detector('detector', 'nodebug', {
             'publish_debug_image': False,
+            'fallback_camera': '',
             'detections_topic_prefix': '/nodebug/detections',
             'debug_image_topic_prefix': '/nodebug/debug'}),
+        _detector('detector', 'fallback', {
+            'publish_debug_image': False,
+            'fallback_camera': 'front',
+            'fallback_watch_cameras': ['left'],
+            'fallback_rate_hz': [20.0],
+            'camera_lost_s': 1.0,
+            'camera_startup_s': 1000.0,
+            'detections_topic_prefix': '/fallback/detections',
+            'debug_image_topic_prefix': '/fallback/debug'}),
         launch_testing.actions.ReadyToTest(),
     ])
 
@@ -101,36 +115,46 @@ class TestDetectorNode(unittest.TestCase):
         while time.monotonic() < end:
             rclpy.spin_once(self.probe, timeout_sec=0.02)
 
-    def _wait_subscribed(self, pub, count=2):
+    def _wait_subscribed(self, pub, count=3):
         self.assertTrue(self._spin_until(
             lambda: pub.get_subscription_count() >= count),
             f'detectors not subscribed to {pub.topic_name}')
 
-    def _publish(self, camera, n):
-        """Publish n frames at SOURCE_HZ in stamp time; return the stamps."""
+    def _publish(self, camera, n, also_left=False, settle=1.0):
+        """
+        Publish n frames at SOURCE_HZ in stamp time; return the stamps.
+
+        With also_left, a left frame with the same stamp goes out with
+        every frame. Then spin for settle seconds to collect the outputs.
+        """
         stamps = []
         for _ in range(n):
             t = type(self).next_stamp
             type(self).next_stamp += 1.0 / SOURCE_HZ
-            sec = int(t)
-            nanosec = int(round((t - sec) * 1e9))
-            if camera == 'front':
-                msg = CompressedImage(format='jpeg', data=self.jpeg)
-                msg.header.frame_id = 'camera_color_optical_frame'
-                pub = self.front_pub
-            else:
-                h, w = self.rgb.shape[:2]
-                msg = Image(height=h, width=w, encoding='rgb8', step=w * 3,
-                            data=self.rgb.tobytes())
-                msg.header.frame_id = 'cam_left_optical_frame'
-                pub = self.left_pub
-            msg.header.stamp.sec = sec
-            msg.header.stamp.nanosec = nanosec
-            pub.publish(msg)
-            stamps.append((sec, nanosec))
+            stamps.append(self._send(camera, t))
+            if also_left:
+                self._send('left', t)
             self._spin_for(1.0 / SOURCE_HZ)
-        self._spin_for(1.0)
+        self._spin_for(settle)
         return stamps
+
+    def _send(self, camera, t):
+        sec = int(t)
+        nanosec = int(round((t - sec) * 1e9))
+        if camera == 'front':
+            msg = CompressedImage(format='jpeg', data=self.jpeg)
+            msg.header.frame_id = 'camera_color_optical_frame'
+            pub = self.front_pub
+        else:
+            h, w = self.rgb.shape[:2]
+            msg = Image(height=h, width=w, encoding='rgb8', step=w * 3,
+                        data=self.rgb.tobytes())
+            msg.header.frame_id = 'cam_left_optical_frame'
+            pub = self.left_pub
+        msg.header.stamp.sec = sec
+        msg.header.stamp.nanosec = nanosec
+        pub.publish(msg)
+        return sec, nanosec
 
     def test_front_detections_copy_header(self):
         """Front frames give detections with the image header, at 10 Hz."""
@@ -177,6 +201,30 @@ class TestDetectorNode(unittest.TestCase):
         self.assertTrue(2 <= reduced <= 4, counts)
         self.assertTrue(8 <= normal2 <= 10, counts)
         self.assertEqual(out[0].header.frame_id, 'cam_left_optical_frame')
+
+    def test_front_rate_rises_while_left_is_silent(self):
+        """Fallback: front 10 Hz, 20 Hz with left lost, 10 Hz again."""
+        out = []
+        self.probe.create_subscription(
+            Detection2DArray, '/fallback/detections/front', out.append,
+            INTERNAL)
+        self._wait_subscribed(self.front_pub)
+        self._wait_subscribed(self.left_pub)
+        counts = []
+        for left_sending in (True, False, True):
+            # Before each phase, long enough for the detector to see the
+            # change (camera_lost_s 1 s, health check every 0.5 s).
+            if left_sending:
+                self._publish('front', 30, also_left=True, settle=0.0)
+            else:
+                self._spin_for(2.0)
+            before = len(out)
+            self._publish('front', 30, also_left=left_sending)
+            counts.append(len(out) - before)
+        normal1, boosted, normal2 = counts
+        self.assertTrue(8 <= normal1 <= 12, counts)
+        self.assertTrue(17 <= boosted <= 22, counts)
+        self.assertTrue(8 <= normal2 <= 12, counts)
 
     def test_debug_image_only_when_enabled(self):
         """The debug-enabled detector publishes images; the other does not."""
