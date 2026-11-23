@@ -1,0 +1,310 @@
+"""
+Mission control: stairs, final cell and manual hand-over (booklet v6.3).
+
+Mission control alone with stand-ins for exploration, Nav2 (NavigateToPose
+and Spin), the stairs behaviour and TF. The robot stands at the map origin
+facing +x.
+
+Scenario 1: exploration answers a cell goal, then a stairs goal with the
+crossing direction +y, then the final cell. Expected: Nav2 to the line-up
+point, a Spin of +90 degrees, the CrossStairs action with that pose and
+direction (ON_STAIRS while it runs, lock off), back to EXPLORING, then
+FINISHING, and on arrival the lock set with the state still FINISHING.
+Scenario 2: the manual service during a goal gives MANUAL with the lock
+set and the goal cancelled; start resumes exploring without a second
+mission start message.
+Scenario 3: a failed crossing ends in PAUSED and is reported as failed.
+"""
+
+import math
+import os
+import threading
+import time
+import unittest
+
+from ament_index_python.packages import get_package_share_directory
+import launch
+import launch_ros.actions
+import launch_testing
+import launch_testing.actions
+import launch_testing.asserts
+from lite3_interfaces.msg import MissionState
+from lite3_mission_nav_common import contract_qos
+from lite3_mission_nav_interfaces.action import CrossStairs
+from lite3_mission_nav_interfaces.srv import NextGoal
+from nav2_msgs.action import NavigateToPose, Spin
+from nav2_msgs.srv import ManageLifecycleNodes
+import pytest
+import rclpy
+from rclpy.action import ActionServer, CancelResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool, Header
+from std_srvs.srv import Trigger
+
+S = MissionState
+R = NextGoal.Response
+LINEUP = (4.08, -0.14)
+HEADING = math.pi / 2
+
+
+def _share(*p):
+    return os.path.join(get_package_share_directory('lite3_mission'), *p)
+
+
+@pytest.mark.rostest
+def generate_test_description():
+    """Launch mission control and static TF."""
+    arena_yaml = os.path.join(get_package_share_directory('lite3_bringup'),
+                              'config', 'arena.yaml')
+    tf = [('map', 'arena'), ('map', 'base_footprint')]
+    return launch.LaunchDescription([
+        launch_ros.actions.Node(
+            package='lite3_mission', executable='mission_control_node',
+            parameters=[_share('config', 'mission_nav.yaml'),
+                        {'arena_yaml_path': arena_yaml}],
+            output='screen'),
+        *[launch_ros.actions.Node(
+            package='tf2_ros', executable='static_transform_publisher',
+            name=f'tf_{child}',
+            arguments=['--frame-id', parent, '--child-frame-id', child])
+          for parent, child in tf],
+        launch_testing.actions.ReadyToTest(),
+    ])
+
+
+class Stubs:
+    """Exploration, Nav2 and the stairs behaviour in one node."""
+
+    def __init__(self) -> None:
+        self.node = rclpy.create_node('flow_v63_stubs')
+        cb = ReentrantCallbackGroup()
+        n = self.node
+        self.states, self.locks, self.starts = [], [], []
+        self.script = []                # NextGoal kinds still to answer
+        self.outcomes = []              # last_outcome of each request
+        self.nav_goals, self.spins, self.crossings = [], [], []
+        self.hold_nav = threading.Event()       # set: Nav2 goals stay open
+        self.cross_ok = True
+        self.in_crossing = threading.Event()
+        self.finish_crossing = threading.Event()
+        state_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
+                               durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        n.create_subscription(MissionState, '/mission/state',
+                              lambda m: self.states.append(m.state),
+                              state_qos, callback_group=cb)
+        n.create_subscription(Bool, '/mission_nav/pause',
+                              lambda m: self.locks.append(m.data), 10,
+                              callback_group=cb)
+        n.create_subscription(Header, '/mission/start', self.starts.append,
+                              contract_qos.LATCHED, callback_group=cb)
+        n.create_service(NextGoal, '/mission_nav/next_goal', self._next,
+                         callback_group=cb)
+        n.create_service(ManageLifecycleNodes,
+                         '/lifecycle_manager_navigation/manage_nodes',
+                         lambda q, r: setattr(r, 'success', True) or r,
+                         callback_group=cb)
+        accept = {'cancel_callback': lambda _: CancelResponse.ACCEPT,
+                  'callback_group': cb}
+        ActionServer(n, NavigateToPose, '/navigate_to_pose', self._nav,
+                     **accept)
+        ActionServer(n, Spin, '/spin', self._spin, **accept)
+        ActionServer(n, CrossStairs, '/mission_nav/cross_stairs',
+                     self._cross, **accept)
+        self.start = n.create_client(Trigger, '/mission_nav/start',
+                                     callback_group=cb)
+        self.stop = n.create_client(Trigger, '/mission_nav/stop',
+                                    callback_group=cb)
+        self.manual = n.create_client(Trigger, '/mission_nav/manual',
+                                      callback_group=cb)
+        self.executor = MultiThreadedExecutor(num_threads=6)
+        self.executor.add_node(n)
+        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        """Stop spinning and destroy the node."""
+        self.hold_nav.clear()
+        self.finish_crossing.set()
+        self.executor.shutdown()
+        self.node.destroy_node()
+
+    def _next(self, req, res):
+        self.outcomes.append(req.last_outcome)
+        res.kind = self.script.pop(0) if self.script else R.KIND_WAIT
+        res.goal.header.frame_id = 'map'
+        res.goal.pose.orientation.w = 1.0
+        if res.kind == R.KIND_STAIRS:
+            res.goal.pose.position.x, res.goal.pose.position.y = LINEUP
+            res.cell_x, res.cell_y, res.heading = 4, 1, HEADING
+        elif res.kind == R.KIND_FINAL:
+            res.goal.pose.position.x, res.goal.pose.position.y = 5.1, 2.04
+            res.cell_x, res.cell_y = 5, 2
+        else:
+            res.goal.pose.position.x = 0.5
+        return res
+
+    def _nav(self, handle):
+        p = handle.request.pose.pose.position
+        self.nav_goals.append((p.x, p.y))
+        while self.hold_nav.is_set():
+            if handle.is_cancel_requested:
+                handle.canceled()
+                return NavigateToPose.Result()
+            time.sleep(0.05)
+        handle.succeed()
+        return NavigateToPose.Result()
+
+    def _spin(self, handle):
+        self.spins.append(handle.request.target_yaw)
+        handle.succeed()
+        return Spin.Result()
+
+    def _cross(self, handle):
+        g = handle.request
+        self.crossings.append((g.lineup_pose.pose.position.x,
+                               g.lineup_pose.pose.position.y,
+                               g.crossing_heading))
+        self.in_crossing.set()
+        self.finish_crossing.wait(10.0)
+        self.finish_crossing.clear()
+        self.in_crossing.clear()
+        if self.cross_ok:
+            handle.succeed()
+            return CrossStairs.Result(success=True)
+        handle.abort()
+        return CrossStairs.Result(success=False, error='pitch 46 deg')
+
+    def call(self, client, timeout=5.0):
+        """Call a Trigger service; return the response or None."""
+        if not client.wait_for_service(timeout_sec=timeout):
+            return None
+        fut = client.call_async(Trigger.Request())
+        end = time.monotonic() + timeout
+        while not fut.done() and time.monotonic() < end:
+            time.sleep(0.05)
+        return fut.result()
+
+    def begin(self):
+        """Call start until accepted."""
+        end = time.monotonic() + 30.0
+        while time.monotonic() < end:
+            res = self.call(self.start)
+            if res is not None and res.success:
+                return True
+            time.sleep(1.0)
+        return False
+
+    def wait(self, pred, timeout=10.0) -> bool:
+        """Wait until pred() is true."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if pred():
+                return True
+            time.sleep(0.05)
+        return False
+
+
+class TestFlow(unittest.TestCase):
+    """Scripted goals against mission control."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Start the stubs."""
+        rclpy.init()
+        cls.s = Stubs()
+
+    @classmethod
+    def tearDownClass(cls):
+        """Stop the stubs."""
+        cls.s.close()
+        rclpy.shutdown()
+
+    def test_1_stairs_then_final_cell(self):
+        """Line up, turn, cross, carry on, finish and lock."""
+        s = self.s
+        self.assertTrue(s.wait(lambda: S.STATE_PAUSED in s.states))
+        s.script = [R.KIND_CELL, R.KIND_STAIRS, R.KIND_FINAL]
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        # Line-up goal, then a quarter turn left, then the crossing.
+        self.assertEqual(s.nav_goals[-1], pytest.approx(LINEUP))
+        self.assertEqual(len(s.spins), 1)
+        self.assertAlmostEqual(s.spins[0], HEADING, places=3)
+        self.assertEqual(s.crossings[0], pytest.approx((*LINEUP, HEADING)))
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_STAIRS))
+        time.sleep(1.5)
+        self.assertFalse(s.locks[-1], 'lock set during the crossing')
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: S.STATE_FINISHING in s.states))
+        self.assertTrue(s.wait(lambda: s.locks and s.locks[-1]),
+                        'lock not set in the final cell')
+        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertEqual(s.nav_goals[-1], pytest.approx((5.1, 2.04)))
+        self.assertEqual(s.states, [S.STATE_PAUSED, S.STATE_EXPLORING,
+                                    S.STATE_ON_STAIRS, S.STATE_EXPLORING,
+                                    S.STATE_FINISHING])
+        # The crossing was reported to exploration as reached.
+        self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
+                                          NextGoal.Request.OUTCOME_REACHED,
+                                          NextGoal.Request.OUTCOME_REACHED])
+        self.assertEqual(len(s.starts), 1)
+        # No further goal after the final cell.
+        n = len(s.nav_goals)
+        time.sleep(1.0)
+        self.assertEqual(len(s.nav_goals), n)
+
+    def test_2_manual_and_resume(self):
+        """Manual: lock, goal cancelled; start resumes; one start message."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.hold_nav.set()
+        s.script = [R.KIND_CELL, R.KIND_CELL]
+        self.assertTrue(s.begin(), 'start refused')
+        n = len(s.nav_goals)
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) > n and
+                               s.states[-1] == S.STATE_EXPLORING))
+        res = s.call(s.manual)
+        self.assertTrue(res is not None and res.success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_MANUAL))
+        self.assertTrue(s.wait(lambda: s.locks[-1]))
+        s.hold_nav.clear()              # the cancelled goal ends
+        time.sleep(1.0)
+        goals_in_manual = len(s.nav_goals)
+        time.sleep(1.0)
+        self.assertEqual(len(s.nav_goals), goals_in_manual,
+                         'a goal was sent in MANUAL')
+        self.assertGreaterEqual(goals_in_manual, n)
+        self.assertTrue(s.begin(), 'start from MANUAL refused')
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_EXPLORING))
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) > goals_in_manual))
+        self.assertTrue(s.wait(lambda: not s.locks[-1]))
+        self.assertEqual(len(s.starts), 1, 'mission start announced twice')
+
+    def test_3_failed_crossing_pauses(self):
+        """A crossing that aborts: PAUSED, lock set, reported as failed."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok = False
+        s.outcomes.clear()
+        s.script = [R.KIND_STAIRS, R.KIND_CELL]
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        self.assertTrue(s.wait(lambda: s.locks[-1]))
+        time.sleep(1.0)
+        self.assertEqual(s.states[-1], S.STATE_PAUSED)
+        self.assertEqual(len(s.outcomes), 1, 'asked for a goal after a fault')
+
+
+@launch_testing.post_shutdown_test()
+class TestShutdown(unittest.TestCase):
+    """Checks after the launch has stopped."""
+
+    def test_exit_codes(self, proc_info):
+        """All processes exited cleanly."""
+        launch_testing.asserts.assertExitCodes(proc_info)

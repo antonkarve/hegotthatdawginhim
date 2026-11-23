@@ -58,6 +58,20 @@ LAB_FLOORS: Dict[Cell, HeightFn] = {
 }
 
 
+def stairs_plus_y(lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
+    """Return the same stairs turned: up from -y, crossed towards +y."""
+    return stairs_minus_x(-ly, lx)
+
+
+# arenas.arena_v63: stairs in (4, 1), between (4, 0) and (4, 2).
+V63_FLOORS: Dict[Cell, HeightFn] = {(4, 1): stairs_plus_y}
+
+
+def floors_for(mode: str) -> Dict[Cell, HeightFn]:
+    """Return the floor features for a FAKE_ROBOT_3D mode."""
+    return {'lab': LAB_FLOORS, 'v63': V63_FLOORS}.get(mode, {})
+
+
 class HeightWorld:
     """Height grid with lookup, ground pose and ray casting."""
 

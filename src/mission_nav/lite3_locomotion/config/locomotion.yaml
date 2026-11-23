@@ -79,7 +79,7 @@ stairs_behaviour:
     crossing_timeout_s: 30.0
     exit_level_frames: 5
     exit_max_pitch_rad: 0.05        # TODO(mission_nav): tune in P4
-    abort_max_pitch_rad: 0.6        # TODO(mission_nav): tune in P4
+    abort_max_pitch_rad: 0.8        # 46 deg. The robot pitched 33-38 deg climbing these stairs (part B, 2026-11-20) and rolled over at 69 deg; 0.6 (34 deg) would abort a normal climb
     tof_lineup_left_columns: [0, 1]   # TODO(mission_nav): set from the mount in P4
     tof_lineup_right_columns: [6, 7]  # TODO(mission_nav): set from the mount in P4
     tof_topic: /mission_nav/tof
