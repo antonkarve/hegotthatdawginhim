@@ -1,0 +1,2 @@
+Filesystem                        Size  Used Avail Use% Mounted on
+/dev/mapper/pve-vm--101--disk--0   30G   17G   12G  60% /

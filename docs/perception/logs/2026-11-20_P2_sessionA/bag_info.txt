@@ -1,0 +1,30 @@
+Bag size:          808.5 MiB
+Duration:          93.773614431s
+Messages:          11210
+Topic information: Topic: /cam_left/camera_info | Type: sensor_msgs/msg/CameraInfo | Count: 5605 | Serialization Format: cdr
+                   Topic: /cam_left/image_raw/compressed | Type: sensor_msgs/msg/CompressedImage | Count: 5605 | Serialization Format: cdr
+Bag size:          941.4 MiB
+Duration:          83.947955976s
+Messages:          10036
+Topic information: Topic: /cam_right/camera_info | Type: sensor_msgs/msg/CameraInfo | Count: 5018 | Serialization Format: cdr
+                   Topic: /cam_right/image_raw/compressed | Type: sensor_msgs/msg/CompressedImage | Count: 5018 | Serialization Format: cdr
+Bag size:          80.4 MiB
+Duration:          19.021958270s
+Messages:          194
+Topic information: Topic: /livox/points | Type: sensor_msgs/msg/PointCloud2 | Count: 191 | Serialization Format: cdr
+                   Topic: /tf_static | Type: tf2_msgs/msg/TFMessage | Count: 3 | Serialization Format: cdr
+Bag size:          1.8 GiB
+Duration:          74.471095667s
+Messages:          22945
+Topic information: Topic: /cam_left/camera_info | Type: sensor_msgs/msg/CameraInfo | Count: 4451 | Serialization Format: cdr
+                   Topic: /cam_left/image_raw/compressed | Type: sensor_msgs/msg/CompressedImage | Count: 4451 | Serialization Format: cdr
+                   Topic: /cam_right/camera_info | Type: sensor_msgs/msg/CameraInfo | Count: 4451 | Serialization Format: cdr
+                   Topic: /livox/points | Type: sensor_msgs/msg/PointCloud2 | Count: 735 | Serialization Format: cdr
+                   Topic: /cam_right/image_raw/compressed | Type: sensor_msgs/msg/CompressedImage | Count: 4451 | Serialization Format: cdr
+                   Topic: /camera/color/camera_info | Type: sensor_msgs/msg/CameraInfo | Count: 2200 | Serialization Format: cdr
+                   Topic: /camera/color/image_raw/compressed | Type: sensor_msgs/msg/CompressedImage | Count: 2202 | Serialization Format: cdr
+                   Topic: /tf_static | Type: tf2_msgs/msg/TFMessage | Count: 4 | Serialization Format: cdr
+809M	/home/user/bags/p2_calib_left_2026-11-20
+942M	/home/user/bags/p2_calib_right_2026-11-20
+81M	/home/user/bags/p2_floor_2026-11-20
+1.9G	/home/user/bags/p2_overlay_2026-11-20

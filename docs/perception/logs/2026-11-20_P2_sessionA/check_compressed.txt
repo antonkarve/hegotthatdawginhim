@@ -1,0 +1,8 @@
+[INFO] [1795137553.105455408] [topic_rate_probe]: /cam_left/image_raw/compressed: sensor_msgs/msg/CompressedImage
+[INFO] [1795137553.106259812] [topic_rate_probe]: /cam_right/image_raw/compressed: sensor_msgs/msg/CompressedImage
+/cam_left/image_raw/compressed
+  stamp  : n=598 span=9.99s mean=59.74Hz median_dt=16.1ms max_gap=20.8ms backwards=0
+  receive: n=598 span=9.99s mean=59.75Hz median_dt=16.1ms max_gap=22.8ms backwards=0
+/cam_right/image_raw/compressed
+  stamp  : n=598 span=9.99s mean=59.74Hz median_dt=16.1ms max_gap=20.6ms backwards=0
+  receive: n=598 span=9.99s mean=59.75Hz median_dt=16.1ms max_gap=21.5ms backwards=0
