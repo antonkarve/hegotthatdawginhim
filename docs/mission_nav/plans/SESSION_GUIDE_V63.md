@@ -24,7 +24,7 @@ For Luke. Work through the parts in order. Every command is short and runs on th
 On the laptop, in WSL:
 
 ```bash
-cd ~/lite3_ws
+cd ~/hegotthatdawginhim
 git fetch origin
 git checkout mission_nav/mission-start
 git pull --ff-only
@@ -52,7 +52,7 @@ Expect: `Already up to date` or a list of updated files.
 3. Deploy (one command; it retries the copy by itself on a slow link):
 
    ```bash
-   cd ~/lite3_ws
+   cd ~/hegotthatdawginhim
    bash src/mission_nav/tools/deploy_robot.sh
    ```
 
