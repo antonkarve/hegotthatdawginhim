@@ -58,7 +58,7 @@ def main() -> int:
     ap.add_argument('--price-out', type=float, default=0.0)
     ap.add_argument('--budget-usd', type=float, default=3.0)
     ap.add_argument('--ledger', default=os.path.expanduser(
-        '~/perception_logs/vlm_ledger.jsonl'))
+        '~/perception_logs/vlm_spend.jsonl'))
     ap.add_argument('--prompts', default=os.path.join(CONFIG, 'prompts.yaml'))
     ap.add_argument('--dry', action='store_true',
                     help='write the request images only')

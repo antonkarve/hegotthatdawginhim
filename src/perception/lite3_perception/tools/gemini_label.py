@@ -108,7 +108,7 @@ def main() -> int:
     ap.add_argument('--retries', type=int, default=4)
     ap.add_argument('--budget-usd', type=float, default=5.0)
     ap.add_argument('--ledger', default=os.path.expanduser(
-        '~/perception_logs/vlm_ledger.jsonl'))
+        '~/perception_logs/vlm_spend.jsonl'))
     args = ap.parse_args()
 
     comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
