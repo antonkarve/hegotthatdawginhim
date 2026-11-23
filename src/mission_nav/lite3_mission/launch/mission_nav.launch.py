@@ -59,8 +59,9 @@ def generate_launch_description() -> LaunchDescription:
             description='Use /clock (true for bag replay)'),
         DeclareLaunchArgument(
             'robot_output', default_value='false',
-            description='Let locomotion_manager command the real robot '
-                        '(owner only, HUMAN tests; P2-D1)'),
+            description='Let locomotion_manager command the real robot, '
+                        'with the 2 Hz heartbeat it needs (owner only, '
+                        'HUMAN tests; P2-D1)'),
         DeclareLaunchArgument(
             'locomotion_overrides',
             default_value=_config('lite3_locomotion', 'locomotion.yaml'),
@@ -89,9 +90,16 @@ def generate_launch_description() -> LaunchDescription:
         get_package_share_directory('lite3_bringup'), 'config', 'arena.yaml')}
     robot_output = {'robot_output_enabled': ParameterValue(
         LaunchConfiguration('robot_output'), value_type=bool)}
+    # The robot obeys velocity commands only while the 2 Hz heartbeat runs
+    # (P2 G3, 2026-11-20), so robot output always brings the heartbeat with
+    # it (owner decision E3, 2026-11-23).
+    heartbeat = {'heartbeat_enabled': ParameterValue(
+        LaunchConfiguration('robot_output'), value_type=bool)}
     for package, executable, config in NODES:
-        # robot_output comes last so an override file cannot enable output.
-        extra = [LaunchConfiguration('locomotion_overrides'), robot_output] \
+        # robot_output comes last so an override file cannot enable output,
+        # nor run output without the heartbeat.
+        extra = [LaunchConfiguration('locomotion_overrides'), robot_output,
+                 heartbeat] \
             if executable == 'locomotion_manager_node' else []
         if package == 'lite3_mission':
             extra = [LaunchConfiguration('mission_overrides')]

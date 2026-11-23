@@ -44,6 +44,9 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   /mission_nav/tof. FAKE_ROBOT_GZ_CAMERA=1 also relays the front camera
   (/camera/color/image_raw and camera_info, /camera/depth/image_raw 16UC1
   mm) and publishes the Orbbec frames on /tf_static.
+- FAKE_ROBOT_HEARTBEAT=1: velocity commands are obeyed only while the
+  heartbeat code 0x21040001 arrives on /sim/simple_cmd (the robot stops
+  1.7 s after the last one; P2 G3, 2026-11-20).
 - FAKE_ROBOT_PROPS=<props.yaml> (test/props/): floor objects are obstacles
   (occupancy and heights); with FAKE_ROBOT_GZ, Gazebo also renders the
   wall prints (survivors, QR codes, hazard signs) and textured objects.
@@ -65,6 +68,7 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Int32
 from tf2_ros import StaticTransformBroadcaster
+from transfer_interfaces.msg import MotionSimpleCMD
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
@@ -82,6 +86,8 @@ HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195    # 0.57 x 0.39 m incl. legs (owner,
 SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
+HEARTBEAT_CODE = 0x21040001
+HEARTBEAT_TIMEOUT_S = 1.7      # the robot stops this long after the last one (P2 G3)
 # Lidar mount, base_link -> livox_frame (bag /tf_static, spec 2.11).
 LIDAR_XYZ = gz_world.LIDAR_XYZ
 LIDAR_PITCH_RAD = gz_world.LIDAR_PITCH_RAD
@@ -126,6 +132,11 @@ class FakeRobot(Node):
         self.x, self.y, self.yaw = x0, y0, yaw0
         self._cmd = Twist()
         self._cmd_t = -1e9
+        # FAKE_ROBOT_HEARTBEAT=1: velocity is obeyed only while heartbeat
+        # codes arrive on /sim/simple_cmd, as on the robot.
+        self._need_heartbeat = \
+            os.environ.get('FAKE_ROBOT_HEARTBEAT', '') == '1'
+        self._heartbeat_t = -1e9
         self._collisions = 0
         self._vx = self._vy = self._wz = 0.0
         self._gait_ai = os.environ.get('FAKE_ROBOT_GAIT', '') == 'ai'
@@ -169,6 +180,8 @@ class FakeRobot(Node):
         elif self._gz:
             raise RuntimeError('FAKE_ROBOT_GZ needs FAKE_ROBOT_3D')
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
+        self.create_subscription(MotionSimpleCMD, '/sim/simple_cmd',
+                                 self._on_code, 10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
         self._scan = self.create_publisher(LaserScan, '/mission_nav/scan', 10)
@@ -287,6 +300,10 @@ class FakeRobot(Node):
         self._cmd = msg
         self._cmd_t = self._now()
 
+    def _on_code(self, msg: MotionSimpleCMD) -> None:
+        if msg.cmd_code == HEARTBEAT_CODE:
+            self._heartbeat_t = self._now()
+
     def _footprint_hits(self, x: float, y: float, yaw: float) -> bool:
         s = np.linspace(-1.0, 1.0, 9)
         u, v = np.meshgrid(s * HALF_LENGTH_M, s * HALF_WIDTH_M)
@@ -298,7 +315,9 @@ class FakeRobot(Node):
 
     def _step(self) -> None:
         dt = 1.0 / STEP_HZ
-        if self._now() - self._cmd_t > CMD_TIMEOUT_S:
+        if self._now() - self._cmd_t > CMD_TIMEOUT_S or (
+                self._need_heartbeat and
+                self._now() - self._heartbeat_t > HEARTBEAT_TIMEOUT_S):
             vx = vy = wz = 0.0
         else:
             vx, vy, wz = (self._cmd.linear.x, self._cmd.linear.y,

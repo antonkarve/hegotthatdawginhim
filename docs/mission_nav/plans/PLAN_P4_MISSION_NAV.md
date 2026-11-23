@@ -4,6 +4,8 @@ Branch: `mission_nav/p4-tof-stairs`, from `mission_nav/p3-exploration` (P3 is no
 
 Status: **started without plan approval** under Luke's overnight instruction of 2026-11-22 ("You may proceed with the base plan without my approval for now ... laying framework for future gates like P4 onwards"). Logged as an owner override (AGENTS.md 4.3.5). Every decision below is the agent's default, applied so the work can proceed, and is open to change at Luke's review. No hardware is available tonight, so only AUTO tasks are done; HUMAN tests are written as procedures.
 
+**Approved by Luke, 2026-11-23** ("C1 and C2: Proceed but mark that further testing with actual ToF sensor is required"): decisions P4-D1 to P4-D9 stand. **Further testing with the real ToF sensor is required** before any of the ToF-dependent parts count as proven: the frame format and status codes on the real ESP32 and VL53L7CX (D2, D3), the zone order and mount (D4), the rise, line-up and exit thresholds, and the lidar step-or-wall check on the real stairs (D9). Everything so far is tested against stand-ins and the simulated geometry only. These are covered by HUMAN gates G3, G4, G6 and G7.
+
 ## Goal and scope
 
 From `SPEC_MISSION_NAV.md` section 7, P4 ("ToF and stairs"), with sections 2.7 (stairs), 5.9 (stairs_behaviour) and 5.11 (tof_node).
@@ -18,7 +20,7 @@ In scope tonight (software, AUTO):
 
 Out of scope: anything on the robot; the URDF `tof_link` (shared file, proposal only); P5.
 
-## Decisions (agent defaults, for Luke's review)
+## Decisions (approved 2026-11-23; real-ToF testing still required)
 
 | # | Decision | Reason | Alternative |
 |---|---|---|---|

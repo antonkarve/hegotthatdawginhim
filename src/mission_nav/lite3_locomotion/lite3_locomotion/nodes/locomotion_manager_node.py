@@ -118,6 +118,11 @@ class LocomotionManagerNode(Node):
             self.get_logger().warn('lab_ai_gait ON: gait requests use the AI '
                                    'state (lab only; not competition-legal '
                                    'outside the stairs cells)')
+        if p['robot_output_enabled'] and not p['heartbeat_enabled']:
+            self.get_logger().warn(
+                'robot output ON without the heartbeat: the Lite 3 ignores '
+                'velocity commands (mission_nav.launch.py turns both on '
+                'with robot_output:=true)')
         self._cmd: Velocity = ZERO
         self._on_terrain = False
         self._tof: Optional[List[List[float]]] = None
