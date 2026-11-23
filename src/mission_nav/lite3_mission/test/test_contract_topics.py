@@ -87,10 +87,23 @@ class TestContractTopics(unittest.TestCase):
                             TRANSIENT_LOCAL)
 
     def test_g5_hints_subscriber(self):
-        """mission_control subscribes to hints, reliable and volatile."""
-        infos = self._wait_for_endpoints(
-            self.probe.get_subscriptions_info_by_topic, '/perception/hints')
-        self._assert_single(infos, 'mission_control', RELIABLE, VOLATILE)
+        """
+        Hints subscribers are reliable and volatile.
+
+        mission_control, and since 2026-11-23 the stairs registry, which
+        turns stairs hints into stairs cells.
+        """
+        deadline = time.monotonic() + DISCOVERY_TIMEOUT_S
+        infos = []
+        while time.monotonic() < deadline and len(infos) < 2:
+            infos = self._wait_for_endpoints(
+                self.probe.get_subscriptions_info_by_topic,
+                '/perception/hints')
+        self.assertEqual(sorted(i.node_name for i in infos),
+                         ['mission_control', 'stairs_registry'])
+        for i in infos:
+            self.assertEqual(i.qos_profile.reliability, RELIABLE)
+            self.assertEqual(i.qos_profile.durability, VOLATILE)
 
     def test_g5_attention_subscriber(self):
         """mission_control subscribes to attention, reliable, transient local."""

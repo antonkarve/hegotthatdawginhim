@@ -1,7 +1,9 @@
 """Setup shared by the P3 closed-loop simulation tests (not collected)."""
 
+import glob
 import math
 import os
+import subprocess
 import tempfile
 import time
 from typing import List, Optional, Tuple
@@ -59,6 +61,7 @@ def sim_description(arena: str,
     configured, and the final cell comes from the arena-shape rule. For the
     other arenas, which have another shape, that rule is switched off.
     """
+    clean_stale_shm()
     import arenas
     overrides = os.path.join(tempfile.mkdtemp(prefix='p3_sim_'),
                              'mission_overrides.yaml')
@@ -130,6 +133,35 @@ def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
     if camera:
         extra['FAKE_ROBOT_GZ_CAMERA'] = '1'
     return actions, extra
+
+
+def clean_stale_shm() -> None:
+    """
+    Remove Fast DDS shared-memory port files left by killed processes.
+
+    Only with the shared-memory-only profile of this section's tools
+    (mirrored WSL, src/mission_nav/CLAUDE.md), and only when no port is in
+    use, i.e. no other ROS process is running. A node killed at the end of
+    one launch test leaves port files that `fastdds shm clean` does not
+    remove; the nodes of a later test then fail to open a port ("Failed
+    init_port ... open_and_lock_file failed") and cannot hear each other
+    (seen 2026-11-23: "arena frame not published yet").
+    """
+    if 'shm_only' not in os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE', ''):
+        return
+    try:
+        out = subprocess.run(['fastdds', 'shm', 'clean'], capture_output=True,
+                             text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if '0 ports in use' not in out:
+        return
+    for path in glob.glob('/dev/shm/fastrtps_port*') + \
+            glob.glob('/dev/shm/sem.fastrtps_port*'):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def cell_of(x: float, y: float) -> Tuple[int, int]:
