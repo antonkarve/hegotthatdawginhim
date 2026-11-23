@@ -101,6 +101,13 @@ stops:
   cameras: [front]
   in_view:
   - {id: o1, camera: front, distance_m: null}
+- t: [11.0, 12.0]
+  kinds: [people]
+  cell: [0, 0]
+  xy: null
+  cameras: [front]
+  in_view: []
+  note: 'people sweep c1: real person, labelled by Anton'
 - t: [26.9, 34.0]
   kinds: [overlay]
   cell: [2, 0]
@@ -128,6 +135,20 @@ stops:
   - {id: o1, camera: front, distance_m: null}
   - {id: s1, camera: front, distance_m: null}
   - {id: s2, camera: front, distance_m: null}
+- t: [59.7, 62.5]
+  kinds: [people]
+  cell: [1, 0]
+  xy: null
+  cameras: [front]
+  in_view: []
+  note: 'people sweep c2: real person, labelled by Anton'
+- t: [62.9, 64.0]
+  kinds: [people]
+  cell: [1, 0]
+  xy: null
+  cameras: [front]
+  in_view: []
+  note: 'people sweep c3: real person, labelled by Anton'
 - t: [76.0, 82.0]
   kinds: [scene_pass, stairs, survivor, qr]
   cell: [1, -1]
@@ -141,6 +162,13 @@ stops:
   - {id: h1, camera: right, distance_m: null}
   size_cm: 10.0
   offset_m: 0.0
+- t: [88.9, 91.2]
+  kinds: [people]
+  cell: [1, -1]
+  xy: null
+  cameras: [left]
+  in_view: []
+  note: 'people sweep c4: real person, labelled by Anton'
 - t: [97.0, 101.0]
   kinds: [scene_pass, survivor, qr]
   cell: [0, -1]
