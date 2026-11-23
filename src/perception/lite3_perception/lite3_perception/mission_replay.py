@@ -88,6 +88,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
         args.append(f'competition_path:={competition_path}')
     if record_path:
         args.append(f'vlm_record_path:={record_path}')
+    if os.environ.get('LITE3_DETECTOR_MODEL'):
+        args.append(f'detector_model:={os.environ["LITE3_DETECTOR_MODEL"]}')
     launch = subprocess.Popen(args, start_new_session=True, stdout=out,
                               stderr=subprocess.STDOUT)
     rclpy.init()

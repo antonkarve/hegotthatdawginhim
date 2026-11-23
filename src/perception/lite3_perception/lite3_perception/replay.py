@@ -9,7 +9,8 @@ with --clock, and records every LocatedDetection as a core/bag_eval Record.
 The bag's /tf_static is remapped and relayed by this process, so the
 truth.yaml arena (re-derived from the start stop) replaces the recorded
 map -> arena, and a walk's own side-camera mounts (an extrinsics.yaml,
-mount_statics()) can replace the recorded ones. Records are cached as JSON
+mount_statics()) can replace the recorded ones. LITE3_DETECTOR_MODEL
+(a model dir under models/) replaces the detector's model. Records are cached as JSON
 lines: a second test on the same bag and code reads the cache instead of
 replaying again.
 """
@@ -199,9 +200,13 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     if launch_log:
         os.makedirs(os.path.dirname(launch_log) or '.', exist_ok=True)
     out = open(launch_log, 'w') if launch_log else subprocess.DEVNULL
+    launch_args = ['ros2', 'launch', 'lite3_perception',
+                   'perception_bag.launch.py', f'cameras_path:={cameras}']
+    if os.environ.get('LITE3_DETECTOR_MODEL'):
+        launch_args.append(
+            f'detector_model:={os.environ["LITE3_DETECTOR_MODEL"]}')
     launch = subprocess.Popen(
-        ['ros2', 'launch', 'lite3_perception', 'perception_bag.launch.py',
-         f'cameras_path:={cameras}'],
+        launch_args,
         start_new_session=True, stdout=out, stderr=subprocess.STDOUT)
     play = None
     rclpy.init()
