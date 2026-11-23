@@ -31,7 +31,9 @@ import rosbag2_py
 from tf2_msgs.msg import TFMessage
 import yaml
 
-from lite3_perception.core.bag_eval import QrRecord, Record
+from lite3_interfaces.msg import Hint
+from lite3_perception.contract_qos import HINTS
+from lite3_perception.core.bag_eval import HintRecord, QrRecord, Record
 from lite3_perception.core.projection import matrix_quaternion
 from lite3_perception.internal_qos import INTERNAL
 from lite3_perception_interfaces.msg import LocatedDetectionArray, QrDecode
@@ -42,6 +44,8 @@ DRAIN_S = 3.0
 STATIC_QOS = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                         reliability=ReliabilityPolicy.RELIABLE)
 BAG_STATIC = '/bag_tf_static'
+HINT_KINDS = {Hint.KIND_CURTAIN: 'curtain', Hint.KIND_STAIRS: 'stairs',
+              Hint.KIND_UNEVEN_TERRAIN: 'uneven_terrain'}
 
 
 def mount_statics(path: str) -> dict:
@@ -127,13 +131,28 @@ def _record(d, bag_start: float) -> Record:
 
 
 def save_records(path: str, records: List[Record],
-                 qr: Optional[List[QrRecord]] = None) -> None:
-    """Write located and QR records as JSON lines, tagged by kind."""
+                 qr: Optional[List[QrRecord]] = None,
+                 hints: Optional[List[HintRecord]] = None) -> None:
+    """Write located, QR and hint records as JSON lines, tagged by kind."""
     with open(path, 'w') as f:
         for r in records:
             f.write(json.dumps({'kind': 'located', **r.__dict__}) + '\n')
         for q in qr or []:
             f.write(json.dumps({'kind': 'qr', **q.__dict__}) + '\n')
+        for h in hints or []:
+            f.write(json.dumps({'kind': 'hint', **h.__dict__}) + '\n')
+
+
+def load_hints(path: str) -> List[HintRecord]:
+    """Read the hint records of a replay cache (none in older caches)."""
+    out = []
+    with open(path) as f:
+        for line in f:
+            d = json.loads(line)
+            if d.pop('kind', '') == 'hint':
+                d['near'], d['far'] = tuple(d['near']), tuple(d['far'])
+                out.append(HintRecord(**d))
+    return out
 
 
 def load_replay(path: str) -> Tuple[List[Record], List[QrRecord]]:
@@ -143,6 +162,8 @@ def load_replay(path: str) -> Tuple[List[Record], List[QrRecord]]:
         for line in f:
             d = json.loads(line)
             kind = d.pop('kind', 'located')
+            if kind == 'hint':
+                continue
             if kind == 'qr':
                 d['box'] = tuple(d['box'])
                 qr.append(QrRecord(**d))
@@ -159,7 +180,8 @@ def load_records(path: str) -> List[Record]:
 
 
 def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
-               launch_log: str = '', extrinsics: str = ''
+               launch_log: str = '', extrinsics: str = '',
+               hints: Optional[List[HintRecord]] = None
                ) -> Tuple[List[Record], List[QrRecord]]:
     """
     Play the bag through perception; return located detections and decodes.
@@ -168,6 +190,7 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     Times are bag seconds from the start of the recording, as truth.yaml.
     launch_log: file for the launch output (node logs, stats lines).
     extrinsics: side-camera mounts replacing the bag's ('' keeps them).
+    hints: if given, the reporter's /perception/hints are appended to it.
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
@@ -206,6 +229,17 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     def on_located(msg):
         records.extend(_record(d, bag_start) for d in msg.detections)
 
+    def on_hint(msg):
+        if hints is None:
+            return
+        s = msg.header.stamp
+        hints.append(HintRecord(
+            t=s.sec + s.nanosec * 1e-9 - bag_start, hint_id=msg.hint_id,
+            kind=HINT_KINDS.get(msg.kind, 'unknown'),
+            near=(msg.near_cell_x, msg.near_cell_y),
+            far=(msg.far_cell_x, msg.far_cell_y),
+            confidence=float(msg.confidence)))
+
     def on_qr(msg):
         s = msg.header.stamp
         b = msg.bbox
@@ -230,6 +264,7 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
         node.create_subscription(LocatedDetectionArray, '/perception/located',
                                  on_located, INTERNAL)
         node.create_subscription(QrDecode, '/perception/qr', on_qr, INTERNAL)
+        node.create_subscription(Hint, '/perception/hints', on_hint, HINTS)
         deadline = time.monotonic() + READY_TIMEOUT_S
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.2)
@@ -279,9 +314,10 @@ def cached_replay(bag: str, arena: Optional[np.ndarray], cache: str,
     if cache and os.path.isfile(cache):
         log(f'using cached replay {cache}')
         return load_replay(cache)
+    hints: List[HintRecord] = []
     records, qr = replay_bag(bag, arena, log,
                              cache + '.launch.log' if cache else '',
-                             extrinsics)
+                             extrinsics, hints)
     if cache:
-        save_records(cache, records, qr)
+        save_records(cache, records, qr, hints)
     return records, qr

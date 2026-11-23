@@ -402,3 +402,81 @@ def people_sweep(truth: Truth, records: Sequence[Record], tracking: Dict,
                 s.print_id = p['id']
                 break
     return sorted(tracks.values(), key=lambda s: (s.t_first, s.camera))
+
+
+# Hints (P8 gate) -----------------------------------------------------------
+
+WALL_STEP = {'+x': (1, 0), '-x': (-1, 0), '+y': (0, 1), '-y': (0, -1)}
+
+
+@dataclass(frozen=True)
+class HintRecord:
+    """One /perception/hints message, as plain values."""
+
+    t: float                      # image stamp, bag seconds
+    hint_id: int
+    kind: str                     # curtain | stairs | uneven_terrain
+    near: Cell
+    far: Cell
+    confidence: float
+
+
+@dataclass
+class FeatureResult:
+    """The hints that match one truth feature."""
+
+    feature_id: str
+    kind: str
+    cells: Tuple[Cell, ...]       # its expected cell pairs, flattened
+    hint_ids: Tuple[int, ...]
+    orders: Tuple[Tuple[Cell, Cell], ...]   # (near, far) pairs seen
+
+    @property
+    def ok(self) -> bool:
+        """Exactly one hint_id for the feature."""
+        return len(self.hint_ids) == 1
+
+
+def expected_pairs(feature: Dict) -> List[Tuple[Cell, Cell]]:
+    """
+    Return the (near, far) cell pairs a correct hint for a feature carries.
+
+    Stairs and terrain: (cell, cell). A curtain on wall w of its cell:
+    (cell, neighbour) from that side, (neighbour, cell) from the other.
+    """
+    cell = tuple(feature['cell'])
+    if feature['kind'] != 'curtain':
+        return [(cell, cell)]
+    dx, dy = WALL_STEP[feature['wall']]
+    other = (cell[0] + dx, cell[1] + dy)
+    return [(cell, other), (other, cell)]
+
+
+HINT_KIND = {'curtain': 'curtain', 'stairs': 'stairs',
+             'terrain': 'uneven_terrain'}
+
+
+def hint_check(truth: Truth, hints: Sequence[HintRecord]
+               ) -> Tuple[List[FeatureResult], List[HintRecord]]:
+    """
+    Match hints to the truth features, inside the truth's pose window.
+
+    Returns one result per feature (its matching hint ids and the pair
+    orders seen) and the hints that match no feature (false hints).
+    """
+    feats = [it for it in truth.items.values() if it['list'] == 'features'
+             and (it['kind'] != 'curtain' or it.get('wall'))]
+    valid = [h for h in hints if truth.pose_valid(h.t)]
+    results, used = [], set()
+    for f in feats:
+        pairs = expected_pairs(f)
+        kind = HINT_KIND[f['kind']]
+        match = [h for h in valid if h.kind == kind
+                 and (h.near, h.far) in pairs]
+        used.update(id(h) for h in match)
+        results.append(FeatureResult(
+            f['id'], kind, tuple(c for p in pairs for c in p),
+            tuple(sorted({h.hint_id for h in match})),
+            tuple(sorted({(h.near, h.far) for h in match}))))
+    false = [h for h in valid if id(h) not in used]
+    return results, false

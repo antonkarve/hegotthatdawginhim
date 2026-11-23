@@ -305,6 +305,8 @@ def csv_to_truth(items: Iterable[Dict[str, Any]],
             lists['obstacles'].append(item)
         elif kind in FEATURE_KINDS:
             item['kind'] = kind
+            if _text(row, 'wall'):
+                item['wall'] = _text(row, 'wall')   # a curtain's side
             lists['features'].append(item)
         elif kind == 'person_area':
             lists['person_areas'].append(item)
@@ -475,7 +477,7 @@ def parse_truth(data: Any, vocab: Vocab,
         'prints': {'xy', 'wall', 'height_m', 'note'},
         'qr_codes': {'xy', 'wall', 'height_m', 'size_cm', 'text', 'note'},
         'obstacles': {'xy', 'label', 'note'},
-        'features': {'xy', 'kind', 'note'},
+        'features': {'xy', 'kind', 'wall', 'note'},
         'person_areas': {'xy', 'note'},
         'scene_items': {'xy', 'kind', 'label', 'wall', 'height_m', 'note'},
     }

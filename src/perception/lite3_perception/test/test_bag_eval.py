@@ -146,3 +146,29 @@ def test_people_sweep_window_and_match_distance():
     out = people_sweep(t, records, TRACKING, PITCH, 0.15, 0.3, 0.0, 10.0,
                        match_m=0.8)
     assert out[0].print_id == 'p1'
+
+
+def test_hint_check_features_pairs_and_false_hints():
+    from lite3_perception.core.bag_eval import hint_check, HintRecord
+    t = truth([])
+    t.items.update({
+        'st': {'list': 'features', 'id': 'st', 'cell': [4, 1],
+               'kind': 'stairs'},
+        'cu': {'list': 'features', 'id': 'cu', 'cell': [2, 0],
+               'kind': 'curtain', 'wall': '+x'},
+        'o1': {'list': 'features', 'id': 'o1', 'cell': [1, 0],
+               'kind': 'terrain'}})
+    hints = [HintRecord(1.0, 7, 'stairs', (4, 1), (4, 1), 0.8),
+             HintRecord(2.0, 7, 'stairs', (4, 1), (4, 1), 0.9),
+             HintRecord(3.0, 9, 'curtain', (2, 0), (3, 0), 0.7),
+             HintRecord(4.0, 9, 'curtain', (3, 0), (2, 0), 0.7),
+             HintRecord(5.0, 11, 'uneven_terrain', (1, 0), (1, 0), 0.6),
+             HintRecord(6.0, 12, 'uneven_terrain', (1, 0), (1, 0), 0.6),
+             HintRecord(7.0, 13, 'curtain', (2, 1), (3, 1), 0.6),
+             HintRecord(60.0, 14, 'stairs', (9, 9), (9, 9), 0.6)]
+    results, false = hint_check(t, hints)
+    by = {r.feature_id: r for r in results}
+    assert by['st'].ok and by['st'].hint_ids == (7,)
+    assert by['cu'].ok and len(by['cu'].orders) == 2
+    assert not by['o1'].ok and by['o1'].hint_ids == (11, 12)
+    assert [h.hint_id for h in false] == [13]     # 60 s: outside the pose
