@@ -43,6 +43,8 @@ setup(
             'lite3_perception.nodes.scoring_client_node:main',
             'static_frames_node = '
             'lite3_perception.nodes.static_frames_node:main',
+            'side_camera_supervisor_node = '
+            'lite3_perception.nodes.side_camera_supervisor_node:main',
         ],
     },
 )

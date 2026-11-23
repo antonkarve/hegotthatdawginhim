@@ -1,0 +1,18 @@
+# Side-camera supervisor (SPEC_PERCEPTION.md section 5), started by
+# launch/side_cameras.launch.py (supervise:=true, the default). It runs the
+# v4l2_camera drivers with the settings in side_cameras.yaml and restarts a
+# driver whose camera_info stops. side_cameras_path, left_device and
+# right_device are set by the launch file.
+
+side_camera_supervisor:
+  ros__parameters:
+    sides: [left, right]
+    driver_executable: ""                             # "" = v4l2_camera's v4l2_camera_node; tests use a fake driver
+    alerts_topic: /perception/alerts
+    check_period_s: 0.5
+    startup_s: 10.0                                   # first frame due this long after a start (driver start-up is about 1-2 s)
+    stale_s: 3.0                                      # no camera_info this long: restart (largest gap measured in P1 H1: 0.52 s)
+    kill_timeout_s: 3.0                               # SIGINT, then SIGKILL after this long
+    backoff_s: [2.0, 5.0, 10.0, 30.0]                 # wait before restart N after a failure; frames reset it
+    device_retry_s: 2.0                               # a device that does not open is checked again this often
+    status_log_period_s: 30.0
