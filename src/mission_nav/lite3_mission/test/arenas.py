@@ -192,6 +192,25 @@ def arena_contract() -> ArenaSpec:
         interior_walls={('h', 2, 0), ('v', 1, -1)})
 
 
+def arena_v63(opening: Tuple[str, int, int] = ('v', 5, 2)) -> ArenaSpec:
+    """
+    Return a competition-shaped arena (booklet v6.3, section H, p. 28).
+
+    A 3 x 5 block with one more cell, the final cell (drone bay), outside
+    it: here beyond (4, 2). The start (0, 0) is in the first row, facing
+    along the rows (+i). The bay's wall towards the drone target is not
+    installed: by default its far side; pass ('h', 5, 2) or ('h', 5, 1) for
+    a side wall instead. Interior walls are a made-up layout in the spirit
+    of the booklet's sample (its walls cannot be read off the picture);
+    stairs, terrain and the curtain are not modelled (planar).
+    """
+    return ArenaSpec(
+        cells=frozenset(rect(5, 3, 0, 0) | {(5, 2)}),
+        opening=opening,
+        interior_walls={('v', 1, 0), ('v', 3, 1), ('v', 3, 2), ('h', 0, 0),
+                        ('h', 0, 1), ('h', 3, 0), ('h', 3, 1)})
+
+
 def arena_lab() -> ArenaSpec:
     """
     Return the 20 Nov lab mock arena (config/arena_lab.yaml), 2 x 3 cells.
