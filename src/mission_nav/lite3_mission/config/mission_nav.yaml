@@ -67,7 +67,7 @@ exploration:
     open_min_frac: 0.6              # clear share of a side for OPEN
     arena_window_cells: 8           # cells searched around the start
     opening_clear_depth_cells: 2    # wall-free positions beyond an opening (lab floor)
-    max_arena_cells: 30             # largest region accepted as the arena (owner: under 20 cells)
+    max_arena_cells: 16             # largest region accepted as the arena: 3 x 5 cells plus the final cell (booklet v6.3, section H)
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
     frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties
@@ -75,7 +75,10 @@ exploration:
     frontier_memory_m: 0.3          # radius of a dropped or visited frontier
     robot_search_m: 0.5             # find a safe pixel this close to the robot
     virtual_wall_half_m: 0.03       # half-thickness of the wall painted across an opening (thin: keeps the final cell usable)
-    final_cell_set: false           # fallback (SPEC section 10): true to use final_cell
+    # Layout-specific settings below are for lab runs only. Booklet v6.3 (H, K.2)
+    # forbids entering arena-specific information such as exit positions, and any
+    # parameter change after the software freeze: leave them false for competition.
+    final_cell_set: false           # lab only: true to use final_cell
     final_cell: [0, 0]              # [i, j] in arena cells; only if final_cell_set
     allowed_cells_set: false        # true: goals only in allowed_cells (known lab layout)
     allowed_cells: [0, 0]           # flat [i0, j0, i1, j1, ...]; only if allowed_cells_set

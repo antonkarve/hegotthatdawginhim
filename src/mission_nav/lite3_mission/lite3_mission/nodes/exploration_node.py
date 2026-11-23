@@ -89,6 +89,11 @@ class ExplorationNode(Node):
             self.get_logger().warn('cell_turn_rad is not implemented (P3)')
         pitch = load_cell_pitch(p['arena_yaml_path'])
         override = None
+        if p['final_cell_set'] or p['allowed_cells_set']:
+            self.get_logger().warn(
+                'final_cell or allowed_cells set by hand: lab only; entering '
+                'arena-specific information is not allowed in competition '
+                'runs (booklet v6.3, H and K.2)')
         if p['final_cell_set']:
             if len(p['final_cell']) != 2:
                 raise ValueError('final_cell must be [i, j]')

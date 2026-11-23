@@ -1,7 +1,11 @@
 """Tests for core/walls.py: side states and outer-opening detection (G1)."""
 
+from dataclasses import replace
+import math
+
 from arenas import (
-    ArenaSpec, arena_a, arena_b, arena_c, hide, hide_side, rect, render)
+    ArenaSpec, arena_a, arena_b, arena_c, arena_v63, hide, hide_side, rect,
+    render)
 from lite3_mission.core.cells import CellParams, free_fraction
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.walls import (
@@ -128,3 +132,28 @@ def test_wall_at_the_map_edge_still_reads_as_wall():
         assert states[('h', i, 2)] == WALL, i
     assert model.opening == spec.opening
     assert model.final_cell == spec.final_cell()
+
+
+# Booklet v6.3: 3 x 5 cells plus the final cell outside the block; the start
+# heading need not point at it. The missing wall is the final cell's far
+# side or its side away from the block. Its third outer side, which looks
+# along the block's outer wall (('h', 5, 1) here), is not detected: the
+# positions beyond it have a wall, so it is not taken for an opening (known
+# limit, history 2026-11-23).
+@pytest.mark.parametrize('opening', [('v', 5, 2), ('h', 5, 2)])
+@pytest.mark.parametrize('yaw', [0.0, math.pi / 2, math.pi, -math.pi / 2])
+def test_final_cell_outside_the_block_is_found(opening, yaw):
+    spec = arena_v63(opening)
+    # The arena frame turned about the start: cells keep their layout, the
+    # robot's forward direction (+i) points another way in the world.
+    tf = Transform2D(0.3, -0.2, yaw)
+    wp = replace(WP, max_arena_cells=16)
+    grid = render(spec, arena_in_world=tf)
+    states = read_sides(grid, TH, tf, wp)
+    free = grid.free(TH)
+    observed = {c for c in window_positions((0, 0), wp.window_cells + 1)
+                if free_fraction(grid, free, tf, c, CP) >= CP.min_free_frac}
+    model = analyse(states, observed, wp)
+    assert model.opening == opening
+    assert model.final_cell == (5, 2)
+    assert len(model.arena) == 16
