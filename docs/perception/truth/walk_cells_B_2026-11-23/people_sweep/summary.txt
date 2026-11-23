@@ -1,0 +1,17 @@
+window 0-inf s, match within 0.5 m
+61 persistent survivor tracks, 13 accepted (a valid, positioned detection), 6 match no print, 12 with valid detections but never positioned
+matched:
+  front#12 97.6-98.3 s -> p1 at (0.42, 1.45)
+  left#53 112.8-115.8 s -> p1 at (0.72, 1.43)
+  front#15 134.2-139.9 s -> p2 at (3.17, 2.28)
+  front#16 140.1-140.1 s -> p2 at (3.22, 2.27)
+  left#60 141.5-141.5 s -> p2 at (3.09, 2.31)
+  left#61 143.2-144.8 s -> p2 at (3.14, 2.30)
+  right#57 155.8-156.8 s -> p2 at (3.09, 2.16)
+candidates:
+  c1 right#3 19.1-19.1 s, 1 dets, xy (-0.13, -0.47) cell (0, 0), range 0.39 m, top 0.58 m
+  c2 right#7 20.1-25.5 s, 17 dets, xy (-0.20, -0.46) cell (0, 0), range 0.41 m, top 0.57 m
+  c3 left#12 35.1-36.1 s, 2 dets, xy (-0.18, -0.52) cell (0, 0), range 0.38 m, top 0.60 m
+  c4 front#3 56.3-56.4 s, 2 dets, xy (1.50, -0.35) cell (1, 0), range 0.41 m, top 0.44 m
+  c5 front#14 106.6-110.0 s, 21 dets, xy (0.93, 2.47) cell (1, 2), range 0.39 m, top 0.51 m
+  c6 left#79 207.1-207.1 s, 1 dets, xy (2.58, 0.22) cell (3, 0), range 1.56 m, top 0.57 m

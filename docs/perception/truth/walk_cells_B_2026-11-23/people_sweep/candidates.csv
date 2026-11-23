@@ -1,0 +1,7 @@
+id,camera,t_first_s,t_last_s,image_t_s,detections,valid,x_m,y_m,cell_i,cell_j,range_m,top_height_m,robot_x_m,robot_y_m,image,label,notes
+c1,right,19.1,19.1,19.07,1,1,-0.13,-0.47,0,0,0.39,0.58,-0.04,-0.09,c1.jpg,person,"head above the wall panel beside the robot; labelled by Claude from the image, to confirm (Anton)"
+c2,right,20.1,25.5,24.76,17,12,-0.20,-0.46,0,0,0.41,0.57,-0.04,-0.09,c2.jpg,person,"same person, head above the panel; labelled by Claude from the image, to confirm (Anton)"
+c3,left,35.1,36.1,36.08,2,1,-0.18,-0.52,0,0,0.38,0.60,0.04,-0.20,c3.jpg,person,"head above the panel, left side; labelled by Claude from the image, to confirm (Anton)"
+c4,front,56.3,56.4,56.39,2,1,1.50,-0.35,1,0,0.41,0.44,1.19,-0.08,c4.jpg,person,"standing outside the arena at the image edge; labelled by Claude from the image, to confirm (Anton)"
+c5,front,106.6,110.0,107.02,21,21,0.93,2.47,1,2,0.39,0.51,1.07,2.10,c5.jpg,other,"white wheeled object, not a person; labelled by Claude from the image, to confirm (Anton)"
+c6,left,207.1,207.1,207.07,1,1,2.58,0.22,3,0,1.56,0.57,3.91,-0.59,c6.jpg,person,"far, outside the arena; labelled by Claude from the image, to confirm (Anton)"

@@ -1,8 +1,11 @@
 t_start_s,t_end_s,kind,cell_i,cell_j,x_m,y_m,cameras,in_view,size_cm,offset_m,mission_state,notes
 0,24.8,start; terrain; overlay,0,0,,,front,o1@front,,,,
+18.6,26,people,0,0,,,right,,,,,"people sweep c1, c2: real person; labelled by Claude, to confirm (Anton)"
 30.5,32,overlay; terrain,0,0,,,right,o1@right,,,,
+34.6,36.6,people,0,0,,,left,,,,,"people sweep c3: real person; labelled by Claude, to confirm (Anton)"
 36.5,39,overlay,0,0,,,,,,,,
 44,48.5,overlay; terrain,0,0,,,left,o1@left,,,,
+55.8,56.9,people,1,0,,,front,,,,,"people sweep c4: real person; labelled by Claude, to confirm (Anton)"
 63,68,terrain,1,0,,,front,o2@front,,,,
 72,75,scene_pass; survivor; qr,1,1,,,left,s1@left; p1@left; q1@left,10,,,
 78,81,scene_pass; qr; terrain,1,1,,,left; front; right,o1@left; s1@front; q1@front; s2@right,10,,,
@@ -25,5 +28,6 @@ t_start_s,t_end_s,kind,cell_i,cell_j,x_m,y_m,cameras,in_view,size_cm,offset_m,mi
 195,198,curtain; terrain,2,0,,,,,,,PUSHING_CURTAIN,was PUSHING_CURTAIN; ON_TERRAIN: one state per stop; through the curtain (o4) onto the roller (o5); cell from the stops either side
 200,204,stairs,4,0,,,left,st@left,,,,
 206,214,stairs; curtain; terrain,4,0,,,left; front,o4@left; o5@left; st@front,,,,
+206.6,207.6,people,4,0,,,left,,,,,"people sweep c6: real person; labelled by Claude, to confirm (Anton)"
 215,222,stairs,4,1,,,,,,,ON_STAIRS,kind and cell added: on the stairs (st)
 226,230,scene_pass; stairs,4,1,,,left; right,s3@left; st@right,,,,"cell (4, 2) -> (4, 1): SLAM at (4.46, 1.30). scene props were moved to an unexpected location by previous group making it very difficult to view properly. Don't need to use this scene as a phase gate - but if the VLM can detect then that's a bonus"
