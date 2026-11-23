@@ -274,3 +274,125 @@ def qr_stops(truth: Truth, records: Sequence[QrRecord]
     known = set(texts.values())
     wrong = Counter(r.text for r in records if r.text not in known)
     return out, wrong
+
+
+# People sweep -------------------------------------------------------------
+
+@dataclass
+class SweepTrack:
+    """One persistent survivor track over a sweep window."""
+
+    camera: str
+    track_id: int
+    t_first: float
+    t_last: float
+    detections: int = 0
+    valid: int = 0
+    cells: Counter = field(default_factory=Counter)
+    positions: List[Tuple[float, float]] = field(default_factory=list)
+    ranges: List[float] = field(default_factory=list)
+    tops: List[float] = field(default_factory=list)
+    robot: List[Tuple[float, float]] = field(default_factory=list)
+    best: Optional[Record] = None      # its largest valid positioned box
+    print_id: Optional[str] = None     # the print it matched, if any
+
+    @property
+    def accepted(self) -> bool:
+        """Most detections valid and at least one valid position."""
+        return self.valid * 2 > self.detections and bool(self.positions)
+
+    @property
+    def xy(self) -> Optional[Tuple[float, float]]:
+        """Median position of its valid positioned detections."""
+        return _median_xy(self.positions)
+
+    @property
+    def cell(self) -> Optional[Cell]:
+        """Most common target cell of its valid positioned detections."""
+        return self.cells.most_common(1)[0][0] if self.cells else None
+
+    @property
+    def robot_xy(self) -> Optional[Tuple[float, float]]:
+        """Median camera position in arena while it was positioned."""
+        return _median_xy(self.robot)
+
+    @property
+    def range_m(self) -> float:
+        """Median horizontal range."""
+        return _median(self.ranges)
+
+    @property
+    def top_height_m(self) -> float:
+        """Median computed top height of its positioned detections."""
+        return _median(self.tops)
+
+
+def _median(values: Sequence[float]) -> float:
+    values = sorted(v for v in values if not math.isnan(v))
+    return values[len(values) // 2] if values else math.nan
+
+
+def _median_xy(points: Sequence[Tuple[float, float]]
+               ) -> Optional[Tuple[float, float]]:
+    if not points:
+        return None
+    return _median([p[0] for p in points]), _median([p[1] for p in points])
+
+
+def people_sweep(truth: Truth, records: Sequence[Record], tracking: Dict,
+                 pitch: float, threshold_m: float, bias_m: float,
+                 start: float, end: float, match_m: float = 0.5
+                 ) -> List[SweepTrack]:
+    """
+    Track survivors over [start, end] and match them to the prints.
+
+    A track the reporter would vote with (accepted) matches a print if its
+    median position is within match_m of the print's xy, or, for a print
+    without xy, if their cells agree. Accepted tracks that match no print are
+    the candidates for the owner to label (person, unannotated print or
+    other); records must be in time order.
+    """
+    prints = [it for it in truth.items.values() if it['list'] == 'prints']
+    trackers: Dict[str, Tracker] = {}
+    tracks: Dict[Tuple[str, int], SweepTrack] = {}
+    frames: Dict[Tuple[str, float], List[Record]] = {}
+    for r in records:
+        if r.t > end:
+            break
+        frames.setdefault((r.camera, r.t), []).append(r)
+    for (camera, t), dets in sorted(frames.items(), key=lambda kv: kv[0][1]):
+        tracker = trackers.setdefault(camera, Tracker(**tracking))
+        assigned = tracker.update(t, [(d.class_name, Box(*d.box))
+                                      for d in dets])
+        if t < start:
+            continue
+        for d, a in zip(dets, assigned):
+            if not a.persistent or d.class_name != 'survivor':
+                continue
+            s = tracks.setdefault((camera, a.track_id),
+                                  SweepTrack(camera, a.track_id, t, t))
+            s.t_last = t
+            s.detections += 1
+            s.valid += int(d.valid)
+            if not (d.valid and d.has_position):
+                continue
+            s.cells[point_target_cell(d.position, d.camera_position, pitch,
+                                      threshold_m, bias_m)] += 1
+            s.positions.append(tuple(d.position[:2]))
+            s.ranges.append(d.range_m)
+            s.tops.append(d.top_height_m)
+            s.robot.append(tuple(d.camera_position[:2]))
+            if s.best is None or d.box[2] * d.box[3] > \
+                    s.best.box[2] * s.best.box[3]:
+                s.best = d
+    for s in tracks.values():
+        if not s.accepted:
+            continue
+        for p in prints:
+            xy = p.get('xy')
+            near = (math.hypot(s.xy[0] - xy[0], s.xy[1] - xy[1]) <= match_m
+                    if xy is not None else s.cell == tuple(p['cell']))
+            if near:
+                s.print_id = p['id']
+                break
+    return sorted(tracks.values(), key=lambda s: (s.t_first, s.camera))

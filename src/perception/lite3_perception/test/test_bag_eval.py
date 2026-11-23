@@ -1,7 +1,9 @@
 """Tests for core/bag_eval.py on synthetic located records."""
 
+import math
+
 from lite3_perception.core.bag_eval import (
-    people_outside, persistent_tracks, Record, survivor_cells)
+    people_outside, people_sweep, persistent_tracks, Record, survivor_cells)
 from lite3_perception.core.truth import Seen, Stop, Truth
 
 TRACKING = dict(iou_threshold=0.3, persist_frames=3, persist_window_s=2.0,
@@ -108,3 +110,39 @@ def test_qr_stops_sightings_and_wrong_texts():
     assert by[('q2', (10, 12))].size_cm == 15.0
     assert not by[('q1', (20, 22))].centre
     assert dict(wrong) == {'In the': 1}
+
+
+def test_people_sweep_matches_prints_and_lists_the_rest():
+    t = truth([])
+    t.items['p2'] = {'list': 'prints', 'id': 'p2', 'cell': [3, 0],
+                     'xy': [3.3, 0.0]}
+    records = (frames(1.0, 3.0)                                   # p1 cell
+               + frames(1.0, 3.0, camera='right', xy=(3.2, 0.2))  # near p2
+               + frames(5.0, 7.0, camera='front', xy=(-0.4, -0.5))
+               + frames(5.0, 7.0, camera='right', positioned=False)
+               + frames(5.0, 7.0, camera='left', valid=False))
+    out = people_sweep(t, sorted(records, key=lambda r: r.t), TRACKING,
+                       PITCH, 0.15, 0.3, 0.0, 10.0)
+    accepted = [(s.camera, s.print_id) for s in out if s.accepted]
+    assert accepted == [('left', 'p1'), ('right', 'p2'), ('front', None)]
+    front = next(s for s in out if s.camera == 'front')
+    assert front.cell == (0, 0) and front.t_first >= 5.0
+    assert front.best is not None and front.robot_xy == (1.0, 1.0)
+    assert not next(s for s in out if s.camera == 'right'
+                    and s.t_first >= 5.0).accepted       # never positioned
+    assert math.isnan(next(s for s in out if s.camera == 'left'
+                           and s.t_first >= 5.0).range_m)
+
+
+def test_people_sweep_window_and_match_distance():
+    t = truth([])
+    t.items['p1']['xy'] = [1.5, 0.9]
+    records = sorted(frames(1.0, 3.0, xy=(1.5, 1.6))
+                     + frames(20.0, 22.0, camera='front', xy=(4.0, 4.0)),
+                     key=lambda r: r.t)
+    out = people_sweep(t, records, TRACKING, PITCH, 0.15, 0.3, 0.0, 10.0)
+    assert [s.camera for s in out] == ['left']           # 20 s: outside
+    assert out[0].print_id is None                       # 0.7 m away
+    out = people_sweep(t, records, TRACKING, PITCH, 0.15, 0.3, 0.0, 10.0,
+                       match_m=0.8)
+    assert out[0].print_id == 'p1'
