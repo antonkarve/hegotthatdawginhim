@@ -136,6 +136,8 @@ def replay_bag(bag: str, arena: Optional[np.ndarray], log=print,
     bag_start = info.starting_time.nanoseconds / 1e9
     tmp = tempfile.mkdtemp(prefix='lite3_replay_')
     cameras = bag_cameras_yaml(bag, os.path.join(tmp, 'cameras.yaml'))
+    if launch_log:
+        os.makedirs(os.path.dirname(launch_log) or '.', exist_ok=True)
     out = open(launch_log, 'w') if launch_log else subprocess.DEVNULL
     launch = subprocess.Popen(
         ['ros2', 'launch', 'lite3_perception', 'perception_bag.launch.py',
