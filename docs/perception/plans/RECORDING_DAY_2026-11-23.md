@@ -145,19 +145,14 @@ source install/setup.bash
 
 **Pass:** the build ends with `Summary: N packages finished` and no failed packages.
 
-**NumPy check.** The perception code uses Ubuntu's SciPy and OpenCV, which need the system NumPy 1.21.5. The workstation has NumPy 2.2.6 installed system-wide in `/usr/local` (by someone else, probably for another stack), and with it SciPy fails at import (`_ARRAY_API not found`). Do not uninstall it. Instead, give the perception terminals their own NumPy 1.21.5, first on `PYTHONPATH`. The launched nodes inherit it, and nothing system-wide changes:
+**Python package check.** The perception code is built and tested against Ubuntu's own Python packages: NumPy 1.21.5, SciPy 1.8 and OpenCV 4.5.4, the same as on the NUC. The workstation also has newer packages installed system-wide with pip in `/usr/local`, by someone else, probably for another stack: NumPy 2.2.6 and OpenCV 5.0.0. Python prefers those, and they break the perception code. SciPy fails at import (`_ARRAY_API not found`), and `lidar_fusion_node` dies on OpenCV 5 (`no attribute 'undistortPointsIter'`). Do not uninstall them. The terminal line below puts Ubuntu's package folder `/usr/lib/python3/dist-packages` on `PYTHONPATH` whenever `/usr/local` holds a NumPy or OpenCV. Python then finds Ubuntu's versions first, the launched nodes inherit the setting, and nothing system-wide changes. On a machine without those packages, such as the NUC, the line changes nothing. After opening a terminal with it, check:
 
 ```bash
-python3 -c "import numpy; print(numpy.__version__, numpy.__file__)"
-# only if this prints 2.x:
-python3 -m pip install --target ~/lite3_numpy121 --no-deps numpy==1.21.5
+python3 -c "import numpy, scipy.sparse, cv2, openvino, zxingcpp; print(numpy.__version__, cv2.__version__, cv2.__file__)"
+# must print: 1.21.5 4.5.4 /usr/lib/python3/dist-packages/cv2...
 ```
 
-The terminal line below adds `~/lite3_numpy121` to `PYTHONPATH` whenever that folder exists. After opening a terminal with it, check:
-
-```bash
-python3 -c "import numpy, scipy.sparse, cv2, openvino, zxingcpp; print(numpy.__version__)"   # must print 1.21.5
-```
+If you made `~/lite3_numpy121` for the earlier fix, delete it: `rm -rf ~/lite3_numpy121`.
 
 Do the same check on the NUC. If `~/.bashrc` sources an `install/setup.bash` outside `~/hegotthatdawginhim` (`grep install/setup ~/.bashrc`), remove that line: an old overlay in `~/install` can quietly supply stale packages.
 
@@ -168,10 +163,10 @@ Nothing gets committed on the workstation or the NUC. I commit the results from 
 **Every terminal** on the workstation or the NUC starts with:
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && { [ -d ~/lite3_numpy121 ] && export PYTHONPATH=$HOME/lite3_numpy121:$PYTHONPATH; true; }
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && { ls -d /usr/local/lib/python3.10/dist-packages/{numpy,cv2} >/dev/null 2>&1 && export PYTHONPATH=$PYTHONPATH:/usr/lib/python3/dist-packages; true; }
 ```
 
-The NumPy part must come after `source install/setup.bash`, which prepends its own paths.
+The last part must come after `source install/setup.bash`, so that the workspace and ROS paths stay ahead of the system folder.
 
 ---
 
@@ -437,7 +432,7 @@ Then set up layout B (4.1, 5.1), put the robot back on the start pose, and repea
 | SLAM fails mid-walk | The rule in 5.2. Walk again; note the failure time |
 | NUC stalls (topics stop, laggy terminal) | Note the time; `top_walk_<L>.txt` shows the cause. Walk A's stalls came after the SLAM failure |
 | Disk fills | Stop recording; copy the bag off; delete only bags with a checked copy |
-| `numpy.core.multiarray failed to import` or `_ARRAY_API not found` | NumPy 2 is shadowing the system NumPy: the NumPy check in section 2, then a new terminal with the usual line |
+| `numpy.core.multiarray failed to import`, `_ARRAY_API not found`, or `cv2` has `no attribute` | A `/usr/local` NumPy or OpenCV is shadowing Ubuntu's: open a new terminal with the usual line, then run the package check in section 2 |
 | Course server down | Run S6 and the cloud parts; course V3 later on RI_network (24-26 Nov) |
 
 ---
