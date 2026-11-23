@@ -388,6 +388,17 @@ class ReporterNode(Node):
         if now - self._run_start_t >= deadline:
             self._final_submissions(f'run deadline ({deadline:g} s)')
 
+    def _queries_allowed(self, frame_t: float) -> bool:
+        """
+        Return True if a query may go out now with frames from frame_t.
+
+        Both the state at the frames' time (what they show) and the state
+        now (spec 10.8: no cell queries while on stairs or terrain or
+        pushing a curtain) must allow it.
+        """
+        return self._state_at(frame_t) not in NO_QUERY_STATES and \
+            self._state not in NO_QUERY_STATES
+
     def _state_at(self, t: float) -> int:
         state = MissionState.STATE_UNKNOWN
         for ts, s in self._states:
@@ -563,7 +574,7 @@ class ReporterNode(Node):
         self._robot = (t, x, y)
         q = self._trigger.update(
             t, x, y, resolved=lambda c: self._cmap.resolved(c) is not None,
-            allowed=lambda ft: self._state_at(ft) not in NO_QUERY_STATES)
+            allowed=self._queries_allowed)
         if q is not None:
             self._query(q)
         now = self.get_clock().now().nanoseconds * 1e-9

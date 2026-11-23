@@ -682,6 +682,8 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 | MANUAL | Normal. TODO(perception): ask the coordinators whether results from observations made under manual control count (rule 3) |
 | UNKNOWN (or no message yet) | Normal |
 
+A cell query needs both the state at its frames' time and the state when it would be sent to allow it (2026-11-24: walk B sent a query 0.2 s into ON_STAIRS with frames from just before).
+
 ---
 
 ## 11. Tasks and submission

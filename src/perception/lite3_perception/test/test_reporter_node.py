@@ -290,6 +290,21 @@ def test_no_query_during_on_stairs(rig):
                             for q in r.requests))
 
 
+def test_no_query_sent_in_on_stairs_with_earlier_frames(rig):
+    """A closest-approach query whose frames predate ON_STAIRS is not sent."""
+    r = rig
+    # Pass (1, 0) 0.32 m from its centre (no centre query), stop there.
+    r.drive([(-0.2, 0.32), (1.02, 0.32)])
+    time.sleep(0.3)
+    r.state.publish(MissionState(state=MissionState.STATE_ON_STAIRS))
+    time.sleep(0.3)
+    # Leaving the cell ends the pass: its closest approach is before the
+    # stairs, but the query would go out during them (spec 10.8).
+    r.drive([(1.02, 0.32), (1.02, 0.9)])
+    time.sleep(0.5)
+    assert not any((q.cell_x, q.cell_y) == (1, 0) for q in r.requests)
+
+
 def test_finishing_submits_remaining(make):
     """A weak candidate (0.5) is submitted only on FINISHING."""
     r = make(w_course=0.5, scene_min_score=0.5)
