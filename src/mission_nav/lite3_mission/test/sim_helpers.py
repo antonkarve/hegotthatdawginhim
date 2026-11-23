@@ -73,7 +73,8 @@ def sim_description(arena: str,
         f.write(text)
     main = os.path.join(get_package_share_directory('lite3_mission'),
                         'launch', 'mission_nav.launch.py')
-    robot_env = dict(robot_env or {})
+    # As on the robot: no motion without locomotion_manager's heartbeat.
+    robot_env = dict(robot_env or {}, FAKE_ROBOT_HEARTBEAT='1')
     gz_actions = []
     if gz:
         gz_actions, extra = _gazebo(arena, robot_env, gz_camera,

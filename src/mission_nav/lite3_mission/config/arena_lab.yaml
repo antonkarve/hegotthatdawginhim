@@ -4,8 +4,13 @@
 # the start pose, +j to its left, 1.02 m per cell. Copy this file per arena
 # rather than editing mission_nav.yaml.
 #
+# OUTDATED (owner, 2026-11-23): the lab test arena has been rebuilt since,
+# and the competition arena will be a new layout again. The cells below
+# describe the 2026-11-21 lab arena; rewrite them from the new layout before
+# a lab run. Nothing in mission_nav.yaml depends on this file.
+#
 # Lab mock arena (layout from the owner, 2026-11-21; HISTORY_MISSION_NAV.md),
-# 3 x 2 cells, cannot be changed:
+# 3 x 2 cells:
 #
 #            j = 2          j = 1             j = 0
 #   i = 1    plain OSB      block terrain     slotted terrain
@@ -19,10 +24,16 @@ exploration:
     # The opening is past the stairs (owner, 2026-11-21), so the true final
     # cell is the kept-out stairs cell. Use the allowed neighbour on the way
     # to the stairs: (0, 1) or (1, 2).
-    final_cell: [0, 0]              # TODO(owner): (0, 1) or (1, 2)
+    final_cell: [0, 0]              # placeholder: set from the new layout
     allowed_cells_set: true
     allowed_cells: [0, 0, 1, 0, 1, 1, 0, 1, 1, 2]
 stairs_registry:
   ros__parameters:
     lab_keepout_set: true
     lab_keepout_cells: [0, 2]
+odom_bridge:
+  ros__parameters:
+    # Lab runs walk the whole arena in the AI gait, whose leg odometry is
+    # wrong in turns: position from scan matching (owner decision E1,
+    # 2026-11-23). Normal-gait runs keep the default, leg.
+    odom_source: scan

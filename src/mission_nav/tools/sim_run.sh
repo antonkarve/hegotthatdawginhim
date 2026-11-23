@@ -62,7 +62,7 @@ EOF
 fi
 echo "arena $ARENA, final cell [$FI, $FJ], allowed [${ALLOWED:-all}]," \
   "keepout [${KEEPOUT:-none}], domain 88, logs in $OUT"
-python3 "$T/fake_robot.py" "$ARENA" > "$OUT/fake_robot.log" 2>&1 &
+FAKE_ROBOT_HEARTBEAT=1 python3 "$T/fake_robot.py" "$ARENA" > "$OUT/fake_robot.log" 2>&1 &
 FAKE=$!
 ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
   slice:=false locomotion_overrides:="$T/sim_locomotion.yaml" \

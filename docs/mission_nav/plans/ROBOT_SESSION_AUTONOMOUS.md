@@ -8,6 +8,28 @@ Guide for the next robot session (prepared 2026-11-21, revised the same day for 
 - **The autonomous run (4.4) is outstanding** (owner decision).
 - **Next with the robot: the AI-mode arena walk (4.5)**, driven with the remote, to record data for an accurate home simulation. It includes part A's still period.
 
+**Update 2026-11-23 (owner decisions):**
+- **The lab arena has been rebuilt** and the competition arena will be new again. Section 0 and `config/arena_lab.yaml` describe the 2026-11-21 layout and are outdated: before the autonomous run (4.4), give the agent the new layout (cells, terrain, stairs, opening) so the override file can be rewritten.
+- **First thing next session: the auto-mode test (4.0 below).** Part C and the autonomous run wait for it.
+- `robot_output:=true` now turns the heartbeat on by itself; no override is needed for it.
+- AI-gait runs use `odom_source: scan` (in `arena_lab.yaml`). While one runs, check the NUC load: `top -b -n 1 | head -20`, and note the `odom_bridge` line.
+- P2 G3 is confirmed passed (takeover: stand/sit button only while our launch runs). 4.2 is done.
+
+### 4.0 Auto-mode test (flat floor, mode check only; about 10 min)
+
+Purpose: find how the robot is put into auto mode, the mode in which it obeys our velocity commands. On 2026-11-21 the `lite3_auto` alias did not do it.
+
+Setup: robot standing on a flat floor with 2 m clear ahead, App connected, remote in hand, branch and commit as deployed in section 3.
+
+The mode check of the session script does the measuring. It takes the robot through manual, auto, and manual again; at each step it asks you to set the mode, asks what the App shows and whether the sticks drive, and sends a 0.1 m/s pulse for 2 s (motion read from `/leg_odom2`). Run it twice, changing only how you set auto when it asks for `lite3_auto`:
+
+1. **Run 1, App toggle.** `python3 src/mission_nav/tools/sim_data_session.py --out $S/auto_test_app --parts C`. At the auto step, do not use the alias: switch Settings > Auto Mode on in the App (and off again at the "manual after auto" step). When the script asks whether to continue to the moves, answer no.
+2. **Run 2, repeated code.** Same command with `--out $S/auto_test_code`. At the auto step, in a second terminal: `ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"` (`0x21010C03`, six messages over 3 s). Answer no to the moves again.
+
+Pass: at least one of the two puts the robot in auto (pulse moves it about 0.2 m, sticks ignored). That one becomes the start procedure. If only the App works, the start checklist gets an App step before the launch. If neither works, stop and report: the autonomous run cannot proceed.
+
+Record: the script's mode table from each run, what the App showed, and the two output folders. UNVERIFIED until run: that `0x21010C03` is accepted through `/simple_cmd` at all.
+
 Goal, in order (original plan):
 1. Record part A (still on the start pose).
 2. Re-run P2 G3 properly, with the heartbeat.
