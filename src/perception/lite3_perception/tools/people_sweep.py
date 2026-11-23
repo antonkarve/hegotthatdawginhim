@@ -5,8 +5,8 @@ People sweep: list the survivor tracks of a walk that match no print.
 Replays the bag through perception (or reuses a replay cache), tracks the
 located survivor detections with the reporter's persistence settings, and
 keeps the tracks the reporter would vote with (at least one valid,
-positioned detection, as the reporter votes per detection). Each is matched to the prints in truth.yaml
-(core/bag_eval.py people_sweep). The unmatched ones are the candidates: a
+positioned detection, as the reporter votes per detection). Each is
+matched to the prints in truth.yaml (core/bag_eval.py people_sweep). The unmatched ones are the candidates: a
 real person, a print missing from truth.yaml, or something else. The owner
 labels them in candidates.csv instead of annotating every time people
 walked past the arena.
