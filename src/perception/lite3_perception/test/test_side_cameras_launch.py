@@ -17,6 +17,7 @@ PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(PKG, 'config', 'side_cameras.yaml')
 CAMERAS = os.path.join(PKG, 'config', 'cameras.yaml')
 LAUNCH = os.path.join(PKG, 'launch', 'side_cameras.launch.py')
+SUPERVISOR = os.path.join(PKG, 'config', 'side_camera_supervisor.yaml')
 
 
 @pytest.fixture
@@ -106,17 +107,23 @@ def test_invalid_config_rejected(config, fn):
         node_specs(_mutate(config, fn))
 
 
-def test_launch_file_creates_two_v4l2_camera_nodes():
+def _launch_nodes(**configurations):
     spec = importlib.util.spec_from_file_location('side_launch', LAUNCH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     ld = module.generate_launch_description()
     context = LaunchContext()
     context.launch_configurations.update(
-        {'config': CONFIG, 'left_device': '', 'right_device': ''})
+        {'config': CONFIG, 'left_device': '', 'right_device': '',
+         'supervisor_config': SUPERVISOR, **configurations})
     opaque = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
     assert len(opaque) == 1
-    nodes = opaque[0].execute(context)
+    return opaque[0].execute(context)
+
+
+def test_launch_file_creates_two_v4l2_camera_nodes():
+    # Direct launch, without the supervisor (supervise:=false).
+    nodes = _launch_nodes(supervise='false')
     assert len(nodes) == 2
     for node in nodes:
         assert isinstance(node, Node)
@@ -134,3 +141,39 @@ def test_launch_file_starts_static_frames_node():
     assert len(nodes) == 1
     assert nodes[0].node_package == 'lite3_perception'
     assert nodes[0].node_executable == 'static_frames_node'
+
+
+def test_launch_file_supervises_drivers_by_default():
+    """The default launch runs the drivers under the supervisor (spec 5)."""
+    nodes = _launch_nodes(supervise='true', left_device='/dev/camera2',
+                          right_device='/dev/camera1')
+    assert len(nodes) == 1
+    node = nodes[0]
+    assert node.node_package == 'lite3_perception'
+    assert node.node_executable == 'side_camera_supervisor_node'
+    file_param, overrides = node._Node__parameters
+    ctx = LaunchContext()
+    assert ''.join(s.perform(ctx) for s in file_param.param_file) == \
+        SUPERVISOR
+
+    def text(subs):
+        return ''.join(s.perform(ctx) for s in subs)
+    assert {text(k): yaml.safe_load(text(v))
+            for k, v in overrides.items()} == {
+        'side_cameras_path': CONFIG, 'left_device': '/dev/camera2',
+        'right_device': '/dev/camera1'}
+
+
+def test_launch_supervise_default_is_true():
+    spec = importlib.util.spec_from_file_location('side_launch', LAUNCH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    args = {a.name: a for a in module.generate_launch_description().entities
+            if hasattr(a, 'default_value') and hasattr(a, 'name')}
+    default = args['supervise'].default_value
+    assert ''.join(d.perform(LaunchContext()) for d in default) == 'true'
+
+
+def test_launch_rejects_bad_supervise_value():
+    with pytest.raises(ValueError):
+        _launch_nodes(supervise='maybe')
