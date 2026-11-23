@@ -1650,3 +1650,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - H2: unchanged (p1@right at 76 s missed: detector score, not the height check).
   - Cost: valid p1 detections (all front) 44 -> 23; at 0.35-0.6 m p1's own box runs off the front image's top. 62 positioned detections rejected as cut off in 0-92.3 s, 21 of them p1. p1's track stays accepted and matched.
 - Open (for Anton): keep the rule as is, or narrow it. In the competition no person stands inside the arena, and 0.55 m walls above camera height hide the legs of people outside, so the legs case may be rarer than on walk A, while close prints lose votes. Check on walk B. Luke's slice band (`slice.yaml` `max_height` 0.30, "below the lowest wall top, 0.35 m") still lies below 0.55 m; its comment is his to update.
+
+## 2026-11-24 | P2-P6 | Own missions for walks A and B; walk B truth; side-camera mount fits disagree between bags
+- By: Claude (Anton: missions per bag, B tables, "mounts changed, about 10 deg down")
+- Changed (`df7c2eb`): `docs/perception/truth/walk_cells_{A,B}_2026-11-23/` (`tasks.csv`, `competition.yaml` per bag, B CSV fixes and `truth.yaml`, READMEs); `mission_replay.py` (`competition_path`), `test_bag_mission.py` (`LITE3_COMPETITION`, optional, default installed); `tools/overlay.py` (reads `/bag/cam_*` throttled side images).
+- Why, missions: the booklet tasks have no answer in these arenas. One task per theme, answers chosen from the tables and the video:
+  - A: M01 hand_tools, workshop (his (0, 2), tool bench at 119/140 s; A has no clinic); M02 high_voltage, kitchen (0, 0); M03 kitchen (0, 0), p1; M04 "My friend is in the market."; M05 `scene_type: any`, p2, cleaning room (4, 0).
+  - B: M01 medical_kit, clinic (0, 2) ("MEDICAL" cart, 118/123 s); M02 radioactive, clinic (0, 2); M03 kitchen (3, 2), p2; M04 the same message; M05 `any`, p1, workshop (0, 1).
+  - M05 uses `any`: q1 names the market in both layouts and neither market has a survivor, so `from_qr` has no answer; `from_qr` stays untested on these bags. Object labels are my reading of the video (no object rows in the tables).
+- B CSV fixes: `start_pos`/`end_pos` rows to README; stops with only a mission_state got kinds (169 s terrain; 195 s curtain and terrain, `PUSHING_CURTAIN` only, one state per stop, cell (2, 0) from the stops either side; 215 s stairs, (4, 1)); typo "scene_passl"; `hazard` dropped from stop kinds (not a stop kind; signs stay in `in_view`); 135 s cameras + right; 226 s cell (4, 2) -> (4, 1) from SLAM (4.46, 1.30). B needs no grid offset; SLAM agrees with every other annotated cell.
+- Mount fits (`overlay.py --fit`, rotation only, xyz kept, started from the old rpy with pitch +10 deg; also from the old rpy for A left):
+  | bag (time UTC) | left rpy | right rpy |
+  |---|---|---|
+  | old file (20 Nov) | -0.25, -0.50, 88.75 | 1.75, -4.25, -90.50 |
+  | A (15:46) | -3.5, -0.75, 83.25 (old start: -0.5, -1.5, 84.75) | -1.5, -2.25, -92.5 |
+  | B (16:18) | 0.0, 7.25, 88.75 | 10.0, 7.25, -95.75 |
+  | HAZARDS (16:25) | 3.25, -1.5, 86.75 | -1.75, 2.0, -88.5 |
+  Per-frame fits agree within each bag (B pitch 6.25-8.75 on all frames). Same intrinsics and image size in all three bags. A's fit is visibly better than the old file (posts line up; stair steps); B's lidar sees only the upper wall band on the sides, so its fit rests mostly on the wall-top edge. Only B shows the stated pitch-down. Nothing written to `extrinsics.yaml`.
+- Tests: `test_truth.py`, `test_competition.py` 55 passed; flake8 and pep257 clean on the changed files.
+- Open: which mounts each bag was recorded with (asked Anton). Replays (G3, H2, H3, R5) wait for the extrinsics; R5 also needs VLM replies for these bags (live Gemini or a `vlm_eval.py` cache).
