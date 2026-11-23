@@ -34,13 +34,13 @@ This replaces "Session B" in `PLAN_P2_PERCEPTION.md` where the two differ. The d
 
 | When | Block | Needs |
 |---|---|---|
-| Before Monday | 1. Preparation (printing, Luke, git, key, disk) | Dev machine, laptop, NUC |
-| Start | 2. NET block 1: S6, V3 on walk A, R6 on walk A (about 45 min) | Laptop on RI_network. Can run while block 3 is set up |
+| Before Monday | 1. Preparation (printing, Luke, git, key, disk) | Dev machine, workstation, NUC |
+| Start | 2. NET block 1: S6, V3 on walk A, R6 on walk A (about 45 min) | Workstation on RI_network. Can run while block 3 is set up |
 | | 3. Robot bring-up and checks (30 min) | Robot, NUC |
 | | 4. Layout A: set up, fill the ground truth, photograph (30-40 min) | Helper |
 | | 5. Walk A: record (15 min), then check and copy off (15 min) | Robot, helper with stopwatch |
 | | 6. Layout B, then walk B (same as 4 and 5) | |
-| End | 7. NET block 2: truth for B, V3 on walk B, R6 on walk B (45 min) | NUC or laptop on RI_network |
+| End | 7. NET block 2: truth for B, V3 on walk B, R6 on walk B (45 min) | NUC or workstation on RI_network |
 | | 8. Wrap up: copy everything, report back | |
 
 If time runs short, keep this order of priority:
@@ -87,29 +87,29 @@ Every text must be a sentence of at least 3 words that names a scene. Shorter te
   - objects: medical_kit, hand_tools, food, water, utensils;
   - hazards: high_voltage, radioactive, chemical, biological, flammable;
 - a phone for the stopwatch and photos, and ideally a second phone to film each walk from above or the side, which helps the annotation;
-- the laptop, charged, with the items below done.
+- the workstation (pc-g9-A, on RI_network), with the items below done.
 
 **Ask Luke** (by message, before Monday):
 - [ ] **Extra topics.** Does he still want `/leg_odom2`, `/livox/imu` and `/joint_states` recorded? Does his ToF node run (`/mission_nav/tof`)? Does he want front depth, at 5 Hz through the throttle? Default if no answer: the three extra topics, no ToF, no depth.
 - [ ] **SLAM failure.** FAST-LIO (in `lite3_launcher`) diverged at 76.6 s in walk A, and SLAM followed. Does he know a cause or a setting? Should walking be slower, or turns gentler?
 - [ ] **Mission start.** Tell him you want a mission start signal from mission_nav when the robot is switched to autonomous mode, so perception can start its run clock. This is a contract change, so you agree it together.
 
-**Laptop** (this needs the push from 1.1):
+**Workstation** (this needs the push from 1.1):
 - [ ] Git and build: section 2.
 - [ ] Copy the Gemini key from the dev machine. Never print it, paste it into a chat, or commit it:
 
   ```bash
   # on the dev machine
-  scp ~/.config/lite3/cloud_vlm.env <laptop>:~/.config/lite3/cloud_vlm.env
-  # on the laptop
+  scp ~/.config/lite3/cloud_vlm.env <workstation>:~/.config/lite3/cloud_vlm.env
+  # on the workstation
   chmod 600 ~/.config/lite3/cloud_vlm.env
   ```
 
   Do the same for the NUC if you want to run block 7 there.
-- [ ] Copy walk A (2026-11-20), 2.5 GB, from the dev machine into the laptop's `~/hegotthatdawginhim/bags/`, for block 2:
+- [ ] Copy walk A (2026-11-20), 2.5 GB, from the dev machine into the workstation's `~/hegotthatdawginhim/bags/`, for block 2:
 
   ```bash
-  rsync -a --info=progress2 ~/hegotthatdawginhim/bags/walk_cells_A_2026-11-20 <laptop>:~/hegotthatdawginhim/bags/
+  rsync -a --info=progress2 ~/hegotthatdawginhim/bags/walk_cells_A_2026-11-20 <workstation>:~/hegotthatdawginhim/bags/
   ```
 
 **NUC:**
@@ -124,7 +124,7 @@ Every text must be a sentence of at least 3 words that names a scene. Shorter te
 
 ---
 
-## 2. Git and build (laptop and NUC; the same on each)
+## 2. Git and build (workstation and NUC; the same on each)
 
 ```bash
 cd ~/hegotthatdawginhim
@@ -145,19 +145,37 @@ source install/setup.bash
 
 **Pass:** the build ends with `Summary: N packages finished` and no failed packages.
 
-On Monday, run `git pull --ff-only` again in case I pushed a fix. If the hash changes, tell me.
-
-Nothing gets committed on the laptop or the NUC. I commit the results from the dev machine (section 8).
-
-**Every terminal** on the laptop or the NUC starts with:
+**NumPy check.** The perception code uses Ubuntu's SciPy and OpenCV, which need the system NumPy 1.21.5. The workstation has NumPy 2.2.6 installed system-wide in `/usr/local` (by someone else, probably for another stack), and with it SciPy fails at import (`_ARRAY_API not found`). Do not uninstall it. Instead, give the perception terminals their own NumPy 1.21.5, first on `PYTHONPATH`. The launched nodes inherit it, and nothing system-wide changes:
 
 ```bash
-export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+python3 -c "import numpy; print(numpy.__version__, numpy.__file__)"
+# only if this prints 2.x:
+python3 -m pip install --target ~/lite3_numpy121 --no-deps numpy==1.21.5
 ```
+
+The terminal line below adds `~/lite3_numpy121` to `PYTHONPATH` whenever that folder exists. After opening a terminal with it, check:
+
+```bash
+python3 -c "import numpy, scipy.sparse, cv2, openvino, zxingcpp; print(numpy.__version__)"   # must print 1.21.5
+```
+
+Do the same check on the NUC. If `~/.bashrc` sources an `install/setup.bash` outside `~/hegotthatdawginhim` (`grep install/setup ~/.bashrc`), remove that line: an old overlay in `~/install` can quietly supply stale packages.
+
+On Monday, run `git pull --ff-only` again in case I pushed a fix. If the hash changes, tell me.
+
+Nothing gets committed on the workstation or the NUC. I commit the results from the dev machine (section 8).
+
+**Every terminal** on the workstation or the NUC starts with:
+
+```bash
+export ROS_DOMAIN_ID=9 && cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash && { [ -d ~/lite3_numpy121 ] && export PYTHONPATH=$HOME/lite3_numpy121:$PYTHONPATH; true; }
+```
+
+The NumPy part must come after `source install/setup.bash`, which prepends its own paths.
 
 ---
 
-## 3. NET block 1 (laptop on RI_network; no robot)
+## 3. NET block 1 (workstation on RI_network; no robot)
 
 ```bash
 OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
@@ -166,7 +184,7 @@ curl -s -m 5 http://192.168.10.141:8001/health | tee $OUT/scoring_health.txt; ec
 curl -s -m 5 http://192.168.10.141:8000/health | tee $OUT/course_vlm_health.txt; echo
 ```
 
-If a `curl` prints nothing, the laptop is not on RI_network, or the server is down. Fix that first.
+If a `curl` prints nothing, the workstation is not on RI_network, or the server is down. Fix that first.
 
 ### 3.1 S6: scoring server in practice mode (P5; first, deadline 26 Nov)
 
@@ -203,7 +221,7 @@ The third line tries the per-camera layout on the course server. It has never be
 
 ### 3.3 R6 on walk A: mission replay with both live backends (P6)
 
-About 3 minutes, about US$0.003. Watch in RViz on the laptop, frame `arena`: `/reports/markers` and `/perception/debug/cell_map`.
+About 3 minutes, about US$0.003. Watch in RViz on the workstation, frame `arena`: `/reports/markers` and `/perception/debug/cell_map`.
 
 ```bash
 cd src/perception/lite3_perception
@@ -323,7 +341,7 @@ If any of these fails, stop and fix it before recording; the bag would be unusab
 
 ## 5. Each walk (A, then B)
 
-### 5.1 Ground truth during setup (helper, on the laptop)
+### 5.1 Ground truth during setup (helper, on any computer)
 
 Fill these in `docs/perception/truth/walk_cells_<L>_2026-11-23/`, in a spreadsheet saved as CSV. Same columns as walk A (`../walk_cells_A_2026-11-20/README.md`):
 - `items.csv`: every print, QR code (with its exact text and size), scene, object, hazard sign, obstacle, stairs, terrain, curtain, and the area where people stand. Give each print's wall and `height_m`, and each print's `x_m, y_m` if you can measure it.
@@ -351,7 +369,7 @@ ros2 bag record -o ~/bags/walk_cells_${L}_2026-11-23 \
 
 The helper starts the stopwatch when `ros2 bag record` prints `Recording...`.
 
-**T6, SLAM watch**, on the NUC or the laptop. The helper glances at it during the walk:
+**T6, SLAM watch**, on the NUC or the workstation. The helper glances at it during the walk:
 
 ```bash
 ros2 run tf2_ros tf2_echo arena base_link 2>&1 | tee $LOG/slam_watch_$L.txt
@@ -401,7 +419,7 @@ df -h ~ | tee -a $LOG/bag_info_$L.txt
 After walk A, copy it off the NUC before walk B if `df` shows less than 1.5 x walk A's size free. Copying is useful anyway, as a second copy:
 
 ```bash
-# on the laptop (or the dev machine), over RI_network
+# on the workstation (or the dev machine), over RI_network
 rsync -a --info=progress2 <nuc>:~/bags/walk_cells_A_2026-11-23 ~/hegotthatdawginhim/bags/
 ```
 
@@ -419,13 +437,14 @@ Then set up layout B (4.1, 5.1), put the robot back on the start pose, and repea
 | SLAM fails mid-walk | The rule in 5.2. Walk again; note the failure time |
 | NUC stalls (topics stop, laggy terminal) | Note the time; `top_walk_<L>.txt` shows the cause. Walk A's stalls came after the SLAM failure |
 | Disk fills | Stop recording; copy the bag off; delete only bags with a checked copy |
+| `numpy.core.multiarray failed to import` or `_ARRAY_API not found` | NumPy 2 is shadowing the system NumPy: the NumPy check in section 2, then a new terminal with the usual line |
 | Course server down | Run S6 and the cloud parts; course V3 later on RI_network (24-26 Nov) |
 
 ---
 
-## 7. NET block 2: walk B (end of the day; NUC or laptop on RI_network)
+## 7. NET block 2: walk B (end of the day; NUC or workstation on RI_network)
 
-Run on the NUC, where the bag is, or on the laptop after copying walk B there. These give V3's accuracy on held-out data, the VLM cache for R5, and R6. Start each terminal with the usual line (section 2), then:
+Run on the NUC, where the bag is, or on the workstation after copying walk B there. These give V3's accuracy on held-out data, the VLM cache for R5, and R6. Start each terminal with the usual line (section 2), then:
 
 ```bash
 OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
@@ -479,18 +498,18 @@ Copy to the dev machine:
 |---|---|---|
 | `walk_cells_A_2026-11-23`, `walk_cells_B_2026-11-23` (and any `..2` retakes) | NUC `~/bags/` | `~/hegotthatdawginhim/bags/` |
 | `~/perception_logs/2026-11-23_session/` | NUC | `docs/perception/logs/2026-11-23_session/nuc/` |
-| `~/perception_logs/2026-11-23_NET/` | laptop and NUC | `docs/perception/logs/2026-11-23_NET/` |
-| The CSVs (and `truth.yaml` if made) | laptop or NUC | `docs/perception/truth/walk_cells_{A,B}_2026-11-23/` |
+| `~/perception_logs/2026-11-23_NET/` | workstation and NUC | `docs/perception/logs/2026-11-23_NET/` |
+| The CSVs (and `truth.yaml` if made) | workstation or NUC | `docs/perception/truth/walk_cells_{A,B}_2026-11-23/` |
 | Photos, layout drawings, phone videos | phones | `bags/refs/2026-11-23/` (not committed) |
-| `~/perception_logs/vlm_spend.jsonl` (cloud spend ledger) | laptop and NUC | Send me the totals, or the files |
+| `~/perception_logs/vlm_spend.jsonl` (cloud spend ledger) | workstation and NUC | Send me the totals, or the files |
 
 ```bash
 rsync -a --info=progress2 <nuc>:~/bags/walk_cells_B_2026-11-23 ~/hegotthatdawginhim/bags/
 rsync -a <nuc>:~/perception_logs/2026-11-23_session/ ~/hegotthatdawginhim/docs/perception/logs/2026-11-23_session/nuc/
-rsync -a <laptop>:~/perception_logs/2026-11-23_NET/ ~/hegotthatdawginhim/docs/perception/logs/2026-11-23_NET/
+rsync -a <workstation>:~/perception_logs/2026-11-23_NET/ ~/hegotthatdawginhim/docs/perception/logs/2026-11-23_NET/
 ```
 
-**Git:** commit nothing on the NUC or the laptop. On the dev machine, tell me the files are in place. I then check the bags and the truth files, and commit the CSVs, the truth files and the logs on `perception/p6-reporter`, with the history entries. Bags and photos stay out of git.
+**Git:** commit nothing on the NUC or the workstation. On the dev machine, tell me the files are in place. I then check the bags and the truth files, and commit the CSVs, the truth files and the logs on `perception/p6-reporter`, with the history entries. Bags and photos stay out of git.
 
 **Tell me:**
 - the commit hash each machine ran (`commit.txt`);
