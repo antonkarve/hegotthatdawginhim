@@ -200,6 +200,7 @@ If a `curl` prints nothing, the workstation is not on RI_network, or the server 
 This sends real practice submissions with `group09_80ob`. It ends by re-sending the correct M01 example.
 
 ```bash
+OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
 python3 src/perception/lite3_perception/tools/score_check.py --practice --out $OUT/P5_S6
 ```
 
@@ -217,6 +218,7 @@ Whatever the result, keep `$OUT/P5_S6`. The raw exchanges fix the response parse
 The cloud runs cost about US$0.012.
 
 ```bash
+OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
 . ~/.config/lite3/cloud_vlm.env
 T=docs/perception/truth/walk_cells_A_2026-11-20/truth.yaml; B=bags/walk_cells_A_2026-11-20
 python3 src/perception/lite3_perception/tools/vlm_eval.py $B --truth $T --backend course --layout grid --repeat 2 --out $OUT/P4_V3/course_A 2>&1 | tee $OUT/P4_V3_course_A.txt
@@ -233,6 +235,7 @@ The third line tries the per-camera layout on the course server. It has never be
 About 3 minutes, about US$0.003. Watch in RViz on the workstation, frame `arena`: `/reports/markers` and `/perception/debug/cell_map`.
 
 ```bash
+OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
 cd src/perception/lite3_perception
 LITE3_VLM_MODE=live LITE3_BAG_WALK_CELLS=$HOME/hegotthatdawginhim/bags/walk_cells_A_2026-11-20 \
   LITE3_TRUTH=$HOME/hegotthatdawginhim/docs/perception/truth/walk_cells_A_2026-11-20/truth.yaml \
@@ -465,6 +468,7 @@ git rev-parse --short HEAD | tee -a $OUT/commit.txt
 Copy the CSVs to that machine if they were filled in elsewhere. Then:
 
 ```bash
+OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
 python3 src/perception/lite3_perception/tools/truth_from_csv.py docs/perception/truth/walk_cells_B_2026-11-23 \
   --bag ~/bags/walk_cells_B_2026-11-23 --layout B --base-height 0.34 2>&1 | tee $OUT/truth_B.txt
 ```
@@ -476,6 +480,7 @@ If SLAM failed in the walk, add `--pose-valid 0 <failure s>`.
 ### 7.2 V3 on walk B (P4 gate data and the R5 cache)
 
 ```bash
+OUT=~/perception_logs/2026-11-23_NET && mkdir -p $OUT
 . ~/.config/lite3/cloud_vlm.env
 T=docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml; B=~/bags/walk_cells_B_2026-11-23
 python3 src/perception/lite3_perception/tools/vlm_eval.py $B --truth $T --backend course --layout grid --repeat 2 --out $OUT/P4_V3/course_B 2>&1 | tee $OUT/P4_V3_course_B.txt
@@ -493,7 +498,7 @@ Do not look at walk B results to change anything. It is held out.
 
 ### 7.3 R6 on walk B (P6)
 
-As 3.3, with walk B's bag and truth, and `LITE3_REPLAY_CACHE=$OUT/P6_R6_B/run`. Watch RViz.
+As 3.3, with walk B's bag and truth, and `LITE3_REPLAY_CACHE=$OUT/P6_R6_B/run`. Keep the `OUT=` first line. Watch RViz.
 
 **Pass:** you review the display and the printed submissions, and record and explain any wrong submission (the time, and what it said).
 
