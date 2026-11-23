@@ -14,8 +14,8 @@ from typing import Callable, FrozenSet, List, Optional, Sequence, Tuple
 import numpy as np
 
 from lite3_perception.core.geometry import (
-    Box, check_survivor, nearest_cluster, points_in_box, REJECT_SEEN_THROUGH,
-    REJECT_TOP_CUT_OFF, survivor_top_height)
+    Box, check_survivor, nearest_cluster, points_in_box, REJECT_ABOVE_WALL,
+    REJECT_SEEN_THROUGH, REJECT_TOP_CUT_OFF, survivor_top_height)
 from lite3_perception.core.projection import (
     apply, apply_ray, CameraModel, floor_hit, height_at_range,
     horizontal_distance)
@@ -55,6 +55,11 @@ class FusionParams:
     survivor_near_margin_m: float = 0.25
     survivor_near_min_points: int = 30
     survivor_near_min_range_m: float = 0.45
+    # Prints hang on walls (0.55 m tall), so a print's box bottom is below
+    # the wall top; a box whose bottom edge is higher than this at its
+    # range shows something above or behind the wall (a head over a panel,
+    # spec 9.3). 0: off.
+    survivor_max_bottom_height_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -214,6 +219,17 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         # (legs of a person standing close), so its height is unknown.
         if valid and det.box.top_centre()[1] < params.survivor_top_edge_px:
             valid, reason = False, REJECT_TOP_CUT_OFF
+        if valid and params.survivor_max_bottom_height_m > 0 and \
+                math.isfinite(range_m):
+            b_origin, b_direction = apply_ray(
+                t_arena_opt, np.zeros(3),
+                camera.pixel_ray(*det.box.bottom_centre()))
+            bottom = survivor_top_height(b_origin, b_direction,
+                                         blind[1] if blind is not None
+                                         else range_m)
+            if math.isfinite(bottom) and \
+                    bottom > params.survivor_max_bottom_height_m:
+                valid, reason = False, REJECT_ABOVE_WALL
         if valid and blind is None and _seen_through(
                 box_points, t_arena_opt, camera_position, range_m, params):
             valid, reason = False, REJECT_SEEN_THROUGH

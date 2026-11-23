@@ -9,7 +9,8 @@ import dataclasses
 
 from lite3_perception.core.fusion import Detection, FusionParams, locate_frame
 from lite3_perception.core.geometry import (
-    Box, REJECT_SEEN_THROUGH, REJECT_TOP_CUT_OFF, REJECT_TOP_TOO_HIGH)
+    Box, REJECT_ABOVE_WALL, REJECT_SEEN_THROUGH, REJECT_TOP_CUT_OFF,
+    REJECT_TOP_TOO_HIGH)
 from lite3_perception.core.projection import (
     apply, CameraModel, invert, rpy_matrix)
 
@@ -260,3 +261,24 @@ def test_survivor_seen_through_a_gap_is_rejected():
     (printed,) = locate_frame([Detection('survivor', 0.8, print_box)], CAMERA,
                               t, apply(invert(t), scene()), params)
     assert printed.valid
+
+
+def test_survivor_box_above_the_wall_top_is_rejected():
+    # A head over a 0.55 m wall 0.6 m away: the box reaches just into the
+    # wall's top edge (so the wall is its nearest cluster) and its top is
+    # under the 0.6 m limit, but its bottom is above 0.45 m. A print on the
+    # wall is kept.
+    t = camera_to_arena()
+    wall = plane(0.6, (-0.4, 0.4), (0.0, 0.55))
+    head = box_around(np.array([[0.6, -0.08, 0.5], [0.6, 0.08, 0.59]]), t)
+    printed = box_around(np.array([[0.6, -0.1, 0.2], [0.6, 0.1, 0.45]]), t)
+    params = dataclasses.replace(PARAMS, survivor_max_bottom_height_m=0.45)
+    out = locate_frame([Detection('survivor', 0.6, head),
+                        Detection('survivor', 0.8, printed)], CAMERA, t,
+                       apply(invert(t), wall), params)
+    assert out[0].has_position and out[0].top_height_m < 0.6
+    assert not out[0].valid and out[0].reject_reason == REJECT_ABOVE_WALL
+    assert out[1].valid
+    (off,) = locate_frame([Detection('survivor', 0.6, head)], CAMERA, t,
+                          apply(invert(t), wall), PARAMS)
+    assert off.valid
