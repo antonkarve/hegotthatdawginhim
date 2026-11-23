@@ -47,7 +47,10 @@ def camera_name(topic: str) -> str:
     """Short camera name from an image topic."""
     if topic.startswith('/camera/'):
         return 'front'
-    return topic.strip('/').split('/')[0].replace('cam_', '')
+    parts = topic.strip('/').split('/')
+    if parts[0] == 'bag':               # throttled walk-bag topics
+        parts = parts[1:]
+    return parts[0].replace('cam_', '')
 
 
 def load_segments(path):
