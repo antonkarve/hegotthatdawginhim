@@ -18,14 +18,15 @@ from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import NextGoal
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
-from std_msgs.msg import ColorRGBA
+from std_msgs.msg import ColorRGBA, Int32MultiArray
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from lite3_mission.core.cells import (
     CellParams, cell_centre, load_cell_pitch, side_segment)
 from lite3_mission.core.explore import (
-    CELL, ExploreParams, Explorer, FAILED, Goal, REACHED)
+    CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal, REACHED,
+    STAIRS)
 from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.keepout import cell_pairs
@@ -37,6 +38,10 @@ GREEN = ColorRGBA(r=0.1, g=0.8, b=0.1, a=0.5)
 YELLOW = ColorRGBA(r=0.9, g=0.8, b=0.1, a=0.5)
 RED = ColorRGBA(r=0.9, g=0.1, b=0.1, a=0.5)
 BLUE = ColorRGBA(r=0.1, g=0.3, b=0.9, a=0.9)
+KINDS = {CELL: NextGoal.Response.KIND_CELL,
+         FRONTIER: NextGoal.Response.KIND_FRONTIER,
+         FINAL: NextGoal.Response.KIND_FINAL,
+         STAIRS: NextGoal.Response.KIND_STAIRS}
 
 
 class ExplorationNode(Node):
@@ -69,6 +74,9 @@ class ExplorationNode(Node):
             'arena_window_cells': INTEGER,
             'opening_clear_depth_cells': INTEGER,
             'max_arena_cells': INTEGER,
+            'stairs_cells_topic': STRING,
+            'stairs_lineup_distance_m': DOUBLE,
+            'stairs_lineup_search_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
             'arena_block_max_unknown_sides': INTEGER,
@@ -127,7 +135,9 @@ class ExplorationNode(Node):
                 frontier_max_attempts=p['frontier_max_attempts'],
                 frontier_memory_m=p['frontier_memory_m'],
                 robot_search_m=p['robot_search_m'],
-                virtual_wall_half_m=p['virtual_wall_half_m']),
+                virtual_wall_half_m=p['virtual_wall_half_m'],
+                lineup_distance_m=p['stairs_lineup_distance_m'],
+                lineup_search_m=p['stairs_lineup_search_m']),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch
@@ -143,6 +153,9 @@ class ExplorationNode(Node):
         self._last_door = None
         self._last_opening = None
 
+        self._stairs_sub = self.create_subscription(
+            Int32MultiArray, p['stairs_cells_topic'], self._on_stairs,
+            contract_qos.LATCHED)
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._map_sub = self.create_subscription(
@@ -216,6 +229,14 @@ class ExplorationNode(Node):
                         f'configured {configured}; using the configured one')
         self._publish_markers()
 
+    def _on_stairs(self, msg: Int32MultiArray) -> None:
+        cells = frozenset(cell_pairs(list(msg.data)))
+        if cells != self._explorer.stairs_cells:
+            self._explorer.stairs_cells = cells
+            self._map_dirty = True
+            self.get_logger().info(
+                f'stairs cells {sorted(cells)}: closed to goals and paths')
+
     def _on_pose_timer(self) -> None:
         if not self._map_ready:
             return
@@ -260,10 +281,15 @@ class ExplorationNode(Node):
                 f'final cell {self._explorer.final_cell}')
             return response
         self._last_goal = goal
-        response.kind = (NextGoal.Response.KIND_CELL if goal.kind == CELL
-                         else NextGoal.Response.KIND_FRONTIER)
+        response.kind = KINDS[goal.kind]
         response.goal = self._pose_msg(goal.x, goal.y, goal.yaw)
         response.cell_x, response.cell_y = goal.cell
+        if goal.kind == STAIRS:
+            response.heading = float(goal.yaw)
+            self.get_logger().info(
+                f'next goal: line up {goal.cost_m:.1f} m away to cross the '
+                f'stairs in cell {goal.cell}')
+            return response
         self.get_logger().info(
             f'next goal: {goal.kind} in cell {goal.cell}, '
             f'{goal.cost_m:.1f} m away')

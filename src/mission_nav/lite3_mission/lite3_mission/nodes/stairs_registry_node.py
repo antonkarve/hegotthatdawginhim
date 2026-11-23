@@ -1,19 +1,23 @@
 """
 Stairs registry node (SPEC_MISSION_NAV.md section 5.3).
 
-Publishes an empty marker array and the keepout mask that Nav2's
-KeepoutFilter reads (through costmap_filter_info_server). Stairs confirmed by
-perception are added in P4. Until then the mask is empty, or, in lab runs,
-marks the configured cells (lab_keepout_cells, e.g. the stairs cell while
-stairs are not tested) once the arena frame exists.
+Keeps the cells that hold stairs: every KIND_STAIRS hint from perception
+with at least stairs_min_confidence (stairs do not move, so a cell stays
+once reported), plus, in lab runs, the configured lab_keepout_cells. It
+publishes them, latched, as a flat [i0, j0, i1, j1, ...] list for
+exploration (no goals or paths there), mission control and the locomotion
+manager (the cell rule of the stairs gait), and as the keepout mask that
+Nav2's KeepoutFilter reads, once the arena frame exists.
 """
 
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER_ARRAY, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
+from lite3_interfaces.msg import Hint
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
+from std_msgs.msg import Int32MultiArray
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import MarkerArray
 
@@ -36,46 +40,78 @@ class StairsRegistryNode(Node):
             'arena_yaml_path': STRING,
             'keepout_margin_m': DOUBLE,
             'keepout_resolution_m': DOUBLE,
-            'lineup_distance_m': DOUBLE,
+            'hints_topic': STRING,
+            'stairs_cells_topic': STRING,
+            'stairs_min_confidence': DOUBLE,
             'lab_keepout_set': BOOL,
             'lab_keepout_cells': INTEGER_ARRAY,
             'arena_check_period_s': DOUBLE,
         })
-        self._cells = cell_pairs(p['lab_keepout_cells']) \
+        # Lab keepout cells are kept out of, never crossed: they go into the
+        # mask only. Stairs cells from hints go into both.
+        self._lab_cells = list(cell_pairs(p['lab_keepout_cells'])) \
             if p['lab_keepout_set'] else []
+        self._cells = []
+        if self._lab_cells:
+            self.get_logger().warn(
+                f'lab keepout cells {self._lab_cells} set by hand: lab only '
+                '(booklet v6.3, H and K.2)')
+        if not p['arena_yaml_path']:
+            raise ValueError('arena_yaml_path is empty (set by the launch)')
+        self._pitch = load_cell_pitch(p['arena_yaml_path'])
         self._markers_pub = self.create_publisher(
             MarkerArray, p['markers_topic'], contract_qos.LATCHED)
         self._mask_pub = self.create_publisher(
             OccupancyGrid, p['keepout_mask_topic'], contract_qos.LATCHED)
+        self._cells_pub = self.create_publisher(
+            Int32MultiArray, p['stairs_cells_topic'], contract_qos.LATCHED)
         self._markers_pub.publish(MarkerArray())
         # An empty mask at once, so the KeepoutFilter has one and stays quiet.
         self._publish(build_mask([], 1.0, 0.0, Transform2D(),
                                  p['keepout_resolution_m']))
-        self._timer = None
-        if self._cells:
-            if not p['arena_yaml_path']:
-                raise ValueError('arena_yaml_path is empty (set by the launch)')
-            self._pitch = load_cell_pitch(p['arena_yaml_path'])
-            self._tf_buffer = Buffer()
-            self._tf_listener = TransformListener(self._tf_buffer, self)
-            self._timer = self.create_timer(
-                p['arena_check_period_s'], self._on_timer)
-            self.get_logger().info(
-                f'lab keepout cells {self._cells}: waiting for the arena frame')
+        self._publish_cells()
+        self._mask_cells = []           # cells in the mask last published
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
+        self._hints_sub = self.create_subscription(
+            Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
+        self._timer = self.create_timer(
+            p['arena_check_period_s'], self._on_timer)
         self.get_logger().info('stairs_registry started')
+
+    def _on_hint(self, msg: Hint) -> None:
+        if msg.kind != Hint.KIND_STAIRS or \
+                msg.confidence < self._params['stairs_min_confidence']:
+            return
+        cell = (msg.near_cell_x, msg.near_cell_y)
+        if (msg.far_cell_x, msg.far_cell_y) != cell or cell in self._cells:
+            return
+        self._cells.append(cell)
+        self.get_logger().info(
+            f'stairs in cell {cell} (hint {msg.hint_id}, confidence '
+            f'{msg.confidence:.2f})')
+        self._publish_cells()
+
+    def _publish_cells(self) -> None:
+        msg = Int32MultiArray()
+        msg.data = [int(v) for c in self._cells for v in c]
+        self._cells_pub.publish(msg)
 
     def _on_timer(self) -> None:
         p = self._params
+        cells = self._lab_cells + self._cells
+        if cells == self._mask_cells:
+            return
         tf = lookup_2d(self._tf_buffer, p['map_frame'], p['arena_frame'])
         if tf is None:
             return
-        # map -> arena is static for the whole run: publish once.
-        self._timer.cancel()
-        mask = build_mask(self._cells, self._pitch, p['keepout_margin_m'],
+        # map -> arena is static for the whole run.
+        self._mask_cells = cells
+        mask = build_mask(cells, self._pitch, p['keepout_margin_m'],
                           tf, p['keepout_resolution_m'])
         self._publish(mask)
         self.get_logger().info(
-            f'keepout mask published: cells {self._cells}, margin '
+            f'keepout mask published: cells {cells}, margin '
             f"{p['keepout_margin_m']} m, {mask.width} x {mask.height} px")
 
     def _publish(self, mask: Mask) -> None:

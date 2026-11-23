@@ -44,6 +44,7 @@ def generate_test_description():
                              'robot_cmd_topic': '/p4test/cmd_vel',
                              'gait_cmd_topic': GAIT_TOPIC,
                              'stairs_gait_enabled': True,
+                             'stairs_cells_set': True,
                              'stairs_cells': [0, 2]}],
         output='screen')
     return launch.LaunchDescription([manager,

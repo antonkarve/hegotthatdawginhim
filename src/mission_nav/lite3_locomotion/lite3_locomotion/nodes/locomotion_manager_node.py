@@ -26,6 +26,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import Image, Imu
+from std_msgs.msg import Int32MultiArray
 from tf2_ros import Buffer, TransformException, TransformListener
 from transfer_interfaces.msg import MotionSimpleCMD
 
@@ -72,7 +73,10 @@ class LocomotionManagerNode(Node):
             'allowed_codes': INTEGER_ARRAY,
             'lab_ai_gait': BOOL,
             'stairs_gait_enabled': BOOL,
+            'stairs_cells_set': BOOL,
             'stairs_cells': INTEGER_ARRAY,
+            'stairs_cells_topic': STRING,
+            'manual_zero_count': INTEGER,
             'cell_pitch_m': DOUBLE,
             'arena_frame': STRING,
             'footprint_frame': STRING,
@@ -103,10 +107,17 @@ class LocomotionManagerNode(Node):
         self._pose_speed = PoseSpeed(p['odom_speed_window_s'])
         self._allow = allow_list_for(
             p['allowed_codes'], p['lab_ai_gait'] or p['stairs_gait_enabled'])
-        flat = list(p['stairs_cells'])
+        # Stairs cells for the cell rule: from the stairs registry; the
+        # parameter is for tests and lab runs only (a layout value).
+        flat = list(p['stairs_cells']) if p['stairs_cells_set'] else []
         if len(flat) % 2:
             raise ValueError('stairs_cells must be [i, j, i, j, ...]')
-        self._stairs_cells = list(zip(flat[0::2], flat[1::2]))
+        self._param_cells = list(zip(flat[0::2], flat[1::2]))
+        self._stairs_cells = list(self._param_cells)
+        # MANUAL (declared intervention): no velocity, no heartbeat, so the
+        # remote drives. The stream ends with zeros, as at shutdown.
+        self._manual = False
+        self._manual_zeros_left = 0
         # AI state as last commanded (P4-D6); the robot's own state report
         # through transfer is UNVERIFIED (spec 2.7).
         self._in_ai = False
@@ -139,6 +150,9 @@ class LocomotionManagerNode(Node):
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_state,
             contract_qos.MISSION_STATE)
+        self._stairs_sub = self.create_subscription(
+            Int32MultiArray, p['stairs_cells_topic'], self._on_stairs_cells,
+            contract_qos.LATCHED)
         self._gait_srv = self.create_service(
             SetGait, p['set_gait_service'], self._on_set_gait)
 
@@ -193,6 +207,22 @@ class LocomotionManagerNode(Node):
 
     def _on_state(self, msg: MissionState) -> None:
         self._on_terrain = msg.state == MissionState.STATE_ON_TERRAIN
+        manual = msg.state == MissionState.STATE_MANUAL
+        if manual and not self._manual:
+            self._manual_zeros_left = max(1, self._params['manual_zero_count'])
+            self.get_logger().warn('MANUAL: robot output stops (velocity '
+                                   'and heartbeat); the remote drives')
+        elif self._manual and not manual:
+            self.get_logger().warn('MANUAL ended: robot output resumes')
+        self._manual = manual
+
+    def _on_stairs_cells(self, msg: Int32MultiArray) -> None:
+        flat = list(msg.data)
+        if len(flat) % 2:
+            return
+        self._stairs_cells = self._param_cells + \
+            [c for c in zip(flat[0::2], flat[1::2])
+             if c not in self._param_cells]
 
     def _command_is_zero(self, t: float) -> bool:
         if self._watchdog.expired(t):
@@ -212,6 +242,11 @@ class LocomotionManagerNode(Node):
         return clamp(self._cmd, self._limits, self._on_terrain)
 
     def _publish_output(self) -> None:
+        if self._manual:
+            if self._manual_zeros_left > 0:
+                self._manual_zeros_left -= 1
+                self._robot_pub.publish(Twist())
+            return
         vx, vy, wz = self._output_velocity(self._now())
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
@@ -264,7 +299,8 @@ class LocomotionManagerNode(Node):
         self._send_code(self._pending_codes.pop(0))
 
     def _publish_heartbeat(self) -> None:
-        self._send_code(self._params['heartbeat_code'])
+        if not self._manual:
+            self._send_code(self._params['heartbeat_code'])
 
     def _robot_cell(self):
         """Return the robot's arena cell (i, j), or None without TF."""
@@ -285,6 +321,8 @@ class LocomotionManagerNode(Node):
         response.success = False
         if not p['robot_output_enabled']:
             response.error = ERR_OUTPUT_DISABLED
+        elif self._manual:
+            response.error = 'manual'
         elif not (self._command_is_zero(t) and self._stopped.stopped(t)):
             response.error = ERR_NOT_STOPPED
         else:

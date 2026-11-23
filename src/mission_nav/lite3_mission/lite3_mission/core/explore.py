@@ -230,8 +230,17 @@ class Explorer:
         a wall, with the opposite side not a wall either (the way out). The
         line-up point lies lineup_distance_m before that side, on the line
         through the two cell centres; the goal yaw is the crossing direction.
+
+        Stairs are crossed one way only: none is offered once the start
+        cell can no longer be reached from the robot, which means it is
+        already on the far side (by a crossing, or driven over by hand).
         """
         p = self.params
+        home = self.book.goals.get(self.start)
+        if home is not None:
+            hr, hc = grid.to_pixel(*self.map_from_arena.apply(*home))
+            if grid.inside(hr, hc) and not np.isfinite(dist[hr, hc]):
+                return None
         pitch = p.cells.pitch
         search = int(round(p.lineup_search_m / grid.resolution))
         best = None
