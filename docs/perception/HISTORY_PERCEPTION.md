@@ -1390,12 +1390,6 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: P3 gate, on `3d36997` (branch `perception/p3-qr` on `perception/p2-fusion`).
 - Tests: Q7 regression: `colcon build` clean; `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 338 tests, 0 failures, 6 skipped (the bag tests, run separately: Q5 pass, Q3 development run on walk A as logged above). Q1, Q2, Q4, Q5, Q6, Q7: pass.
 - Open: **Q3 needs walk B**, so the P3 gate has not passed.
-## 2026-11-20 | P2 | Merge perception/contract-samples
-- By: Anton (merge instruction); Claude Code (agent)
-- Changed: none beyond the branch; merge record
-- Why: Anton asked for the contract samples on `main` so Luke can use them. `perception/contract-samples` was fast-forwarded into `main` from `8f58297`; the samples commit is `0f0c892`. Not phase work, so no gate. The branch was then deleted locally; it was never pushed.
-- Tests: not re-run. `main` had not moved since the branch was cut from `8f58297`, where the tests passed (72 passed, `test_contract_samples.py` and the lint tests).
-- Open: rebasing `perception/p2-fusion` onto `main` will conflict at the end of this file; keep both sets of entries.
 
 ## 2026-11-21 | P5 | Scoring client built (tasks 1-9)
 - By: agent (Claude)
