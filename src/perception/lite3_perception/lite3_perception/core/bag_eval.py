@@ -298,8 +298,13 @@ class SweepTrack:
 
     @property
     def accepted(self) -> bool:
-        """Most detections valid and at least one valid position."""
-        return self.valid * 2 > self.detections and bool(self.positions)
+        """
+        At least one valid, positioned detection: a survivor vote.
+
+        The reporter votes per detection (valid and positioned), not per
+        track, so one such detection is enough to put a survivor in a cell.
+        """
+        return bool(self.positions)
 
     @property
     def xy(self) -> Optional[Tuple[float, float]]:
@@ -346,7 +351,8 @@ def people_sweep(truth: Truth, records: Sequence[Record], tracking: Dict,
     """
     Track survivors over [start, end] and match them to the prints.
 
-    A track the reporter would vote with (accepted) matches a print if its
+    A track the reporter would vote with (accepted: at least one valid,
+    positioned detection) matches a print if its
     median position is within match_m of the print's xy, or, for a print
     without xy, if their cells agree. Accepted tracks that match no print are
     the candidates for the owner to label (person, unannotated print or

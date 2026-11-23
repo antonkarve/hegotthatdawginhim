@@ -4,8 +4,8 @@ People sweep: list the survivor tracks of a walk that match no print.
 
 Replays the bag through perception (or reuses a replay cache), tracks the
 located survivor detections with the reporter's persistence settings, and
-keeps the tracks the reporter would vote with (most detections valid, at
-least one position). Each is matched to the prints in truth.yaml
+keeps the tracks the reporter would vote with (at least one valid,
+positioned detection, as the reporter votes per detection). Each is matched to the prints in truth.yaml
 (core/bag_eval.py people_sweep). The unmatched ones are the candidates: a
 real person, a print missing from truth.yaml, or something else. The owner
 labels them in candidates.csv instead of annotating every time people
@@ -58,6 +58,8 @@ TOPICS = {
 
 def nearest_images(bag, wanted):
     """{(camera, t): BGR image} nearest by header stamp, bag seconds."""
+    if not wanted:
+        return {}
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
     present = {t.topic_metadata.name for t in info.topics_with_message_count
@@ -75,7 +77,9 @@ def nearest_images(bag, wanted):
     best = {}
     while reader.has_next():
         topic, data, _ = reader.read_next()
-        camera = topic_of[topic]
+        camera = topic_of.get(topic)
+        if camera is None:
+            continue
         msg = deserialize_message(data, CompressedImage)
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9 - bag_start
         for key in wanted:
@@ -139,8 +143,7 @@ def main() -> int:
                           start, end, args.match_m)
     accepted = [s for s in tracks if s.accepted]
     candidates = [s for s in accepted if s.print_id is None]
-    unpositioned = [s for s in tracks
-                    if s.valid * 2 > s.detections and not s.positions]
+    unpositioned = [s for s in tracks if s.valid and not s.positions]
 
     os.makedirs(args.out, exist_ok=True)
     images = nearest_images(args.bag, {(s.camera, s.best.t)
@@ -191,8 +194,9 @@ def main() -> int:
 
     lines = [f'window {start:g}-{end:g} s, match within {args.match_m} m',
              f'{len(tracks)} persistent survivor tracks, {len(accepted)} '
-             f'accepted (valid and positioned), {len(candidates)} match no '
-             f'print, {len(unpositioned)} valid but never positioned',
+             f'accepted (a valid, positioned detection), {len(candidates)} match '
+             f'no print, {len(unpositioned)} with valid detections but never '
+             f'positioned',
              'matched:']
     lines += [f'  {s.camera}#{s.track_id} {s.t_first:.1f}-{s.t_last:.1f} s '
               f'-> {s.print_id} at ({s.xy[0]:.2f}, {s.xy[1]:.2f})'
