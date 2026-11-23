@@ -234,7 +234,7 @@ From the laptop (resumes if the link drops; run it again until it finishes):
 
 ```bash
 rsync -avP user@192.168.10.79:~/mn_logs/ ~/bags/session_v63/
-rsync -avP user@192.168.10.79:~/session_auto_app ~/session_auto_code ~/bags/session_v63/
+rsync -avP user@192.168.10.79:session_auto_app :session_auto_code ~/bags/session_v63/
 ```
 
 The bags are large. If the link is very slow, copy only the logs now and leave the bags for later:
