@@ -1624,3 +1624,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Q3 `test_bag_qr.py`: q1 (10 cm) decodes 18 times at the centre stop (right) and 12 times 0.5 m off centre (left); 49 decodes in the bag, no wrong text. FAIL only on coverage: layout A has no 15 cm code. Q5: 1.9% of one core (pass).
   - H3 `test_bag_people.py`: FAIL, no people stops in walk A.
 - Open: the print recall of the COCO model (same as the 20 Nov misses): P8 fine-tuning or a lower survivor threshold (decision for Anton). G3, P1 rates and R5 on walk A not run yet.
+
+## 2026-11-24 | P2 | People sweep tool; walk A (23 Nov) run
+- By: Claude (Anton asked for it)
+- Changed (`138bef5`): `core/bag_eval.py` (`people_sweep`, `SweepTrack`), `tools/people_sweep.py` (new), `test/test_bag_eval.py` (2 tests).
+- Why: people walked past the arena throughout walk A, too often to annotate as people stops. The sweep turns it round: prints are few and their positions known, so every survivor track the reporter would vote with (most detections valid, at least one position) must lie within `--match-m` (0.5 m) of a print, or in its cell if the print has no xy. The rest are candidates; the owner labels them (person, print, other) from one image each instead of annotating timings. Labelled persons can become people stops for `test_bag_people.py` (H3), unchanged.
+- Tests: `colcon test --packages-select lite3_perception` (domain 77, localhost only): 559 tests, 0 failures, 7 skipped (bag and network tests); flake8 and pep257 clean.
+- Walk A, 0-92.3 s (`~/perception_logs/2026-11-24_A/sweep/`): 32 persistent survivor tracks, 6 accepted, 11 valid but never positioned (cannot vote). Matched: front#11 (66-70 s) and front#17 (70.5 s) to p1, at (0.21, -1.48) against true (0.25, -1.52). Candidates, all real people on my reading (Anton to label): c1 front 11.5 s (background person, placed on a wall at 1.7 m, 1 detection); c2 front 60-62 s and c3 front 63.4 s (a helper's legs, box cut off by the image top, start cell); c4 left 89-91 s (a person seated outside the arena behind the low wall, placed at the wall 0.64 m away).
+- Open: Anton's labels. If they are people, walk A shows 4 accepted people in 92 s, 3 of them in the start cell (0, 0): the height check fails on boxes cut off by the image top and on people seated behind low walls.
