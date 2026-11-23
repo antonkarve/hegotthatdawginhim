@@ -558,7 +558,7 @@ Printed survivors on walls return wall points, which give the right cell after t
 
 ### 9.3 Survivor height check
 
-The arena walls are 0.35-0.5 m tall, so spectators, marshals and teammates outside the arena are visible and a person detector fires on them. Lidar position alone does not filter them: a person behind a wall may be placed *on* the wall, the nearest cluster in the box.
+The arena walls are 0.55 m tall (Anton, 2026-11-24; earlier 0.35-0.5 m), just above the side cameras (about 0.43 m), so the upper bodies of spectators, marshals and teammates outside the arena are visible and a person detector fires on them. Lidar position alone does not filter them: a person behind a wall may be placed *on* the wall, the nearest cluster in the box.
 
 For every `survivor` detection:
 
@@ -566,6 +566,7 @@ For every `survivor` detection:
 2. Transform the ray into `arena` with tf2 at the image stamp (the TF tree includes body pitch and roll).
 3. Extend the ray until its horizontal distance equals `range_m`; its z there is the box-top height above the floor (`arena` z = 0 is the floor).
 4. If it exceeds `survivor_max_top_height_m` (0.6), set `valid=false`, publish on the debug topic, and give no survivor vote.
+5. If the box's top edge is within `survivor_top_edge_px` (8) of the image top, the box is cut off and step 3 measured only its visible part (the legs of a person standing close: walk A 2026-11-23, 60-64 s): set `valid=false` with reason `survivor top cut off` (added 2026-11-24, Anton). 0 turns it off.
 
 Range is essential: angle alone cannot separate a far spectator from a near print. The remaining gap (a person far back, located on a wall in front of them) is reduced by the VLM's `printed_person_visible`. A depth-consistency test is deferred; add it only if testing shows false survivors getting through.
 
@@ -611,7 +612,7 @@ Measured on walk A (2026-11-21, start stop, Livox 0.465 m above the floor and pi
 ### 10.2 Building the request image
 
 1. **Frames:** for each camera, take the frame within `frame_window_s` (0.5) of the query moment (10.1: the trigger, or the closest approach) with the lowest IMU angular rate; break ties by Laplacian variance. No pause is needed: the side cameras are global-shutter and the front camera gave usable images on the move in team tests.
-2. **Open-view check:** a view that looks through an opening shows a neighbouring cell and would put its items in the wrong cell. For each camera, ray-cast from the camera's position at the frame time (TF) along its optical axis across the occupancy grid. The camera may be well off the cell centre (10.1). Only a wall of the queried cell closes a view: the ray's reach is the distance to where it leaves the queried cell plus `wall_beyond_cell_m` (0.1, wall thickness and map blur), at most `wall_max_range_m` (0.8). If no occupied cell lies within that reach, the view is open and is left out (`exclude_open_views`, default true). A prop in the next cell, seen across an open boundary, therefore does not close the view (walk A, (1, 1) request 4, 2026-11-21). Side frames are often newer than the newest `odom -> base_link` (about 10 Hz, stamps 0.02-0.26 s behind on walk A); the check then uses the newest transform if it is at most `view_tf_tolerance_s` (0.3) older, and logs and keeps the view if there is none. Not handled: walls 0.35-0.5 m tall are about camera height, so a camera can see over a wall that closes its ray (walk A, (0, 0) left view shows the market sign); the 2D map cannot tell. Map topic TODO(mission_nav). Whether walls 0.35-0.5 m tall appear reliably in the map is UNVERIFIED.
+2. **Open-view check:** a view that looks through an opening shows a neighbouring cell and would put its items in the wrong cell. For each camera, ray-cast from the camera's position at the frame time (TF) along its optical axis across the occupancy grid. The camera may be well off the cell centre (10.1). Only a wall of the queried cell closes a view: the ray's reach is the distance to where it leaves the queried cell plus `wall_beyond_cell_m` (0.1, wall thickness and map blur), at most `wall_max_range_m` (0.8). If no occupied cell lies within that reach, the view is open and is left out (`exclude_open_views`, default true). A prop in the next cell, seen across an open boundary, therefore does not close the view (walk A, (1, 1) request 4, 2026-11-21). Side frames are often newer than the newest `odom -> base_link` (about 10 Hz, stamps 0.02-0.26 s behind on walk A); the check then uses the newest transform if it is at most `view_tf_tolerance_s` (0.3) older, and logs and keeps the view if there is none. Walls are now 0.55 m tall (2026-11-24), above the cameras (about 0.43 m), so a camera should no longer see over a wall that closes its ray; with the earlier 0.35-0.5 m walls it could (walk A 2026-11-20, (0, 0) left view shows the market sign), which the 2D map cannot tell. Map topic TODO(mission_nav). Whether the walls appear reliably in the map is UNVERIFIED.
 3. **Mosaic:** tile the remaining views into one image within 1024 x 768, keeping aspect ratio (`mosaic_layout`: `grid` or `per_camera`, which sends one request per view). Choose the layout in P4 by testing whether objects stay recognisable at mosaic resolution.
 4. If no view remains, the cell is not queried on this pass.
 
@@ -926,7 +927,7 @@ Every bag records the camera images and their `camera_info` as well as what it i
 
 1. **Start:** 20 s standing still on the start pose (arena frame, floor height).
 2. **Overlay stops:** 3 stops of 10 s with walls and props with clear edges at 1-3 m on the front and both sides (P2 H1).
-3. **Survivor stops:** at least 4 cells with prints on their walls, 5 s still near each centre with the prints in view; at least 6 prints in all, some low on 0.35 m walls (P2 H2).
+3. **Survivor stops:** at least 4 cells with prints on their walls, 5 s still near each centre with the prints in view; at least 6 prints in all, some low on the walls (0.55 m tall from 2026-11-24) (P2 H2).
 4. **People outside:** 2 poses of 60 s each, with one or two real people behind a low wall at 1-8 m and prints at 0.5, 1, 2 and 3 m (P2 H3).
 5. **QR stops:** 10 cm and 15 cm codes on side walls of two cells, each seen by each side camera from the cell centre (5 s still), then from about 0.4 m off centre. Code texts are written in the style expected for the competition and name a scene (P3).
 6. **Scene cells:** at least 5 cells set up as scenes with objects and hazard signs, all five scene types across A and B together, passed through near each centre; one cell with its centre blocked by props, passed at its closest approach (P4, P6).
@@ -1106,7 +1107,7 @@ Timing (revised 2026-11-20): session A as soon as the robot is available; P5's N
 
 - Camera mount heights for the height check. (`arena` z = 0 is the floor via mission_nav's gravity-aligned `base_footprint`, `docs/SPEC.md` 6.1, so no `base_link_height_m` is needed.)
 - Livox field of view and the low close-range blind zone. (Frame `livox_frame`, `/livox/points` fields x y z t intensity tag line at about 10 Hz: verified, bag 2026-11-11.)
-- Whether 0.35-0.5 m walls appear reliably in the occupancy grid (open-view check).
+- Whether the 0.55 m walls appear reliably in the occupancy grid (open-view check).
 - Whether curtains return enough lidar points.
 - Orbbec aligned-depth option: depth is not registered to colour by default (bag 2026-11-11); choose driver alignment or TF registration. Colour HFOV at 640 x 480 is 69.6 deg (verified).
 - Side cameras: mounting poses; exposure and gain under site lighting; intrinsic calibration; whether `image_transport` compresses `yuv422_yuy2` output. (Models, driver, device paths, port-to-side mapping, both cameras under `v4l2_camera`, encoding and rates with both running, MJPG unsupported: verified 2026-11-17.)

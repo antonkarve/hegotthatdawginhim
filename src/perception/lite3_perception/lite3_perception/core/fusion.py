@@ -14,7 +14,8 @@ from typing import Callable, FrozenSet, List, Optional, Sequence, Tuple
 import numpy as np
 
 from lite3_perception.core.geometry import (
-    Box, check_survivor, nearest_cluster, points_in_box, survivor_top_height)
+    Box, check_survivor, nearest_cluster, points_in_box, REJECT_TOP_CUT_OFF,
+    survivor_top_height)
 from lite3_perception.core.projection import (
     apply, apply_ray, CameraModel, floor_hit, height_at_range,
     horizontal_distance)
@@ -40,6 +41,9 @@ class FusionParams:
     blind_zone_max_range_m: float = 0.0
     blind_zone_range_margin_m: float = 0.0
     blind_zone_wall_backoff_m: float = 0.0
+    # A survivor box whose top is within this many pixels of the image top
+    # is cut off, so its height is unknown (spec 9.3); 0 turns it off.
+    survivor_top_edge_px: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -178,6 +182,10 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
             origin, direction, blind[1] if blind is not None else range_m)
         valid, reason = check_survivor(top_height,
                                        params.survivor_max_top_height_m)
+        # A box cut off by the image top measures only the visible part
+        # (legs of a person standing close), so its height is unknown.
+        if valid and det.box.top_centre()[1] < params.survivor_top_edge_px:
+            valid, reason = False, REJECT_TOP_CUT_OFF
 
     return Located(
         detection=det,

@@ -386,7 +386,7 @@ Each layout must have:
   - M05: the kitchen's QR text names a scene, for example "Another survivor is in the clinic", and that cell has a survivor print.
 
   The second QR code goes on a side wall of another cell with a survivor, with a text that names a scene too. QR codes go only on side walls of cells with survivors (`docs/SPEC.md` 1). One code is 10 cm and the other 15 cm.
-- **Survivor prints:** at least 6 on walls, over at least 4 cells. Put some low on 0.35 m walls and some on taller panels, and put some on walls between cells, since those test the margin bias.
+- **Survivor prints:** at least 6 on walls, over at least 4 cells. Put some low on the walls (0.35 m when written; 0.55 m from 2026-11-24) and some on taller panels, and put some on walls between cells, since those test the margin bias.
 - **One cell with its centre blocked** by props, so the robot cannot get within 0.25 m of it.
 - **Stairs, a terrain cell and a curtain**, where the arena has them. They stay where they are between layouts.
 - **People stops:** two places from which a low outer wall is in view, with prints set at 0.5, 1, 2 and 3 m from where the robot will stand.

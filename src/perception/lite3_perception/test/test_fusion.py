@@ -5,8 +5,11 @@ import math
 import numpy as np
 import pytest
 
+import dataclasses
+
 from lite3_perception.core.fusion import Detection, FusionParams, locate_frame
-from lite3_perception.core.geometry import Box, REJECT_TOP_TOO_HIGH
+from lite3_perception.core.geometry import (
+    Box, REJECT_TOP_CUT_OFF, REJECT_TOP_TOO_HIGH)
 from lite3_perception.core.projection import (
     apply, CameraModel, invert, rpy_matrix)
 
@@ -211,3 +214,23 @@ def test_blind_zone_tall_box_on_the_wall_is_rejected():
     assert located.has_position and located.blind_zone
     assert not located.valid
     assert located.reject_reason == REJECT_TOP_TOO_HIGH
+
+
+def test_survivor_box_cut_off_by_image_top_is_rejected():
+    # Legs of a person standing 0.3 m away: the box runs from the image top,
+    # so the measured top (about 0.54 m) is only the visible part.
+    t = camera_to_arena()
+    legs = plane(0.3, (-0.1, 0.1), (0.2, 0.6))
+    cut = Box(320.0, 240.0, 100.0, 480.0)                 # top at y = 0
+    below = Box(320.0, 250.0, 100.0, 460.0)               # top at y = 20
+    params = dataclasses.replace(PARAMS, survivor_top_edge_px=8.0)
+    out = locate_frame([Detection('survivor', 0.6, cut),
+                        Detection('survivor', 0.6, below)], CAMERA, t,
+                       apply(invert(t), legs), params)
+    assert out[0].has_position and not out[0].valid
+    assert out[0].reject_reason == REJECT_TOP_CUT_OFF
+    assert out[0].top_height_m < 0.6                      # passes the height
+    assert out[1].valid
+    (off,) = locate_frame([Detection('survivor', 0.6, cut)], CAMERA, t,
+                          apply(invert(t), legs), PARAMS)  # 0: check off
+    assert off.valid
