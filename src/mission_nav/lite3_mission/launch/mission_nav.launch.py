@@ -63,6 +63,11 @@ def generate_launch_description() -> LaunchDescription:
                         'with the 2 Hz heartbeat it needs (owner only, '
                         'HUMAN tests; P2-D1)'),
         DeclareLaunchArgument(
+            'stairs_gait', default_value='true',
+            description='Allow the stairs gait (enter AI, AI basic gait) '
+                        'under the cell rule; false keeps the robot out of '
+                        'the AI state, so a stairs crossing is refused'),
+        DeclareLaunchArgument(
             'locomotion_overrides',
             default_value=_config('lite3_locomotion', 'locomotion.yaml'),
             description='Extra parameter file for locomotion_manager, '
@@ -95,11 +100,13 @@ def generate_launch_description() -> LaunchDescription:
     # it (owner decision E3, 2026-11-23).
     heartbeat = {'heartbeat_enabled': ParameterValue(
         LaunchConfiguration('robot_output'), value_type=bool)}
+    stairs_gait = {'stairs_gait_enabled': ParameterValue(
+        LaunchConfiguration('stairs_gait'), value_type=bool)}
     for package, executable, config in NODES:
         # robot_output comes last so an override file cannot enable output,
         # nor run output without the heartbeat.
         extra = [LaunchConfiguration('locomotion_overrides'), robot_output,
-                 heartbeat] \
+                 heartbeat, stairs_gait] \
             if executable == 'locomotion_manager_node' else []
         if package == 'lite3_mission':
             extra = [LaunchConfiguration('mission_overrides')]

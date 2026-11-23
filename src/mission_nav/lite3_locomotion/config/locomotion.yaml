@@ -49,8 +49,11 @@ locomotion_manager:
     # Competition: AI gait only from the cell before to the cell after the
     # stairs (organiser rule, spec 2.7).
     lab_ai_gait: false
-    stairs_gait_enabled: false      # P4: GAIT_STAIRS = enter AI + AI basic gait under the cell rule (P4-D6)
-    stairs_cells: [0, 2]            # flat [i, j, ...]; P4 sets these from the stairs registry (lab arena: (0, 2))
+    stairs_gait_enabled: false      # GAIT_STAIRS = enter AI + AI basic gait, only in a stairs cell or a neighbour (P4-D6). mission_nav.launch.py turns it on (argument stairs_gait, default true, since the stairs are on the only route to the exit, booklet v6.3). UNVERIFIED on the robot (P4 G6)
+    stairs_cells_topic: /mission_nav/stairs_cells   # stairs cells from the stairs registry (perception's hints)
+    stairs_cells_set: false         # lab and tests only: also use stairs_cells below (a layout value, not for competition)
+    stairs_cells: [0, 0]            # flat [i, j, ...]; only if stairs_cells_set
+    manual_zero_count: 5            # zero velocity messages sent when MANUAL begins, then silence
     cell_pitch_m: 1.02
     arena_frame: arena
     footprint_frame: base_footprint

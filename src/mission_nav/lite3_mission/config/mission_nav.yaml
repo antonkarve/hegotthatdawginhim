@@ -16,6 +16,8 @@ mission_control:
     set_gait_service: /mission_nav/set_gait
     start_service: /mission_nav/start   # std_srvs/Trigger (P3-D7)
     stop_service: /mission_nav/stop     # std_srvs/Trigger: lock and PAUSED
+    manual_service: /mission_nav/manual   # std_srvs/Trigger: MANUAL, lock set, locomotion output off (declared manual intervention); start resumes
+    stairs_face_tolerance_rad: 0.1  # turn to the crossing direction unless within this (the stairs behaviour squares up from there)
     next_goal_service: /mission_nav/next_goal
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
@@ -71,6 +73,9 @@ exploration:
     arena_block_short_cells: 3      # known arena shape (booklet v6.3, H): a 3 x 5 block; the one position beyond its single doorway is the final cell. 0: shape not used
     arena_block_long_cells: 5
     arena_block_max_unknown_sides: 3   # of the block's 16 boundary sides, this many may still be unmapped (props hide walls)
+    stairs_cells_topic: /mission_nav/stairs_cells   # from the stairs registry: no goals or paths in these cells
+    stairs_lineup_distance_m: 0.65  # line-up point this far before the stairs cell's side, in the cell before: the step check needs the first riser at least 0.50 m ahead (P4-D9), and the footprint (0.345 m corner radius) still fits in the cell
+    stairs_lineup_search_m: 0.15    # a safe pixel this near the line-up point is accepted
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
     frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties
@@ -146,7 +151,9 @@ stairs_registry:
     arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
     keepout_margin_m: 0.1           # keepout grown past the cell side; small enough that the robot can turn in place (0.345 m corner radius) at a neighbouring cell centre (0.51 m from the side); RPP checks the footprint against the keepout before moving
     keepout_resolution_m: 0.05      # matches the costmaps
-    lineup_distance_m: 0.5
+    hints_topic: /perception/hints
+    stairs_cells_topic: /mission_nav/stairs_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, i1, j1, ...]
+    stairs_min_confidence: 0.5      # KIND_STAIRS hints below this are ignored
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
     lab_keepout_cells: [0, 0]       # flat [i0, j0, ...] arena cells; only if lab_keepout_set
     arena_check_period_s: 0.5       # poll for map -> arena before publishing the lab mask

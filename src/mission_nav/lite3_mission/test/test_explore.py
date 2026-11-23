@@ -293,3 +293,18 @@ def test_no_stairs_goal_through_a_walled_side():
     for c in spec.cells:
         ex.book.passed.add(c)
     assert ex.next_goal(0.0, 0.0) is None
+
+
+def test_no_stairs_goal_from_the_far_side():
+    # Driven over the stairs by hand: the robot stands in (4, 2) and the
+    # start cell cannot be reached any more, so the stairs are not offered
+    # back the other way.
+    spec = arena_v63()
+    ex = Explorer(EPB, stairs_cells=frozenset({V63_STAIRS}))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    g = ex.next_goal(4 * 1.02, 2 * 1.02)
+    assert g is not None and g.kind == FINAL
+    ex.report(g, REACHED)
+    assert ex.next_goal(5 * 1.02, 2 * 1.02) is None

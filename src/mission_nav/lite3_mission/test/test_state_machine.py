@@ -35,3 +35,47 @@ def test_ignored_events():
     assert sm.handle(Event.EXPLORATION_DONE) is None
     sm.handle(Event.START)
     assert sm.handle(Event.START) is None
+
+
+def test_finishing_locks_only_once_in_the_final_cell():
+    sm = MissionStateMachine()
+    assert not sm.mark_finished()                        # not FINISHING
+    sm.handle(Event.START)
+    assert sm.handle(Event.FINAL_GOAL) == S.FINISHING
+    assert sm.driving and not sm.locked
+    assert sm.mark_finished()
+    assert sm.state == S.FINISHING and sm.locked and not sm.driving
+
+
+def test_failed_final_goal_returns_to_exploring():
+    sm = MissionStateMachine()
+    sm.handle(Event.START)
+    sm.handle(Event.FINAL_GOAL)
+    assert sm.handle(Event.FINAL_FAILED) == S.EXPLORING
+    assert sm.driving
+
+
+def test_stairs_crossing_and_back_to_exploring():
+    sm = MissionStateMachine()
+    sm.handle(Event.START)
+    assert sm.handle(Event.STAIRS_START) == S.ON_STAIRS
+    assert sm.driving and not sm.locked                  # behaviour drives
+    assert sm.handle(Event.DETOUR_ACCEPTED) is None
+    assert sm.handle(Event.STAIRS_DONE) == S.EXPLORING
+
+
+def test_manual_from_anywhere_locks_and_start_resumes():
+    for setup in ([], [Event.START], [Event.START, Event.STAIRS_START],
+                  [Event.START, Event.FINAL_GOAL]):
+        sm = MissionStateMachine()
+        for e in setup:
+            sm.handle(e)
+        assert sm.handle(Event.MANUAL) == S.MANUAL
+        assert sm.locked and not sm.driving
+        assert sm.handle(Event.START) == S.EXPLORING
+    sm = MissionStateMachine()
+    sm.handle(Event.START)
+    sm.handle(Event.FINAL_GOAL)
+    sm.mark_finished()
+    assert sm.handle(Event.MANUAL) == S.MANUAL           # reposition by hand
+    assert sm.handle(Event.STOP) == S.PAUSED and not sm.finished

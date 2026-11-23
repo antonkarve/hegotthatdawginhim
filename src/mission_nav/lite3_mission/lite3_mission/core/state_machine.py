@@ -1,9 +1,16 @@
 """
-Mission control state machine for P3 (SPEC_MISSION_NAV.md 2.5).
+Mission control state machine (SPEC_MISSION_NAV.md 2.5).
 
-ROS-free. P3 covers PAUSED, EXPLORING and APPROACHING. Exploration complete
-returns to PAUSED with the lock set; P6 replaces that with FINISHING.
-Stairs, curtain, terrain and manual states come in P4-P6.
+ROS-free. States in use: PAUSED, EXPLORING, APPROACHING (P3); FINISHING,
+ON_STAIRS and MANUAL (2026-11-23, booklet v6.3). Curtain and terrain states
+come in P5.
+
+- FINISHING: driving to the final cell; once there (finished) the lock is
+  set and the state stays FINISHING ("heading to or in the final cell").
+- ON_STAIRS: the stairs behaviour drives; Nav2 has no goal.
+- MANUAL: a declared manual intervention. The lock is set and the
+  locomotion manager stops its output, so the remote can drive. START from
+  MANUAL goes straight back to exploring.
 """
 
 from enum import Enum
@@ -21,18 +28,25 @@ class Event(Enum):
     DETOUR_ENDED = 'detour_ended'       # reached, expired, cancelled, failed
     EXPLORATION_DONE = 'exploration_done'
     FAULT = 'fault'                     # e.g. Nav2 unavailable
+    FINAL_GOAL = 'final_goal'           # only the final cell is left
+    FINAL_FAILED = 'final_failed'       # the goal in the final cell failed
+    STAIRS_START = 'stairs_start'       # lined up; the crossing begins
+    STAIRS_DONE = 'stairs_done'         # crossed
+    MANUAL = 'manual'                   # manual service: operator takes over
 
 
 _TABLE: Dict[Tuple[S, Event], S] = {
     (S.PAUSED, Event.START): S.EXPLORING,
+    (S.MANUAL, Event.START): S.EXPLORING,
     (S.EXPLORING, Event.DETOUR_ACCEPTED): S.APPROACHING,
     (S.APPROACHING, Event.DETOUR_ENDED): S.EXPLORING,
     (S.EXPLORING, Event.EXPLORATION_DONE): S.PAUSED,
     (S.APPROACHING, Event.EXPLORATION_DONE): S.PAUSED,
+    (S.EXPLORING, Event.FINAL_GOAL): S.FINISHING,
+    (S.FINISHING, Event.FINAL_FAILED): S.EXPLORING,
+    (S.EXPLORING, Event.STAIRS_START): S.ON_STAIRS,
+    (S.ON_STAIRS, Event.STAIRS_DONE): S.EXPLORING,
 }
-
-# The pause lock is set in every state where no velocity source may drive.
-LOCKED_STATES = {S.PAUSED, S.UNKNOWN}
 
 
 class MissionStateMachine:
@@ -40,24 +54,37 @@ class MissionStateMachine:
 
     def __init__(self) -> None:
         self.state = S.PAUSED
+        self.finished = False           # in the final cell
 
     def handle(self, event: Event) -> Optional[S]:
         """Apply an event; return the new state if it changed, else None."""
         if event in (Event.STOP, Event.FAULT):
             new = S.PAUSED
+        elif event == Event.MANUAL:
+            new = S.MANUAL
         else:
             new = _TABLE.get((self.state, event))
         if new is None or new == self.state:
             return None
         self.state = new
+        self.finished = False
         return new
+
+    def mark_finished(self) -> bool:
+        """Record arrival in the final cell; False unless FINISHING."""
+        if self.state != S.FINISHING:
+            return False
+        self.finished = True
+        return True
 
     @property
     def locked(self) -> bool:
         """Return whether the twist_mux pause lock must be set."""
-        return self.state in LOCKED_STATES
+        return self.state in (S.PAUSED, S.UNKNOWN, S.MANUAL) or \
+            (self.state == S.FINISHING and self.finished)
 
     @property
     def driving(self) -> bool:
-        """Return whether mission control should keep a Nav2 goal active."""
-        return self.state in (S.EXPLORING, S.APPROACHING)
+        """Return whether mission control should keep a goal active."""
+        return self.state in (S.EXPLORING, S.APPROACHING, S.ON_STAIRS) or \
+            (self.state == S.FINISHING and not self.finished)
