@@ -1,0 +1,253 @@
+# Robot session guide: auto mode, manual hand-over, first run under the v6.3 rules
+
+For Luke. Work through the parts in order. Every command is short and runs on the robot itself, so a slow Wi-Fi link only delays what you see, not what the robot does.
+
+- **Branch:** `mission_nav/mission-start`. The commit is printed by the deploy step; write it down.
+- **You need:** the remote, a spotter, 2 m of clear flat floor, and later the practice arena.
+- **Not in this session:** crossing the stairs. The ToF sensor is not mounted, so the robot cannot cross by itself (Part 4 explains what it does instead).
+
+## Stopping the robot
+
+| Situation | Do this |
+|---|---|
+| Anything unsafe | Remote: stand/sit button. It works even while our software runs |
+| Stop and hold still | `rr stop` |
+| You want to drive it yourself | `rr manual`, then the remote |
+| SSH has dropped | Use the remote. The software keeps running on the robot; reconnect and type `rr status` |
+
+`rr` is a shortcut you set up in Part 1.
+
+---
+
+## Part 0. Before you go (needs internet)
+
+On the laptop, in WSL:
+
+```bash
+cd ~/lite3_ws
+git fetch origin
+git checkout mission_nav/mission-start
+git pull --ff-only
+```
+
+Expect: `Already up to date` or a list of updated files.
+
+## Part 1. Connect and deploy (robot may stay sitting)
+
+1. Power-cycle the robot. Wait one minute.
+2. Laptop on `RI_network`. Check the link:
+
+   ```bash
+   ping -c 2 192.168.10.79
+   ```
+
+   If it fails, open an **administrator PowerShell** on the laptop and run:
+
+   ```powershell
+   Set-NetIPInterface -InterfaceAlias "Wi-Fi 2" -InterfaceMetric 10
+   Set-NetIPInterface -InterfaceAlias "Wi-Fi"   -InterfaceMetric 50
+   New-NetRoute -DestinationPrefix 192.168.10.0/24 -InterfaceAlias "Wi-Fi" -NextHop 192.168.20.1 -RouteMetric 1
+   ```
+
+3. Deploy (one command; it retries the copy by itself on a slow link):
+
+   ```bash
+   cd ~/lite3_ws
+   bash src/mission_nav/tools/deploy_robot.sh
+   ```
+
+   Expect four lines `1/4` to `4/4`, and `ALL PASS` above the last one. Note the commit shown after `1/4 archive`.
+
+4. Open **one** terminal on the robot and set the shortcut:
+
+   ```bash
+   ssh -o ServerAliveInterval=5 user@192.168.10.79
+   cd ~/mn_ws_p3
+   alias rr='bash src/mission_nav/tools/run_robot.sh'
+   rr status
+   ```
+
+   Expect: `stack NOT running`.
+
+   If the SSH session drops at any time: run the first three lines again. Nothing on the robot is lost.
+
+## Part 2. Auto-mode test (flat floor, 10 minutes)
+
+**Why:** on 21 Nov the robot never entered auto mode, so it ignored our commands. Everything else waits for this.
+
+Robot standing on the flat floor, 2 m clear ahead, App connected.
+
+The script below guides you. It takes the robot through **manual, auto, manual** in turn. At each step it:
+
+1. tells you to switch the mode ("Run lite3_manual / lite3_auto in another window"), then waits for Enter;
+2. asks what the App shows (type what you see, e.g. `auto flat`);
+3. asks whether the sticks make the robot walk (push one briefly, answer `y` or `n`);
+4. sends a 2 s pulse of 0.1 m/s by itself and measures whether the robot moved.
+
+At the end it stops our software, asks about the sticks once more, and prints a table with `AUTO MODE WORKED` or `AUTO MODE DID NOT WORK`. It sends no gait code and makes no other move.
+
+**Run A: auto from the App**
+
+```bash
+python3 src/mission_nav/tools/sim_data_session.py --out ~/session_auto_app --parts D
+```
+
+- When it says "Run lite3_manual": make sure **Settings > Auto Mode is off** in the App, then press Enter.
+- When it says "Run lite3_auto": **do not type it.** Switch **Auto Mode on** in the App, then press Enter.
+
+Write down the table.
+
+**Run B: auto by repeated code**
+
+```bash
+python3 src/mission_nav/tools/sim_data_session.py --out ~/session_auto_code --parts D
+```
+
+- When it says "Run lite3_manual": type `lite3_manual` in a second SSH terminal, then press Enter in the first.
+- When it says "Run lite3_auto": in the second terminal run the line below, wait for it to finish (3 s), then press Enter in the first:
+
+  ```bash
+  ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
+  ```
+
+Write down the table.
+
+**Pass:** at least one run ends with `AUTO MODE WORKED` (the pulse moved the robot about 0.2 m), with the sticks not driving in auto.
+
+| Result | What it means |
+|---|---|
+| Run A works | Before every run: Auto Mode on in the App. Use that in Parts 3 and 4 |
+| Only run B works | Before every run: the `ros2 topic pub` line above |
+| Neither works | **Stop here** and send me both tables. Parts 3 and 4 cannot run |
+
+## Part 3. Manual hand-over test (flat floor, 5 minutes)
+
+**Why:** in competition a manual intervention must hand the robot to the remote and back without restarting. This is new and has never run on the robot.
+
+Robot standing still on the flat floor, in auto mode (the way that worked in Part 2).
+
+```bash
+rr up
+```
+
+Expect within about 30 s: `READY`, and lines including `robot output ENABLED`, `arena frame published`, `Nav2 active`. The robot does not move.
+
+If it says `NOT READY`: the robot must stand completely still for the arena frame. Run `rr restart`.
+
+Now three checks. The robot is never told to walk in this part.
+
+| Step | Command | Then try the sticks | Expected |
+|---|---|---|---|
+| 1 | (none) | Push a stick gently | Robot does **not** walk (our software holds it) |
+| 2 | `rr manual` | Push a stick gently | Robot **walks** under the remote |
+| 3 | `rr stop` | Push a stick gently | Robot does **not** walk again |
+
+If step 2 fails, try once more after switching the robot to manual mode in the App, and note which was needed.
+
+```bash
+rr down
+```
+
+Tell me the result of each of the three steps.
+
+## Part 4. First run in the practice arena
+
+**What the robot will do:** explore every cell it can reach, keep out of the stairs cell, then try to line up for the stairs. With no ToF sensor it refuses to climb and ends `PAUSED` in front of the stairs. That is the expected end of this run.
+
+1. Place the robot on the start cell, facing the marked direction, square to the walls. It must stand still.
+2. Put it in auto mode (the way that worked in Part 2).
+3. Find the stairs cell's number. Cells count from the start cell `(0, 0)`: the first number goes up one per cell **forward** of the start pose, the second one per cell to the **left** (negative to the right). Example: stairs two cells ahead and one to the left are `2 1`.
+4. Start the software and the recording:
+
+   ```bash
+   rr up
+   rr rec run1
+   ```
+
+   Expect `READY` as in Part 3.
+
+5. Mark the stairs (practice only: in competition this comes from perception):
+
+   ```bash
+   rr stairs 2 1
+   ```
+
+   Use your own two numbers. Expect a line `stairs in cell (2, 1)` and one `keepout mask published: cells [(2, 1)]`.
+
+   **Do not start the run if the keepout line is missing.** It is what keeps the robot off the stairs.
+
+6. Start the run:
+
+   ```bash
+   rr go
+   ```
+
+   Expect `success=True` and the robot walking at 0.1 m/s.
+
+7. Watch. Use `rr status` now and then: it shows the state and the last log lines.
+
+   **Stop at once** (`rr stop`, or the stand/sit button) if the robot:
+   - puts a foot on the first stair;
+   - heads into a wall;
+   - leaves the arena.
+
+8. The run ends by itself. Expected last lines in `rr status`: the robot standing in the cell before the stairs, then `stairs ... not crossed from here: no ToF data` once or twice, then `exploration complete` and state `PAUSED`.
+
+9. Try the hand-over in the arena, once:
+
+   ```bash
+   rr manual
+   ```
+
+   Drive one cell with the remote, then stand still and:
+
+   ```bash
+   rr go
+   ```
+
+   Expect: state `EXPLORING` again (it may end at once with `exploration complete`, since nothing is left).
+
+10. Finish:
+
+    ```bash
+    rr down
+    ```
+
+For a second attempt: robot back on the start pose, standing still, then `rr restart` and repeat from step 4 with `rr rec run2`.
+
+## Part 5. Bring the results back
+
+From the laptop (resumes if the link drops; run it again until it finishes):
+
+```bash
+rsync -avP user@192.168.10.79:~/mn_logs/ ~/bags/session_v63/
+rsync -avP user@192.168.10.79:~/session_auto_app ~/session_auto_code ~/bags/session_v63/
+```
+
+The bags are large. If the link is very slow, copy only the logs now and leave the bags for later:
+
+```bash
+rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.10.79:~/mn_logs/ ~/bags/session_v63/
+```
+
+## What to tell me afterwards
+
+1. The commit from the deploy step.
+2. Part 2: the two tables, and which way of entering auto mode worked.
+3. Part 3: the three stick results, and whether the App was needed.
+4. Part 4: where the robot ended, any stop you made and why, and the stairs cell numbers you used.
+5. Anything that looked wrong, in your own words.
+
+## Command card
+
+| Command | What it does |
+|---|---|
+| `rr up` | Start the software; waits until ready |
+| `rr go` | Start or resume the autonomous run |
+| `rr stop` | Pause: robot held still |
+| `rr manual` | Hand over to the remote |
+| `rr restart` | New attempt: fresh map and state |
+| `rr down` | Stop the software |
+| `rr status` | State and last log lines |
+| `rr rec <name>` / `rr recstop` | Record a bag / stop recording |
+| `rr stairs <i> <j>` | Practice only: mark the stairs cell |

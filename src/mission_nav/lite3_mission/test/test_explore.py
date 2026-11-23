@@ -265,7 +265,7 @@ def test_v63_run_crosses_the_stairs_once_and_ends_in_the_final_cell(opening):
     assert ex.book.passed >= set(arena_v63().cells) - {V63_STAIRS}
 
 
-def test_failed_stairs_are_not_offered_again():
+def test_failed_stairs_sides_are_given_up_one_by_one():
     spec = arena_v63()
     truth = render(spec)
     ex = Explorer(EPB, stairs_cells=frozenset({V63_STAIRS}))
@@ -276,23 +276,49 @@ def test_failed_stairs_are_not_offered_again():
     ex.book.passed.discard((4, 2))
     ex.book.passed.discard((5, 2))
     pos = (4 * 1.02, 0.0)
-    g = ex.next_goal(*pos)
-    assert g is not None and g.kind == STAIRS
-    for _ in range(CP.max_attempts):
+    seen = []
+    for _ in range(12):
+        g = ex.next_goal(*pos)
+        if g is None:
+            break
+        assert g.kind == STAIRS
+        seen.append(round(g.yaw, 2))
         ex.report(g, FAILED)
-    assert ex.next_goal(*pos) is None
+    else:
+        raise AssertionError('stairs offered without end')
+    # The open side from (4, 0), heading +j, comes first; then the side
+    # behind the wall from (3, 1), heading +i. Each max_attempts times.
+    n = CP.max_attempts
+    assert seen == [1.57] * n + [0.0] * n
 
 
-def test_no_stairs_goal_through_a_walled_side():
-    # Stairs cell (2, 0) of arena_v63 has a wall on its -i side ('v', 1, 0):
-    # it cannot be crossed along i, only along j from (2, 1) to outside,
-    # which is a wall too, so no approach exists.
+def test_walled_stairs_sides_are_tried_last_and_each_given_up_alone():
+    # Stairs cell (2, 0) of arena_v63: wall on its -i side ('v', 1, 0) and
+    # on its outer side; open towards (3, 0) and (2, 1). The open sides
+    # come first; a side is dropped after max_attempts failures, and when
+    # every reachable side has failed no stairs goal is left.
     spec = arena_v63()
     ex = Explorer(EPB, stairs_cells=frozenset({(2, 0)}))
     ex.update_map(render(spec), Transform2D())
     for c in spec.cells:
         ex.book.passed.add(c)
-    assert ex.next_goal(0.0, 0.0) is None
+    ex._final_done = True
+    seen = []
+    for _ in range(12):
+        g = ex.next_goal(0.0, 0.0)
+        if g is None:
+            break
+        assert g.kind == STAIRS and g.cell == (2, 0)
+        seen.append(round(g.yaw, 2))
+        ex.report(g, FAILED)
+    else:
+        raise AssertionError('stairs offered without end')
+    # From (2, 1) heading -j (-pi/2) the far side is the outer wall; from
+    # (1, 0) heading +i (0) the near side is the wall. (3, 0) cannot be
+    # reached with the stairs cell closed. Each direction appears
+    # max_attempts times.
+    assert sorted(set(seen)) == [-1.57, 0.0]
+    assert all(seen.count(v) == CP.max_attempts for v in set(seen))
 
 
 def test_no_stairs_goal_from_the_far_side():

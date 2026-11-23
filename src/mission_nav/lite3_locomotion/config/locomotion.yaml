@@ -79,6 +79,21 @@ stairs_behaviour:
     crossing_timeout_s: 30.0
     exit_level_frames: 5
     exit_max_pitch_rad: 0.05        # TODO(mission_nav): tune in P4
+    exit_near_m: 0.65               # exit: only ToF zones this near are judged (the far wall of the 1 m cell after the stairs is in view)
+    climb_min_pitch_rad: 0.15       # exit: only after the body has tilted this much (the floor before the first step is level too)
+    gait_settle_s: 2.5              # wait after a gait reply before moving: the manager sends the rest of the sequence ai_step_delay_s (1.0) apart, and drops it if the robot is commanded to move
+    stop_hold_s: 1.5                # stand still this long before a gait request: the manager needs speed under stopped_speed_mps for stopped_hold_s (0.5), measured over 0.5 s (C4)
+    exit_clear_m: 0.20              # walk on this far after the last step: the robot stops about the middle of the 1 m cell after the stairs, clear of Nav2's keepout around the stairs cell
+    exit_front_min_m: 0.42          # stop earlier if the ToF sees something rise nearer than this ahead
+    turn_tol_rad: 0.1               # the behaviour first turns to the crossing direction given with the goal, to within this; the ToF squaring follows
+    align_tol_m: 0.03               # then sidesteps onto the line through the line-up point along that direction, to within this (Nav2 arrives up to 0.15 m off; the cell after the stairs leaves about that much room to turn)
+    align_gain: 1.0                 # m/s sideways per metre off the line
+    align_speed_mps: 0.08           # sidestep speed limit (lateral limit 0.15); sidestepping in the normal gait is UNVERIFIED on the robot
+    min_confirm_m: 0.45             # nearer than this the ToF sees no floor before the rise: back off first
+    backoff_speed_mps: 0.05
+    backoff_max_s: 4.0              # at most 0.2 m backwards (0.22 m free behind a robot at a cell centre)
+    map_frame: map
+    footprint_frame: base_footprint
     abort_max_pitch_rad: 0.8        # 46 deg. The robot pitched 33-38 deg climbing these stairs (part B, 2026-11-20) and rolled over at 69 deg; 0.6 (34 deg) would abort a normal climb
     tof_lineup_left_columns: [0, 1]   # TODO(mission_nav): set from the mount in P4
     tof_lineup_right_columns: [6, 7]  # TODO(mission_nav): set from the mount in P4
@@ -89,7 +104,7 @@ stairs_behaviour:
     slam_pause_service: /slam_toolbox/pause_new_measurements
     slam_param_service: /slam_toolbox/get_parameters
     control_period_s: 0.1
-    lineup_tol_m: 0.03              # left/right ToF column mean difference (TODO: tune in P4)
+    lineup_tol_m: 0.01              # left/right ToF column mean difference: 0.01 m over about 0.34 m between the column pairs is 1.7 deg, 0.07 m of drift over the 2.2 m crossing (0.03 was 5 deg, 0.2 m). UNVERIFIED against the real sensor's noise
     min_rise_m: 0.08                # a step is at least this high (steps 0.12-0.15 m, 2026-11-21)
     max_rise_m: 0.25
     floor_tol_m: 0.04
@@ -114,6 +129,9 @@ stairs_behaviour:
     min_tread_m: 0.12               # returns nearer than the rise plus this are a wall; the next riser is a tread farther (depth UNVERIFIED)
     scan_wall_min_hits: 5           # returns at the rise needed to call it a wall
     confirm_ticks: 3                # consecutive "step" verdicts before the gait switch
+    tof_confirm_max_m: 0.55         # the ToF judges a rise nearer than the lidar can (under 0.50 m); it gives no verdict beyond this distance
+    face_tol_m: 0.05                # ToF points this near the rise distance are its face
+    step_max_height_m: 0.19         # a face seen higher than this is a wall (first step 0.15 m, Luke 2026-11-21); UNVERIFIED with the real sensor and mount
 
 curtain_behaviour:
   ros__parameters:

@@ -17,7 +17,6 @@ mission_control:
     start_service: /mission_nav/start   # std_srvs/Trigger (P3-D7)
     stop_service: /mission_nav/stop     # std_srvs/Trigger: lock and PAUSED
     manual_service: /mission_nav/manual   # std_srvs/Trigger: MANUAL, lock set, locomotion output off (declared manual intervention); start resumes
-    stairs_face_tolerance_rad: 0.1  # turn to the crossing direction unless within this (the stairs behaviour squares up from there)
     next_goal_service: /mission_nav/next_goal
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
@@ -74,8 +73,9 @@ exploration:
     arena_block_long_cells: 5
     arena_block_max_unknown_sides: 3   # of the block's 16 boundary sides, this many may still be unmapped (props hide walls)
     stairs_cells_topic: /mission_nav/stairs_cells   # from the stairs registry: no goals or paths in these cells
-    stairs_lineup_distance_m: 0.65  # line-up point this far before the stairs cell's side, in the cell before: the step check needs the first riser at least 0.50 m ahead (P4-D9), and the footprint (0.345 m corner radius) still fits in the cell
+    stairs_lineup_distance_m: 0.51  # line-up point this far before the stairs cell's side: the centre of the cell before, the one place with room to turn on the spot (0.345 m corner radius). The stairs behaviour turns, squares up and backs off if the first riser is too near
     stairs_lineup_search_m: 0.15    # a safe pixel this near the line-up point is accepted
+    stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
     frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties

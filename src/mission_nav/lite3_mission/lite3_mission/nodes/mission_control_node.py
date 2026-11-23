@@ -7,9 +7,9 @@ exploration node for the next goal and sends it to Nav2; it accepts or
 declines attention requests (core/attention.py) and drives accepted detours
 (APPROACHING). Hints are stored and logged (core/hints.py); acting on them
 is P4/P5. When only the final cell is left it drives there (FINISHING) and
-stops in it. When nothing else can be reached and stairs are known it lines
-up before them, turns to the crossing direction and runs the stairs
-behaviour (ON_STAIRS), once per stairs. The manual service hands the robot
+stops in it. When nothing else can be reached and stairs are known it drives
+to the line-up point before them and runs the stairs behaviour with the
+crossing direction (ON_STAIRS), one way only. The manual service hands the robot
 to the operator (MANUAL: lock set, locomotion output off); start resumes.
 The first accepted start of the run is also announced once on the mission
 start topic (latched), so perception knows when to begin reporting.
@@ -48,10 +48,8 @@ from lite3_mission.nodes.tf_util import lookup_2d
 PAUSE_QOS_DEPTH = 1
 EXPLORE, DETOUR, FACE = 'explore', 'detour', 'face'
 FINAL = 'final'
-STAIRS_APPROACH, STAIRS_FACE, STAIRS_CROSS = (
-    'stairs_approach', 'stairs_face', 'stairs_cross')
-STAIRS_PURPOSES = (STAIRS_APPROACH, STAIRS_FACE, STAIRS_CROSS)
-SPIN_PURPOSES = (FACE, STAIRS_FACE)
+STAIRS_APPROACH, STAIRS_CROSS = 'stairs_approach', 'stairs_cross'
+STAIRS_PURPOSES = (STAIRS_APPROACH, STAIRS_CROSS)
 DETOUR_PURPOSES = (DETOUR, FACE)
 
 
@@ -78,7 +76,6 @@ class MissionControlNode(Node):
             'start_service': STRING,
             'stop_service': STRING,
             'manual_service': STRING,
-            'stairs_face_tolerance_rad': DOUBLE,
             'next_goal_service': STRING,
             'navigate_action': STRING,
             'nav2_manage_service': STRING,
@@ -182,6 +179,7 @@ class MissionControlNode(Node):
             Trigger, p['manual_service'], self._on_manual)
         # Stairs being approached or crossed: (cell, line-up pose, heading).
         self._stairs = None
+        self._stairs_engaged = False
 
         self._publish_state()
         self._pause_timer = self.create_timer(
@@ -480,6 +478,7 @@ class MissionControlNode(Node):
         if self._goal_purpose == STAIRS_CROSS and result is not None:
             ok = ok and result.result.success
             error = result.result.error
+            self._stairs_engaged = result.result.engaged
         self._goal_done(self._goal_purpose, succeeded=ok, error=error)
 
     def _cancel_goal(self) -> None:
@@ -508,7 +507,7 @@ class MissionControlNode(Node):
         is always cancelled.
         """
         handle, seq = self._goal_handle, self._seq
-        was_spin = self._goal_purpose in SPIN_PURPOSES
+        was_spin = self._goal_purpose == FACE
         self._goal_done(purpose, succeeded=False)
         if was_spin:
             if handle is not None:
@@ -553,7 +552,7 @@ class MissionControlNode(Node):
             self._event(Event.DETOUR_ENDED)
             self._try_queued()
 
-    # Stairs: line up (Nav2), face the crossing direction (Spin), cross.
+    # Stairs: drive to the line-up point (Nav2), then the stairs behaviour.
 
     def _stairs_step(self, done: str, succeeded: bool, error: str) -> None:
         """Carry on after one step of the stairs sequence ended."""
@@ -566,18 +565,24 @@ class MissionControlNode(Node):
             if succeeded:
                 self._last_outcome = NextGoal.Request.OUTCOME_REACHED
                 self._event(Event.STAIRS_DONE, f'stairs in {cell} crossed')
-            else:
-                # Stop for the operator: the robot may stand on the steps.
+            elif self._stairs_engaged:
+                # Stop for the operator: the robot may be in the AI state
+                # or stand on the steps.
                 self._last_outcome = failed
                 self._event(Event.FAULT,
                             f'stairs crossing in {cell} failed: {error}')
+            else:
+                # Refused before the gait switch (e.g. a wall, not a step):
+                # nothing has changed, so exploration may try another side.
+                self._last_outcome = failed
+                self._event(Event.STAIRS_DONE,
+                            f'stairs in {cell} not crossed from here: '
+                            f'{error}')
             return
         if not succeeded:
             self._stairs = None
             self._last_outcome = failed
             self.get_logger().warn(f'stairs {done} failed for cell {cell}')
-            return
-        if done == STAIRS_APPROACH and self._turn_to(heading):
             return
         if not self._cross_stairs.server_is_ready():
             self._stairs = None
@@ -589,25 +594,6 @@ class MissionControlNode(Node):
         goal.crossing_heading = heading
         self._event(Event.STAIRS_START, f'crossing the stairs in {cell}')
         self._send_action(self._cross_stairs, goal, STAIRS_CROSS)
-
-    def _turn_to(self, yaw: float) -> bool:
-        """Start a Spin to a map yaw; False if not needed or not possible."""
-        p = self._params
-        robot = lookup_2d(self._tf_buffer, p['map_frame'],
-                          p['footprint_frame'])
-        if robot is None or not self._spin.server_is_ready():
-            return False
-        turn = math.atan2(math.sin(yaw - robot.yaw),
-                          math.cos(yaw - robot.yaw))
-        if abs(turn) <= p['stairs_face_tolerance_rad']:
-            return False
-        goal = Spin.Goal()
-        goal.target_yaw = float(turn)
-        goal.time_allowance.sec = int(p['face_time_allowance_s'])
-        self.get_logger().info(
-            f'turning {math.degrees(turn):.0f} deg to the crossing direction')
-        self._send_action(self._spin, goal, STAIRS_FACE)
-        return True
 
     def _start_face(self) -> bool:
         """Turn to face a detour's target point; False if not needed."""

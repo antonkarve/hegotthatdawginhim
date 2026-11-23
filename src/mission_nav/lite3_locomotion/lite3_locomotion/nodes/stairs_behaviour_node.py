@@ -30,8 +30,10 @@ from rclpy.action.server import ServerGoalHandle
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.task import Future
+from rclpy.time import Time
 from sensor_msgs.msg import Image, Imu, LaserScan
 from slam_toolbox.srv import Pause
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from lite3_locomotion.core.stairs import corridor_ahead, StairsParams
 from lite3_locomotion.core.stairs_crossing import (
@@ -100,6 +102,24 @@ class StairsBehaviourNode(Node):
             'min_tread_m': DOUBLE,
             'scan_wall_min_hits': INTEGER,
             'confirm_ticks': INTEGER,
+            'tof_confirm_max_m': DOUBLE,
+            'exit_near_m': DOUBLE,
+            'climb_min_pitch_rad': DOUBLE,
+            'gait_settle_s': DOUBLE,
+            'stop_hold_s': DOUBLE,
+            'exit_clear_m': DOUBLE,
+            'exit_front_min_m': DOUBLE,
+            'turn_tol_rad': DOUBLE,
+            'align_tol_m': DOUBLE,
+            'align_gain': DOUBLE,
+            'align_speed_mps': DOUBLE,
+            'min_confirm_m': DOUBLE,
+            'backoff_speed_mps': DOUBLE,
+            'backoff_max_s': DOUBLE,
+            'map_frame': STRING,
+            'footprint_frame': STRING,
+            'face_tol_m': DOUBLE,
+            'step_max_height_m': DOUBLE,
         })
         if p['control_period_s'] <= 0.0:
             raise ValueError('control_period_s must be positive')
@@ -119,7 +139,12 @@ class StairsBehaviourNode(Node):
                 scan_min_range_m=p['scan_min_range_m'],
                 scan_margin_m=p['scan_margin_m'],
                 min_tread_m=p['min_tread_m'],
-                scan_wall_min_hits=p['scan_wall_min_hits']),
+                scan_wall_min_hits=p['scan_wall_min_hits'],
+                tof_confirm_max_m=p['tof_confirm_max_m'],
+                exit_near_m=p['exit_near_m'],
+                climb_min_pitch_rad=p['climb_min_pitch_rad'],
+                face_tol_m=p['face_tol_m'],
+                step_max_height_m=p['step_max_height_m']),
             side=8, left_cols=tuple(p['tof_lineup_left_columns']),
             right_cols=tuple(p['tof_lineup_right_columns']),
             climb_speed_mps=p['climb_speed_mps'],
@@ -131,7 +156,22 @@ class StairsBehaviourNode(Node):
             request_timeout_s=p['request_timeout_s'],
             data_timeout_s=p['data_timeout_s'],
             lidar_confirm=p['lidar_confirm_enabled'],
-            confirm_ticks=p['confirm_ticks'])
+            confirm_ticks=p['confirm_ticks'],
+            gait_settle_s=p['gait_settle_s'],
+            stop_hold_s=p['stop_hold_s'],
+            exit_clear_m=p['exit_clear_m'],
+            exit_front_min_m=p['exit_front_min_m'],
+            turn_tol_rad=p['turn_tol_rad'],
+            align_tol_m=p['align_tol_m'],
+            align_gain=p['align_gain'],
+            align_speed_mps=p['align_speed_mps'],
+            min_confirm_m=p['min_confirm_m'],
+            backoff_speed_mps=p['backoff_speed_mps'],
+            backoff_max_s=p['backoff_max_s'])
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
+        self._heading: Optional[float] = None   # crossing direction, map
+        self._line_xy = (0.0, 0.0)              # a point on the crossing line
         self._scan_ahead: Optional[np.ndarray] = None
         self._scan_t = -math.inf
         self._tof: Optional[list] = None
@@ -169,6 +209,28 @@ class StairsBehaviourNode(Node):
         self._tof = list(array.array('f', bytes(msg.data)))
         self._tof_t = self._now()
 
+    def _heading_and_offset(self):
+        """
+        Return (crossing direction - yaw, metres left of the crossing line).
+
+        Both from the map pose; (None, None) without a direction or TF.
+        """
+        if self._heading is None:
+            return None, None
+        p = self._params
+        try:
+            tf = self._tf_buffer.lookup_transform(
+                p['map_frame'], p['footprint_frame'], Time())
+        except TransformException:
+            return None, None
+        q = tf.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                         1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        dx = tf.transform.translation.x - self._line_xy[0]
+        dy = tf.transform.translation.y - self._line_xy[1]
+        h = self._heading
+        return h - yaw, -math.sin(h) * dx + math.cos(h) * dy
+
     def _on_scan(self, msg: LaserScan) -> None:
         # The slice is in base_footprint: x forward, level (slice.yaml).
         r = np.asarray(msg.ranges, dtype=float)
@@ -189,13 +251,20 @@ class StairsBehaviourNode(Node):
         self._goal = goal
         self._replies = {}
         self._done = Future()
+        # A crossing direction comes with a line-up pose in a named frame.
+        self._heading = goal.request.crossing_heading \
+            if goal.request.lineup_pose.header.frame_id else None
+        lp = goal.request.lineup_pose.pose.position
+        self._line_xy = (lp.x, lp.y)
         self._machine = CrossingMachine(self._cparams, self._now())
         self.get_logger().info('stairs crossing started')
         return await self._done
 
     def _finish(self, success: bool, error: str, canceled: bool = False):
         self._cmd_pub.publish(Twist())
-        result = CrossStairs.Result(success=success, error=error)
+        result = CrossStairs.Result(
+            success=success, error=error,
+            engaged=self._machine is not None and self._machine.engaged)
         if canceled:
             self._goal.canceled()
         elif success:
@@ -222,9 +291,9 @@ class StairsBehaviourNode(Node):
         replies, self._replies = self._replies, {}
         out = m.step(Inputs(t, self._tof, pts, t - self._tof_t, self._yaw,
                             self._pitch, replies, self._scan_ahead,
-                            t - self._scan_t))
+                            t - self._scan_t, *self._heading_and_offset()))
         tw = Twist()
-        tw.linear.x, tw.angular.z = out.vx, out.wz
+        tw.linear.x, tw.linear.y, tw.angular.z = out.vx, out.vy, out.wz
         self._cmd_pub.publish(tw)
         self._goal.publish_feedback(CrossStairs.Feedback(stage=out.stage))
         for req in out.requests:

@@ -4,7 +4,8 @@ Step or wall: the stairs behaviour's lidar check on the lab world geometry.
 The lab height world (world3d.py) is seen through the lidar mount, cut to
 the height slice (slice.yaml: 0.20-0.40 m, from 0.45 m) and flattened as
 pointcloud_to_laserscan does; the ToF sees the same scene. The stairs must
-give "step" and a wall "wall" (lite3_locomotion core/stairs.py, P4-D9).
+give "step" and a wall "wall" (lite3_locomotion core/stairs.py, P4-D9):
+by the lidar slice from 0.55 m, by the ToF alone nearer.
 """
 
 import math
@@ -12,7 +13,7 @@ import math
 import arenas
 from lite3_locomotion.core.stairs import (
     corridor_ahead, lidar_verdict, rise_distance, StairsParams, STEP,
-    stepped_profile, WALL)
+    stepped_profile, tof_verdict, WALL)
 from lite3_locomotion.core.tof_geometry import points_level, ToFMount
 from lite3_locomotion.core.tof_geometry import zone_rays
 import numpy as np
@@ -70,15 +71,29 @@ def _verdict(world, x, yaw):
     tof_pts = points_level(np.where(np.isfinite(tr), tr, np.nan), TOF,
                            0.0, 0.0, BASE_H)
     assert stepped_profile(tof_pts, P)      # the ToF alone sees a rise
-    return lidar_verdict(rise_distance(tof_pts, P),
-                         corridor_ahead(xy, CORRIDOR), P)
+    rise = rise_distance(tof_pts, P)
+    return (lidar_verdict(rise, corridor_ahead(xy, CORRIDOR), P),
+            tof_verdict(tof_pts, rise, P))
 
 
 @pytest.mark.parametrize('dist', [0.55, 0.65, 0.75, 0.90])
 def test_stairs_read_as_a_step(world, dist):
-    assert _verdict(world, STAIRS_RISER_X + dist, math.pi) == STEP
+    assert _verdict(world, STAIRS_RISER_X + dist, math.pi)[0] == STEP
 
 
 @pytest.mark.parametrize('dist', [0.55, 0.65, 0.75, 0.90])
 def test_wall_read_as_a_wall(world, dist):
-    assert _verdict(world, WALL_X - dist, 0.0) == WALL
+    assert _verdict(world, WALL_X - dist, 0.0)[0] == WALL
+
+
+# Nearer than the slice can judge (a 1 m cell): the ToF tells them apart.
+# (Nearer than about 0.42 m the ToF sees too little floor to call it a rise
+# at all, and the crossing ends with "no step ahead".)
+@pytest.mark.parametrize('dist', [0.42, 0.46, 0.50])
+def test_near_stairs_read_as_a_step_by_the_tof(world, dist):
+    assert _verdict(world, STAIRS_RISER_X + dist, math.pi)[1] == STEP
+
+
+@pytest.mark.parametrize('dist', [0.48, 0.52, 0.55])
+def test_near_wall_read_as_a_wall_by_the_tof(world, dist):
+    assert _verdict(world, WALL_X - dist, 0.0)[1] == WALL
