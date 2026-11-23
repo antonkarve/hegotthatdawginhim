@@ -7,7 +7,7 @@ for the boxes of our five detector classes (core/labels.py conversions) and
 writes a YOLO label file <dataset>/labels/<same path>.txt; an empty file
 means "nothing of ours in view". Images that already have a label file are
 skipped, so the run can be stopped and resumed. Every reply goes to
-<dataset>/gemini_replies.jsonl.
+<dataset>/<labels dir>_replies.jsonl.
 
 Requests are paced to --rpm and retried after a rate-limit reply (HTTP 429
 or 503, honouring Retry-After); each call is priced into the same ledger as
@@ -43,18 +43,22 @@ classes and return a tight bounding box for each:
 - survivor: a printed picture of a person (a photo printed on paper or card,
   usually stuck on a wall panel or prop). NOT a real, living person, and not
   people on large banners, screens or posters outside the arena.
-- qr_code: a printed QR code (black-and-white square pattern), any size,
-  including small ones and ones printed on the same sheet as a picture.
+- qr_code: a printed QR code (a square black-and-white pixel pattern), any
+  size, including small ones and ones printed on the same sheet as a
+  picture. Yellow triangular hazard warning signs are NOT QR codes and NOT
+  survivors: never box them.
 - curtain: a hanging fabric curtain or sheet that closes an opening of the
   arena, which the robot can push through. NOT the red or dark table skirts
   and drapes around tables in the hall.
 - stairs: a staircase or its steps (for example steel checker-plate steps
   with handrails), including a partial view of it.
-- uneven_terrain: rough-terrain props covering a cell's floor: loose wooden
-  blocks, wooden slats or frames laid on the floor, slanted boards, rollers.
-  NOT wall panels and not flat floor.
+- uneven_terrain: rough-terrain props covering the floor of an arena cell:
+  loose wooden blocks, wooden slats or frames laid on the floor, slanted
+  boards, rollers. NOT wall panels, not flat floor, and not stages,
+  platforms, pallets or boards outside the arena walls.
 
-Rules: box only what is visible in the image; one box per instance (each
+Rules: survivor, qr_code and uneven_terrain only count inside the arena
+(within or on its walls); box only what is visible in the image; one box per instance (each
 QR code and each printed picture separately; a whole staircase, terrain
 patch or curtain as one box); include objects that are partly cut off at
 the image edge or partly hidden; if none are visible return an empty list.
@@ -93,6 +97,10 @@ def main() -> int:
     ap.add_argument('--split', default='')
     ap.add_argument('--bags', nargs='*', default=[])
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--labels-dir', default='labels',
+                    help='folder under the dataset for the label files')
+    ap.add_argument('--files', default='',
+                    help='text file of image paths (as in index.csv) to label')
     ap.add_argument('--rpm', type=float, default=30.0)
     ap.add_argument('--max-side', type=int, default=1280,
                     help='images larger than this are scaled down to send')
@@ -113,10 +121,16 @@ def main() -> int:
         rows = [r for r in csv.DictReader(f)
                 if (not args.split or r['split'] == args.split)
                 and (not args.bags or r['bag'] in args.bags)]
+    if args.files:
+        with open(args.files) as f:
+            wanted = {line.strip() for line in f if line.strip()}
+        rows = [r for r in rows if r['file'] in wanted]
     todo = []
     for r in rows:
-        lab = os.path.join(args.dataset, 'labels',
-                           os.path.splitext(r['file'])[0] + '.txt')
+        rel = r['file'][len('images/'):] if r['file'].startswith(
+            'images/') else r['file']
+        lab = os.path.join(args.dataset, args.labels_dir,
+                           os.path.splitext(rel)[0] + '.txt')
         if not os.path.isfile(lab):
             todo.append((r, lab))
     if args.limit:
@@ -128,7 +142,8 @@ def main() -> int:
     last_call = 0.0
     last_cost = 0.001
     run_cost, boxes, failures = 0.0, 0, 0
-    replies = open(os.path.join(args.dataset, 'gemini_replies.jsonl'), 'a')
+    replies = open(os.path.join(args.dataset, args.labels_dir +
+                                '_replies.jsonl'), 'a')
     for n, (row, lab_path) in enumerate(todo, start=1):
         if spent + last_cost > args.budget_usd:
             print(f'budget: US${spent:.4f} spent; stopping')

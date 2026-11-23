@@ -31,9 +31,14 @@ COLOURS = {'survivor': (0, 0, 255), 'qr_code': (255, 0, 255),
 TILE_W, TILE_H, COLS, ROWS = 480, 270, 4, 3
 
 
+LABELS_DIR = ['labels']
+
+
 def label_path(dataset: str, file: str) -> str:
     """Label file of an image."""
-    return os.path.join(dataset, 'labels', os.path.splitext(file)[0] + '.txt')
+    rel = file[len('images/'):] if file.startswith('images/') else file
+    return os.path.join(dataset, LABELS_DIR[0],
+                        os.path.splitext(rel)[0] + '.txt')
 
 
 def tile(dataset: str, file: str, number: int) -> np.ndarray:
@@ -73,7 +78,11 @@ def main() -> int:
     ap.add_argument('--only-boxed', action='store_true',
                     help='only images with at least one box')
     ap.add_argument('--apply', default='', help='fixes CSV to apply')
+    ap.add_argument('--labels-dir', default='labels')
+    ap.add_argument('--files', default='',
+                    help='text file of image paths to show (index order)')
     args = ap.parse_args()
+    LABELS_DIR[0] = args.labels_dir
 
     if args.apply:
         drops = os.path.join(args.dataset, 'dropped.txt')
@@ -97,6 +106,10 @@ def main() -> int:
         rows = [r for r in csv.DictReader(f)
                 if (not args.split or r['split'] == args.split)
                 and (not args.bags or r['bag'] in args.bags)]
+    if args.files:
+        with open(args.files) as f:
+            wanted = {line.strip() for line in f if line.strip()}
+        rows = [r for r in rows if r['file'] in wanted]
     if args.only_boxed:
         rows = [r for r in rows if os.path.isfile(label_path(
             args.dataset, r['file'])) and os.path.getsize(label_path(

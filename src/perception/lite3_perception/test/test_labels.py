@@ -38,3 +38,22 @@ def test_iou():
     assert iou(a, Label('survivor', 0.6, 0.5, 0.2, 0.2)) == \
         pytest.approx(1 / 3)
     assert iou(a, Label('survivor', 0.9, 0.9, 0.1, 0.1)) == 0.0
+
+
+def test_evaluate_ap_recall_precision():
+    from lite3_perception.core.labels import evaluate
+    a = Label('survivor', 0.2, 0.2, 0.1, 0.1)
+    b = Label('survivor', 0.7, 0.7, 0.1, 0.1)
+    q = Label('qr_code', 0.5, 0.5, 0.05, 0.05)
+    truth = {'i1': [a, q], 'i2': [b]}
+    preds = {'i1': [(a, 0.9), (Label('survivor', 0.5, 0.9, 0.1, 0.1), 0.8),
+                    (q, 0.2)],
+             'i2': [(b, 0.5)]}
+    m = {x.cls: x for x in evaluate(truth, preds, CLASSES, 0.35)}
+    # survivor: TP 0.9, FP 0.8, TP 0.5 -> AP = 0.5 * 1 + 0.5 * 2/3
+    assert m['survivor'].ap50 == pytest.approx(0.5 + 1 / 3)
+    assert m['survivor'].recall == 1.0
+    assert m['survivor'].precision == pytest.approx(2 / 3)
+    assert m['qr_code'].ap50 == pytest.approx(1.0)
+    assert m['qr_code'].recall == 0.0          # below the threshold
+    assert m['stairs'].truths == 0

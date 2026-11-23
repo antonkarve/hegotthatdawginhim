@@ -87,3 +87,71 @@ def iou(a: Label, b: Label) -> float:
     inter = iw * ih
     union = a.w * a.h + b.w * b.h - inter
     return inter / union if union > 0 else 0.0
+
+
+@dataclass(frozen=True)
+class ClassMetrics:
+    """Detection metrics of one class over an image set."""
+
+    cls: str
+    truths: int
+    ap50: float              # average precision at IoU 0.5 (all points)
+    recall: float            # at the score threshold
+    precision: float         # at the score threshold
+
+
+def evaluate(truth: dict, preds: dict, classes: Sequence[str],
+             score_threshold: float, iou_threshold: float = 0.5
+             ) -> List[ClassMetrics]:
+    """
+    Per-class AP50 and recall/precision at score_threshold.
+
+    truth: {image: [Label]}; preds: {image: [(Label, score)]}. A prediction
+    is a true positive if it overlaps an unmatched truth box of its class by
+    at least iou_threshold (greedy, highest score first). Images missing
+    from preds count as having no predictions.
+    """
+    out = []
+    for cls in classes:
+        scored = []                          # (score, is_tp)
+        n_truth = 0
+        for image, gts in truth.items():
+            gt = [g for g in gts if g.cls == cls]
+            n_truth += len(gt)
+            used = [False] * len(gt)
+            ps = sorted(((p, s) for p, s in preds.get(image, [])
+                         if p.cls == cls), key=lambda x: -x[1])
+            for p, s in ps:
+                best, best_i = 0.0, -1
+                for i, g in enumerate(gt):
+                    if not used[i]:
+                        o = iou(p, g)
+                        if o > best:
+                            best, best_i = o, i
+                if best >= iou_threshold:
+                    used[best_i] = True
+                    scored.append((s, True))
+                else:
+                    scored.append((s, False))
+        scored.sort(key=lambda x: -x[0])
+        tp = fp = 0
+        points = []                          # (recall, precision)
+        for s, ok in scored:
+            tp += ok
+            fp += not ok
+            points.append((tp / n_truth if n_truth else 0.0, tp / (tp + fp)))
+        ap = 0.0
+        if n_truth:
+            # All-point interpolation: precision envelope over recall steps.
+            prev_r = 0.0
+            for i, (r, _) in enumerate(points):
+                p_env = max(pp for _, pp in points[i:])
+                ap += (r - prev_r) * p_env
+                prev_r = r
+        above = [ok for s, ok in scored if s >= score_threshold]
+        tp_t = sum(above)
+        out.append(ClassMetrics(
+            cls, n_truth, ap,
+            tp_t / n_truth if n_truth else float('nan'),
+            tp_t / len(above) if above else float('nan')))
+    return out
