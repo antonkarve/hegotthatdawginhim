@@ -284,15 +284,18 @@ If the practice arena has a stray code (such as "J") on a wall, leave it. Add it
 
 **Robot on the start cell (0, 0), facing +x, standing.** From here until 20 s into the recording, do not move it. The SLAM origin and the arena frame both come from this pose. In walk A the arena was latched 1 m off, because the robot moved early.
 
-Log folder, in every NUC terminal after the usual line, with `L=A` (then `L=B` for walk B):
+Log folder and layout letter, once, in any NUC terminal. The layout is kept in a file, so every terminal opened later reads the same letter:
 
 ```bash
-L=A; LOG=~/perception_logs/2026-11-23_session && mkdir -p $LOG ~/bags
+LOG=~/perception_logs/2026-11-23_session && mkdir -p $LOG ~/bags && echo A > $LOG/layout
 ```
+
+Every NUC command block below starts with a line that reads it back and prints `layout A` (or `B`). If it prints an error instead, run the line above first.
 
 1. **Side-camera devices**, immediately before step 3:
 
    ```bash
+   LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
    ls -l /dev/camera1 /dev/camera2 | tee $LOG/camera_nodes_$L.txt
    for c in 1 2; do python3 -c "import os; os.close(os.open('/dev/camera$c', os.O_RDWR)); print('camera$c opens read-write')"; done
    ```
@@ -303,12 +306,14 @@ L=A; LOG=~/perception_logs/2026-11-23_session && mkdir -p $LOG ~/bags
 2. **T1, navigation** (publishes `/tf`):
 
    ```bash
+   LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
    ros2 launch lite3_launcher lite3.launch.py slam:=True 2>&1 | tee $LOG/lite3_launcher_$L.log
    ```
 
 3. **T2, side cameras, C-rgb8 (colour).** Make the config once:
 
    ```bash
+   LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
    sed 's/output_encoding: yuv422_yuy2/output_encoding: rgb8/' $(ros2 pkg prefix lite3_perception)/share/lite3_perception/config/side_cameras.yaml > $LOG/side_cameras_rgb8.yaml
    ros2 launch lite3_perception side_cameras.launch.py config:=$LOG/side_cameras_rgb8.yaml 2>&1 | tee $LOG/side_cameras_$L.log
    ```
@@ -317,6 +322,7 @@ L=A; LOG=~/perception_logs/2026-11-23_session && mkdir -p $LOG ~/bags
 4. **T3, arena frame**, 20 s after T1, with the robot still untouched:
 
    ```bash
+   LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
    python3 src/perception/lite3_perception/tools/arena_frame.py --base-height 0.34 2>&1 | tee $LOG/arena_frame_$L.log
    ```
 
@@ -324,12 +330,14 @@ L=A; LOG=~/perception_logs/2026-11-23_session && mkdir -p $LOG ~/bags
 5. **T4, side-image throttle**, 10 Hz into the bag. Keep it running:
 
    ```bash
+   LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
    python3 src/perception/lite3_perception/tools/bag_throttle.py /cam_left/image_raw/compressed /cam_right/image_raw/compressed --rate 10 2>&1 | tee $LOG/throttle_$L.log
    ```
 
 ### 4.3 Check before recording (T5; perception runs only for this, then stops)
 
 ```bash
+LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
 . ~/.config/lite3/cloud_vlm.env     # if the key is on the NUC; otherwise use vlm_mode:=disabled
 ros2 launch lite3_perception perception.launch.py dry_run:=true vlm_mode:=live > $LOG/perception_check_$L.log 2>&1 &
 sleep 40
@@ -371,7 +379,7 @@ Photograph each cell from above or from its entrance, and every print and QR cod
 ### 5.2 Record (T5)
 
 ```bash
-L=A    # then B
+LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
 top -b -d 5 > $LOG/top_walk_$L.txt &
 EXTRA="/leg_odom2 /livox/imu /joint_states"        # per Luke's answer
 ros2 bag record -o ~/bags/walk_cells_${L}_2026-11-23 \
@@ -386,6 +394,7 @@ The helper starts the stopwatch when `ros2 bag record` prints `Recording...`.
 **T6, SLAM watch**, on the NUC or the workstation. The helper glances at it during the walk:
 
 ```bash
+LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
 ros2 run tf2_ros tf2_echo arena base_link 2>&1 | tee $LOG/slam_watch_$L.txt
 ```
 
@@ -424,6 +433,7 @@ The helper writes the start and end times of each item into `stops.csv`, using t
 Stop T6, T4, T3, T2 and T1. Then:
 
 ```bash
+LOG=~/perception_logs/2026-11-23_session; L=$(cat $LOG/layout) && echo "layout $L"
 ros2 bag info ~/bags/walk_cells_${L}_2026-11-23 | tee $LOG/bag_info_$L.txt
 df -h ~ | tee -a $LOG/bag_info_$L.txt
 ```
@@ -437,7 +447,7 @@ After walk A, copy it off the NUC before walk B if `df` shows less than 1.5 x wa
 rsync -a --info=progress2 <nuc>:~/bags/walk_cells_A_2026-11-23 ~/hegotthatdawginhim/bags/
 ```
 
-Then set up layout B (4.1, 5.1), put the robot back on the start pose, and repeat from 4.2 step 1 with `L=B`. SLAM and the arena frame restart from the start pose, so each bag stands on its own.
+Then set up layout B (4.1, 5.1), put the robot back on the start pose, switch the layout letter to B (`echo B > ~/perception_logs/2026-11-23_session/layout`), and repeat from 4.2 step 1. Open new terminals for T1-T6, or check that the first line of each block prints `layout B`. SLAM and the arena frame restart from the start pose, so each bag stands on its own.
 
 ---
 
