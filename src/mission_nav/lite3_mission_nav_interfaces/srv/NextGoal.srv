@@ -11,7 +11,10 @@ uint8 KIND_NONE=0                       # exploration complete
 uint8 KIND_CELL=1
 uint8 KIND_FRONTIER=2
 uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
+uint8 KIND_FINAL=4                      # everything else is done: go to the final cell and stop there
+uint8 KIND_STAIRS=5                     # nothing else can be reached: line up at goal, face heading, cross the stairs in (cell_x, cell_y)
 uint8 kind
 geometry_msgs/PoseStamped goal          # map
 int32 cell_x                            # arena cell of the goal
 int32 cell_y
+float32 heading                         # KIND_STAIRS: crossing direction, rad in map

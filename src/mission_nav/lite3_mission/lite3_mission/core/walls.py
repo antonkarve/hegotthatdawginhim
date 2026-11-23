@@ -29,6 +29,15 @@ is not installed (booklet p. 8), so the outer wall has one opening.
   final cell's other three sides are excluded like suspected openings, so
   the robot cannot leave through the missing one. This takes precedence
   over the opening found above.
+- The same shape removes false suspicions. Two wall-less cells in a row
+  inside the arena look like open lab floor to the first rule, which would
+  close the doorway of a cell beside them. A block is still possible while
+  at most one of its boundary sides is OPEN and at most one passed cell
+  lies outside it. A suspected opening is kept only if, for some possible
+  block, it is an outer side of the position beyond that block's doorway
+  (its one OPEN boundary side, or any UNKNOWN one while none is OPEN).
+  If no block is possible the arena does not have the configured shape,
+  and every suspicion is kept.
 """
 
 from collections import deque
@@ -237,25 +246,63 @@ def find_block(states: Dict[SideKey, str], start: CellIndex, p: WallParams
     for block in block_candidates(start, p.block_short_cells,
                                   p.block_long_cells):
         doors, unknown = [], 0
-        for c in sorted(block):
-            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                nb = (c[0] + d[0], c[1] + d[1])
-                if nb in block:
-                    continue
-                st = states.get(side_between(c, nb), UNKNOWN)
-                if st == OPEN:
-                    doors.append((side_between(c, nb), nb))
-                elif st != WALL:
-                    unknown += 1
+        for side, beyond in _boundary(block):
+            st = states.get(side, UNKNOWN)
+            if st == OPEN:
+                doors.append((side, beyond))
+            elif st != WALL:
+                unknown += 1
         if len(doors) == 1 and unknown <= p.block_max_unknown:
             fits.append((block, doors[0][0], doors[0][1]))
     return fits[0] if len(fits) == 1 else None
 
 
+def _boundary(block: Set[CellIndex]):
+    """Yield (side, position outside) around a block."""
+    for c in sorted(block):
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nb = (c[0] + d[0], c[1] + d[1])
+            if nb not in block:
+                yield side_between(c, nb), nb
+
+
+def possible_final_sides(states: Dict[SideKey, str], start: CellIndex,
+                         p: WallParams, passed: Set[CellIndex]
+                         ) -> Optional[Set[SideKey]]:
+    """
+    Return the sides that may still be the final cell's missing wall.
+
+    None if the shape is not configured or no block is possible any more.
+    """
+    if p.block_short_cells <= 0 or p.block_long_cells <= 0:
+        return None
+    out: Set[SideKey] = set()
+    any_possible = False
+    for block in block_candidates(start, p.block_short_cells,
+                                  p.block_long_cells):
+        if len(passed - block) > 1:
+            continue
+        sides = list(_boundary(block))
+        doors = [(s, c) for s, c in sides if states.get(s, UNKNOWN) == OPEN]
+        if len(doors) > 1:
+            continue
+        any_possible = True
+        if not doors:
+            doors = [(s, c) for s, c in sides
+                     if states.get(s, UNKNOWN) == UNKNOWN]
+        for door, beyond in doors:
+            out.update(s for s in sides_of(beyond) if s != door)
+    return out if any_possible else None
+
+
 def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
-            p: WallParams, start: CellIndex = (0, 0)) -> WallModel:
+            p: WallParams, start: CellIndex = (0, 0),
+            passed: Optional[Set[CellIndex]] = None) -> WallModel:
     """Find suspected and confirmed openings, the arena and the final cell."""
     model = WallModel(states, _suspected(states, observed, p))
+    possible = possible_final_sides(states, start, p, passed or set())
+    if possible is not None:
+        model.suspected = [s for s in model.suspected if s in possible]
     best = None
     n = p.window_cells
     for key in model.suspected:

@@ -10,6 +10,13 @@ a small penalty so cells win near-ties. NONE means exploration is complete.
 Frontiers count only if they connect to the robot through free space without
 crossing a virtual wall, so the never-mapped lab floor outside the opening
 does not keep exploration alive.
+
+The final cell, once known, is kept for last (booklet v6.3: the ground run
+ends there): it is no ordinary goal, and when nothing else is left a FINAL
+goal leads to it. Stairs cells (from the stairs registry) are closed to
+Nav2 goals and paths. When neither an ordinary goal nor the final cell can
+be reached, a STAIRS goal gives the line-up point in the cell before stairs
+not yet crossed and the crossing direction.
 """
 
 from dataclasses import dataclass, field
@@ -19,15 +26,15 @@ from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 import numpy as np
 
 from lite3_mission.core.cells import (
-    CellBook, CellIndex, CellParams, cell_of, side_segment)
+    CellBook, CellIndex, CellParams, cell_of, side_between, side_segment)
 from lite3_mission.core.frontiers import assign_goals, find_frontiers
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
 from lite3_mission.core.walls import (
-    WallModel, WallParams, analyse, read_sides, window_positions)
+    WALL, WallModel, WallParams, analyse, read_sides, window_positions)
 
 Point = Tuple[float, float]
-CELL, FRONTIER = 'cell', 'frontier'
+CELL, FRONTIER, FINAL, STAIRS = 'cell', 'frontier', 'final', 'stairs'
 REACHED, FAILED = 'reached', 'failed'
 
 
@@ -46,6 +53,8 @@ class ExploreParams:
     frontier_memory_m: float        # radius of a dropped or visited frontier
     robot_search_m: float           # find a safe start pixel within this
     virtual_wall_half_m: float      # half-thickness of a painted opening
+    lineup_distance_m: float = 0.65  # stairs line-up, before the cell side
+    lineup_search_m: float = 0.15   # safe pixel this near the line-up point
 
 
 @dataclass(frozen=True)
@@ -75,6 +84,11 @@ class Explorer:
     _safe: Optional[np.ndarray] = None
     _passable: Optional[np.ndarray] = None
     _frontier_marks: List[List] = field(default_factory=list)
+    stairs_cells: FrozenSet[CellIndex] = frozenset()
+    _stairs_done: Set[CellIndex] = field(default_factory=set)
+    _stairs_failures: Dict[CellIndex, int] = field(default_factory=dict)
+    _final_done: bool = False
+    _final_failures: int = 0
 
     def __post_init__(self) -> None:
         """Create the cell book."""
@@ -97,10 +111,13 @@ class Explorer:
                      window_positions(self.start, p.walls.window_cells + 1))
         observed = {c for c in probe.free_frac if probe.is_cell(c)}
         states = read_sides(grid, th, map_from_arena, p.walls, self.start)
-        self.model = analyse(states, observed, p.walls, self.start)
+        self.model = analyse(states, observed, p.walls, self.start,
+                             set(self.book.passed))
         virtual = self._virtual_walls(grid, self.model.exclusions())
         if self.allowed_cells is not None:
             virtual |= self._outside_allowed(grid)
+        if self.stairs_cells:
+            virtual |= self._cell_mask(grid, self.stairs_cells)
         occ = grid.occupied(th) | virtual
         self._passable = free & ~virtual
         self._safe = free & ~virtual & ~dilate(
@@ -139,13 +156,18 @@ class Explorer:
         cover. Positions outside allowed_cells are neither goals nor needed
         for completion.
         """
+        if idx in self.stairs_cells:
+            return False
         return self.allowed_cells is None or idx in self.allowed_cells
 
     # Goal choice
 
     def remaining(self) -> List[CellIndex]:
-        """Return uncovered cells that may still be goals."""
+        """Return uncovered cells that may still be goals (final cell last)."""
         return [c for c in self.book.uncovered() if self.allowed(c)]
+
+    def _ordinary(self, idx: CellIndex) -> bool:
+        return self.allowed(idx) and idx != self.final_cell
 
     def _start_pixel(self, x: float, y: float) -> Optional[Tuple[int, int]]:
         if self._grid is None:
@@ -178,14 +200,88 @@ class Explorer:
         candidates = self._cell_candidates(grid, dist) + \
             self._frontier_candidates(grid, dist, reachable, (r, c))
         if not candidates:
-            return None
+            return self._final_goal(grid, dist, x, y) or \
+                self._stairs_goal(grid, dist)
         kind, gx, gy, cost = min(candidates, key=lambda k: k[3])
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
         return Goal(kind, gx, gy, math.atan2(gy - y, gx - x),
                     cell_of(float(ax), float(ay), p.cells.pitch), cost)
 
+    def _final_goal(self, grid: Grid, dist: np.ndarray, x: float,
+                    y: float) -> Optional[Goal]:
+        """Return the goal in the final cell if it is known and reachable."""
+        idx = self.final_cell
+        if idx is None or not self.allowed(idx) or self._final_done or \
+                self._final_failures >= self.params.cells.max_attempts or \
+                self.book.goals.get(idx) is None:
+            return None
+        gx, gy = self.map_from_arena.apply(*self.book.goals[idx])
+        r, c = grid.to_pixel(gx, gy)
+        if not grid.inside(r, c) or not np.isfinite(dist[r, c]):
+            return None
+        return Goal(FINAL, float(gx), float(gy), math.atan2(gy - y, gx - x),
+                    idx, float(dist[r, c]) * grid.resolution)
+
+    def _stairs_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
+        """
+        Return the nearest line-up point before stairs not yet crossed.
+
+        The approach is from a neighbouring cell through a side that is not
+        a wall, with the opposite side not a wall either (the way out). The
+        line-up point lies lineup_distance_m before that side, on the line
+        through the two cell centres; the goal yaw is the crossing direction.
+        """
+        p = self.params
+        pitch = p.cells.pitch
+        search = int(round(p.lineup_search_m / grid.resolution))
+        best = None
+        states = self.model.states if self.model is not None else {}
+        for cell in sorted(self.stairs_cells - self._stairs_done):
+            if self._stairs_failures.get(cell, 0) >= p.cells.max_attempts:
+                continue
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                near = (cell[0] - d[0], cell[1] - d[1])
+                far = (cell[0] + d[0], cell[1] + d[1])
+                if states.get(side_between(near, cell)) == WALL or \
+                        states.get(side_between(cell, far)) == WALL:
+                    continue
+                ax = (cell[0] - 0.5 * d[0]) * pitch - d[0] * p.lineup_distance_m
+                ay = (cell[1] - 0.5 * d[1]) * pitch - d[1] * p.lineup_distance_m
+                mx, my = self.map_from_arena.apply(ax, ay)
+                r, c = grid.to_pixel(float(mx), float(my))
+                if not grid.inside(int(r), int(c)):
+                    continue
+                rc = nearest_true(self._safe, (int(r), int(c)), search)
+                if rc is None or not np.isfinite(dist[rc]):
+                    continue
+                cost = float(dist[rc]) * grid.resolution
+                if best is None or cost < best.cost_m:
+                    gx, gy = grid.to_world(rc[0], rc[1])
+                    yaw = math.atan2(d[1], d[0]) + self.map_from_arena.yaw
+                    best = Goal(STAIRS, float(gx), float(gy), yaw, cell, cost)
+        return best
+
     def report(self, goal: Goal, outcome: str) -> None:
         """Record the outcome of a goal sent earlier."""
+        if goal.kind == STAIRS:
+            # REACHED: crossed. A failed crossing is not tried again by
+            # itself (mission control stops for the operator).
+            if outcome == REACHED:
+                self._stairs_done.add(goal.cell)
+            else:
+                self._stairs_failures[goal.cell] = \
+                    self._stairs_failures.get(goal.cell, 0) + 1
+            return
+        if goal.kind == FINAL:
+            # The final cell may have been passed earlier, before it was
+            # known to be the final cell; the run still ends in it.
+            if outcome == REACHED:
+                self._final_done = True
+                if self.book.is_cell(goal.cell):
+                    self.book.passed.add(goal.cell)
+            else:
+                self._final_failures += 1
+            return
         if goal.kind == CELL:
             if outcome == FAILED:
                 self.book.record_failure(goal.cell)
@@ -210,7 +306,7 @@ class Explorer:
     def _cell_candidates(self, grid: Grid, dist: np.ndarray) -> List:
         out = []
         for idx in self.book.uncovered():
-            if not self.allowed(idx):
+            if not self._ordinary(idx):
                 continue
             gx, gy = self.map_from_arena.apply(*self.book.goals[idx])
             r, c = grid.to_pixel(gx, gy)
@@ -240,7 +336,7 @@ class Explorer:
                 continue
             ax, ay = self.map_from_arena.inverse().apply(*f.goal)
             idx = cell_of(float(ax), float(ay), p.cells.pitch)
-            if not self.allowed(idx):
+            if not self._ordinary(idx):
                 continue
             gr, gc = grid.to_pixel(*f.goal)
             out.append((FRONTIER, f.goal[0], f.goal[1],
@@ -256,6 +352,10 @@ class Explorer:
 
     def _outside_allowed(self, grid: Grid) -> np.ndarray:
         """Mask of pixels outside allowed_cells: walls for a known layout."""
+        return ~self._cell_mask(grid, self.allowed_cells)
+
+    def _cell_mask(self, grid: Grid, cells) -> np.ndarray:
+        """Mask of the pixels inside the given cells."""
         rows, cols = np.indices(grid.shape)
         mx = grid.origin_x + (cols + 0.5) * grid.resolution
         my = grid.origin_y + (rows + 0.5) * grid.resolution
@@ -264,9 +364,9 @@ class Explorer:
         ci = np.floor(ax / pitch + 0.5).astype(int)
         cj = np.floor(ay / pitch + 0.5).astype(int)
         inside = np.zeros(grid.shape, dtype=bool)
-        for i, j in self.allowed_cells:
+        for i, j in cells:
             inside |= (ci == i) & (cj == j)
-        return ~inside
+        return inside
 
     def _virtual_walls(self, grid: Grid, sides) -> np.ndarray:
         mask = np.zeros(grid.shape, dtype=bool)
