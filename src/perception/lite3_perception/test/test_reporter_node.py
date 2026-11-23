@@ -138,7 +138,7 @@ class Rig:
                 printed_person_visible=person, confidence=conf))
 
     def optical_frames(self):
-        """Static base_link -> front and right optical frames (10.7)."""
+        """Publish static base_link -> front and right optical frames."""
         self.static = StaticTransformBroadcaster(self.probe)
         out = []
         for frame, xyz, quat in (

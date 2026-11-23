@@ -68,6 +68,7 @@ src/perception/
         reporter_node.py
         scoring_client_node.py
         static_frames_node.py       side-camera mount frames (docs/SPEC.md 6.3)
+        side_camera_supervisor_node.py  runs the side-camera drivers, restarts a silent one (5)
         image_relay_node.py         rate-gated JPEG frames for a workstation detector (6.7)
       core/                         ROS-free logic, unit-tested with pytest
         competition.py              load and validate competition.yaml
@@ -81,6 +82,8 @@ src/perception/
         geometry.py                 points in boxes, clustering, height check
         cells.py                    cell indices, margin bias, boundary snapping
         side_cameras.py             side-camera driver settings (side_cameras.yaml)
+        camera_supervision.py       when to start, stop and restart a side-camera driver (5)
+        camera_health.py            lost cameras and the front camera's fallback rate (6.1, 6.3)
         images.py                   image decoding to BGR (raw encodings, JPEG)
         detection.py                class map, letterbox, YOLO post-processing, rate gate, frame slots
         openvino_model.py           OpenVINO model directory loading and inference
@@ -102,13 +105,14 @@ src/perception/
       perception.yaml               node parameters
       cameras.yaml                  camera names, topics, rates, FOVs
       side_cameras.yaml             side-camera driver settings (v4l2_camera)
+      side_camera_supervisor.yaml   supervisor timeouts and backoff
       calibration/                  cam_left.yaml, cam_right.yaml, extrinsics.yaml (P2)
       classes.yaml                  model class -> our class mapping
       prompts.yaml                  VLM prompt templates
     launch/
       perception.launch.py          all perception nodes; compute:=onboard|workstation (6.8)
       perception_workstation.launch.py  the detector alone, on the workstation (6.8)
-      side_cameras.launch.py        both side-camera drivers
+      side_cameras.launch.py        both side-camera drivers, under the supervisor (supervise:=false: directly)
       perception_bag.launch.py      same, with use_sim_time for bag replay
     models/                         exported OpenVINO models (*_openvino/, committed); .pt gitignored
     tools/                          export, measurement, dataset and training scripts
@@ -263,6 +267,12 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
     - never use `/dev/videoN`, `/dev/v4l/by-*`, or scanning of `/dev/video*` or `/sys/class/video4linux`;
     - re-plugging a camera while the container runs leaves stale nodes, and only a container restart by staff fixes it;
     - a cold boot with both cameras plugged in works without manual steps.
+  - **Supervision** (added 2026-11-23; spotty side-camera connection, suspected USB re-enumeration under gait vibration, UNVERIFIED). `side_cameras.launch.py` starts `side_camera_supervisor_node`, which runs one `v4l2_camera_node` per side as a child process with the settings from `side_cameras.yaml` (`supervise:=false` launches the drivers directly, as before). `v4l2_camera` 0.6.2 does not exit when its device goes away: it logs "Error dequeueing buffer" and publishes nothing (from its strings; the live behaviour is UNVERIFIED). The supervisor therefore watches each side's `camera_info`, which the driver publishes with every image (1:1 in the 2026-11-20 bags):
+    - no `camera_info` for `stale_s` (3 s), or none `startup_s` (10 s) after a start: SIGINT, then SIGKILL after `kill_timeout_s` (3 s), then a restart after `backoff_s` (2, 5, 10, 30 s; reset by frames);
+    - a device that does not open read-write (a dead container node, mode 000) starts no driver and is checked every `device_retry_s` (2 s); the driver starts when it opens;
+    - every change goes to the log and `/perception/alerts` (`side_cameras: <side> (<device>): ...`); the other side is never touched; drivers die with the supervisor (`PR_SET_PDEATHSIG`).
+
+    A restart helps only if the container's device node works again: a hang of the driver, or a re-enumeration that gets the old device number back. A re-enumeration onto a new number still needs the node recreated on the host by staff (UNVERIFIED which happens). The rest of the pipeline degrades per camera: the front camera takes the compute of lost side cameras (6.1, 6.3) and the reporter asks for the sides they would have seen (10.7).
   - **Driver:** `v4l2_camera` (`ros-humble-v4l2-camera`), which opens the given path directly. `usb_cam` was rejected: it builds its device list from `/dev/videoN`, so it rejects `/dev/camera1` in the container. `v4l2_camera` is an exec dependency of `lite3_perception` from P1.
   - **Names:** namespaces `/cam_left` and `/cam_right`. Mount frames `cam_left` and `cam_right`; images are stamped with the optical frames `cam_left_optical_frame` and `cam_right_optical_frame` (`camera_frame_id`), which lidar projection and the height check (section 9) need. Code says left and right, never camera1 or camera2. Port 1 (`/dev/camera1`) is left and port 3 (`/dev/camera2`) is right (verified P1 H1, 2026-11-17).
   - **Modes:** identical on both cameras:
@@ -315,7 +325,8 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   - Detections below `score_threshold` are dropped. Each anchor takes its best model class; unmapped classes (`classes.yaml`) are dropped; NMS runs per our class.
   - A missing or unusable model, a class map that does not fit the model, or an `imgsz` mismatch gives one FATAL line and exit code 1.
 - **Mission state:** on `ON_STAIRS` and `ON_TERRAIN`, the cameras in `reduced_rate_cameras` drop to `side_rate_reduced_hz` (default 1 Hz) to free CPU for navigation.
-- **Parameters:** `model_path` (a model directory; relative paths are under the package's `models/`), `class_map`, `device` (`CPU`), `num_threads` (2), `imgsz` (416), `score_threshold` (0.35), `nms_iou` (0.5), `max_detections` (50), per-camera rates, `reduced_rate_cameras` (`[left, right]`), `side_rate_reduced_hz`, `publish_debug_image` (false; also a launch argument), `debug_image_max_width` (640), `debug_jpeg_quality` (80), `stats_log_period_s` (30).
+- **Lost cameras** (added 2026-11-23): a camera in `fallback_watch_cameras` (`[left, right]`) with no image for `camera_lost_s` (3 s), or none `camera_startup_s` (20 s) after start, is lost. With n lost, `fallback_camera` (`front`; `""` = off) runs at `fallback_rate_hz[n - 1]` (13, 16 Hz: 3 Hz more per lost side, so the total frame rate stays the same; provisional), and back at its own rate when they send again. Logged at each change. The fallback camera must not be watched or in `reduced_rate_cameras`.
+- **Parameters:** `model_path` (a model directory; relative paths are under the package's `models/`), `class_map`, `device` (`CPU`), `num_threads` (2), `imgsz` (416), `score_threshold` (0.35), `nms_iou` (0.5), `max_detections` (50), per-camera rates, `reduced_rate_cameras` (`[left, right]`), `side_rate_reduced_hz`, `fallback_camera`, `fallback_watch_cameras`, `fallback_rate_hz`, `camera_lost_s`, `camera_startup_s`, `publish_debug_image` (false; also a launch argument), `debug_image_max_width` (640), `debug_jpeg_quality` (80), `stats_log_period_s` (30).
 
 ### 6.2 lidar_fusion
 
@@ -346,6 +357,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   The bbox of a scan decode is the axis-aligned box of zxing-cpp's corner points, in source-image pixels. Publish each successful decode from either path; repeats are allowed.
 - **Threads:** decoding runs on one worker thread, never on the executor. Each camera has one pending-frame slot for the scan, newest wins, and the crop path has a short queue (`crop_queue` 4, oldest dropped). Crops are taken first, because they come from a detection that saw a code.
 - **Mission state:** the scan pauses during `ON_STAIRS` and `ON_TERRAIN`, to free CPU, and because frames taken while the body pitches are unusable. Crops continue.
+- **Lost cameras** (added 2026-11-23): lost as in 6.1, judged from qr_reader's own image arrivals. With n of `fallback_watch_cameras` lost, `fallback_camera` (`front`) scans at `fallback_scan_rate_hz[n - 1]` (3, 5 Hz; provisional: a side frame has 3x the pixels of a front frame), and its image buffer follows `detector_fallback_rate_hz` (must match the detector's `fallback_rate_hz`).
 - **Image buffer:** full-resolution frames are kept in a ring buffer per camera for `image_buffer_s` (2.0) and matched to a detection by its header stamp, never by arrival order. Detections can arrive hundreds of milliseconds after their frame, especially from a workstation detector (6.8). A detection whose frame has left the buffer is dropped and counted in the stats log. **Only the frames the detector will process are kept** (P3): qr_reader runs the detector's `RateGate` at the same rates (`cameras.yaml`, and the reduced side rate from `detector_reduced_rate_cameras` and `detector_side_rate_reduced_hz`, which must match the detector's) on the same stamps, so about 6 frames per side camera are held instead of every raw frame (about 1.8 MB each at 1280 x 720). A frame received by one node and not the other shows up as a detection without a frame, counted.
 - **APPROACH before P8:** without a `qr_code` class there is no box to call too small, so no APPROACH request (10.7). zxing-cpp 3.1.1's `read_barcodes(..., return_errors=True)` **does report codes too small to decode** (verified P3, walk A 2026-11-21: the 10 cm code with a 27-character message gave 160 undecoded finds at 55-65 s and 87 at 134-140 s on the left camera, with positions, and no decode). qr_reader counts them in its stats (`count_undecoded`). Feeding them to APPROACH before P8 is a later decision, not part of P3.
 - **Cost:** on the dev machine (P3 Q5, walk A replay, 2026-11-21): 2.8-2.9 ms per 1280 x 720 side frame and 1.3 ms per 640 x 480 front frame, decode only; 1.9% of one core at the defaults. The 2026-11-17 estimate (25 ms per side frame, 16%) was pessimistic. The NUC is measured in P7; lower `scan_rate_hz` if needed.
@@ -362,7 +374,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   ```
 
   `--user` installs into `~/.local` without `sudo` and adds no module that shadows a system one. Dev machines run the same command.
-- **Parameters:** `scan_cameras` (`[front, left, right]`), `scan_rate_hz` (one per scan camera: 1.0, 3.0, 3.0), `qr_class` (`qr_code`), `crop_margin` (0.2), `crop_upscale` (2.0), `crop_queue` (4), `min_box_px` (40; below this the reporter may request APPROACH), `image_buffer_s` (2.0), `detector_reduced_rate_cameras` and `detector_side_rate_reduced_hz` (the detector's values), `count_undecoded` (true), `stats_log_period_s` (30).
+- **Parameters:** `scan_cameras` (`[front, left, right]`), `scan_rate_hz` (one per scan camera: 1.0, 3.0, 3.0), `qr_class` (`qr_code`), `crop_margin` (0.2), `crop_upscale` (2.0), `crop_queue` (4), `min_box_px` (40; below this the reporter may request APPROACH), `image_buffer_s` (2.0), `detector_reduced_rate_cameras` and `detector_side_rate_reduced_hz` (the detector's values), `fallback_camera`, `fallback_watch_cameras`, `fallback_scan_rate_hz`, `detector_fallback_rate_hz`, `camera_lost_s`, `camera_startup_s`, `count_undecoded` (true), `stats_log_period_s` (30).
 - QR codes are 10-15 cm. Reading them from inside the cell, near its centre, is expected to work; revisit if testing shows otherwise.
 
 ### 6.4 scene_query
@@ -650,6 +662,7 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 - APPROACH: a `qr_code` detection whose box stays below `min_box_px` after `qr_approach_after` (3) attempts; target = its cell, plus `point` = the QR code's lidar position (when it has one), so mission_nav can face the wall at decoding distance.
 - SECOND_VIEW: a cell that holds survivor, object or hazard votes but whose scene is unresolved after the robot has left it; target = that cell.
+- SECOND_VIEW for a lost camera's side (added 2026-11-23, `blind_view_requests`): when a cell is queried while a camera in `blind_view_cameras` (`[left, right]`) is lost (the detection-loss watchdog, 6.5), target = that cell, `point` = where that camera's optical axis would leave the cell at the query moment (no point without its TF). None if that view would look out of the cell (the next cell has its own query). A later query of the cell cancels it when one of its views has the point within its HFOV (without a point: when the camera is back); then that side of that cell is not asked for again. Priority `blind_view_priority` (1). Whether mission_nav turns towards `point` is for mission_nav (the coverage agreement has no turn on the spot by default); without that, the request only gets the cell passed again.
 - Each request has a unique id, an expiry of `request_ttl_s` (45) and a priority (APPROACH above SECOND_VIEW). Cancel a request once satisfied or no longer needed. Never resend an expired request for the same target more than once.
 
 ### 10.8 Mission state
@@ -1043,7 +1056,10 @@ Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tas
 |---|---|---|
 | AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
 | AUTO | `pytest` for the cell-query trigger (10.1) on synthetic pose tracks | A pass through the centre queries at the 0.25 m point; a pass that never comes within 0.25 m (blocked centre) queries once at its closest approach, with frames from that moment; one query per pass; no query outside the inner region; `max_queries_per_cell` respected |
-| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; `run_deadline_s` submits them without FINISHING; a one-query scene is submitted provisionally and a confirmed candidate replaces it (added 2026-11-21); requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption |
+| AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; `run_deadline_s` submits them without FINISHING; a one-query scene is submitted provisionally and a confirmed candidate replaces it (added 2026-11-21); requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption; a lost side camera gives a SECOND_VIEW with its wall point, cancelled by a later view that has the point in its HFOV, kept by one that does not, none while it sends (added 2026-11-23) |
+| AUTO (added 2026-11-23) | Side-camera supervisor: `test_camera_supervision.py`, `test_side_camera_supervisor_node.py` (fake driver, devices in `/dev/shm`), `test_side_cameras_launch.py` | A silent driver is restarted and publishes again, the other side untouched; a driver that ignores SIGINT is killed; one that exits is restarted with backoff; a device that does not open starts no driver until it opens; no driver outlives the supervisor; the launch file runs the supervisor by default and the drivers directly with `supervise:=false` |
+| AUTO (added 2026-11-23) | Fallback rates: `test_camera_health.py`, `test_detector_node.py`, `test_qr_reader_node.py` | With the left camera silent the front detector rate goes from 10 to the fallback rate (20 Hz in the test) and the front scan from 1 to 4 Hz, and both return when left frames resume |
+| HUMAN (added 2026-11-23) | Side-camera loss on the robot, standing, no motion command: unplug one side camera for 10 s and plug it back in, then repeat for the other | Within `stale_s` + 1 s: the supervisor alert, the detector and qr_reader fallback logs, the detection-loss alert; the run's other nodes keep running. Recorded: whether the driver publishes again after replugging without a container restart, and `ls -l /dev/camera*` before and after |
 | AUTO | QoS check on contract topics | Matches `docs/SPEC.md` section 7.1 |
 | AUTO | Mission replay: all perception nodes on `walk_cells_B`, the `replay` VLM backend serving the P4 cache, `/mission/state` injected from the `truth.yaml` feature segments, FINISHING injected at the end, `dry_run` scoring (`test_bag_mission.py`; was HUMAN, re-tagged 2026-11-20) | Every resolved cell's scene matches `truth.yaml`; >= 80% of scene cells resolved (target); the blocked-centre cell queried once at its closest approach; no query during injected ON_STAIRS or ON_TERRAIN; every task's last submission matches `truth.yaml` tasks; no wrong confirmed submission at any time (a wrong provisional submission passes only if a later one replaces it; was "zero wrong submissions at any time", changed by Anton 2026-11-21 with 11.3); time to first submission recorded |
 | NET | The same replay with both live backends instead of the cache, display on the laptop | Owner reviews the display; any wrong submission recorded and explained |
