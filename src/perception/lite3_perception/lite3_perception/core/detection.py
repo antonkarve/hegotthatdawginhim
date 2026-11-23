@@ -45,12 +45,22 @@ class ClassMap:
 
         Errors: unknown map key, a target outside our_classes, or a model
         class name the model does not have (catches typos in the map).
+        map_key 'auto' takes the first map in classes.yaml whose model class
+        names the model has, so a launch can swap models (6.8) without a
+        matching class_map.
         """
         our = classes_config.get('our_classes')
         maps = classes_config.get('class_maps')
         if not isinstance(our, list) or not isinstance(maps, Mapping):
             raise DetectionConfigError(
                 'classes.yaml needs our_classes (list) and class_maps')
+        if map_key == 'auto':
+            names = set(model_names.values())
+            fits = [k for k, m in maps.items() if m and set(m) <= names]
+            if not fits:
+                raise DetectionConfigError(
+                    'class_map auto: no map in classes.yaml fits the model')
+            map_key = fits[0]
         if map_key not in maps:
             raise DetectionConfigError(
                 f"class map '{map_key}' not in classes.yaml "

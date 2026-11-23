@@ -293,3 +293,18 @@ def test_slots_close_wakes_consumer():
     slots.close()
     t.join(1.0)
     assert not t.is_alive() and result == [None]
+
+
+def test_class_map_auto_picks_the_fitting_map():
+    from lite3_perception.core.detection import ClassMap, DetectionConfigError
+    config = {'our_classes': ['survivor', 'qr_code'],
+              'class_maps': {'coco': {'person': 'survivor'},
+                             'ours': {'survivor': 'survivor',
+                                      'qr_code': 'qr_code'}}}
+    coco = ClassMap.build(config, 'auto', {0: 'person', 1: 'bicycle'})
+    assert coco.lookup(0) == 'survivor' and coco.lookup(1) is None
+    ours = ClassMap.build(config, 'auto', {0: 'survivor', 1: 'qr_code'})
+    assert ours.lookup(1) == 'qr_code'
+    import pytest
+    with pytest.raises(DetectionConfigError, match='auto'):
+        ClassMap.build(config, 'auto', {0: 'cat'})
