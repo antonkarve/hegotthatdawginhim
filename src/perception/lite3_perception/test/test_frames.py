@@ -1,6 +1,8 @@
 """P4: mosaics (core/frames.py); StampBuffer is covered by the qr_reader tests."""
 
-from lite3_perception.core.frames import mosaic
+import math
+
+from lite3_perception.core.frames import blind_point, mosaic, point_in_view
 import numpy as np
 import pytest
 
@@ -50,3 +52,16 @@ def test_unknown_layout_and_empty():
     assert mosaic([], 'grid') == []
     with pytest.raises(ValueError):
         mosaic(_views((10, 10, 3)), 'collage')
+
+
+def test_blind_point_on_the_cell_boundary():
+    x, y, z = blind_point(1.02, -0.1, 0.3, -math.pi / 2, (1, 0), 1.02)
+    assert (x, y, z) == pytest.approx((1.02, -0.51, 0.3))
+
+
+def test_point_in_view_by_half_hfov():
+    assert point_in_view(0.0, 0.0, 0.0, 90.0, 1.0, 0.99)       # 44.7 deg
+    assert not point_in_view(0.0, 0.0, 0.0, 90.0, 1.0, 1.01)
+    assert point_in_view(0.0, 0.0, math.pi, 60.0, -1.0, 0.1)   # wraps
+    assert not point_in_view(0.0, 0.0, 0.0, 60.0, -1.0, 0.0)   # behind
+    assert point_in_view(0.0, 0.0, 0.0, 10.0, 0.0, 0.0)        # at the camera

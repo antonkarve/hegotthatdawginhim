@@ -281,3 +281,21 @@ def cell_exit_distance(x: float, y: float, yaw: float,
         edge = centre + math.copysign(half, d)
         out = min(out, (edge - pos) / d)
     return max(0.0, out)
+
+
+def blind_point(x: float, y: float, z: float, yaw: float,
+                cell: Tuple[int, int], pitch: float
+                ) -> Tuple[float, float, float]:
+    """Where a camera at (x, y, z) looking along yaw leaves the cell."""
+    d = cell_exit_distance(x, y, yaw, cell, pitch)
+    return (x + d * math.cos(yaw), y + d * math.sin(yaw), z)
+
+
+def point_in_view(x: float, y: float, yaw: float, hfov_deg: float,
+                  px: float, py: float) -> bool:
+    """Return True if (px, py) is within half the HFOV of the camera's yaw."""
+    if math.hypot(px - x, py - y) < 1e-6:
+        return True
+    off = math.atan2(py - y, px - x) - yaw
+    off = (off + math.pi) % (2.0 * math.pi) - math.pi
+    return abs(off) <= math.radians(hfov_deg) / 2.0
