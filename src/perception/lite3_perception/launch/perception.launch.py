@@ -39,7 +39,9 @@ def generate_launch_description() -> LaunchDescription:
     vlm = {'backend_mode': ParameterValue(LaunchConfiguration('vlm_mode'),
                                           value_type=str),
            'replay_path': ParameterValue(
-               LaunchConfiguration('vlm_replay_path'), value_type=str)}
+               LaunchConfiguration('vlm_replay_path'), value_type=str),
+           'record_path': ParameterValue(
+               LaunchConfiguration('vlm_record_path'), value_type=str)}
     competition = {'competition_path': ParameterValue(
         LaunchConfiguration('competition_path'), value_type=str)}
 
@@ -100,6 +102,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'vlm_replay_path', default_value='',
             description='Reply file for vlm_mode replay'),
+        DeclareLaunchArgument(
+            'vlm_record_path', default_value='',
+            description='Live mode: file to append every VLM reply to (a '
+                        'replay file for bag tests)'),
         DeclareLaunchArgument(
             'dry_run', default_value='false',
             description='scoring_client validates and logs but sends '

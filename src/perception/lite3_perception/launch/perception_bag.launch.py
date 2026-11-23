@@ -51,6 +51,7 @@ def generate_launch_description() -> LaunchDescription:
                 'config', 'competition.yaml'),
             description='Group ID, servers, vocabularies and task targets'),
         DeclareLaunchArgument('compute', default_value='onboard'),
+        DeclareLaunchArgument('vlm_record_path', default_value=''),
         DeclareLaunchArgument('detector_model', default_value=''),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main_launch),
@@ -67,6 +68,7 @@ def generate_launch_description() -> LaunchDescription:
                 'vlm_mode': LaunchConfiguration('vlm_mode'),
                 'vlm_replay_path': LaunchConfiguration('vlm_replay_path'),
                 'compute': LaunchConfiguration('compute'),
+                'vlm_record_path': LaunchConfiguration('vlm_record_path'),
                 'detector_model': LaunchConfiguration('detector_model'),
             }.items(),
         ),

@@ -19,7 +19,9 @@ The resolved scenes are read from the reporter's log ('query cell' and
 
 Environment: LITE3_BAG_WALK_CELLS, LITE3_TRUTH, LITE3_VLM_REPLAY,
 LITE3_REPLAY_CACHE (folder prefix for the launch log), LITE3_COMPETITION
-(optional competition.yaml with the bag's own tasks; default installed). LITE3_VLM_MODE=live
+(optional competition.yaml with the bag's own tasks; default installed).
+LITE3_VLM_RECORD (live mode): file to record the replies to, as the reply
+file of later replay runs. LITE3_VLM_MODE=live
 (development only) queries the real backends with the reporter's own
 mosaics instead of the reply file. A skip does not pass the gate.
 """
@@ -70,7 +72,8 @@ def test_bag_mission_replay():
                          else '', vlm_mode=mode,
                          competition_path=os.environ.get(
                              'LITE3_COMPETITION', ''),
-                         extrinsics=walk_extrinsics(truth_path()))
+                         extrinsics=walk_extrinsics(truth_path()),
+                         record_path=os.environ.get('LITE3_VLM_RECORD', ''))
     print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
     for t, cell, rid in rec.requests:
         print(f'  query {t:6.1f} s cell {cell} request {rid}')

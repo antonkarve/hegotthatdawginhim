@@ -8,7 +8,8 @@ publishes its own SceneResult as soon as it has one. HTTP never runs on the
 executor thread.
 
 backend_mode: live (the run), replay (bag tests: recorded replies from
-replay_path, logged at WARN), or disabled (launch tests and bag replays
+replay_path, logged at WARN; a live run can record its replies for that
+with record_path), or disabled (launch tests and bag replays
 without a cache: every request fails at once, nothing is sent).
 
 A stats line every stats_log_period_s gives each backend's successes,
@@ -17,6 +18,7 @@ from the parameters), also totalled since start.
 """
 
 from collections import Counter
+import json
 import os
 import threading
 from typing import Dict
@@ -72,6 +74,7 @@ class SceneQueryNode(Node):
             'backends': STRING_ARRAY,
             'backend_mode': STRING,
             'replay_path': STRING,
+            'record_path': STRING,
             'max_queue': INTEGER,
             'timeout_s': DOUBLE,
             'retries': INTEGER,
@@ -86,6 +89,7 @@ class SceneQueryNode(Node):
             'stats_log_period_s': DOUBLE,
         })
         self._competition = comp = load_or_exit(self, p['competition_path'])
+        self._record_lock = threading.Lock()
         mode = p['backend_mode']
         if mode not in MODES or set(p['backends']) - {'course', 'cloud'}:
             self.get_logger().fatal(
@@ -171,8 +175,22 @@ class SceneQueryNode(Node):
 
     def _on_result(self, result: vb.Result) -> None:
         job = result.job
+        self._record(result)
         self._publish(job.request_id, job.cell, result.backend, job.meta,
                       result.reply, result.attempts)
+
+    def _record(self, result: vb.Result) -> None:
+        """Append a live reply to record_path, in the replay file format."""
+        path = self._params['record_path']
+        if not path or self._params['backend_mode'] != 'live':
+            return
+        line = json.dumps({'backend': result.backend,
+                           'cell': list(result.job.cell),
+                           'ok': result.reply.ok, 'text': result.reply.text,
+                           'error': result.reply.error,
+                           'latency_s': result.reply.latency_s})
+        with self._record_lock, open(path, 'a', encoding='utf-8') as f:
+            f.write(line + '\n')
 
     def _publish(self, request_id, cell, backend, header, reply, attempts):
         out = SceneResult()

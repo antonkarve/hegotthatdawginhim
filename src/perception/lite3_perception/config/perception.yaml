@@ -127,6 +127,7 @@ scene_query:
     backends: [course, cloud]
     backend_mode: live                                # live | replay | disabled; set by the launch argument vlm_mode
     replay_path: ""                                   # reply file for replay (tools/vlm_eval.py), launch argument vlm_replay_path
+    record_path: ""                                   # live mode: append every reply here, as a replay file (bag tests; launch argument vlm_record_path)
     max_queue: 3                                      # per backend, oldest dropped first
     timeout_s: 8.0                                    # per attempt (read timeout)
     retries: 1
