@@ -9,7 +9,8 @@ EXPECTED = {
         'lineup_pose': 'geometry_msgs/PoseStamped',
         'crossing_heading': 'float',
     },
-    CrossStairs.Result: {'success': 'boolean', 'error': 'string'},
+    CrossStairs.Result: {'success': 'boolean', 'error': 'string',
+                         'engaged': 'boolean'},
     CrossStairs.Feedback: {'stage': 'string'},
     PushCurtain.Goal: {
         'start_pose': 'geometry_msgs/PoseStamped',
@@ -28,6 +29,7 @@ EXPECTED = {
         'goal': 'geometry_msgs/PoseStamped',
         'cell_x': 'int32',
         'cell_y': 'int32',
+        'heading': 'float',
     },
 }
 
@@ -56,3 +58,5 @@ def test_next_goal_constants():
     assert NextGoal.Response.KIND_CELL == 1
     assert NextGoal.Response.KIND_FRONTIER == 2
     assert NextGoal.Response.KIND_WAIT == 3
+    assert NextGoal.Response.KIND_FINAL == 4
+    assert NextGoal.Response.KIND_STAIRS == 5

@@ -152,7 +152,20 @@ Tell me the result of each of the three steps.
 
 ## Part 4. First run in the practice arena
 
-**What the robot will do:** explore every cell it can reach, keep out of the stairs cell, then try to line up for the stairs. With no ToF sensor it refuses to climb and ends `PAUSED` in front of the stairs. That is the expected end of this run.
+**What the robot will do:** explore every cell it can reach, keep out of the stairs cell, then go to the middle of the cell before the stairs, turn to face them and perhaps sidestep a few centimetres to centre itself. With no ToF sensor it then refuses to climb and ends `PAUSED` there. That is the expected end of this run.
+
+**Two things the software does not do yet:**
+
+- **Uneven terrain.** It does not change gait for terrain cells and cannot see low terrain (under 0.20 m), so it will walk onto it in whatever gait the robot is in. If the arena has terrain cells, choose one before you start:
+  - stop the robot with `rr stop` before it steps onto terrain, and count that as the end of the run; or
+  - run the whole attempt in the obstacle gait: right after `rr up` (step 4), run
+
+    ```bash
+    ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"
+    ```
+
+    Expect `success=True` and the App showing the obstacle gait. Then check the App still shows auto mode; if not, set auto again.
+- **Curtains.** It treats a curtain as a wall and does not push through.
 
 1. Place the robot on the start cell, facing the marked direction, square to the walls. It must stand still.
 2. Put it in auto mode (the way that worked in Part 2).
@@ -191,7 +204,7 @@ Tell me the result of each of the three steps.
    - heads into a wall;
    - leaves the arena.
 
-8. The run ends by itself. Expected last lines in `rr status`: the robot standing in the cell before the stairs, then `stairs ... not crossed from here: no ToF data` once or twice, then `exploration complete` and state `PAUSED`.
+8. The run ends by itself. Expected: the robot stands in the middle of the cell before the stairs, facing them, and `rr status` shows `stairs crossing in (2, 1) failed: no ToF data` and state `PAUSED`. It must not climb. If it puts a foot on a step, press stand/sit and tell me.
 
 9. Try the hand-over in the arena, once:
 
@@ -205,7 +218,7 @@ Tell me the result of each of the three steps.
    rr go
    ```
 
-   Expect: state `EXPLORING` again (it may end at once with `exploration complete`, since nothing is left).
+   Expect: state `EXPLORING` again. It may line up for the stairs once more and pause again, or end with `exploration complete`.
 
 10. Finish:
 

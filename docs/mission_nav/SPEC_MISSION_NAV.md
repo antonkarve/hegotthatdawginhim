@@ -329,7 +329,8 @@ These live in `lite3_mission_nav_interfaces` or use standard types, and may chan
 | `/mission_nav/push_curtain` | `PushCurtain.action` | mission control (client) | curtain behaviour |
 | `/mission_nav/set_gait` | `SetGait.srv` | mission control, behaviours | locomotion manager |
 | `/mission_nav/next_goal` | `NextGoal.srv` | mission control (client) | exploration |
-| `/mission_nav/start`, `/mission_nav/stop` | `std_srvs/Trigger` | operator | mission control |
+| `/mission_nav/start`, `/mission_nav/stop`, `/mission_nav/manual` | `std_srvs/Trigger` | operator | mission control |
+| `/mission_nav/stairs_cells` | `std_msgs/Int32MultiArray` (latched) | stairs registry | exploration, locomotion manager |
 | `/mission_nav/exploration/markers` | `visualization_msgs/MarkerArray` | exploration | RViz |
 | `/navigate_to_pose` | `nav2_msgs/NavigateToPose` | mission control (client) | Nav2 bt_navigator |
 
@@ -342,6 +343,7 @@ float32 crossing_heading                # rad, map
 ---
 bool success
 string error                            # empty on success; abort reason otherwise
+bool engaged                            # the stairs gait had been requested: on failure the robot may be in the AI state or on the steps
 ---
 string stage                            # lineup | climbing | platform | descending | exiting
 ```
@@ -380,10 +382,13 @@ uint8 KIND_NONE=0                       # exploration complete
 uint8 KIND_CELL=1
 uint8 KIND_FRONTIER=2
 uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
+uint8 KIND_FINAL=4                      # everything else is done: go to the final cell and stop there
+uint8 KIND_STAIRS=5                     # nothing else can be reached: line up at goal, cross the stairs in (cell_x, cell_y)
 uint8 kind
 geometry_msgs/PoseStamped goal          # map
 int32 cell_x
 int32 cell_y
+float32 heading                         # KIND_STAIRS: crossing direction, rad in map
 ```
 
 Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz and `rqt_image_view`.

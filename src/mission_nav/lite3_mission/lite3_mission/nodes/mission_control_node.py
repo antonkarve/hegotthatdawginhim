@@ -50,6 +50,8 @@ EXPLORE, DETOUR, FACE = 'explore', 'detour', 'face'
 FINAL = 'final'
 STAIRS_APPROACH, STAIRS_CROSS = 'stairs_approach', 'stairs_cross'
 STAIRS_PURPOSES = (STAIRS_APPROACH, STAIRS_CROSS)
+# Stairs behaviour errors that do not depend on the side approached.
+STAIRS_SENSOR_ERRORS = ('no ToF data',)
 DETOUR_PURPOSES = (DETOUR, FACE)
 
 
@@ -535,6 +537,9 @@ class MissionControlNode(Node):
             if succeeded and self._sm.mark_finished():
                 self._publish_pause()
                 self.get_logger().info('final cell reached: stopped')
+                # No goal follows: this call only tells exploration that
+                # the final cell was reached (its reply is ignored).
+                self._request_next_goal()
             elif not succeeded:
                 self._event(Event.FINAL_FAILED, 'final cell goal failed')
         elif purpose in STAIRS_PURPOSES:
@@ -565,9 +570,10 @@ class MissionControlNode(Node):
             if succeeded:
                 self._last_outcome = NextGoal.Request.OUTCOME_REACHED
                 self._event(Event.STAIRS_DONE, f'stairs in {cell} crossed')
-            elif self._stairs_engaged:
+            elif self._stairs_engaged or error in STAIRS_SENSOR_ERRORS:
                 # Stop for the operator: the robot may be in the AI state
-                # or stand on the steps.
+                # or stand on the steps, or a sensor the crossing needs is
+                # missing (no other side of the stairs would do better).
                 self._last_outcome = failed
                 self._event(Event.FAULT,
                             f'stairs crossing in {cell} failed: {error}')

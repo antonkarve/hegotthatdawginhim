@@ -1199,3 +1199,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Also open: perception does not publish stairs hints yet (only the contract samples do): without one the robot neither keeps out of the stairs nor crosses them; the stairs gait is on by default but UNVERIFIED on the robot (P4 G6); sidestepping in the normal gait and the hand-over to the remote are UNVERIFIED on the robot; 0.1 m/s gives about 5 min for the near side alone against a 12 min session; the ToF is not mounted, so no crossing can run on the robot.
 - Environment: launch tests on this desktop failed three times with nodes unable to hear each other (`RTPS_TRANSPORT_SHM ... open_and_lock_file failed`): stale shared-memory port files that `fastdds shm clean` leaves. Removing `/dev/shm/fastrtps_*` and `/dev/shm/sem.fastrtps_*` with no ROS process running fixes it (`src/mission_nav/CLAUDE.md`). The three lab simulations that failed in the suite on `5d6db01` passed when re-run on a clean state.
 - Tests: unit and launch tests named above pass individually; full suite in the next entry.
+
+## 2026-11-23 | P3-P6 | Full suite on the v6.3 logic: 404 tests, 6 failures, all dealt with; re-runs pass
+- By: Claude Code (agent)
+- Tests: `colcon test --executor sequential` over the mission_nav packages on `fd48a61`: 404 tests, 0 errors, 6 failures, 0 skipped.
+  - Three from the day's changes, fixed in the next commit:
+    1. `test_contract_topics` G5: `/perception/hints` now has two subscribers, `mission_control` and `stairs_registry`. The expected list was changed to both, each reliable and volatile (**a gate test's expectation changed: for Luke's approval**, AGENTS.md 4.4; it follows from the approved stairs design).
+    2. `test_interfaces`: the expected fields gained `CrossStairs.Result.engaged` and `NextGoal.Response.heading` (and the two new kinds); spec section 4 listings updated to match.
+    3. `test_p3_sim_explore_lab`: the final cell was not counted as passed. Mission control never told exploration that the FINAL goal was reached, since no goal follows it; it now makes one more `next_goal` call for that.
+  - Three from the environment (nodes could not hear each other, `RTPS_TRANSPORT_SHM ... open_and_lock_file failed`): `test_p3_sim_explore_lab_gz`, `test_v63_sim_competition` and one more start refusal. `sim_helpers.clean_stale_shm()` now removes stale Fast DDS port files before each simulation launch, only with the shared-memory-only profile and only when no port is in use.
+- Also changed after that run: a crossing refused for want of ToF data ends PAUSED at once (no other side of the stairs would do better); `test_mission_flow_v63.py` scenario 5.
+- Re-run on the fixed tree, each alone: `test_interfaces`, `test_contract_topics`, `test_mission_flow_v63` (5 scenarios), `test_p3_attention`, `test_p3_sim_explore_lab`, `test_p3_sim_explore_lab_gz`, `test_p3_sim_explore_a`, `test_v63_sim_competition` (448 s): all pass. flake8 and pep257 pass.
+- Open: a clean full-suite run on the final commit (started after this entry; result in the next one).

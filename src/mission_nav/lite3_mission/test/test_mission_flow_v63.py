@@ -17,6 +17,8 @@ mission start message.
 Scenario 3: a crossing that fails after the gait switch ends in PAUSED.
 Scenario 4: a crossing refused before the gait switch (a wall, not a step)
 goes back to EXPLORING, reported as failed, and the next goal is asked for.
+Scenario 5: the same refusal for want of ToF data ends in PAUSED: no other
+side of the stairs would do better.
 """
 
 import math
@@ -91,6 +93,7 @@ class Stubs:
         self.hold_nav = threading.Event()       # set: Nav2 goals stay open
         self.cross_ok = True
         self.cross_engaged = True
+        self.cross_error = 'pitch 46 deg'
         self.in_crossing = threading.Event()
         self.finish_crossing = threading.Event()
         state_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
@@ -178,7 +181,7 @@ class Stubs:
             handle.succeed()
             return CrossStairs.Result(success=True)
         handle.abort()
-        return CrossStairs.Result(success=False, error='pitch 46 deg',
+        return CrossStairs.Result(success=False, error=self.cross_error,
                                   engaged=self.cross_engaged)
 
     def call(self, client, timeout=5.0):
@@ -254,6 +257,9 @@ class TestFlow(unittest.TestCase):
                                           NextGoal.Request.OUTCOME_REACHED,
                                           NextGoal.Request.OUTCOME_REACHED])
         self.assertEqual(len(s.starts), 1)
+        # Exploration is told the final cell was reached.
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 4))
+        self.assertEqual(s.outcomes[3], NextGoal.Request.OUTCOME_REACHED)
         # No further goal after the final cell.
         n = len(s.nav_goals)
         time.sleep(1.0)
@@ -322,6 +328,24 @@ class TestFlow(unittest.TestCase):
         self.assertTrue(s.wait(lambda: len(s.nav_goals) >= n + 2))
         self.assertEqual(s.states[-1], S.STATE_EXPLORING)
         self.assertFalse(s.locks[-1])
+
+    def test_5_no_tof_data_pauses(self):
+        """Refused for want of ToF data: PAUSED, no other side tried."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok, s.cross_engaged = False, False
+        s.cross_error = 'no ToF data'
+        s.outcomes.clear()
+        s.script = [R.KIND_STAIRS, R.KIND_STAIRS]
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        n = len(s.crossings)
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        time.sleep(1.0)
+        self.assertEqual(len(s.crossings), n, 'another side was tried')
+        self.assertTrue(s.locks[-1])
 
 
 @launch_testing.post_shutdown_test()
