@@ -50,3 +50,12 @@ New: `tools/dataset_frames.py`, `tools/gemini_label.py`, `tools/label_review.py`
 - Few curtain and stairs frames: the classes may stay weak; recorded per class.
 - The 23 Nov side cameras moved during the walks, which does not matter for 2D labels.
 - `test_bag_hints.py` does not exist yet; it is added with the hints work.
+
+## Progress and decisions (2026-11-24, unattended session)
+
+- Tasks 1-3 done. Dataset `bags/p8_dataset`: 1547 train / 274 val (last 15% of each training bag by time) / 310 test (walk B). Labels: gemini-3.1-flash-lite for training (pilot showed hazard triangles boxed as QR and a stage as terrain; the prompt now excludes them), gemini-3.5-flash for walk B; total labelling cost about US$1.7.
+- Review: every walk B image with a survivor or QR box, and every unboxed B image in the print and QR stops; training survivor boxes spot-checked (17 Nov bag). Terrain, stairs and curtain labels spot-checked only: their metrics are indicative.
+- Box convention: the labels box the whole printed sheet; the COCO model boxes the person in it (IoU about 0.37 on the same print). The baseline comparison is therefore made at IoU 0.25 as well as 0.5 (`eval_detector.py --iou`).
+- YOLO11s not trained: about 3 h more on the GTX 980, and the NUC CPU budget favours YOLO11n.
+- `class_map: auto` (detector picks the classes.yaml map that fits the model) so `detector_model:=` can swap COCO, INT8 and P8 models; `LITE3_DETECTOR_MODEL` does the same for bag replays.
+- COCO baseline on the walk B test set (score 0.35): survivor AP50 0.001, recall 0.000; at IoU 0.25 AP 0.024, recall 0.069, precision 0.049.
