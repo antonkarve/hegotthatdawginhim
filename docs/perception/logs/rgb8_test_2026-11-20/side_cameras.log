@@ -1,0 +1,86 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-20-08-23-16-017938-group9-15771
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [v4l2_camera_node-1]: process started with pid [15773]
+[INFO] [v4l2_camera_node-2]: process started with pid [15775]
+[INFO] [static_frames_node-3]: process started with pid [15777]
+[v4l2_camera_node-2] [INFO] [1795162996.282503634] [v4l2_camera]: Driver: uvcvideo
+[v4l2_camera_node-2] [INFO] [1795162996.282549586] [v4l2_camera]: Version: 458754
+[v4l2_camera_node-2] [INFO] [1795162996.282553184] [v4l2_camera]: Device: USB Camera: USB Camera
+[v4l2_camera_node-2] [INFO] [1795162996.282555812] [v4l2_camera]: Location: usb-0000:00:14.0-3
+[v4l2_camera_node-2] [INFO] [1795162996.282558283] [v4l2_camera]: Capabilities:
+[v4l2_camera_node-2] [INFO] [1795162996.282560731] [v4l2_camera]:   Read/write: NO
+[v4l2_camera_node-2] [INFO] [1795162996.282563387] [v4l2_camera]:   Streaming: YES
+[v4l2_camera_node-2] [INFO] [1795162996.282567163] [v4l2_camera]: Current pixel format: MJPG @ 2592x1944
+[v4l2_camera_node-1] [INFO] [1795162996.282503662] [v4l2_camera]: Driver: uvcvideo
+[v4l2_camera_node-1] [INFO] [1795162996.282549523] [v4l2_camera]: Version: 458754
+[v4l2_camera_node-1] [INFO] [1795162996.282552175] [v4l2_camera]: Device: USB Camera: USB Camera
+[v4l2_camera_node-1] [INFO] [1795162996.282554013] [v4l2_camera]: Location: usb-0000:00:14.0-1
+[v4l2_camera_node-1] [INFO] [1795162996.282555697] [v4l2_camera]: Capabilities:
+[v4l2_camera_node-1] [INFO] [1795162996.282557357] [v4l2_camera]:   Read/write: NO
+[v4l2_camera_node-1] [INFO] [1795162996.282558987] [v4l2_camera]:   Streaming: YES
+[v4l2_camera_node-1] [INFO] [1795162996.282562365] [v4l2_camera]: Current pixel format: MJPG @ 2592x1944
+[v4l2_camera_node-2] [INFO] [1795162996.379926472] [v4l2_camera]: Available pixel formats: 
+[v4l2_camera_node-2] [INFO] [1795162996.379951479] [v4l2_camera]:   MJPG - Motion-JPEG
+[v4l2_camera_node-2] [INFO] [1795162996.379956736] [v4l2_camera]:   YUYV - YUYV 4:2:2
+[v4l2_camera_node-2] [INFO] [1795162996.379960726] [v4l2_camera]: Available controls: 
+[v4l2_camera_node-2] [INFO] [1795162996.380322917] [v4l2_camera]:   Brightness (1) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.380324172] [v4l2_camera]: Available pixel formats: 
+[v4l2_camera_node-1] [INFO] [1795162996.380342987] [v4l2_camera]:   MJPG - Motion-JPEG
+[v4l2_camera_node-1] [INFO] [1795162996.380348450] [v4l2_camera]:   YUYV - YUYV 4:2:2
+[v4l2_camera_node-1] [INFO] [1795162996.380352760] [v4l2_camera]: Available controls: 
+[v4l2_camera_node-2] [INFO] [1795162996.380616246] [v4l2_camera]:   Contrast (1) = 52
+[v4l2_camera_node-1] [INFO] [1795162996.380650171] [v4l2_camera]:   Brightness (1) = 0
+[v4l2_camera_node-2] [INFO] [1795162996.380910339] [v4l2_camera]:   Saturation (1) = 64
+[v4l2_camera_node-1] [INFO] [1795162996.380945678] [v4l2_camera]:   Contrast (1) = 52
+[v4l2_camera_node-2] [INFO] [1795162996.381218754] [v4l2_camera]:   Hue (1) = 10
+[v4l2_camera_node-1] [INFO] [1795162996.381246876] [v4l2_camera]:   Saturation (1) = 64
+[v4l2_camera_node-2] [INFO] [1795162996.381327207] [v4l2_camera]:   White Balance, Automatic (2) = 1
+[v4l2_camera_node-1] [INFO] [1795162996.381546782] [v4l2_camera]:   Hue (1) = 10
+[v4l2_camera_node-1] [INFO] [1795162996.381639519] [v4l2_camera]:   White Balance, Automatic (2) = 1
+[v4l2_camera_node-2] [INFO] [1795162996.381641206] [v4l2_camera]:   Gamma (1) = 300
+[v4l2_camera_node-1] [INFO] [1795162996.381952013] [v4l2_camera]:   Gamma (1) = 300
+[v4l2_camera_node-2] [INFO] [1795162996.381952153] [v4l2_camera]:   Gain (1) = 32
+[v4l2_camera_node-1] [INFO] [1795162996.382267378] [v4l2_camera]:   Gain (1) = 32
+[v4l2_camera_node-2] [INFO] [1795162996.382267268] [v4l2_camera]:   White Balance Temperature (1) = 4600 [inactive]
+[v4l2_camera_node-2] [INFO] [1795162996.382560080] [v4l2_camera]:   Sharpness (1) = 50
+[v4l2_camera_node-1] [INFO] [1795162996.382605620] [v4l2_camera]:   White Balance Temperature (1) = 4600 [inactive]
+[v4l2_camera_node-2] [INFO] [1795162996.382849733] [v4l2_camera]:   Backlight Compensation (1) = 0
+[v4l2_camera_node-2] [ERROR] [1795162996.382945607] [v4l2_camera]: Failed getting value for control 10092545: Permission denied (13); returning 0!
+[v4l2_camera_node-2] [INFO] [1795162996.382981846] [v4l2_camera]:   Camera Controls (6) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.382933466] [v4l2_camera]:   Sharpness (1) = 50
+[v4l2_camera_node-2] [INFO] [1795162996.383105742] [v4l2_camera]:   Auto Exposure (3) = 1
+[v4l2_camera_node-1] [INFO] [1795162996.383240373] [v4l2_camera]:   Backlight Compensation (1) = 0
+[v4l2_camera_node-1] [ERROR] [1795162996.383369585] [v4l2_camera]: Failed getting value for control 10092545: Permission denied (13); returning 0!
+[v4l2_camera_node-1] [INFO] [1795162996.383407133] [v4l2_camera]:   Camera Controls (6) = 0
+[v4l2_camera_node-2] [INFO] [1795162996.383404300] [v4l2_camera]:   Exposure Time, Absolute (1) = 100
+[v4l2_camera_node-1] [INFO] [1795162996.383542199] [v4l2_camera]:   Auto Exposure (3) = 1
+[v4l2_camera_node-2] [INFO] [1795162996.383620961] [v4l2_camera]:   Exposure, Dynamic Framerate (2) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.383828811] [v4l2_camera]:   Exposure Time, Absolute (1) = 100
+[v4l2_camera_node-2] [INFO] [1795162996.383950826] [v4l2_camera]:   Pan, Absolute (1) = 0
+[v4l2_camera_node-2] [INFO] [1795162996.384028195] [v4l2_camera]:   Tilt, Absolute (1) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.384072180] [v4l2_camera]:   Exposure, Dynamic Framerate (2) = 0
+[v4l2_camera_node-2] [INFO] [1795162996.384340351] [v4l2_camera]:   Zoom, Absolute (1) = 100
+[v4l2_camera_node-1] [INFO] [1795162996.384436178] [v4l2_camera]:   Pan, Absolute (1) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.384568649] [v4l2_camera]:   Tilt, Absolute (1) = 0
+[v4l2_camera_node-1] [INFO] [1795162996.384897848] [v4l2_camera]:   Zoom, Absolute (1) = 100
+[v4l2_camera_node-2] [WARN] [1795162996.385526785] [cam_right.v4l2_camera]: Control type not currently supported: 6, for control: Camera Controls
+[v4l2_camera_node-2] [INFO] [1795162996.385753127] [cam_right.v4l2_camera]: camera calibration URL: package://lite3_perception/config/calibration/cam_right.yaml
+[v4l2_camera_node-2] [ERROR] [1795162996.385858538] [camera_calibration_parsers]: Unable to open camera calibration file [/home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_right.yaml]
+[v4l2_camera_node-2] [WARN] [1795162996.385871796] [cam_right.v4l2_camera]: Camera calibration file /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_right.yaml not found
+[v4l2_camera_node-2] [INFO] [1795162996.385993284] [v4l2_camera]: Requesting format: 2592x1944 YUYV
+[v4l2_camera_node-1] [WARN] [1795162996.386159432] [cam_left.v4l2_camera]: Control type not currently supported: 6, for control: Camera Controls
+[v4l2_camera_node-1] [INFO] [1795162996.386377669] [cam_left.v4l2_camera]: camera calibration URL: package://lite3_perception/config/calibration/cam_left.yaml
+[v4l2_camera_node-1] [ERROR] [1795162996.386469789] [camera_calibration_parsers]: Unable to open camera calibration file [/home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_left.yaml]
+[v4l2_camera_node-1] [WARN] [1795162996.386485804] [cam_left.v4l2_camera]: Camera calibration file /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_left.yaml not found
+[v4l2_camera_node-1] [INFO] [1795162996.386498355] [v4l2_camera]: Requesting format: 2592x1944 YUYV
+[v4l2_camera_node-2] [INFO] [1795162996.388638064] [v4l2_camera]: Success
+[v4l2_camera_node-2] [INFO] [1795162996.388708787] [v4l2_camera]: Requesting format: 1280x720 YUYV
+[v4l2_camera_node-1] [INFO] [1795162996.389082297] [v4l2_camera]: Success
+[v4l2_camera_node-1] [INFO] [1795162996.389112648] [v4l2_camera]: Requesting format: 1280x720 YUYV
+[v4l2_camera_node-2] [INFO] [1795162996.390508820] [v4l2_camera]: Success
+[v4l2_camera_node-1] [INFO] [1795162996.390838037] [v4l2_camera]: Success
+[v4l2_camera_node-1] [INFO] [1795162996.394512339] [v4l2_camera]: Starting camera
+[v4l2_camera_node-2] [INFO] [1795162996.394616104] [v4l2_camera]: Starting camera
+[v4l2_camera_node-1] [WARN] [1795162996.607412687] [cam_left.v4l2_camera]: Image encoding not the same as requested output, performing possibly slow conversion: yuv422_yuy2 => rgb8
+[v4l2_camera_node-2] [WARN] [1795162996.608560989] [cam_right.v4l2_camera]: Image encoding not the same as requested output, performing possibly slow conversion: yuv422_yuy2 => rgb8
+[static_frames_node-3] [INFO] [1795162996.759734778] [static_frames]: static_frames: 4 transforms from /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/extrinsics.yaml; measured: left, right
