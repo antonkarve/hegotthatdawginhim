@@ -1578,3 +1578,49 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Tests: per task: `test_camera_supervision.py` 7 and `test_side_camera_supervisor_node.py` 6 passed, `test_side_cameras_launch.py` 22 passed; `test_camera_health.py` 4 passed, `test_qr_reader_node.py` 7 passed, `test_detector_node.py` (launch_test) 4 cases + exit codes passed; `test_frames.py`, `test_hints.py`, `test_reporter_node.py` 42 passed (14 in the reporter). Full suite (`colcon test --packages-select lite3_perception`, `ROS_DOMAIN_ID` 77, localhost only): 559 tests, 1 failure (pep257 D401 in a new test docstring, fixed; `ament_pep257` and `ament_flake8` on the package then report no problems), 7 skipped (bag and network tests, as before).
 - Test changes, approved by Anton (2026-11-23): `test_side_cameras_launch.py::test_launch_file_creates_two_v4l2_camera_nodes` (P1 G5) now passes `supervise:=false`, checks unchanged; the two existing instances in `test_detector_node.py` run with `fallback_camera: ""` (the test sends no right-camera frames), pass criteria unchanged.
 - Open: R10 (HUMAN, robot standing) not run. UNVERIFIED: the driver's live behaviour on a USB loss; whether a replugged camera works in the container without a restart; whether mission_nav turns towards a SECOND_VIEW `point` (ask Luke); fallback rates on the NUC's CPU. Rebasing this branch onto `main` conflicts in this file at the first of 64 commits (aborted, not resolved); Anton decides how to bring the branch up to date.
+
+## 2026-11-24 | P2-P8 | Bags of 23 Nov imported; walk A SLAM failure measured
+- By: Claude (asked by Anton)
+- Changed: none in the code. Bags extracted to `bags/walk_cells_{A,B,HAZARDS}_2026-11-23/` (outside git); HAZARDS had no `metadata.yaml` and was reindexed. Pose analysis in `docs/perception/logs/2026-11-23_session/slam_analysis_{A,B}.txt`.
+- Why: walk A's SLAM failed mid-walk; this measures where, to decide what A is still good for. The arenas used on 23 Nov did not match the layouts in `RECORDING_DAY_2026-11-23.md`; Anton is supplying truth sheets for the actual layouts.
+- Findings:
+  - **walk B** (253.0 s): no pose step at the reporter guard's thresholds (0.4 m faster than 2 m/s), no `map -> odom` step over 0.2 m or 11 deg, the whole bag.
+  - **walk A** (296.4 s): poses valid **0-92.3 s** (31 %). At 92.4 s, with the robot nearly still (video frames 91.8 and 94.0 s show the same view), `odom -> base_link` steps about 0.4 m sideways and 0.35 m down within 0.2 s; its height then drifts to -0.6 m by 109 s and -0.85 m by 163 s (walk B stays within +-0.13 m). `tools/bag_video.py`'s guard (over 0.25 m per 0.1 s) marks the pose lost at 92.5 s. 92.4-175.9 s is degraded: horizontal track smooth but offset by about 0.4 m, so not for truth positions or cell assignment. From 175.9 s the robot walks and FAST-LIO overestimates the motion (5.6 m against 1.75 m of leg odometry by 182 s); first guard-level jump at 177.48 s; 180-229 s the pose sits about 4-8 m off; from 230 s it runs away (thousands of metres, map grows to 34054 x 8393 cells). First analysis (same day) checked only horizontal steps at the reporter guard's thresholds and gave 0-175.9 s; corrected after the video tool flagged 92.5 s. Use `truth_from_csv.py --pose-valid 0 92.3`.
+  - **walk A zip is damaged:** CRC-32 mismatch on the `.db3` (same SHA-256 on D: and on a local copy, so in the archive itself). Extracted ignoring the CRC: full size, SQLite `integrity_check` ok, per-topic counts equal `metadata.yaml`, all 226689 messages deserialize, all JPEGs decode, no non-finite or non-unit `/tf` values. The damaged bytes are not located; 3 front JPEGs give libjpeg "premature end of data segment" (B: 0). Extracted `.db3` SHA-256 `2cfe13bc30fdf547461397d639fc0793072cb1f93cac976b71cf484a1ddc4802`, to compare with the NUC or workstation copy.
+  - Annotation videos (left | front | right, bag time, clock, arena pose and cell; `tools/bag_video.py`, 10 fps, defaults): `bags/walk_cells_{A,B,HAZARDS}_2026-11-23.mp4`. A shows "POSE LOST" from 92.5 s; HAZARDS has no `/tf`, so no pose.
+  - All three bags record both `map -> arena` (static) and the six camera topics; sides at about 10 Hz through `/bag/cam_*`.
+- Tests: none (data analysis).
+- Open: truth sheets for the actual layouts; whether walk B's actual layout covers every gate's requirements (segments, prints, QR sizes, people stops, features) is unknown until then. A clean walk A copy from the source machine, if it still exists.
+
+## 2026-11-24 | P2-P6 | Walk A (23 Nov) truth; CSV grid offset; referable hazards and objects
+- By: Claude (Anton filled items.csv and stops.csv)
+- Changed (branch `perception/p6-reporter`, `270ab9b`):
+  - `core/truth.py`: `shift_rows()` moves CSV rows from an annotator's grid into arena; object and hazard rows also become `scene_items` with ids, so `in_view` can name them (they still add their label to the cell).
+  - `tools/truth_from_csv.py`: `--cell-offset I J`, applied to items, stops and tasks; recorded in the truth's `notes`.
+  - `docs/perception/truth/walk_cells_A_2026-11-23/`: items, stops, tasks, README, generated `truth.yaml` (`--pose-valid 0 92.3 --cell-offset 0 1`).
+- Why: the 23 Nov arenas differ from the plan; Anton's map puts (0, 0) bottom-left and the start in his (0, 1), so arena = CSV - (0, 1). CSVs kept in his grid so he can read them against his map. Edits to his CSVs (each needed for conversion or from evidence):
+  - stops 26.9, 40.7, 52 s: cell (1, 1) -> (2, 1). SLAM (valid window) puts them at arena (1.98, 0.02), cell (2, 0) = his (2, 1); the video agrees (slots `o1` ahead at the start, stairs beside the robot at 30 s, `o1` in the next cell when facing back at 56 s).
+  - stops 233 and 256 s: cell ranges "1-0" and "3-4" -> the first cell, the crossing in `notes`.
+  - `o3`: kind terrain -> curtain (its note said curtain). `o5`: y_m 2.04 added (x was its cell centre). `s4`: scene cleaning -> cleaning_room. `start_pos`, `end_pos` rows (no kind) moved to the README.
+  - `tasks.csv` from items: M02 high_voltage in his (0, 0); M03 kitchen (0, 0); M04 "My friend is in the market."; M05 (4, 0) cleaning_room. No M01 row (no `medical_kit` in items).
+- Tests: `test_truth.py` 19 passed (2 new); flake8 and pep257 clean. Converter: SLAM at the two checked stops matches the annotated cells; 0 consistency checks.
+- Curtain `o3`: Anton confirmed it hangs between his (3, 1) and (3, 2), as annotated (`+y` of (3, 1)); my reading of the 235-240 s frames, which suggested (3, 0)-(3, 1), was wrong.
+- Open (asked Anton): M05 answer (q1 names the market, which has no survivor); M01 and objects (no object rows, so V3 object accuracy cannot be scored on A).
+
+## 2026-11-24 | P2-P6 | Walk A (23 Nov) SLAM failure: IMU starvation
+- By: Claude
+- Changed: none (analysis of the bag and `docs/perception/logs/2026-11-23_session/`).
+- Why: to know whether the walk or the system caused the failure, for future recordings and runs.
+- Findings: `/livox/imu` rate in the walk A bag per 10 s: about 196 Hz to 70 s, 116 Hz at 80 s, 87-118 Hz at 90-130 s, 49 Hz at 160 s, 18 Hz at 170-180 s. Gaps of 693 and 648 ms at 90.9 and 91.7 s just before the first SLAM step (92.4 s); `/imu/data` and `/leg_odom` (a different device) have the same gaps, so delivery stalled on the NUC, not in one sensor. Walk B: about 191 Hz average, 3 gaps over 150 ms in the whole bag. The live rate check before walk A (`check_rates_A.txt`) already showed 475 ms gaps on `/leg_odom` and `/livox/imu` (walk B's check: under 50 ms). NUC CPU stayed about 45% idle with load average about 10.5 through both failure times (`top_walk_A.txt`), so not plain CPU saturation. Cause UNVERIFIED: the bag's receive times include the recorder, but the matching live check points to the NUC (VM scheduling, network or DDS).
+- Tests: none.
+- Open: tell Luke (SLAM is mission_nav's): FAST-LIO diverged when its IMU input thinned out, not obviously from the walking. A check of IMU rate and gaps before each run would catch it (`tools/topic_rate.py`).
+
+## 2026-11-24 | P2-P3 | Walk A (23 Nov) bag tests, first development run
+- By: Claude
+- Changed: none in the code. Logs: `~/perception_logs/2026-11-24_A/` (replay cache, launch log, `truth_tests.txt`; commit `270ab9b`).
+- Why: first runs on the new tuning bag (layout A, not gate runs; spec 15).
+- Tests (`ROS_DOMAIN_ID` 77, localhost only, `pose_valid_s` [0, 92.3]):
+  - H2 `test_bag_cells.py`: FAIL. Only p1@right (76-82 s, true arena (0, -1)) is inside the valid window, and it has no track. `tools/detect_bag.py` at score 0.05: p1 is detected as `survivor` in every sampled frame of the stop at the same box (about x 171-251, y 278-395 of 1280 x 720), score 0.10-0.27, below `score_threshold` 0.35. The right-camera detections at 72-73 s are the helper standing in the arena, correctly rejected (top too high). Coverage minimums (6 prints, 4 cells) cannot be met by A: 2 prints in the layout, 1 in the valid window.
+  - Q3 `test_bag_qr.py`: q1 (10 cm) decodes 18 times at the centre stop (right) and 12 times 0.5 m off centre (left); 49 decodes in the bag, no wrong text. FAIL only on coverage: layout A has no 15 cm code. Q5: 1.9% of one core (pass).
+  - H3 `test_bag_people.py`: FAIL, no people stops in walk A.
+- Open: the print recall of the COCO model (same as the 20 Nov misses): P8 fine-tuning or a lower survivor threshold (decision for Anton). G3, P1 rates and R5 on walk A not run yet.
