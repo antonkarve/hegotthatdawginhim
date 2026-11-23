@@ -117,6 +117,23 @@ class Detection:
         return (self.x2 - self.x1, self.y2 - self.y1)
 
 
+def scale_to_camera(detections: List[Detection], image_w: int, image_h: int,
+                    info_w: int, info_h: int) -> List[Detection]:
+    """
+    Scale boxes from a received image to the camera_info resolution (6.1).
+
+    A relay frame (6.7) may be downscaled; boxes are always published in
+    camera_info pixels so lidar_fusion and qr_reader see no difference.
+    Unknown (0) or equal sizes leave the boxes unchanged.
+    """
+    if not (image_w and image_h and info_w and info_h) or \
+            (image_w == info_w and image_h == info_h):
+        return list(detections)
+    sx, sy = info_w / image_w, info_h / image_h
+    return [Detection(d.class_name, d.score, d.x1 * sx, d.y1 * sy,
+                      d.x2 * sx, d.y2 * sy) for d in detections]
+
+
 def letterbox(img: np.ndarray, size: int) -> Tuple[np.ndarray, Letterbox]:
     """Resize keeping aspect ratio and pad to size x size (centred)."""
     h, w = img.shape[:2]

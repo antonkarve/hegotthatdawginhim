@@ -50,6 +50,8 @@ def generate_launch_description() -> LaunchDescription:
                 get_package_share_directory('lite3_perception'),
                 'config', 'competition.yaml'),
             description='Group ID, servers, vocabularies and task targets'),
+        DeclareLaunchArgument('compute', default_value='onboard'),
+        DeclareLaunchArgument('detector_model', default_value=''),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(main_launch),
             launch_arguments={
@@ -64,6 +66,8 @@ def generate_launch_description() -> LaunchDescription:
                 'dry_run': LaunchConfiguration('dry_run'),
                 'vlm_mode': LaunchConfiguration('vlm_mode'),
                 'vlm_replay_path': LaunchConfiguration('vlm_replay_path'),
+                'compute': LaunchConfiguration('compute'),
+                'detector_model': LaunchConfiguration('detector_model'),
             }.items(),
         ),
     ])

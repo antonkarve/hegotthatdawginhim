@@ -1,15 +1,25 @@
-"""Launch all perception nodes (SPEC_PERCEPTION.md section 3)."""
+"""
+Launch all perception nodes (SPEC_PERCEPTION.md sections 3 and 6.8).
+
+compute:=onboard (default) runs the detector here; compute:=workstation
+drops it, starts image_relay and gives lidar_fusion a longer cloud buffer
+(the detector then runs in perception_workstation.launch.py).
+detector_model:=<dir under models/> overrides model_path.
+"""
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from lite3_perception.build_info import build_commit
+
 PACKAGE = 'lite3_perception'
+WORKSTATION_CLOUD_MAX_AGE_S = 2.0
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -48,6 +58,25 @@ def generate_launch_description() -> LaunchDescription:
             parameters=common + ([extra] if extra else []),
         )
 
+    def compute_nodes(context):
+        compute = LaunchConfiguration('compute').perform(context)
+        model = LaunchConfiguration('detector_model').perform(context)
+        if compute not in ('onboard', 'workstation'):
+            raise ValueError(f"compute must be onboard or workstation, not "
+                             f"{compute!r}")
+        commit = build_commit(os.path.join(config, 'perception.yaml'))
+        print(f'[perception.launch.py] compute {compute}, commit {commit}')
+        if compute == 'workstation':
+            return [node('image_relay', {'build_commit': commit}),
+                    node('lidar_fusion', {
+                        'cloud_max_age_s': WORKSTATION_CLOUD_MAX_AGE_S})]
+        detector = {'classes_path': os.path.join(config, 'classes.yaml'),
+                    'publish_debug_image': publish_debug_image,
+                    'build_commit': commit}
+        if model:
+            detector['model_path'] = model
+        return [node('detector', detector), node('lidar_fusion')]
+
     return LaunchDescription([
         DeclareLaunchArgument(
             'use_sim_time', default_value='false',
@@ -82,10 +111,16 @@ def generate_launch_description() -> LaunchDescription:
             'competition_path',
             default_value=os.path.join(config, 'competition.yaml'),
             description='Group ID, servers, vocabularies and task targets'),
-        node('detector', {
-            'classes_path': os.path.join(config, 'classes.yaml'),
-            'publish_debug_image': publish_debug_image}),
-        node('lidar_fusion'),
+        DeclareLaunchArgument(
+            'compute', default_value='onboard',
+            description='onboard: detector on this machine; workstation: '
+                        'image_relay here, detector in '
+                        'perception_workstation.launch.py (spec 6.8)'),
+        DeclareLaunchArgument(
+            'detector_model', default_value='',
+            description='Model dir under models/ replacing model_path '
+                        '(e.g. the INT8 export)'),
+        OpaqueFunction(function=compute_nodes),
         node('qr_reader'),
         node('scene_query', {
             **competition, **vlm,

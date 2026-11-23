@@ -7,8 +7,10 @@ from typing import Dict, List
 
 from ament_index_python.packages import get_package_share_directory
 from lite3_interfaces.msg import MissionState
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
-from sensor_msgs.msg import CompressedImage, Image
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from std_msgs.msg import Header
 from vision_msgs.msg import (
     Detection2D, Detection2DArray, ObjectHypothesisWithPose)
@@ -18,7 +20,8 @@ from lite3_perception.camera_io import subscribe_image
 from lite3_perception.core.camera_health import fallback_rate, FrameWatch
 from lite3_perception.core.detection import (
     ClassMap, Detection, DetectionConfigError, draw_detections,
-    LatestSlots, load_yaml, postprocess, preprocess, RateGate)
+    LatestSlots, load_yaml, postprocess, preprocess, RateGate,
+    scale_to_camera)
 from lite3_perception.core.images import (
     decode_compressed, decode_raw, downscale_to_width, encode_jpeg,
     ImageDecodeError)
@@ -91,6 +94,10 @@ class DetectorNode(Node):
             'stats_log_period_s': DOUBLE,
         })
         self._cameras = {c.name: c for c in declare_cameras(self)}
+        # Read by image_relay (6.8) to check both machines run one commit.
+        self.declare_parameter('build_commit', 'unknown',
+                               ParameterDescriptor(read_only=True))
+        self._info_size: Dict[str, tuple] = {}
         self._load_model_or_exit()
 
         unknown = set(p['reduced_rate_cameras']) - set(self._cameras)
@@ -132,6 +139,14 @@ class DetectorNode(Node):
             subscribe_image(self, cam, self._image_callback(name))
             for name, cam in self._cameras.items()
         ]
+        # camera_info sizes, to publish boxes from downscaled relay frames
+        # in camera_info pixels (6.1).
+        self._info_subs = [
+            self.create_subscription(
+                CameraInfo, cam.info_topic, self._info_callback(name),
+                qos_profile_sensor_data)
+            for name, cam in self._cameras.items() if cam.info_topic
+        ]
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_mission_state,
             contract_qos.MISSION_STATE)
@@ -144,7 +159,9 @@ class DetectorNode(Node):
             target=self._work, name='detector_worker', daemon=True)
         self._worker.start()
         self.get_logger().info(
-            f'detector started: model {self._model.info.model_dir} '
+            f'detector started (commit '
+            f'{self.get_parameter("build_commit").value}): model '
+            f'{self._model.info.model_dir} '
             f'({self._params["device"]}, {p["num_threads"]} threads); '
             + ', '.join(f'{n} {c.detector_rate_hz:g} Hz'
                         for n, c in self._cameras.items()))
@@ -193,6 +210,11 @@ class DetectorNode(Node):
             stamp = _stamp_s(msg.header)
             if self._gates[camera].offer(stamp):
                 self._slots.put(camera, stamp, msg)
+        return cb
+
+    def _info_callback(self, camera: str):
+        def cb(msg: CameraInfo) -> None:
+            self._info_size[camera] = (msg.width, msg.height)
         return cb
 
     def _on_mission_state(self, msg: MissionState) -> None:
@@ -278,6 +300,9 @@ class DetectorNode(Node):
         detections = postprocess(
             output, lb, self._class_map, p['score_threshold'],
             p['nms_iou'], p['max_detections'])
+        info_w, info_h = self._info_size.get(camera, (0, 0))
+        detections = scale_to_camera(detections, img.shape[1], img.shape[0],
+                                     info_w, info_h)
         elapsed = time.monotonic() - t0
         self._detection_pubs[camera].publish(
             to_detection_array(msg.header, detections))
