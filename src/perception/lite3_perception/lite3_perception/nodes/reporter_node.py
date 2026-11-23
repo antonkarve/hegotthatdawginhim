@@ -12,7 +12,8 @@ The decision-maker of the section. It holds the per-cell map
     votes; after each, the task book decides what to submit
     (TaskSubmission); TaskStatus updates the reports;
   - persistent stairs, terrain and curtain detections become hints;
-    cells left with votes but no scene get SECOND_VIEW requests;
+    cells left with votes but no scene get SECOND_VIEW requests, and so
+    does the side of a queried cell that a lost camera would have seen;
   - a camera whose detections stop for detections_timeout_s raises an
     alert, and another when they resume.
 When publish_fake_report is true, one task is shown as a DRY_RUN result in
@@ -52,8 +53,8 @@ from lite3_perception.core.cells import (
 from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
-    cell_exit_distance, choose_frame, make_grid, mosaic, OccGrid, RateRing,
-    view_is_open)
+    blind_point, cell_exit_distance, choose_frame, make_grid, mosaic,
+    OccGrid, point_in_view, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
@@ -66,7 +67,7 @@ from lite3_perception.core.tracking import Tracker
 from lite3_perception.nodes._competition import load_or_exit
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
-    BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, INTEGER_ARRAY, STRING,
+    BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, INTEGER_ARRAY, STRING, STRING_ARRAY,
     declare_cameras, declare_typed)
 
 FAKE_REPORT_DETAIL = 'P0 fake report'
@@ -142,14 +143,21 @@ class ReporterNode(Node):
             'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
             'qr_approach_after', 'approach_priority',
-            'second_view_priority')})
+            'second_view_priority', 'blind_view_priority')})
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
-            'provisional_submissions', 'publish_fake_report')})
+            'provisional_submissions', 'publish_fake_report',
+            'blind_view_requests')})
         specs['fake_report_cell'] = INTEGER_ARRAY
+        specs['blind_view_cameras'] = STRING_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
         p = self._params = declare_typed(self, specs)
         self._cameras = {c.name: c for c in declare_cameras(self)}
+        if set(p['blind_view_cameras']) - set(self._cameras):
+            self.get_logger().fatal(
+                f'blind_view_cameras has unknown cameras: '
+                f'{p["blind_view_cameras"]}')
+            raise SystemExit(1)
         self._colours = {s: self._colour(p[n])
                          for s, n in STATUS_COLOUR_PARAMS.items()}
         self._competition: Competition = load_or_exit(
@@ -178,7 +186,9 @@ class ReporterNode(Node):
             p['hint_rate_hz'], p['curtain_hint_min_score'],
             p['corner_ambiguity_m'])
         self._requests = Requests(p['request_ttl_s'], p['approach_priority'],
-                                  p['second_view_priority'])
+                                  p['second_view_priority'],
+                                  p['blind_view_priority'])
+        self._blind_done = set()                  # (camera, cell) satisfied
         self._trackers = {n: Tracker(p['track_iou'], p['persist_frames'],
                                      p['persist_window_s'],
                                      p['track_max_age_s'])
@@ -592,6 +602,8 @@ class ReporterNode(Node):
                 views.append((name, _image(msg)))
             except ImageDecodeError:
                 continue
+        if p['blind_view_requests']:
+            self._blind_views(q, [name for name, _ in views])
         tiles = mosaic(views, p['mosaic_layout'], p['mosaic_max_width_px'],
                        p['mosaic_max_height_px'])
         if not tiles:
@@ -627,6 +639,77 @@ class ReporterNode(Node):
             raise TransformException(
                 f'newest {target} <- {source} older than the frame')
         return tf
+
+    def _blind_views(self, q, included: List[str]) -> None:
+        """
+        Ask for the side of the cell a lost camera would have seen (10.7).
+
+        A lost camera in blind_view_cameras gets a SECOND_VIEW request for
+        the queried cell, with the point where its optical axis leaves the
+        cell; a view that looks out of the cell gets none (the next cell
+        has its own query). A later query of the cell cancels the request
+        once one of its views has the point within its HFOV, or the camera
+        itself is back if the request has no point.
+        """
+        now = self.get_clock().now().nanoseconds * 1e-9
+        cell = tuple(q.cell)
+        for cam in self._params['blind_view_cameras']:
+            kind = f'blind_view:{cam}'
+            req = self._requests.live.get((kind, cell))
+            if req is None or req.expires <= now:
+                continue
+            if self._covered(req, cam, included, q.t):
+                cancel = self._requests.satisfied(kind, cell)
+                self._blind_done.add((cam, cell))
+                self._publish_request(cancel)
+                self.get_logger().info(
+                    f'cell {cell}: {cam} side seen, request '
+                    f'{cancel.request_id} satisfied')
+        for cam in self._params['blind_view_cameras']:
+            if not self._lost.get(cam) or cam in included or \
+                    (cam, cell) in self._blind_done:
+                continue
+            pose = self._arena_axis(cam, q.t)
+            if pose is not None and self._view_open(cam, q.t, cell):
+                continue
+            point = None
+            if pose is not None:
+                x, y, z, yaw = pose
+                point = blind_point(x, y, z, yaw, cell, self._pitch)
+            req = self._requests.ask(
+                f'blind_view:{cam}', cell, now,
+                f'{cam} camera lost: view the {cam} side of the cell', point)
+            if req is not None:
+                self._publish_request(req)
+                self.get_logger().info(
+                    f'cell {cell}: {cam} camera lost, request '
+                    f'{req.request_id} for point {point}')
+
+    def _covered(self, req, cam: str, included: List[str],
+                 stamp: float) -> bool:
+        if req.point is None:
+            return cam in included
+        for name in included:
+            pose = self._arena_axis(name, stamp)
+            if pose is None:
+                continue
+            x, y, _, yaw = pose
+            if point_in_view(x, y, yaw, self._cameras[name].hfov_deg,
+                             req.point[0], req.point[1]):
+                return True
+        return False
+
+    def _arena_axis(self, camera: str, stamp: float):
+        """Camera position and optical-axis yaw in arena, or None."""
+        try:
+            m = _matrix(self._lookup_near(
+                self._params['arena_frame'],
+                self._cameras[camera].optical_frame, stamp))
+        except TransformException:
+            return None
+        axis = m[:3, 2]
+        return (float(m[0, 3]), float(m[1, 3]), float(m[2, 3]),
+                math.atan2(axis[1], axis[0]))
 
     def _view_open(self, camera: str, stamp: float, cell) -> bool:
         """

@@ -8,6 +8,7 @@ cell), and checks the TaskSubmission sequence, hints, attention requests
 and alerts. Nothing leaves the machine.
 """
 
+import math
 import os
 import tempfile
 import threading
@@ -33,6 +34,7 @@ from sensor_msgs.msg import Image
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 from vision_msgs.msg import Detection2DArray
+from tf2_ros import StaticTransformBroadcaster
 import yaml
 
 SHARE = get_package_share_directory('lite3_perception')
@@ -120,19 +122,41 @@ class Rig:
             self.ex.add_node(n)
         threading.Thread(target=self.ex.spin, daemon=True).start()
         self.t = 1000.0
+        self.silent = set()               # cameras whose images stop
+        self.unresolved = set()           # cells answered below vlm_min_conf
 
     def _answer(self, req):
         self.requests.append(req)
         cell = (req.cell_x, req.cell_y)
         scene, objs, haz, person = SCENES.get(cell, ('none', [], [], False))
+        conf = 0.3 if cell in self.unresolved else 0.9
         for backend in ('course', 'cloud'):
             self.results.publish(SceneResult(
                 request_id=req.request_id, backend=backend,
                 cell_x=cell[0], cell_y=cell[1], success=True,
                 scene_type=scene, object_labels=objs, hazard_labels=haz,
-                printed_person_visible=person, confidence=0.9))
+                printed_person_visible=person, confidence=conf))
 
-    def pose(self, x, y):
+    def optical_frames(self):
+        """Static base_link -> front and right optical frames (10.7)."""
+        self.static = StaticTransformBroadcaster(self.probe)
+        out = []
+        for frame, xyz, quat in (
+                ('camera_color_optical_frame', (0.25, 0.0, 0.1),
+                 (0.5, -0.5, 0.5, -0.5)),             # looks along +x
+                ('cam_right_optical_frame', (0.0, -0.1, 0.3),
+                 (0.0, 0.70710678, -0.70710678, 0.0))):   # along -y
+            tf = TransformStamped()
+            tf.header.frame_id = 'base_link'
+            tf.child_frame_id = frame
+            t = tf.transform
+            t.translation.x, t.translation.y, t.translation.z = xyz
+            (t.rotation.x, t.rotation.y, t.rotation.z,
+             t.rotation.w) = quat
+            out.append(tf)
+        self.static.sendTransform(out)
+
+    def pose(self, x, y, yaw=0.0):
         # Stamped with the node clock, as TF is on the robot.
         self.t = time.time()
         tf = TransformStamped()
@@ -141,20 +165,24 @@ class Rig:
         tf.header.stamp.sec = int(self.t)
         tf.header.stamp.nanosec = int((self.t % 1) * 1e9)
         tf.transform.translation.x, tf.transform.translation.y = x, y
-        tf.transform.rotation.w = 1.0
+        tf.transform.rotation.z = math.sin(yaw / 2.0)
+        tf.transform.rotation.w = math.cos(yaw / 2.0)
         self.tf_pub.publish(TFMessage(transforms=[tf]))
         for cam, pub in self.images.items():
+            if cam in self.silent:
+                continue
             img = Image(height=48, width=64, encoding='mono8', step=64,
                         data=bytes(range(64)) * 48)
             img.header.stamp = tf.header.stamp
             pub.publish(img)
         time.sleep(0.21)                  # pose timer at 5 Hz
 
-    def drive(self, waypoints, step=0.1):
+    def drive(self, waypoints, step=0.1, yaw=0.0):
         for (x0, y0), (x1, y1) in zip(waypoints, waypoints[1:]):
             n = max(1, int(max(abs(x1 - x0), abs(y1 - y0)) / step))
             for i in range(n + 1):
-                self.pose(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)
+                self.pose(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n,
+                          yaw)
 
     def survivor(self, xy, frames=4, camera='left', cls='survivor',
                  valid=True, floor=None, score=0.8):
@@ -383,3 +411,67 @@ def test_pose_jump_pauses_queries_then_resumes(make):
     r.drive([(31.5, 0.0), (32.64, 0.0), (33.2, 0.0)])
     assert wait(lambda: any((q.cell_x, q.cell_y) == (32, 0)
                             for q in r.requests))
+
+
+def _blind(r):
+    return [a for a in r.att if 'camera lost' in a.reason]
+
+
+def test_lost_side_camera_asks_for_its_side_then_cancels(make):
+    """10.7: a lost right camera asks for the right wall; a view covers it."""
+    r = make(detections_startup_s=1.0, blind_view_cameras=['right'])
+    r.optical_frames()
+    r.silent = {'right'}
+    r.unresolved = {(1, 0)}             # the cell stays queryable
+    assert wait(lambda: any('no detections from right' in a
+                            for a in r.alerts), 4.0)
+    # Pass 1 along +x through (1, 0): the right camera would look at -y.
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((a.cell_x, a.cell_y) == (1, 0)
+                            for a in _blind(r)), 4.0)
+    req = next(a for a in _blind(r) if (a.cell_x, a.cell_y) == (1, 0))
+    assert req.type == AttentionRequest.TYPE_SECOND_VIEW and not req.cancel
+    assert req.has_point
+    # On the right wall of (1, 0), level with the query position (the
+    # query fires within query_centre_radius_m of the centre).
+    assert req.point.y == pytest.approx(-0.51, abs=0.01)
+    assert abs(req.point.x - 1.02) <= 0.26
+    assert all(q.cameras and 'right' not in q.cameras for q in r.requests)
+    # Back to the start through the next row, then pass 2 along +x facing
+    # -y: at the query the front camera has the point in view.
+    r.drive([(1.8, 0.0), (1.8, 1.02), (-0.2, 1.02), (-0.2, 0.0)], step=0.2)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)], yaw=-math.pi / 2)
+    assert wait(lambda: any(a.cancel and a.request_id == req.request_id
+                            for a in r.att), 4.0)
+    # Satisfied once: no new request for that side of the cell.
+    assert len([a for a in _blind(r) if not a.cancel
+                and (a.cell_x, a.cell_y) == (1, 0)]) == 1
+
+
+def test_lost_camera_view_not_covered_keeps_the_request(make):
+    """A second pass facing +x again does not see the right wall."""
+    r = make(detections_startup_s=1.0, blind_view_cameras=['right'])
+    r.optical_frames()
+    r.silent = {'right'}
+    r.unresolved = {(1, 0)}
+    assert wait(lambda: any('no detections from right' in a
+                            for a in r.alerts), 4.0)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((a.cell_x, a.cell_y) == (1, 0)
+                            for a in _blind(r)), 4.0)
+    r.drive([(1.8, 0.0), (1.02, 0.0), (-0.2, 0.0)])
+    time.sleep(1.0)
+    assert not any(a.cancel for a in _blind(r)
+                   if (a.cell_x, a.cell_y) == (1, 0))
+    assert sum(len(q.cameras) > 0 for q in r.requests
+               if (q.cell_x, q.cell_y) == (1, 0)) == 2
+
+
+def test_no_blind_request_while_cameras_send(make):
+    r = make(blind_view_cameras=['right'])
+    r.optical_frames()
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((q.cell_x, q.cell_y) == (1, 0)
+                            for q in r.requests))
+    time.sleep(0.5)
+    assert _blind(r) == []

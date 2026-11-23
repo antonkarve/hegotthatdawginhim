@@ -149,3 +149,14 @@ def test_cell_exit_distance():
     d = cell_exit_distance(0.0, 0.0, math.pi / 4, (0, 0), p)
     assert math.isclose(d, 0.51 * math.sqrt(2))
     assert cell_exit_distance(0.6, 0.0, 0.0, (0, 0), p) == 0.0  # outside
+
+
+def test_blind_view_kinds_share_one_priority_and_are_separate():
+    r = Requests(45.0, 2, 1, blind_view_priority=3)
+    a = r.ask('blind_view:left', (1, 0), 0.0, 'left lost', (1.0, 0.5, 0.3))
+    b = r.ask('blind_view:right', (1, 0), 0.0, 'right lost')
+    assert a.priority == b.priority == 3
+    assert a.request_id != b.request_id and a.point == (1.0, 0.5, 0.3)
+    assert r.ask('blind_view:left', (1, 0), 1.0) is None       # live
+    assert r.satisfied('blind_view:left', (1, 0)).cancel
+    assert ('blind_view:right', (1, 0)) in r.live

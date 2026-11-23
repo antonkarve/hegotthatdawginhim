@@ -150,15 +150,20 @@ class Requests:
     Attention requests with ids, expiry and cancellation (10.7).
 
     At most one live request per (kind, cell). An expired request is
-    resent once, never more; satisfied() cancels a live one.
+    resent once, never more; satisfied() cancels a live one. A kind may
+    carry a suffix after ':' (blind_view:left); its priority is the base
+    kind's.
     """
 
     def __init__(self, ttl_s: float, approach_priority: int,
-                 second_view_priority: int) -> None:
+                 second_view_priority: int,
+                 blind_view_priority: Optional[int] = None) -> None:
         """Set expiry and priorities."""
         self.ttl = ttl_s
         self.priority = {'approach': approach_priority,
                          'second_view': second_view_priority}
+        if blind_view_priority is not None:
+            self.priority['blind_view'] = blind_view_priority
         self.live: Dict[Tuple[str, Cell], Request] = {}
         self._sends: Dict[Tuple[str, Cell], int] = {}
         self._next_id = 1
@@ -173,7 +178,8 @@ class Requests:
         if self._sends.get(key, 0) >= 2:
             return None
         self._sends[key] = self._sends.get(key, 0) + 1
-        req = Request(self._next_id, kind, tuple(cell), self.priority[kind],
+        priority = self.priority[kind.split(':', 1)[0]]
+        req = Request(self._next_id, kind, tuple(cell), priority,
                       now + self.ttl, point, False, reason)
         self._next_id += 1
         self.live[key] = req
