@@ -208,6 +208,15 @@ Source: `SUTD_Legged_Robot_Challenge_Booklet_2026_v6.3.pdf` (section letters and
 - **Scores (G).** Terrain cell 5 each (4); stairs 10 (was 20); curtain 15; stop in the final cell 10; major collision -10; manual recovery no longer costs 10 but lowers the autonomy bonus.
 - **Start-up (H).** Robots and NUCs are handed in powered off and powered on only when the team is next or on standby, so the start procedure runs from a cold boot under time pressure.
 
+Built for these rules on 2026-11-23 (owner: "1-4: Proceed as recommended"):
+
+- **Final cell from the arena shape** (`core/walls.py`, `arena_block_*` parameters): a 3 x 5 block around the start fits when its boundary is wall except for exactly one open side, the doorway, with at most `arena_block_max_unknown_sides` (3) unmapped. If exactly one block fits, the position beyond the doorway is the final cell, whichever of its walls is missing, and its three other sides are closed to exploration. The same shape drops false openings: an open area inside the arena (two wall-less cells in a row) no longer closes the doorway of a cell beside it. If no 3 x 5 block is possible the rule stays silent and the opening rule works as before.
+- **The run ends in the final cell** (`core/explore.py`, mission control): the final cell is kept for last; when nothing else is left exploration answers `KIND_FINAL`, mission control enters FINISHING and drives there, and on arrival sets the pause lock with the state still FINISHING. A failed final goal is retried up to `max_goal_attempts` times, then the run ends PAUSED.
+- **Stairs** (stairs registry, exploration, mission control): perception's `KIND_STAIRS` hints (confidence at least `stairs_min_confidence`, 0.5) make a cell a stairs cell: closed to goals and paths, kept out by Nav2, and known to the locomotion manager for the gait's cell rule. When no goal and no final cell can be reached, exploration answers `KIND_STAIRS`: a line-up point `stairs_lineup_distance_m` (0.65) before the stairs cell, in a neighbouring cell on a side that is not a wall with the opposite side not a wall either, and the crossing direction. Mission control drives there, turns to that direction (Nav2 Spin), and runs `cross_stairs` (ON_STAIRS). After a crossing exploration carries on from the far side. Stairs are crossed one way only: none is offered once the start cell cannot be reached from the robot. A failed crossing ends PAUSED for the operator. **Without a stairs hint from perception the robot does not cross**: it ends PAUSED before the stairs and needs a manual intervention.
+- **Manual hand-over** (O1; `manual_service` `/mission_nav/manual`): mission control cancels its goal, publishes MANUAL and sets the lock; the locomotion manager sends `manual_zero_count` zero velocities and then publishes neither velocity nor heartbeat, so the remote drives (P2 G3: while we stream, the sticks do not). `set_gait` is refused in MANUAL. `/mission_nav/start` from MANUAL resumes exploring; the mission start message is not sent again. UNVERIFIED on the robot: that stopping our stream is enough for the sticks (HUMAN test); which mode switch the robot needs on each side of it.
+- **Restart** (`tools/run_robot.sh`): `up` starts the stack detached from the terminal and waits for the arena frame and Nav2; `restart` stops it (zero velocity first) and starts it again with a fresh map, arena frame and mission state; `go`, `manual`, `stop` call the services; `rec` records a bag. A predefined procedure in the sense of booklet H.
+- **Stairs gait switch:** `mission_nav.launch.py` argument `stairs_gait` (default true) sets `stairs_gait_enabled`; `locomotion.yaml` keeps false so the P2 gate tests are unchanged.
+
 ## 3. Packages and code layout
 
 ```
@@ -386,6 +395,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Purpose:** the decision-maker of the section; runs the state machine (2.5).
 - **Subscribes:** `/perception/hints`, `/perception/attention`, `/reports` (optional, for logging), `/map`, TF.
 - **Publishes:** `/mission/state` (contract QoS), `/mission_nav/pause`, `/mission/start` (`std_msgs/Header`, reliable, transient local, keep last 1; `mission_start_topic`).
+- **Services:** `/mission_nav/start`, `/mission_nav/stop`, `/mission_nav/manual` (all `std_srvs/Trigger`; 2.12).
 - **Clients:** Nav2 `NavigateToPose` action, `/mission_nav/cross_stairs`, `/mission_nav/push_curtain`, `/mission_nav/set_gait`.
 - **Behaviour:** starts PAUSED with the lock set; on the start signal (TODO) releases the lock and explores. Handles attention requests per 2.10, stairs per 2.7, curtains per 2.8, terrain per 2.9. Internal sub-states (recovering, waiting for Nav2) are reported as the current contract state (D6).
 - **Parameters:** `detour_max_s` (20), `detour_budget_fraction` (0.25), `expected_run_s` (360; booklet p. 4, about 6 min, tentative), `curtain_hint_max_age_s` (1.0), `hint_confirm_*` thresholds, topic names.
@@ -405,9 +415,9 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 ### 5.3 stairs_registry
 
 - **Purpose:** store confirmed stairs; publish markers and the keepout mask.
-- **Inputs:** confirmed stairs from mission control (service or topic, TODO(mission_nav)).
-- **Publishes:** `/mission_nav/stairs/markers`, `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info`.
-- **Parameters:** `keepout_margin_m` (0.2), `lineup_distance_m` (0.5).
+- **Inputs (2026-11-23):** `/perception/hints`: a `KIND_STAIRS` hint with confidence at least `stairs_min_confidence` (0.5) adds its cell for the rest of the run. The crossing behaviour confirms with the ToF and the lidar before acting (2.7, P4-D9).
+- **Publishes:** `/mission_nav/stairs/markers`, `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info`, `/mission_nav/stairs_cells` (`std_msgs/Int32MultiArray`, latched, flat `[i0, j0, ...]`; read by exploration, mission control's sequence and the locomotion manager's cell rule).
+- **Parameters:** `keepout_margin_m` (0.1), `stairs_min_confidence`. The line-up distance is exploration's `stairs_lineup_distance_m` (0.65).
 - **Lab keepout (2026-11-21):** with `lab_keepout_set`, the mask also marks `lab_keepout_cells` (e.g. the lab mock arena's stairs cell while stairs are not tested), grown by `keepout_margin_m`, once `map -> arena` exists. Without it the mask is empty until P4. Nav2 reads the mask through `costmap_filter_info_server` (`nav2_map_server`, managed by the Nav2 lifecycle manager) and a `KeepoutFilter` in both costmaps (`config/nav2.yaml`). The node publishes the mask; the filter info server publishes `/mission_nav/costmap_filter_info`.
 
 ### 5.4 height slice (`pointcloud_to_laserscan`, existing package)
