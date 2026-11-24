@@ -50,6 +50,25 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
 - FAKE_ROBOT_PROPS=<props.yaml> (test/props/): floor objects are obstacles
   (occupancy and heights); with FAKE_ROBOT_GZ, Gazebo also renders the
   wall prints (survivors, QR codes, hazard signs) and textured objects.
+- FAKE_ROBOT_SCAN_FOV_DEG=<deg> (2D scan only): returns only within half
+  this angle either side of straight ahead, as the real height slice gives
+  (2026-11-24, run 1: returns from -69 to +62 degrees, none behind). The
+  start-up map then begins at the robot, not behind it.
+- FAKE_ROBOT_BODY_DROP=<m>, and std_msgs/Float32 on /sim/body_drop while
+  running: the body, with the lidar and the ToF, is this much lower than
+  the standing height, while /leg_odom2 keeps reporting the standing
+  height (2026-11-24: leg odometry z holds one value per mode, so a robot
+  that has crouched or sat sees the floor 0.20-0.25 m up in base_footprint).
+- geometry_msgs/Pose2D on /sim/nudge: the robot shuffles by (x, y) metres
+  in its own frame at 0.1 m/s without being commanded, as the real robot
+  did by about 4 cm at the mode and gait changes before the start
+  (2026-11-24, runs 1 and 3). Leg odometry reports the move.
+- std_msgs/Bool on /sim/lidar_cover: true drapes something over the lidar
+  (a curtain, owner 2026-11-24): every cloud point lies within 0.2 m of
+  the lidar, and the 2D scan has no return. false takes it off; with
+  FAKE_ROBOT_COVER_OFF_TURN_RAD=<rad> it also comes off by itself once the
+  robot has turned that much in total since it was covered. What a covered
+  lidar really returns is UNVERIFIED (no recording).
 """
 
 import math
@@ -66,7 +85,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
 from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Int32
+from std_msgs.msg import Bool, Float32, Int32
 from tf2_ros import StaticTransformBroadcaster
 from transfer_interfaces.msg import MotionSimpleCMD
 
@@ -91,6 +110,9 @@ SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
 HEARTBEAT_CODE = 0x21040001
 HEARTBEAT_TIMEOUT_S = 1.7      # the robot stops this long after the last one (P2 G3)
+NUDGE_SPEED_MPS = 0.1
+MAX_BODY_DROP_M = 0.27         # lying down: base_link about 0.05 m above the floor
+COVER_RANGE_M = (0.05, 0.2)    # where a covered lidar's points lie
 # Lidar mount, base_link -> livox_frame (bag /tf_static, spec 2.11).
 LIDAR_XYZ = gz_world.LIDAR_XYZ
 LIDAR_PITCH_RAD = gz_world.LIDAR_PITCH_RAD
@@ -156,6 +178,16 @@ class FakeRobot(Node):
         self._world = None
         self._tilt = (0.0, 0.0)
         self._ground_z = 0.0
+        self._scan_half_fov = math.radians(float(
+            os.environ.get('FAKE_ROBOT_SCAN_FOV_DEG', '360'))) / 2.0
+        self._body_drop = 0.0
+        self._set_body_drop(float(os.environ.get('FAKE_ROBOT_BODY_DROP',
+                                                 '0')))
+        self._nudge = [0.0, 0.0]               # shuffle still to do, robot frame
+        self._covered = False
+        self._cover_turned = 0.0               # turned since it was covered
+        self._cover_off_turn = float(
+            os.environ.get('FAKE_ROBOT_COVER_OFF_TURN_RAD', '0'))
         if mode:
             floors = world3d.floors_for(mode)
             self._world = world3d.HeightWorld(self._truth, floors,
@@ -185,6 +217,14 @@ class FakeRobot(Node):
         self.create_subscription(Twist, '/sim/cmd_vel', self._on_cmd, 10)
         self.create_subscription(MotionSimpleCMD, '/sim/simple_cmd',
                                  self._on_code, 10)
+        self.create_subscription(
+            Float32, '/sim/body_drop',
+            lambda m: self._set_body_drop(m.data), 10)
+        self.create_subscription(Pose2D, '/sim/nudge', self._on_nudge, 10)
+        self.create_subscription(Bool, '/sim/lidar_cover', self._on_cover,
+                                 10)
+        self._cover_pub = self.create_publisher(Bool, '/sim/lidar_covered',
+                                                10)
         self._odom = self.create_publisher(Odometry, '/leg_odom2', 10)
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
         self._scan = self.create_publisher(LaserScan, '/mission_nav/scan', 10)
@@ -252,6 +292,8 @@ class FakeRobot(Node):
     def _on_gz_cloud(self, msg: PointCloud2) -> None:
         pts = xyz_from_cloud(msg)
         pts = pts[np.isfinite(pts).all(axis=1)]
+        if self._covered:
+            pts = self._cover_points(len(pts))
         header = msg.header
         header.stamp = self.get_clock().now().to_msg()
         header.frame_id = 'livox_frame'
@@ -307,6 +349,38 @@ class FakeRobot(Node):
         if msg.cmd_code == HEARTBEAT_CODE:
             self._heartbeat_t = self._now()
 
+    def _set_body_drop(self, drop: float) -> None:
+        self._body_drop = min(max(float(drop), 0.0), MAX_BODY_DROP_M)
+
+    def _body_z(self) -> float:
+        """Return the true height of base_link (leg odometry does not)."""
+        return self._ground_z + BODY_HEIGHT_M - self._body_drop
+
+    def _on_nudge(self, msg: Pose2D) -> None:
+        self._nudge = [msg.x, msg.y]
+
+    def _on_cover(self, msg: Bool) -> None:
+        if msg.data and not self._covered:
+            self._cover_turned = 0.0
+        self._covered = msg.data
+
+    def _cover_points(self, n: int) -> np.ndarray:
+        """Return n points of something lying on the lidar, lidar frame."""
+        d = self._rng.standard_normal((n, 3))
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        r = self._rng.uniform(*COVER_RANGE_M, size=(n, 1))
+        return (d * r).astype(np.float32)
+
+    def _nudge_step(self, dt: float):
+        """Return this step's part of the shuffle as a body velocity."""
+        left = math.hypot(*self._nudge)
+        if left < 1e-6:
+            return 0.0, 0.0
+        step = min(left, NUDGE_SPEED_MPS * dt)
+        ux, uy = self._nudge[0] / left, self._nudge[1] / left
+        self._nudge = [self._nudge[0] - ux * step, self._nudge[1] - uy * step]
+        return ux * step / dt, uy * step / dt
+
     def _footprint_hits(self, x: float, y: float, yaw: float) -> bool:
         s = np.linspace(-1.0, 1.0, 9)
         u, v = np.meshgrid(np.linspace(-REAR_M, FRONT_M, 11), s * HALF_WIDTH_M)
@@ -327,6 +401,8 @@ class FakeRobot(Node):
                           self._cmd.angular.z)
         if self._gait_ai:
             vx, vy, wz = self._gait_response((vx, vy, wz), dt)
+        nvx, nvy = self._nudge_step(dt)
+        vx, vy = vx + nvx, vy + nvy
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         nx = self.x + (c * vx - s * vy) * dt
         ny = self.y + (s * vx + c * vy) * dt
@@ -338,13 +414,18 @@ class FakeRobot(Node):
         else:
             self.x, self.y, self.yaw = nx, ny, nyaw
             self._vx, self._vy, self._wz = vx, vy, wz
+            if self._covered:
+                self._cover_turned += abs(wz) * dt
+                if 0.0 < self._cover_off_turn <= self._cover_turned:
+                    self._covered = False
+        self._cover_pub.publish(Bool(data=self._covered))
         self._integrate_odom(dt)
         if self._world is not None:
             self._update_ground()
         if self._gz:
             p = Pose()
             p.position.x, p.position.y = self.x, self.y
-            p.position.z = self._ground_z + BODY_HEIGHT_M
+            p.position.z = self._body_z()
             (p.orientation.x, p.orientation.y, p.orientation.z,
              p.orientation.w) = _quat(*self._tilt, self.yaw)
             self._gz_pose.publish(p)
@@ -421,6 +502,9 @@ class FakeRobot(Node):
         hit = g.sample(self._occ, px, py, outside=False)
         first = np.where(hit.any(axis=1), hit.argmax(axis=1), -1)
         out = np.where(first >= 0, ranges[np.maximum(first, 0)], np.inf)
+        out = np.where(np.abs(angles) <= self._scan_half_fov, out, np.inf)
+        if self._covered:
+            out = np.full_like(out, np.inf)
         msg = LaserScan()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base_footprint'
@@ -435,13 +519,15 @@ class FakeRobot(Node):
     def _publish_cloud(self) -> None:
         w = self._world
         body = _rot(*self._tilt, self.yaw)
-        base = np.array([self.x, self.y, self._ground_z + BODY_HEIGHT_M])
+        base = np.array([self.x, self.y, self._body_z()])
         origin = base + body @ np.array(LIDAR_XYZ)
         lidar = body @ _rot(0.0, LIDAR_PITCH_RAD, 0.0)
         ranges = w.cast(origin, self._rays @ lidar.T, LIDAR_RANGE_M,
                         LIDAR_STEP_M)
         ok = np.isfinite(ranges)
         pts = (self._rays[ok] * ranges[ok, None]).astype(np.float32)
+        if self._covered:
+            pts = self._cover_points(len(self._rays))
         header = LaserScan().header
         header.stamp = self.get_clock().now().to_msg()
         header.frame_id = 'livox_frame'
@@ -450,7 +536,7 @@ class FakeRobot(Node):
     def _publish_tof(self) -> None:
         w = self._world
         body = _rot(*self._tilt, self.yaw)
-        base = np.array([self.x, self.y, self._ground_z + BODY_HEIGHT_M])
+        base = np.array([self.x, self.y, self._body_z()])
         origin = base + body @ np.array(TOF_MOUNT.xyz)
         sensor = body @ _rot(0.0, TOF_MOUNT.pitch, 0.0)
         ranges = w.cast(origin, self._tof_rays @ sensor.T, TOF_RANGE_M, 0.01)

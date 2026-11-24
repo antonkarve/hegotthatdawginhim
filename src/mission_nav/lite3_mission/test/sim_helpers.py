@@ -11,12 +11,15 @@ from typing import List, Optional, Tuple
 from ament_index_python.packages import (get_package_prefix,
                                          get_package_share_directory)
 from geometry_msgs.msg import Pose2D, Twist
+from nav_msgs.msg import OccupancyGrid
 import launch
 from launch.actions import ExecuteProcess, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing.actions
 from lite3_interfaces.msg import MissionState
+from lite3_mission.core.grid import dilate
 from lite3_mission_nav_common import contract_qos
+import numpy as np
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Int32
@@ -178,6 +181,8 @@ class SimRecord:
         self.states: List[Tuple[float, int]] = []
         self.poses: List[Tuple[float, float]] = []
         self.collisions = 0
+        self.collision_poses: List[Tuple[float, float]] = []   # where each run of contact began
+        self._collision_t = -1e9
         self.max_cmd = [0.0, 0.0, 0.0]
         self.passed: set = set()
         self.passed_times: List[Tuple[float, int]] = []
@@ -200,6 +205,12 @@ class SimRecord:
         self.finished_in_final = False
         n.create_subscription(Bool, '/mission_nav/pause', self._lock, 10)
         self.start_client = n.create_client(Trigger, '/mission_nav/start')
+        self.stop_client = n.create_client(Trigger, '/mission_nav/stop')
+        self.map: Optional[OccupancyGrid] = None
+        n.create_subscription(
+            OccupancyGrid, '/map', self._map,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       reliability=ReliabilityPolicy.RELIABLE))
 
     def close(self) -> None:
         """Destroy the probe and shut rclpy down."""
@@ -224,6 +235,48 @@ class SimRecord:
                     return time.monotonic()
             self.spin(2.0)
         raise AssertionError('mission_nav did not accept start')
+
+    def stop(self) -> None:
+        """Pause the mission through its stop service (lock and PAUSED)."""
+        fut = self.stop_client.call_async(Trigger.Request())
+        rclpy.spin_until_future_complete(self.node, fut, timeout_sec=5.0)
+        if fut.result() is None or not fut.result().success:
+            raise AssertionError('mission_nav did not accept stop')
+
+    def wait_for(self, condition, limit_s: float, what: str) -> None:
+        """Spin until condition() holds; fail after limit_s."""
+        end = time.monotonic() + limit_s
+        while not condition():
+            if time.monotonic() > end:
+                raise AssertionError(f'{what}: not within {limit_s:.0f} s')
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+
+    def map_bounds(self) -> Tuple[float, float, float, float]:
+        """Return the latest map's (x min, y min, x max, y max), map frame."""
+        i = self.map.info
+        x0, y0 = i.origin.position.x, i.origin.position.y
+        return (x0, y0, x0 + i.width * i.resolution,
+                y0 + i.height * i.resolution)
+
+    def false_walls(self, truth, tolerance_m: float) -> int:
+        """
+        Count occupied map pixels farther than tolerance_m from a true wall.
+
+        truth is the world grid (arenas.render); the map frame is taken as
+        the world frame, which holds for a start at the world origin facing
+        +x, up to SLAM's own error.
+        """
+        i = self.map.info
+        data = np.array(self.map.data, dtype=np.int8).reshape(
+            i.height, i.width)
+        rows, cols = np.nonzero(data >= 65)
+        x = i.origin.position.x + (cols + 0.5) * i.resolution
+        y = i.origin.position.y + (rows + 0.5) * i.resolution
+        near = dilate(truth.data == 100, tolerance_m / truth.resolution)
+        return int((~truth.sample(near, x, y, outside=True)).sum())
+
+    def _map(self, msg) -> None:
+        self.map = msg
 
     def run_until_paused(self, limit_s: float) -> Optional[float]:
         """
@@ -264,6 +317,12 @@ class SimRecord:
         self.poses.append((msg.x, msg.y))
 
     def _coll(self, msg) -> None:
+        if msg.data > self.collisions:
+            now = time.monotonic()
+            if now - self._collision_t > 2.0 and self.poses:
+                self.collision_poses.append(
+                    tuple(round(v, 2) for v in self.poses[-1]))
+            self._collision_t = now
         self.collisions = max(self.collisions, msg.data)
 
     def _cmd(self, msg) -> None:
