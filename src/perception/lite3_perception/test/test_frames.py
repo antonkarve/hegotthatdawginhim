@@ -65,3 +65,17 @@ def test_point_in_view_by_half_hfov():
     assert point_in_view(0.0, 0.0, math.pi, 60.0, -1.0, 0.1)   # wraps
     assert not point_in_view(0.0, 0.0, 0.0, 60.0, -1.0, 0.0)   # behind
     assert point_in_view(0.0, 0.0, 0.0, 10.0, 0.0, 0.0)        # at the camera
+
+
+def test_ray_cell_exit_from_inside_and_from_a_neighbour():
+    """Inside: as cell_exit_distance; outside: the far edge, or 0."""
+    import math
+    from lite3_perception.core.frames import cell_exit_distance, ray_cell_exit
+    p = 1.02
+    for x, y, yaw in ((0.0, 0.0, 0.0), (0.2, -0.1, 2.0), (0.4, 0.4, -1.0)):
+        assert math.isclose(ray_cell_exit(x, y, yaw, (0, 0), p),
+                            cell_exit_distance(x, y, yaw, (0, 0), p))
+    assert math.isclose(ray_cell_exit(0.0, 0.3, math.pi / 2, (0, 1), p),
+                        1.53 - 0.3)
+    assert ray_cell_exit(0.0, 0.3, -math.pi / 2, (0, 1), p) == 0.0
+    assert ray_cell_exit(0.0, 0.3, 0.0, (0, 1), p) == 0.0

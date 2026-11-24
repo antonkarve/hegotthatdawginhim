@@ -103,3 +103,64 @@ def test_abandon_drops_the_pass_without_a_query():
     assert tr.current is None
     assert tr.update(1.0, 2.04, 0.3) is None         # no closest-approach query
     assert tr.queries == {}
+
+
+def ntrig(max_q=2, radius=0.75):
+    return CellTrigger(PITCH, 0.25, 0.05, 0.1, max_q, radius)
+
+
+def run_both(tr, samples):
+    out = []
+    for t, x, y in samples:
+        q = tr.update(t, x, y)
+        if q is not None:
+            out.append(q)
+        out += tr.update_neighbours(t, x, y)
+    return out
+
+
+def test_unentered_cell_queried_at_closest_approach_from_its_neighbour():
+    """A cell passed alongside, never entered, is queried once."""
+    tr = ntrig()
+    qs = run_both(tr, track([(-0.4, 0.3), (0.4, 0.3), (1.0, 0.0)]))
+    side = [q for q in qs if q.cell == (0, 1)]
+    assert len(side) == 1 and side[0].reason == 'neighbour'
+    assert abs(side[0].distance_m - (PITCH - 0.3)) < 0.03
+    assert side[0].pass_id == -1
+    assert all(q.cell != (0, -1) for q in qs)       # 1.32 m away
+
+
+def test_entered_cell_gets_no_neighbour_query():
+    """Walking into a cell uses its own pass, not a neighbour pass."""
+    tr = ntrig()
+    qs = run_both(tr, track([(0.0, 0.0), (0.0, 1.02), (0.0, 2.04)]))
+    assert [q.reason for q in qs if q.cell == (0, 1)] == ['centre']
+    assert all(q.reason != 'neighbour' for q in qs if q.cell[0] == 0)
+
+
+def test_leaving_a_cell_into_its_edge_band_is_no_second_query():
+    """Inner region, then the edge band of the same cell: one query."""
+    tr = ntrig()
+    qs = run_both(tr, track([(0.0, 0.0), (0.0, 0.48), (0.3, 0.48),
+                             (0.0, 0.0)]))
+    assert [q for q in qs if q.cell == (0, 0)] and \
+        all(q.reason != 'neighbour' for q in qs if q.cell == (0, 0))
+
+
+def test_neighbour_queries_respect_limits_and_switch():
+    """Off by default; max per cell, resolved cells and states respected."""
+    samples = track([(-0.4, 0.3), (0.4, 0.3)])
+    off = CellTrigger(PITCH, 0.25, 0.05, 0.1, 2)
+    assert not [q for t, x, y in samples
+                for q in off.update_neighbours(t, x, y)]
+    tr = ntrig(max_q=1)
+    tr.queries[(0, 1)] = 1
+    assert all(q.cell != (0, 1) for q in run_both(tr, samples))
+    tr = ntrig()
+    got = [q for t, x, y in samples for q in tr.update_neighbours(
+        t, x, y, resolved=lambda c: c == (0, 1))]
+    assert all(q.cell != (0, 1) for q in got)
+    tr = ntrig()
+    got = [q for t, x, y in samples for q in tr.update_neighbours(
+        t, x, y, allowed=lambda t: False)]
+    assert not got

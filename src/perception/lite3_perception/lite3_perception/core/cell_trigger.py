@@ -11,11 +11,22 @@ at most once, at the first of:
 A pass queries only if fewer than max_queries_per_cell requests were sent
 for the cell, it is the cell's first pass or the cell is unresolved, and
 the mission state allows queries at the frame time.
+
+update_neighbours() covers cells the robot passes without entering (props
+may fill a cell or leave free space only at its edge): while base_link is
+within neighbour_radius_m of a cell's centre, in that cell's edge band or
+in a cell sharing a side with it, but not in its inner region, it is a
+neighbour pass. The pass queries once at its closest approach (the
+distance grows query_retreat_m past its minimum, or the pass ends), unless
+the robot enters the cell's inner region first (its own pass then
+applies; the cell is not neighbour-passed again until the robot is out of
+neighbour_radius_m). It queries only if the cell is below
+max_queries_per_cell and unresolved, and the mission state allows it.
 """
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 Cell = Tuple[int, int]
 
@@ -26,8 +37,8 @@ class Query:
 
     cell: Cell
     t: float
-    reason: str               # centre | closest
-    pass_id: int
+    reason: str               # centre | closest | neighbour
+    pass_id: int              # -1 for a neighbour pass
     distance_m: float
 
 
@@ -45,8 +56,9 @@ class CellTrigger:
 
     def __init__(self, pitch: float, centre_radius_m: float,
                  min_inside_m: float, retreat_m: float,
-                 max_queries_per_cell: int) -> None:
-        """Set the geometry and limits."""
+                 max_queries_per_cell: int,
+                 neighbour_radius_m: float = 0.0) -> None:
+        """Set the geometry and limits (neighbour_radius_m 0: off)."""
         self.pitch = pitch
         self.radius = centre_radius_m
         self.half_inner = pitch / 2.0 - min_inside_m
@@ -56,6 +68,9 @@ class CellTrigger:
         self.passes: Dict[Cell, int] = {}
         self._pass: Optional[_Pass] = None
         self._next_id = 1
+        self.neighbour_radius = neighbour_radius_m
+        self._npasses: Dict[Cell, _Pass] = {}
+        self._entered: set = set()   # inner region reached, still in range
 
     @property
     def current(self) -> Optional[Tuple[Cell, int]]:
@@ -64,8 +79,10 @@ class CellTrigger:
                                                 self._pass.pass_id)
 
     def abandon(self) -> None:
-        """Drop the pass in progress without a query (pose not trusted)."""
+        """Drop the passes in progress without a query (pose not trusted)."""
         self._pass = None
+        self._npasses.clear()
+        self._entered.clear()
 
     def _inner(self, x: float, y: float) -> Optional[Cell]:
         cell = (int(round(x / self.pitch)), int(round(y / self.pitch)))
@@ -127,3 +144,43 @@ class CellTrigger:
             return self._fire(p, p.t_min, 'closest', p.min_d, resolved,
                               allowed)
         return None
+
+    def update_neighbours(self, t: float, x: float, y: float,
+                          resolved: Callable[[Cell], bool] = lambda c: False,
+                          allowed: Callable[[float], bool] = lambda t: True
+                          ) -> List[Query]:
+        """Feed one pose; return the neighbour-pass queries due now."""
+        if self.neighbour_radius <= 0:
+            return []
+        pitch = self.pitch
+        home = (int(round(x / pitch)), int(round(y / pitch)))
+        inner = self._inner(x, y)
+        near_cells = {home} | {(home[0] + dx, home[1] + dy) for dx, dy in
+                               ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        out = []
+        if inner is not None:
+            self._entered.add(inner)
+        self._entered = {c for c in self._entered if math.hypot(
+            x - c[0] * pitch, y - c[1] * pitch) <= self.neighbour_radius}
+        for cell in sorted(set(self._npasses) | near_cells):
+            d = math.hypot(x - cell[0] * pitch, y - cell[1] * pitch)
+            p = self._npasses.get(cell)
+            if cell in self._entered:
+                self._npasses.pop(cell, None)
+                continue
+            near = cell in near_cells and d <= self.neighbour_radius
+            if p is None:
+                if near:
+                    self._npasses[cell] = _Pass(-1, cell, d, t)
+                continue
+            if near and d < p.min_d + self.retreat:
+                if d < p.min_d:
+                    p.min_d, p.t_min = d, t
+                continue
+            del self._npasses[cell]
+            if self.queries.get(cell, 0) >= self.max_queries or \
+                    resolved(cell) or not allowed(p.t_min):
+                continue
+            self.queries[cell] = self.queries.get(cell, 0) + 1
+            out.append(Query(cell, p.t_min, 'neighbour', -1, p.min_d))
+        return out

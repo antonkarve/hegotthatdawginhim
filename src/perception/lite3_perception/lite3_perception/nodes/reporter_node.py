@@ -53,8 +53,8 @@ from lite3_perception.core.cells import (
 from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
-    blind_point, cell_exit_distance, choose_frame, make_grid, mosaic,
-    OccGrid, point_in_view, RateRing, view_is_open)
+    blind_point, choose_frame, make_grid, mosaic, OccGrid, point_in_view,
+    ray_cell_exit, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
@@ -126,6 +126,7 @@ class ReporterNode(Node):
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
             'frame_window_s', 'wall_max_range_m', 'wall_beyond_cell_m',
+            'query_neighbour_radius_m', 'neighbour_wall_max_range_m',
             'view_tf_tolerance_s', 'cell_margin_threshold_m',
             'cell_bias_m', 'corner_ambiguity_m', 'vlm_min_conf', 'w_course',
             'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
@@ -183,7 +184,8 @@ class ReporterNode(Node):
                            p['qr_message_min_words'])
         self._trigger = CellTrigger(
             self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
-            p['query_retreat_m'], p['max_queries_per_cell'])
+            p['query_retreat_m'], p['max_queries_per_cell'],
+            p['query_neighbour_radius_m'])
         self._hints = HintTracker(
             self._pitch, p['hint_persist_frames'], p['persist_window_s'],
             p['hint_rate_hz'], p['curtain_hint_min_score'],
@@ -577,11 +579,17 @@ class ReporterNode(Node):
             return
         prev = self._trigger.current
         self._robot = (t, x, y)
-        q = self._trigger.update(
-            t, x, y, resolved=lambda c: self._cmap.resolved(c) is not None,
-            allowed=self._queries_allowed)
+
+        def resolved(c) -> bool:
+            return self._cmap.resolved(c) is not None
+
+        q = self._trigger.update(t, x, y, resolved=resolved,
+                                 allowed=self._queries_allowed)
         if q is not None:
             self._query(q)
+        for nq in self._trigger.update_neighbours(
+                t, x, y, resolved=resolved, allowed=self._queries_allowed):
+            self._query(nq)
         now = self.get_clock().now().nanoseconds * 1e-9
         current = self._trigger.current
         if prev is not None and (current is None or current[0] != prev[0]):
@@ -609,8 +617,11 @@ class ReporterNode(Node):
             if best is None:
                 continue
             stamp, msg = best
-            if p['exclude_open_views'] and self._view_open(name, stamp,
-                                                           q.cell):
+            neighbour = q.reason == 'neighbour'
+            if neighbour and not self._faces(name, stamp, q.cell):
+                continue
+            if p['exclude_open_views'] and self._view_open(
+                    name, stamp, q.cell, neighbour):
                 self.get_logger().info(
                     f'cell {q.cell}: {name} view open, left out')
                 continue
@@ -618,7 +629,7 @@ class ReporterNode(Node):
                 views.append((name, _image(msg)))
             except ImageDecodeError:
                 continue
-        if p['blind_view_requests']:
+        if p['blind_view_requests'] and q.reason != 'neighbour':
             self._blind_views(q, [name for name, _ in views])
         tiles = mosaic(views, p['mosaic_layout'], p['mosaic_max_width_px'],
                        p['mosaic_max_height_px'])
@@ -727,13 +738,26 @@ class ReporterNode(Node):
         return (float(m[0, 3]), float(m[1, 3]), float(m[2, 3]),
                 math.atan2(axis[1], axis[0]))
 
-    def _view_open(self, camera: str, stamp: float, cell) -> bool:
+    def _faces(self, camera: str, stamp: float, cell) -> bool:
+        """Return True if the cell's centre is within the camera's HFOV."""
+        pose = self._arena_axis(camera, stamp)
+        if pose is None:
+            return False
+        x, y, _, yaw = pose
+        cx, cy = cell_centre(cell[0], cell[1], self._pitch)
+        return point_in_view(x, y, yaw, self._cameras[camera].hfov_deg,
+                             cx, cy)
+
+    def _view_open(self, camera: str, stamp: float, cell,
+                   neighbour: bool = False) -> bool:
         """
         Return True if the camera looks out of the queried cell (10.2).
 
         A view is closed only by a wall within the cell's own boundary
         along the optical axis (plus wall_beyond_cell_m), at most
-        wall_max_range_m away; a prop in the next cell does not close it.
+        wall_max_range_m away (neighbour_wall_max_range_m for a neighbour
+        query, whose camera is outside the cell); a prop in the next cell
+        does not close it.
         """
         if self._grid is None:
             return False
@@ -752,10 +776,12 @@ class ReporterNode(Node):
         axis = m[:3, 2]                         # optical z: viewing direction
         yaw = math.atan2(axis[1], axis[0])
         a_axis = arena[:3, 2]
-        exit_m = cell_exit_distance(arena[0, 3], arena[1, 3],
-                                    math.atan2(a_axis[1], a_axis[0]), cell,
-                                    self._pitch)
-        reach = min(p['wall_max_range_m'], exit_m + p['wall_beyond_cell_m'])
+        exit_m = ray_cell_exit(arena[0, 3], arena[1, 3],
+                               math.atan2(a_axis[1], a_axis[0]), cell,
+                               self._pitch)
+        cap = p['neighbour_wall_max_range_m'] if neighbour \
+            else p['wall_max_range_m']
+        reach = min(cap, exit_m + p['wall_beyond_cell_m'])
         open_ = view_is_open(self._grid, m[0, 3], m[1, 3], yaw, reach)
         return bool(open_)
 

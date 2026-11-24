@@ -283,6 +283,28 @@ def cell_exit_distance(x: float, y: float, yaw: float,
     return max(0.0, out)
 
 
+def ray_cell_exit(x: float, y: float, yaw: float, cell: Tuple[int, int],
+                  pitch: float) -> float:
+    """
+    Distance along yaw from (x, y) to where the ray leaves a cell (arena).
+
+    As cell_exit_distance, but the start may be outside the cell (a
+    neighbour query, spec 10.1): 0 if the ray misses the cell.
+    """
+    half = pitch / 2.0
+    lo, hi = 0.0, math.inf
+    for pos, centre, d in ((x, cell[0] * pitch, math.cos(yaw)),
+                           (y, cell[1] * pitch, math.sin(yaw))):
+        a, b = centre - half - pos, centre + half - pos
+        if abs(d) < 1e-9:
+            if a > 0.0 or b < 0.0:
+                return 0.0
+            continue
+        t0, t1 = sorted((a / d, b / d))
+        lo, hi = max(lo, t0), min(hi, t1)
+    return hi if hi > lo else 0.0
+
+
 def blind_point(x: float, y: float, z: float, yaw: float,
                 cell: Tuple[int, int], pitch: float
                 ) -> Tuple[float, float, float]:

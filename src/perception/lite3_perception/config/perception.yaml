@@ -172,7 +172,8 @@ reporter:
     pose_jump_min_m: 0.4                              # ... and at least this long marks the pose untrusted: no queries, votes or hints
     pose_hold_s: 10.0                                 # trusted again after this long without another jump
     query_centre_radius_m: 0.25                       # query at once this close to the centre
-    query_min_inside_m: 0.15                          # else at closest approach, this far inside every boundary
+    query_min_inside_m: 0.05                          # else at closest approach, this far inside every boundary (0.15 -> 0.05 2026-11-24: walk B grazed cells)
+    query_neighbour_radius_m: 0.75                    # also query a cell not entered, from its side neighbour, at closest approach within this of its centre (0 = off)
     query_retreat_m: 0.1                              # pass ends when distance grows this much past its minimum
     max_queries_per_cell: 2
     frame_buffer_s: 5.0                               # keeps closest-approach frames until the pass ends
@@ -180,6 +181,7 @@ reporter:
     frame_window_s: 0.5
     exclude_open_views: true
     wall_max_range_m: 0.8                             # a wall further than this along the optical axis does not close a view
+    neighbour_wall_max_range_m: 1.6                   # wall_max_range_m for a neighbour query (camera outside the cell)
     wall_beyond_cell_m: 0.1                           # ... nor one further than this past the queried cell's boundary (a prop in the next cell)
     view_tf_tolerance_s: 0.3                          # a side frame newer than the newest TF uses the newest TF if it is at most this older
     mosaic_layout: grid                               # grid | per_camera
