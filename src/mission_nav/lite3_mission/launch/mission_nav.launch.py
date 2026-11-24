@@ -4,7 +4,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, TimerAction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
@@ -164,4 +164,14 @@ def generate_launch_description() -> LaunchDescription:
             condition=with_nav2,
             output='screen',
         ))
+    # Test runs with the shared-memory-only DDS profile (src/mission_nav/
+    # CLAUDE.md): nodes started at the same instant collide on a Fast DDS
+    # port file and cannot be heard. LITE3_START_STAGGER_S starts them that
+    # many seconds apart. Unset (the robot): started together, as before.
+    stagger = float(os.environ.get('LITE3_START_STAGGER_S', '') or 0.0)
+    if stagger > 0.0:
+        nodes = [a for a in actions if isinstance(a, Node)]
+        actions = [a for a in actions if not isinstance(a, Node)] + [
+            TimerAction(period=k * stagger, actions=[node])
+            for k, node in enumerate(nodes)]
     return LaunchDescription(actions)
