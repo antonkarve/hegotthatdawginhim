@@ -384,6 +384,7 @@ def cmd_score(args) -> int:
             ([] if label == sb.PROP else [label])
         box_frames.append(((r.camera, r.t), cell, scene, lab))
     boxes = sb.accumulate(box_frames)
+    both = sb.accumulate(cell_frames + box_frames)
 
     say(f'placement: depth bias {args.depth_bias:g} m (negative: the '
         f'survivor margin rule), max range {args.max_range:g} m (0: none), '
@@ -410,21 +411,24 @@ def cmd_score(args) -> int:
         b, x = base.get(cell, sb.CellEvidence()), boxes.get(
             cell, sb.CellEvidence())
         say(f'  {cell} {scene}{"" if cell in robot_cells else " (never entered)"}:')
-        for name, ev in (('cell prompt', b), ('boxes', x)):
+        for name, ev in (('cell prompt', b), ('boxes', x),
+                         ('combined', both.get(cell, sb.CellEvidence()))):
             got = {k for k in ev.labels}
             say(f'    {name:11s}: leading {ev.leading() or "-":13s} '
                 f'scenes {dict(ev.scenes)}; labels found '
                 f'{sorted(want & got)} of {sorted(want)}')
     say()
     say('cells that are not scene cells, with a leading scene:')
-    for name, ev_map in (('cell prompt', base), ('boxes', boxes)):
+    for name, ev_map in (('cell prompt', base), ('boxes', boxes),
+                         ('combined', both)):
         wrong = {c: (ev.leading(), ev.scenes[ev.leading()])
                  for c, ev in ev_map.items()
                  if ev.leading() and expect.get(c, ('none',))[0] == 'none'}
         say(f'  {name}: {wrong}')
     say()
     say('scene cells whose leading scene is right / wrong / missing:')
-    for name, ev_map in (('cell prompt', base), ('boxes', boxes)):
+    for name, ev_map in (('cell prompt', base), ('boxes', boxes),
+                         ('combined', both)):
         right = wrong = missing = 0
         for cell, (scene, _) in expect.items():
             if scene == 'none':
