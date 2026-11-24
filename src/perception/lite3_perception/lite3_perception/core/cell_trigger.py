@@ -145,6 +145,11 @@ class CellTrigger:
                               allowed)
         return None
 
+    def refund(self, cell: Cell) -> None:
+        """Uncount a query that sent nothing (no usable view)."""
+        if self.queries.get(cell, 0) > 0:
+            self.queries[cell] -= 1
+
     def update_neighbours(self, t: float, x: float, y: float,
                           resolved: Callable[[Cell], bool] = lambda c: False,
                           allowed: Callable[[float], bool] = lambda t: True

@@ -635,6 +635,8 @@ class ReporterNode(Node):
                        p['mosaic_max_height_px'])
         if not tiles:
             self.get_logger().info(f'cell {q.cell}: no view, not queried')
+            if q.reason == 'neighbour':
+                self._trigger.refund(q.cell)
             return
         for names, img in tiles:
             self._request_id += 1

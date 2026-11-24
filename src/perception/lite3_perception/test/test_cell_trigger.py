@@ -164,3 +164,14 @@ def test_neighbour_queries_respect_limits_and_switch():
     got = [q for t, x, y in samples for q in tr.update_neighbours(
         t, x, y, allowed=lambda t: False)]
     assert not got
+
+
+def test_refund_frees_a_query():
+    """A query that sent nothing does not count against the cell."""
+    tr = ntrig(max_q=1)
+    tr.queries[(0, 1)] = 1
+    tr.refund((0, 1))
+    qs = run_both(tr, track([(-0.4, 0.3), (0.4, 0.3), (1.0, 0.0)]))
+    assert [q.reason for q in qs if q.cell == (0, 1)] == ['neighbour']
+    tr.refund((5, 5))
+    assert (5, 5) not in tr.queries
