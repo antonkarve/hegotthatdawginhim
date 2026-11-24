@@ -6,6 +6,8 @@
 # not stop the run; "down" stops it (zero velocity is sent first).
 #
 #   run_robot.sh up [launch args]   start the stack and wait until it is ready
+#                                   (robot standing up and still: a low body
+#                                   maps the floor as walls)
 #   run_robot.sh go                 start (or resume) the autonomous run
 #   run_robot.sh manual             manual intervention: our output off, remote drives
 #   run_robot.sh stop               pause: robot held still by our stack
@@ -143,5 +145,5 @@ case "$cmd" in
   recstop) recstop ;;
   stairs) stairs "$@" ;;
   cpu) cpu ;;
-  *) sed -n '2,26p' "$0"; exit 2 ;;
+  *) sed -n '2,28p' "$0"; exit 2 ;;
 esac

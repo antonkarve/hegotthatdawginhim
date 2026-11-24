@@ -56,7 +56,7 @@ Expect `success=True`; then check the App still shows auto.
 | Command | What it is for |
 |---|---|
 | `rr status` | State and the last log lines; `stack NOT running` when stopped |
-| `rr up` | Start our software; waits for `READY`. Robot must stand still |
+| `rr up` | Start our software; waits for `READY`. Robot must be standing up (not sitting or lying) and still: while the body is low, the map can mark the floor as walls |
 | `rr go` | Start or resume the autonomous run (robot in auto mode first) |
 | `rr stop` | Pause: our software holds the robot still |
 | `rr manual` | Hand over: our output off. Follow with `lite3_manual` |
@@ -228,7 +228,7 @@ Tell me the result of each of the three steps.
     Expect `success=True` and the App showing the obstacle gait. Then check the App still shows auto mode; if not, set auto again.
 - **Curtains.** It treats a curtain as a wall and does not push through.
 
-1. Place the robot on the start cell, facing the marked direction, square to the walls. It must stand still.
+1. Place the robot on the start cell, facing the marked direction, square to the walls. It must be standing up (not sitting or lying) and still before `rr up`.
 2. Put it in auto mode (the way that worked in Part 2).
 3. Find the stairs cell's number. Cells count from the start cell `(0, 0)`: the first number goes up one per cell **forward** of the start pose, the second one per cell to the **left** (negative to the right). Example: stairs two cells ahead and one to the left are `2 1`.
 4. Start the software and the recording:
