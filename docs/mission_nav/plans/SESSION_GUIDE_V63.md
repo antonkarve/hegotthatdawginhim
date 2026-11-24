@@ -63,13 +63,14 @@ Expect: `Already up to date` or a list of updated files.
    ```bash
    ssh -o ServerAliveInterval=5 user@192.168.1.79
    cd ~/mn_ws_p3
+   source install/setup.bash
    alias rr='bash src/mission_nav/tools/run_robot.sh'
    rr status
    ```
 
    Expect: `stack NOT running`.
 
-   If the SSH session drops at any time: run the first three lines again. Nothing on the robot is lost.
+   If the SSH session drops at any time: run the first four lines again. Nothing on the robot is lost. The `source` line matters: the robot's `.bashrc` also loads an older workspace (`~/hegotthatdawginhim`), and Part 2's script must use the code just deployed.
 
 ## Part 2. Auto-mode test (flat floor, 10 minutes)
 
