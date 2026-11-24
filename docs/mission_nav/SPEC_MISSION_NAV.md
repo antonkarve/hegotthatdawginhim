@@ -104,8 +104,8 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 | EXPLORING | Start signal; any behaviour finished | Nav2 |
 | APPROACHING | An attention request is accepted and its detour starts | Nav2 |
 | ON_STAIRS | Stairs behaviour starts at the line-up pose | behaviour |
-| ON_TERRAIN | Robot enters a confirmed uneven-terrain cell | Nav2 at reduced speed |
-| PUSHING_CURTAIN | Curtain behaviour starts | behaviour |
+| ON_TERRAIN | Terrain behaviour starts at the line-up point (as built 2026-11-25; was: Nav2 at reduced speed in the cell) | behaviour |
+| PUSHING_CURTAIN | Curtain behaviour starts at the line-up point | behaviour |
 | FINISHING | Exploration complete and the final cell is the goal; entered before arrival when the final cell is known, otherwise on arrival (SPEC 7.3) | Nav2 |
 | MANUAL | Manual control detected (section 2.4, TODO) | teleop |
 
@@ -158,13 +158,24 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - Behaviour: line up facing the curtain, push straight through at `push_speed_mps`, stop once past (`clear_distance_m` beyond the boundary midpoint along the push direction), hand back to Nav2. State PUSHING_CURTAIN.
 - The curtain stays in the SLAM map (perception rejected removing curtain points). How Nav2 plans a route through the curtain gap: TODO(mission_nav) (e.g. mission control sends the goal beyond the curtain only to the behaviour, not to Nav2).
 - Curtain material, stiffness and lidar visibility: UNVERIFIED.
-- **Covered lidar (owner, 2026-11-24):** passing through, the curtain may (small chance) drape over the lidar and cover it. The robot must then turn on the spot for a while until the lidar sees clearly again; SLAM must not map from a covered lidar. Detection and turn: TODO(mission_nav), P5 (`plans/FINDINGS_20261124.md` 5.2).
+- **Covered lidar (owner, 2026-11-24):** passing through, the curtain may (small chance) drape over the lidar and cover it. The robot must then turn on the spot for a while until the lidar sees clearly again; SLAM must not map from a covered lidar.
+- **As built, 2026-11-25 (plan P5, decisions P5-D8 to P5-D10; simulation only, nothing run on the robot):**
+  - The stairs registry keeps curtain hints (confidence at least `curtain_min_confidence`) as cell pairs on `/mission_nav/curtain_sides`. Exploration offers a `KIND_CURTAIN` goal for such a side only where the map shows a wall there (a curtain the lidar does not see is open floor to Nav2), when nothing else is left on the robot's side, and while the curtain has not been passed or something is left beyond it. The curtain is pushed through again, from the other side, if work is left on the near side.
+  - Mission control drives to the centre of the near cell and pushes only if a hint for that side is under `curtain_hint_max_age_s` old; it waits `curtain_wait_s` for one, then reports the goal failed. The push is the `push_curtain` action: turn onto the line through the two cell centres, walk straight to the far cell centre at `push_speed_mps`. No progress for `push_stall_s` (a wall taken for a curtain): walk back `push_backoff_m`, fail, and exploration tries the side at most `max_goal_attempts` times.
+  - **Covered lidar:** `curtain_behaviour` computes, for every scan, the share of beams within `cover_front_half_angle_rad` of straight ahead that have a return. Under `cover_share` (0.2) for `cover_hold_s` (1 s) the lidar counts as covered, over `clear_share` (0.6) for as long as clear; the verdict is on `/mission_nav/lidar_covered`. In the three runs of 2026-11-24 the share never fell under 0.2 (lowest 0.22, once; typically 0.84 to 0.88). While exploring or heading for the final cell, mission control then cancels its Nav2 goal (not counted as failed) and runs `clear_lidar`: SLAM paused, turns of `shake_arc_rad` (0.8) either side of the heading until the lidar is clear, SLAM resumed. After `shake_timeout_s` (30 s) the action fails with SLAM left paused and the run ends PAUSED. Arcs, not full turns: there is no room for a full turn in a cell (history 2026-11-24). What a covered lidar's scan really looks like is UNVERIFIED.
 
 ### 2.9 Uneven terrain (O2)
 
 - Nav2 crosses at a reduced speed limit (`terrain_max_speed_mps`, applied by the locomotion manager) while the state is ON_TERRAIN. Terrain hints from perception, confirmed by the ToF, switch the limit.
 - Gait for terrain: a normal gait only; the AI state is not allowed on terrain (organiser rule, section 2.7). Candidates from the motion host manual (section 1.2.5, valid only outside the AI state and in moving mode): general obstacle gait `0x21010401`, grip obstacle gait `0x21010402`, high-step obstacle gait `0x21010407`. These are the organisers' RUG gaits (REG is the flat-ground gaits; section 2.7). Choice among them: TODO(mission_nav), P5. Cell type and geometry: UNVERIFIED. **Owner, 2026-11-24:** the rotating-pipe obstacle (section 2, arena facts) must be stepped over in the high-step gait `0x21010407`; the general obstacle gait used in the 2026-11-24 runs is not enough (`plans/FINDINGS_20261124.md` 5.1).
 - No detours on terrain (SPEC 7.3).
+- **As built, 2026-11-25 (plan P5, decisions P5-D1 to P5-D7; simulation only, nothing run on the robot):**
+  - Terrain cells come from perception's `KIND_UNEVEN_TERRAIN` hints (confidence at least `terrain_min_confidence`), kept for the run by the stairs registry on `/mission_nav/terrain_cells` and added to Nav2's keepout. One gait for all of them: `terrain_gait_code` is RUG high step.
+  - A terrain cell is never a Nav2 goal or on a Nav2 path. When nothing else is left on the robot's side, exploration offers a `KIND_TERRAIN` goal: the line-up point (centre of a neighbouring cell whose side to the terrain cell is not a wall) and a route. The route goes straight through to the opposite cell if that side is not a wall; only if it is does it stop at the terrain cell's centre and turn left or right to an open side (owner, 2026-11-25). A cell that can be crossed straight is never turned in, since the pipe lies across such a cell; the pipe's own direction is not sensed. A crossing is offered while the cell has not been crossed or something is left beyond its exit, in either direction, as often as needed; stairs stay one way.
+  - Mission control drives to the line-up point and runs the `cross_terrain` action (state ON_TERRAIN): turn to the entry direction and sidestep onto the line, stand still, terrain gait, walk the route at `terrain_speed_mps` (0.10) with the heading held, no sideways command and the turn rate capped at `go_max_turn_rps`, stand still, ordinary gait. Aborts: `terrain_timeout_s`, heading error over `max_heading_error_rad`, pitch over `terrain_max_pitch_rad`, no progress for `terrain_stall_s`. A failure after the gait request ends PAUSED for the operator; a refusal before it is reported failed and exploring goes on.
+  - No ToF is used for now (owner, 2026-11-25: to be added later): progress comes from the SLAM pose. `core/straight_crossing.py` keeps its inputs in one structure so that a ToF condition can be added without changing the stages.
+  - **The run's ordinary gait** is requested by mission control at each start (`start_gait_enabled`, `GAIT_NORMAL`, i.e. `normal_gait_code`), and no goal is sent for `start_gait_settle_s` after it. The crossings return to it.
+  - What the sensors see of the pipe (`test_pipe_geometry.py`, dimensions UNVERIFIED): the slice does not show it at the body height leg odometry reports and does once the body is 0.12 m lower; the ToF sees only the edge of the base from the cell before; the depth camera sees the pipe.
 
 ### 2.10 Attention requests
 
@@ -266,12 +277,13 @@ src/mission_nav/
       nodes/
         locomotion_manager_node.py  limits, watchdog, terrain check, gait, robot interface
         stairs_behaviour_node.py
-        curtain_behaviour_node.py
+        curtain_behaviour_node.py   curtain push, terrain crossing, covered-lidar turns (one node, P5)
       core/
         limits.py                   clamping, watchdog, stop detection, ToF stop check
         gait.py                     gait request to code, C6 allow-list and deny-list
         stairs.py                   line-up, exit and abort checks from ToF/IMU
-        curtain.py
+        straight_crossing.py        crossing along straight legs: terrain cells and curtains (P5)
+        lidar_cover.py              covered-lidar detection from the scan; the turns that shake it off (P5)
     config/
       locomotion.yaml
       twist_mux.yaml                sources, priorities, timeouts, lock
@@ -328,6 +340,11 @@ These live in `lite3_mission_nav_interfaces` or use standard types, and may chan
 | `/mission_nav/keepout_mask`, `/mission_nav/costmap_filter_info` | `nav_msgs/OccupancyGrid`, `nav2_msgs/CostmapFilterInfo` | stairs registry | Nav2 keepout filter |
 | `/mission_nav/cross_stairs` | `CrossStairs.action` | mission control (client) | stairs behaviour |
 | `/mission_nav/push_curtain` | `PushCurtain.action` | mission control (client) | curtain behaviour |
+| `/mission_nav/cross_terrain` | `CrossTerrain.action` | mission control (client) | curtain behaviour |
+| `/mission_nav/clear_lidar` | `ClearLidar.action` | mission control (client) | curtain behaviour |
+| `/mission_nav/lidar_covered` | `std_msgs/Bool` (latched) | curtain behaviour | mission control |
+| `/mission_nav/terrain_cells` | `std_msgs/Int32MultiArray` (latched) | stairs registry | exploration |
+| `/mission_nav/curtain_sides` | `std_msgs/Int32MultiArray` (latched), `[ai, aj, bi, bj, ...]` | stairs registry | exploration |
 | `/mission_nav/set_gait` | `SetGait.srv` | mission control, behaviours | locomotion manager |
 | `/mission_nav/next_goal` | `NextGoal.srv` | mission control (client) | exploration |
 | `/mission_nav/start`, `/mission_nav/stop`, `/mission_nav/manual` | `std_srvs/Trigger` | operator | mission control |
@@ -361,10 +378,33 @@ float32 distance_pushed_m
 ```
 
 ```
+# CrossTerrain.action (P5)
+geometry_msgs/PoseStamped[] route       # map: line-up point, the terrain cell's centre if the way out is to the side, centre of the cell after
+---
+bool success
+string error
+bool engaged                            # the terrain gait had been requested
+---
+string stage                            # turn | switch | go | return
+float32 progress_m
+```
+
+```
+# ClearLidar.action (P5)
+float32 arc_rad                         # 0: the node's default
+float32 timeout_s                       # 0: the node's default
+---
+bool success
+string error                            # "lidar still covered" on timeout
+---
+float32 front_share
+```
+
+```
 # SetGait.srv
 uint8 GAIT_NORMAL=0                     # normal walking gait; exits the AI state first if needed
 uint8 GAIT_STAIRS=1                     # AI state + AI basic gait; only from the cell before to the cell after the stairs (2.7)
-uint8 GAIT_TERRAIN=2                    # a normal obstacle gait (2.9); choice TODO(mission_nav), P5
+uint8 GAIT_TERRAIN=2                    # the terrain gait (2.9): RUG high step since 2026-11-25
 uint8 gait
 ---
 bool success
@@ -385,11 +425,14 @@ uint8 KIND_FRONTIER=2
 uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
 uint8 KIND_FINAL=4                      # everything else is done: go to the final cell and stop there
 uint8 KIND_STAIRS=5                     # nothing else can be reached: line up at goal, cross the stairs in (cell_x, cell_y)
+uint8 KIND_TERRAIN=6                    # nothing else can be reached: line up at goal, cross the terrain cell (cell_x, cell_y) along route
+uint8 KIND_CURTAIN=7                    # nothing else can be reached: line up at goal, push through the curtain along route
 uint8 kind
 geometry_msgs/PoseStamped goal          # map
 int32 cell_x
 int32 cell_y
 float32 heading                         # KIND_STAIRS: crossing direction, rad in map
+geometry_msgs/PoseStamped[] route       # KIND_TERRAIN, KIND_CURTAIN: map points to walk in straight lines, from the line-up point
 int32[] unreached_cells                 # KIND_NONE and KIND_FINAL: cells seen but not reached, flat [i0, j0, i1, j1, ...]
 ```
 
@@ -463,7 +506,7 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 - **Subscribes:** `/cmd_vel/mux`, `/mission_nav/tof`, `/imu/data`, `/mission_nav/odom` (measured speed for C4), `/mission/state`.
 - **Publishes (only when `robot_output_enabled`, launch argument `robot_output`, default false; P2-D1):** `/cmd_vel` (`geometry_msgs/Twist`, continuous at `output_rate_hz` 20, zero when stale; P2-D2) and `/simple_cmd` (`transfer_interfaces/MotionSimpleCMD`, allow-listed codes only; C6). With output off these publishers do not exist.
 - **Serves:** `/mission_nav/set_gait`.
-- **Behaviour (`core/limits.py`, `core/gait.py`):** clamps `linear.x` to `max_linear_mps` (0.3), `linear.y` to `max_lateral_mps` (0.15), `angular.z` to `max_angular_rps` (0.5), and the planar speed to `terrain_max_speed_mps` (0.15) in ON_TERRAIN, keeping direction; non-finite commands become zero; sends zero if no command for `watchdog_timeout_s` (0.3); with `tof_stop_enabled` (false until P4) stops on a ToF range under `tof_stop_distance_m` in `tof_rows` or on ToF data older than `tof_max_age_s`. `set_gait` (P2-D7): `output_disabled` with output off; `not_stopped` unless the command is zero (within `cmd_zero_tolerance`) and the measured planar speed has stayed under `stopped_speed_mps` (0.03) for `stopped_hold_s` (0.5) (C4); then `GAIT_NORMAL` sends `normal_gait_code` (REG low speed `0x21010300`), `GAIT_TERRAIN` sends `terrain_gait_code` (RUG general obstacle `0x21010401`, P5 choice), `GAIT_STAIRS` answers `not_supported` until P4. `send_moving_mode` and `heartbeat_enabled` (both false until the lifted test, P2-D12) add moving mode before a gait code and a 2 Hz heartbeat. Since the lifted test the heartbeat is known to be needed (the robot obeys `/cmd_vel` only while it runs, and stops about 1.7 s after it stops). Owner decision (2026-11-23): the default in `locomotion.yaml` stays false, so the P2 gate tests are unchanged, and `mission_nav.launch.py` sets `heartbeat_enabled` from `robot_output`, after any override file, so robot output cannot run without the heartbeat. The node warns if it is started with output on and the heartbeat off. The simulated robot obeys velocity only with the heartbeat (`FAKE_ROBOT_HEARTBEAT=1`, set by the simulation tests). Every code passes the `allowed_codes` list and a fixed deny-list in `core/gait.py` (stunts, AI jump/stand/extreme-speed, AI actions, stand/sit, reset, save data, voice); `code_not_allowed` otherwise.
+- **Behaviour (`core/limits.py`, `core/gait.py`):** clamps `linear.x` to `max_linear_mps` (0.3), `linear.y` to `max_lateral_mps` (0.15), `angular.z` to `max_angular_rps` (0.5), and the planar speed to `terrain_max_speed_mps` (0.15) in ON_TERRAIN, keeping direction; non-finite commands become zero; sends zero if no command for `watchdog_timeout_s` (0.3); with `tof_stop_enabled` (false until P4) stops on a ToF range under `tof_stop_distance_m` in `tof_rows` or on ToF data older than `tof_max_age_s`. `set_gait` (P2-D7): `output_disabled` with output off; `not_stopped` unless the command is zero (within `cmd_zero_tolerance`) and the measured planar speed has stayed under `stopped_speed_mps` (0.03) for `stopped_hold_s` (0.5) (C4); then `GAIT_NORMAL` sends `normal_gait_code` (REG low speed `0x21010300`), `GAIT_TERRAIN` sends `terrain_gait_code` (RUG high step `0x21010407` since 2026-11-25, plan P5-D2; was general obstacle `0x21010401`), `GAIT_STAIRS` answers `not_supported` until P4. `send_moving_mode` and `heartbeat_enabled` (both false until the lifted test, P2-D12) add moving mode before a gait code and a 2 Hz heartbeat. Since the lifted test the heartbeat is known to be needed (the robot obeys `/cmd_vel` only while it runs, and stops about 1.7 s after it stops). Owner decision (2026-11-23): the default in `locomotion.yaml` stays false, so the P2 gate tests are unchanged, and `mission_nav.launch.py` sets `heartbeat_enabled` from `robot_output`, after any override file, so robot output cannot run without the heartbeat. The node warns if it is started with output on and the heartbeat off. The simulated robot obeys velocity only with the heartbeat (`FAKE_ROBOT_HEARTBEAT=1`, set by the simulation tests). Every code passes the `allowed_codes` list and a fixed deny-list in `core/gait.py` (stunts, AI jump/stand/extreme-speed, AI actions, stand/sit, reset, save data, voice); `code_not_allowed` otherwise.
 - **Robot interface:** per DEEP Robotics' `Lite3_ROS` README (branch `ros2-foxy`, read 2026-11-15), the `transfer` package bridges ROS 2 and the motion host over UDP. It subscribes to `/cmd_vel` (`geometry_msgs/Twist`: `linear.x` forward m/s, `linear.y` left m/s, `angular.z` rad/s; other fields ignored) and publishes `/leg_odom`, `/leg_odom2`, `/imu/data`, `/joint_states` (matching the bag, section 2.11). Velocity commands take effect only after the robot is switched to auto mode in the vendor App; switching back to manual mode stops autonomous motion. The `jetson2app` node publishes App button and joystick status as ROS topics (names not documented; candidate source for MANUAL detection, section 2.4). It also defines `MotionSimpleCMD`/`MotionComplexCMD` (`/simple_cmd`, `/complex_cmd`).
 - **Command path (read in the `transfer` source, `src/transfer/src/Jetson2Motion.cpp`, branch `ros2-foxy`, 2026-11-17):** `/simple_cmd` (`transfer_interfaces/MotionSimpleCMD`: `int32 cmd_code`, `int32 size`, `int32 type`) is forwarded unchanged over UDP to the motion host, port 43893. `/cmd_vel` becomes the complex velocity commands `0x140` (forward m/s), `0x145` (lateral m/s) and `0x141` (turn rad/s). The bridge sends no heartbeat.
 - **Command codes (motion host manual, section 1.2; see 2.7 for its provenance):** heartbeat `0x21040001` at 2 Hz or more for UDP clients (whether simple commands through `transfer` need it: UNVERIFIED); soft emergency stop `0x21020C0E` per the manual and the organisers, but DEEP Robotics' newer `sdk_deploy` repository sends `0x21010C0E` for its emergency stop (firmware-dependent; UNVERIFIED which our robot obeys, lifted test); autonomous mode `0x21010C03`, manual mode `0x21010C02`; moving mode `0x21010D06`; normal gaits (outside AI only) `0x21010300` low speed, `0x21010307` medium, `0x21010303` high, `0x21010401` general obstacle, `0x21010402` grip obstacle, `0x21010407` high step; AI codes in 2.7. Velocity command limits: forward -1.0 to 1.0 m/s, lateral -0.5 to 0.5 m/s, turn -1.5 to 1.5 rad/s; velocity commands only in autonomous mode.
@@ -480,9 +523,9 @@ Using `sensor_msgs/Image` for the ToF keeps it a standard type viewable in RViz 
 
 ### 5.10 curtain_behaviour
 
-- **Serves:** `/mission_nav/push_curtain`. **Publishes:** `/cmd_vel/behaviour`.
-- **Behaviour:** section 2.8.
-- **Parameters:** `push_speed_mps` (0.15), `clear_distance_m` (0.5), `push_timeout_s` (15).
+- **Serves (as built 2026-11-25):** `/mission_nav/push_curtain`, `/mission_nav/cross_terrain`, `/mission_nav/clear_lidar`, one at a time ("busy" otherwise). **Publishes:** `/cmd_vel/behaviour`, `/mission_nav/lidar_covered`. **Uses:** TF `map -> base_footprint`, `/imu/data` (pitch), `/mission_nav/scan`, `set_gait`, the SLAM pause service.
+- **Behaviour:** sections 2.8 and 2.9. One node for the three, so that the NUC runs no further Python process (each costs 25 to 45 % of a core there, history 2026-11-24). The ROS-free machines are `core/straight_crossing.py` and `core/lidar_cover.py`, stepped by a 10 Hz timer; every finish path ends with a zero velocity.
+- **Parameters:** `push_speed_mps` (0.15), `clear_distance_m` (0.5; used only if a goal gives no distance), `push_timeout_s` (30), `push_stall_s`, `push_backoff_m`; `terrain_speed_mps` (0.10), `terrain_timeout_s`, `terrain_stall_s`, `terrain_max_pitch_rad`; the leg-following and gait-timing values; `cover_share`, `clear_share`, `cover_hold_s`, `shake_arc_rad`, `shake_turn_rps`, `shake_timeout_s`; all in `locomotion.yaml`, all starting values.
 
 ### 5.11 tof_node
 
@@ -605,6 +648,12 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | `pytest` for curtain trigger rules and terrain speed limit | All pass |
 | HUMAN | Curtain mock-up | Pushes through in at least 3 of 3 attempts without leaving the line |
 | HUMAN | Terrain mock-up | Crosses at reduced speed without falling, 3 of 3 attempts |
+| AUTO (added in P5 plan) | `test_pipe_geometry.py` | Slice, ToF and depth camera see the pipe cell as the plan's table says |
+| AUTO (added in P5 plan) | `test_p5_behaviours.py`: `curtain_behaviour` against stand-ins | Terrain straight and with a turn, curtain, a wall taken for a curtain, covered lidar cleared and not cleared |
+| AUTO (added in P5 plan) | `test_p5_sim_pipe.py` | Pipe cell crossed in the high-step gait, 0 pipe faults, 0 collisions, run ends in the final cell |
+| AUTO (added in P5 plan) | `test_p5_sim_curtain.py` | Curtain passed once; covered lidar detected and cleared; no wall mapped while covered; run completes |
+| HUMAN (added in P5 plan) | Pipe obstacle, spotter present | Steps over the pipe 3 of 3, no foot on the pipe |
+| HUMAN (added in P5 plan) | Sheet over the lidar during a run | Stops, turns, carries on once the sheet is off; map unchanged |
 
 ### P6. Attention requests and finishing (21-23 Nov; with perception P6 integration)
 

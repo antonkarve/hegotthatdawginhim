@@ -222,6 +222,17 @@ def arena_pipe() -> ArenaSpec:
     return ArenaSpec(cells=rect(4, 1, 0, 0), opening=('v', 3, 0))
 
 
+def arena_curtain() -> ArenaSpec:
+    """
+    Return a corridor of four cells for the curtain.
+
+    Start (0, 0) facing +i; the curtain hangs between (1, 0) and (2, 0)
+    (given to the fake robot, FAKE_ROBOT_CURTAIN: in its scan, no wall
+    here); the final cell is (3, 0), open on its far side.
+    """
+    return ArenaSpec(cells=rect(4, 1, 0, 0), opening=('v', 3, 0))
+
+
 def arena_lab() -> ArenaSpec:
     """
     Return the 20 Nov lab mock arena (config/arena_lab.yaml), 2 x 3 cells.

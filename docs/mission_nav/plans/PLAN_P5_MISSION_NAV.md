@@ -45,7 +45,9 @@ So the map cannot be trusted either way inside a terrain cell, and the pipe is r
 | P5-D11 | **Default exploration speed 0.3 m/s, planned, not yet set** (owner, 2026-11-25: "plan for a higher default exploration speed of 0.3m/s, so future runs can be more realistic"). Nav2 `desired_linear_vel` and the velocity smoother limit go from 0.1 to 0.3 m/s (the locomotion limit `max_linear_mps` is already 0.3); crossings keep their own low speeds. To be switched on once the simulations pass at 0.3 m/s (task 9): the arrival tolerance, the stop distance, SLAM's 0.1 m step and the 15 s progress window were all set for 0.1 m/s | At 0.1 m/s the near side of a 3 x 5 arena takes about 5 min of a 12 min session | Keep 0.1 m/s |
 | P5-D10 | **Response to a covered lidar:** cancel the goal, pause SLAM, then turn on the spot in alternating arcs of 0.8 rad either side of the heading at 0.5 rad/s until the front share is over 60 % for 1 s; resume SLAM and carry on. After 30 s without recovery: PAUSED for the operator | The 0.72 m robot can make a full turn only within 1 to 3 cm of a cell centre (corner radius 0.477 m, wall 0.49 m away); arcs of 0.8 rad fit when it stands on the centre line (rear corner 0.45 m out) | Full turns with Nav2 Spin; it refuses near walls |
 
-## Tasks (after approval)
+## Tasks
+
+Done 2026-11-25, in simulation and against stand-ins (history): 1 to 8. Open: 9 (0.3 m/s), and every HUMAN gate.
 
 1. Fake robot: pipe fault counter (a foot on the pipe, turning or off-centre over it, or not in the high-step gait); a curtain side (in the scan, not a collision); lidar covered after the curtain until the robot has turned 1.5 rad in total.
 2. `lite3_locomotion/core/straight_crossing.py` (ROS-free): TURN, SWITCH, GO, RETURN, aborts. pytest.
@@ -69,6 +71,38 @@ So the map cannot be trusted either way inside a terrain cell, and the pipe is r
 | G6 | AUTO (added) | Simulation, curtain with covered lidar | Covered lidar detected; no wall mapped while covered; lidar clear again after the turns; run completes |
 | G7 | HUMAN (added) | Pipe obstacle, spotter present | Steps over the pipe 3 of 3, no foot on the pipe |
 | G8 | HUMAN (added) | Sheet over the lidar during a run | Stops, turns, carries on once the sheet is off; map unchanged |
+
+## HUMAN test procedures
+
+All four move the robot: run by Luke, spotter present, one hand on the remote. Branch `mission_nav/mission-start`; note the commit deployed (`deploy_robot.sh` prints it). Common setup: robot in the lab arena, `rr up` with the robot standing still, auto mode by the pub line and `lite3_auto` (session guide), `rr rec` before each attempt, `rr recstop` after. Record for each attempt: pass or fail, what happened, the bag name, and `rr cpu` once per test.
+
+Hints: perception must be running, or the hint is sent by hand with `tools/play_contract.py --send <file>` (a `KIND_UNEVEN_TERRAIN` hint for the terrain cell; a `KIND_CURTAIN` hint for the two cells either side of the curtain, re-sent every 0.5 s while the robot lines up, since a curtain hint counts only for 1 s).
+
+### G2: curtain mock-up
+1. A sheet hung across the side between two cells, reaching the floor; start two cells before it, facing it.
+2. `rr go`. Expected: the robot covers the near cells, lines up at the centre of the cell before the curtain, state `PUSHING_CURTAIN`, walks straight through and stops at the centre of the cell beyond; exploring goes on.
+3. Pass: 3 of 3 attempts through without leaving the line (within 0.15 m of the line between the two cell centres, by eye against the floor grid) and without touching a wall.
+4. Also record: whether the curtain shows as a wall in the map before the push (RViz); whether the lidar was covered afterwards (log line "lidar covered").
+
+### G3: terrain mock-up
+1. A terrain cell (raised tile or the blocks) with a free cell before and after it in line; hint for that cell.
+2. `rr go`. Expected: line-up at the centre of the cell before, log "crossing the terrain cell", state `ON_TERRAIN`, a pause of about 4 s while the gait changes to high step, a straight walk at 0.10 m/s to the centre of the cell after, a pause, the ordinary gait back.
+3. Pass: 3 of 3 crossings without a fall, at reduced speed, the robot within 0.15 m of the centre line throughout.
+4. Then once with the cell after closed by a wall and a side open: the robot must stop at the centre of the terrain cell, turn and walk out to the side.
+5. Stop at once (`rr stop`, remote) if the robot pitches hard on the step down: the high-step gait rolled it over on a stairs descent on 2026-11-20.
+
+### G7: pipe obstacle
+1. The pipe cell with a free cell before and after along the crossing direction; hint for the pipe cell. Measure and record first: base height, pipe diameter and length, the end blocks.
+2. `rr go`. Expected as G3 step 2.
+3. Pass: 3 of 3 crossings with no foot on the pipe (video from the side), square to the pipe and between the end blocks, no turn while over it.
+4. Record whether the pipe appears as a wall in the map while the robot approaches (RViz): the simulated geometry says it does when the body is 0.12 m lower than leg odometry reports.
+
+### G8: sheet over the lidar
+1. Robot exploring in a cell with room around it. Drop a light cloth over the lidar.
+2. Expected within about 2 s: log "lidar covered: turning until it is clear", the robot stops its goal and turns left and right by about 45 degrees. Pull the cloth off after two or three turns. Expected: "lidar clear again", exploring goes on.
+3. Pass: stops and turns each time, 3 of 3; carries on after the cloth is off; the map (RViz, before and after) has no new wall around the robot.
+4. Once more leaving the cloth on: after 30 s the run must end PAUSED.
+5. Record the front share printed in the log while covered: the threshold (0.2) was set without a recording of a covered lidar.
 
 ## Facts to verify
 

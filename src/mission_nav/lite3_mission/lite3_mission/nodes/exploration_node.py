@@ -25,8 +25,8 @@ from visualization_msgs.msg import Marker, MarkerArray
 from lite3_mission.core.cells import (
     CellParams, cell_centre, load_cell_pitch, side_segment)
 from lite3_mission.core.explore import (
-    CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal, REACHED,
-    STAIRS)
+    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal,
+    REACHED, STAIRS, TERRAIN)
 from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.keepout import cell_pairs
@@ -41,7 +41,9 @@ BLUE = ColorRGBA(r=0.1, g=0.3, b=0.9, a=0.9)
 KINDS = {CELL: NextGoal.Response.KIND_CELL,
          FRONTIER: NextGoal.Response.KIND_FRONTIER,
          FINAL: NextGoal.Response.KIND_FINAL,
-         STAIRS: NextGoal.Response.KIND_STAIRS}
+         STAIRS: NextGoal.Response.KIND_STAIRS,
+         TERRAIN: NextGoal.Response.KIND_TERRAIN,
+         CURTAIN: NextGoal.Response.KIND_CURTAIN}
 
 
 class ExplorationNode(Node):
@@ -78,6 +80,9 @@ class ExplorationNode(Node):
             'stairs_lineup_distance_m': DOUBLE,
             'stairs_lineup_search_m': DOUBLE,
             'stairs_side_band_m': DOUBLE,
+            'terrain_cells_topic': STRING,
+            'curtain_sides_topic': STRING,
+            'terrain_turn_penalty_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
             'arena_block_max_unknown_sides': INTEGER,
@@ -139,7 +144,8 @@ class ExplorationNode(Node):
                 virtual_wall_half_m=p['virtual_wall_half_m'],
                 lineup_distance_m=p['stairs_lineup_distance_m'],
                 lineup_search_m=p['stairs_lineup_search_m'],
-                stairs_side_band_m=p['stairs_side_band_m']),
+                stairs_side_band_m=p['stairs_side_band_m'],
+                turn_penalty_m=p['terrain_turn_penalty_m']),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch
@@ -157,6 +163,12 @@ class ExplorationNode(Node):
 
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs,
+            contract_qos.LATCHED)
+        self._terrain_sub = self.create_subscription(
+            Int32MultiArray, p['terrain_cells_topic'], self._on_terrain,
+            contract_qos.LATCHED)
+        self._curtain_sub = self.create_subscription(
+            Int32MultiArray, p['curtain_sides_topic'], self._on_curtains,
             contract_qos.LATCHED)
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -239,6 +251,27 @@ class ExplorationNode(Node):
             self.get_logger().info(
                 f'stairs cells {sorted(cells)}: closed to goals and paths')
 
+    def _on_terrain(self, msg: Int32MultiArray) -> None:
+        cells = frozenset(cell_pairs(list(msg.data)))
+        if cells != self._explorer.terrain_cells:
+            self._explorer.terrain_cells = cells
+            self._map_dirty = True
+            self.get_logger().info(
+                f'terrain cells {sorted(cells)}: closed to goals and paths, '
+                'crossed by the terrain behaviour')
+
+    def _on_curtains(self, msg: Int32MultiArray) -> None:
+        flat = list(msg.data)
+        if len(flat) % 4:
+            return
+        sides = frozenset(
+            tuple(sorted([(flat[k], flat[k + 1]),
+                          (flat[k + 2], flat[k + 3])]))
+            for k in range(0, len(flat), 4))
+        if sides != self._explorer.curtain_sides:
+            self._explorer.curtain_sides = sides
+            self.get_logger().info(f'curtains at {sorted(sides)}')
+
     def _on_pose_timer(self) -> None:
         if not self._map_ready:
             return
@@ -295,6 +328,17 @@ class ExplorationNode(Node):
             self.get_logger().info(
                 f'next goal: line up {goal.cost_m:.1f} m away to cross the '
                 f'stairs in cell {goal.cell}')
+            return response
+        if goal.kind in (TERRAIN, CURTAIN):
+            response.heading = float(goal.yaw)
+            response.route = [self._pose_msg(x, y, goal.yaw)
+                              for x, y in goal.route]
+            what = f'cross the terrain cell {goal.cell}' \
+                if goal.kind == TERRAIN else \
+                f'push through the curtain {goal.door[1]}'
+            self.get_logger().info(
+                f'next goal: line up {goal.cost_m:.1f} m away to {what} '
+                f'({len(goal.route) - 1} straight legs)')
             return response
         self.get_logger().info(
             f'next goal: {goal.kind} in cell {goal.cell}, '
@@ -356,6 +400,11 @@ class ExplorationNode(Node):
                 cells.colors.append(RED)
             else:
                 cells.colors.append(YELLOW)
+        # Terrain cells are no goals; they are passed by being crossed.
+        for idx in sorted(ex.terrain_cells):
+            x, y = cell_centre(idx, self._pitch)
+            cells.points.append(Point(x=x, y=y, z=0.0))
+            cells.colors.append(GREEN if ex.terrain_crossed(idx) else YELLOW)
         out.markers.append(cells)
         if ex.model is not None:
             lines = Marker()

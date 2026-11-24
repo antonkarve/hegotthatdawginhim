@@ -1,0 +1,9 @@
+# Scripted crossing of a terrain cell (PLAN_P5_MISSION_NAV.md, P5-D3).
+geometry_msgs/PoseStamped[] route       # map: line-up point (centre of the cell before), the terrain cell's centre if the way out is to the side, centre of the cell after
+---
+bool success
+string error                            # empty on success; abort reason otherwise
+bool engaged                            # the terrain gait had been requested: on failure the robot may be in it, inside the terrain cell
+---
+string stage                            # turn | switch | go | return
+float32 progress_m                      # walked along the route

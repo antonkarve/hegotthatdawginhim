@@ -31,7 +31,7 @@ locomotion_manager:
     odom_speed_window_s: 0.5        # speed from pose change over this window (odometry twist holds its last value)
     # Motion-host codes (manual section 1.2; decimal, hex in comments).
     normal_gait_code: 553714432     # 0x21010300 REG flat-ground low speed
-    terrain_gait_code: 553714689    # 0x21010401 RUG general obstacle (choice: P5)
+    terrain_gait_code: 553714695    # 0x21010407 RUG high step, for every terrain cell (owner, 2026-11-24: the pipe must be stepped over in it; plan P5-D2; was 0x21010401 general obstacle). It rolled the robot over on a stairs descent on 2026-11-20: UNVERIFIED on terrain
     allowed_codes:                  # C6 allow-list; core/gait.py also denies stunts
       - 553714432                   # 0x21010300 REG low speed
       - 553714439                   # 0x21010307 REG medium speed
@@ -135,8 +135,57 @@ stairs_behaviour:
 
 curtain_behaviour:
   ros__parameters:
+    # One node for the curtain push, the terrain crossing and the covered-lidar
+    # turns (PLAN_P5_MISSION_NAV.md). All values are starting values: none has
+    # been run on the robot (HUMAN gates G2, G3, G7, G8).
     push_curtain_action: /mission_nav/push_curtain
+    cross_terrain_action: /mission_nav/cross_terrain
+    clear_lidar_action: /mission_nav/clear_lidar
     cmd_vel_topic: /cmd_vel/behaviour
+    imu_topic: /imu/data
+    scan_topic: /mission_nav/scan
+    lidar_covered_topic: /mission_nav/lidar_covered   # std_msgs/Bool, latched: the scan shows nothing ahead (P5-D9)
+    set_gait_service: /mission_nav/set_gait
+    slam_pause_enabled: true
+    slam_pause_service: /slam_toolbox/pause_new_measurements
+    slam_param_service: /slam_toolbox/get_parameters
+    map_frame: map
+    footprint_frame: base_footprint
+    control_period_s: 0.1
+    # Curtain push (P5-D8, spec 2.8)
     push_speed_mps: 0.15
-    clear_distance_m: 0.5
-    push_timeout_s: 15.0
+    clear_distance_m: 0.5           # pushed this far if the goal gives no distance
+    push_timeout_s: 30.0            # whole push, turning included (was 15 for the straight part alone)
+    push_stall_s: 2.0               # no progress for this long: a wall, not a curtain
+    push_backoff_m: 0.1             # walked back after that
+    # Terrain crossing (P5-D3, P5-D6)
+    terrain_speed_mps: 0.10
+    terrain_timeout_s: 60.0
+    terrain_stall_s: 5.0
+    terrain_max_pitch_rad: 0.5
+    # Straight legs, both crossings
+    heading_gain: 1.0               # rad/s per rad of heading error
+    max_turn_rps: 0.3               # turning on the spot
+    go_max_turn_rps: 0.1            # heading corrections while walking a leg
+    turn_tol_rad: 0.05
+    align_tol_m: 0.03               # sidestep onto the leg's line to within this
+    align_gain: 1.0
+    align_speed_mps: 0.08           # sidestepping in the normal gait: UNVERIFIED on the robot
+    arrive_tol_m: 0.02
+    turn_timeout_s: 30.0
+    max_heading_error_rad: 0.2
+    stall_progress_m: 0.02
+    backoff_speed_mps: 0.05
+    stop_hold_s: 1.5                # stand still before a gait request (C4), as the stairs behaviour does
+    gait_settle_s: 2.5
+    request_timeout_s: 10.0
+    pose_timeout_s: 2.0             # no map pose for this long: stop and fail
+    # Covered lidar (P5-D9, P5-D10)
+    cover_front_half_angle_rad: 0.785   # beams within 45 degrees of straight ahead
+    cover_share: 0.2                # under this share of them with a return, for cover_hold_s: covered (lowest seen in the 2026-11-24 runs: 0.22, one sample; typical 0.84-0.88)
+    clear_share: 0.6                # over this, for cover_hold_s: clear again
+    cover_hold_s: 1.0
+    cover_publish_period_s: 1.0     # the verdict is also published on every change
+    shake_arc_rad: 0.8              # turns this far either side of the heading (a full turn needs the robot within centimetres of a cell centre)
+    shake_turn_rps: 0.4
+    shake_timeout_s: 30.0

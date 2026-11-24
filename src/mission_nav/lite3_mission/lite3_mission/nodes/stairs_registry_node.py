@@ -43,6 +43,10 @@ class StairsRegistryNode(Node):
             'hints_topic': STRING,
             'stairs_cells_topic': STRING,
             'stairs_min_confidence': DOUBLE,
+            'terrain_cells_topic': STRING,
+            'terrain_min_confidence': DOUBLE,
+            'curtain_sides_topic': STRING,
+            'curtain_min_confidence': DOUBLE,
             'lab_keepout_set': BOOL,
             'lab_keepout_cells': INTEGER_ARRAY,
             'arena_check_period_s': DOUBLE,
@@ -52,6 +56,8 @@ class StairsRegistryNode(Node):
         self._lab_cells = list(cell_pairs(p['lab_keepout_cells'])) \
             if p['lab_keepout_set'] else []
         self._cells = []
+        self._terrain = []              # terrain cells, crossed by script
+        self._curtains = []             # (near, far) cell pairs, sorted
         if self._lab_cells:
             self.get_logger().warn(
                 f'lab keepout cells {self._lab_cells} set by hand: lab only '
@@ -65,6 +71,10 @@ class StairsRegistryNode(Node):
             OccupancyGrid, p['keepout_mask_topic'], contract_qos.LATCHED)
         self._cells_pub = self.create_publisher(
             Int32MultiArray, p['stairs_cells_topic'], contract_qos.LATCHED)
+        self._terrain_pub = self.create_publisher(
+            Int32MultiArray, p['terrain_cells_topic'], contract_qos.LATCHED)
+        self._curtain_pub = self.create_publisher(
+            Int32MultiArray, p['curtain_sides_topic'], contract_qos.LATCHED)
         self._markers_pub.publish(MarkerArray())
         # An empty mask at once, so the KeepoutFilter has one and stays quiet.
         self._publish(build_mask([], 1.0, 0.0, Transform2D(),
@@ -80,11 +90,34 @@ class StairsRegistryNode(Node):
         self.get_logger().info('stairs_registry started')
 
     def _on_hint(self, msg: Hint) -> None:
-        if msg.kind != Hint.KIND_STAIRS or \
-                msg.confidence < self._params['stairs_min_confidence']:
-            return
+        p = self._params
         cell = (msg.near_cell_x, msg.near_cell_y)
-        if (msg.far_cell_x, msg.far_cell_y) != cell or cell in self._cells:
+        far = (msg.far_cell_x, msg.far_cell_y)
+        if msg.kind == Hint.KIND_UNEVEN_TERRAIN:
+            if msg.confidence >= p['terrain_min_confidence'] and \
+                    far == cell and cell not in self._terrain and \
+                    cell not in self._cells:
+                self._terrain.append(cell)
+                self.get_logger().info(
+                    f'terrain in cell {cell} (hint {msg.hint_id}, '
+                    f'confidence {msg.confidence:.2f})')
+                self._publish_cells()
+            return
+        if msg.kind == Hint.KIND_CURTAIN:
+            side = tuple(sorted([cell, far]))
+            if msg.confidence >= p['curtain_min_confidence'] and \
+                    abs(far[0] - cell[0]) + abs(far[1] - cell[1]) == 1 and \
+                    side not in self._curtains:
+                self._curtains.append(side)
+                self.get_logger().info(
+                    f'curtain between cells {side[0]} and {side[1]} (hint '
+                    f'{msg.hint_id}, confidence {msg.confidence:.2f})')
+                self._publish_cells()
+            return
+        if msg.kind != Hint.KIND_STAIRS or \
+                msg.confidence < p['stairs_min_confidence']:
+            return
+        if far != cell or cell in self._cells:
             return
         self._cells.append(cell)
         self.get_logger().info(
@@ -96,10 +129,17 @@ class StairsRegistryNode(Node):
         msg = Int32MultiArray()
         msg.data = [int(v) for c in self._cells for v in c]
         self._cells_pub.publish(msg)
+        msg = Int32MultiArray()
+        msg.data = [int(v) for c in self._terrain for v in c]
+        self._terrain_pub.publish(msg)
+        msg = Int32MultiArray()
+        msg.data = [int(v) for side in self._curtains for c in side
+                    for v in c]
+        self._curtain_pub.publish(msg)
 
     def _on_timer(self) -> None:
         p = self._params
-        cells = self._lab_cells + self._cells
+        cells = self._lab_cells + self._cells + self._terrain
         if cells == self._mask_cells:
             return
         tf = lookup_2d(self._tf_buffer, p['map_frame'], p['arena_frame'])

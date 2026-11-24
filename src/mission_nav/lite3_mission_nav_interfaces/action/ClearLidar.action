@@ -1,0 +1,8 @@
+# Turn on the spot in alternating arcs until the lidar sees again (PLAN_P5_MISSION_NAV.md, P5-D10).
+float32 arc_rad                         # arc either side of the heading at the start; 0: the node's default
+float32 timeout_s                       # give up after this long; 0: the node's default
+---
+bool success
+string error                            # empty on success; "lidar still covered" on timeout
+---
+float32 front_share                     # share of front scan beams with a return

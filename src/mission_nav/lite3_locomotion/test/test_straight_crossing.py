@@ -1,0 +1,211 @@
+"""Tests for core/straight_crossing.py (plan P5 task 2, gate G1)."""
+
+import math
+
+from lite3_locomotion.core.straight_crossing import (
+    ABORTED, BACKOFF, DONE, GO, Inputs, REQ_CROSSING_GAIT, REQ_NORMAL_GAIT,
+    RETURN, STALLED, StraightCrossing, StraightParams, SWITCH, TURN)
+import pytest
+
+DT = 0.1
+P = StraightParams(
+    speed_mps=0.10, heading_gain=1.5, max_turn_rps=0.4, go_max_turn_rps=0.1,
+    turn_tol_rad=0.05, align_tol_m=0.03, align_gain=1.0,
+    align_speed_mps=0.08, arrive_tol_m=0.02, turn_timeout_s=30.0,
+    timeout_s=120.0, max_heading_error_rad=0.2, max_pitch_rad=0.5,
+    stall_s=5.0, stall_progress_m=0.02, backoff_m=0.0,
+    backoff_speed_mps=0.05, stop_hold_s=1.5, gait_settle_s=2.5,
+    request_timeout_s=5.0, use_gait=True)
+
+
+class Sim:
+    """A robot that does what it is told, with optional faults."""
+
+    def __init__(self, machine, x=0.0, y=0.0, yaw=0.0, wall_x=None,
+                 refuse=None, pitch_at=None, silent=()):
+        self.m, self.x, self.y, self.yaw = machine, x, y, yaw
+        self.t = 0.0
+        self.wall_x = wall_x            # the robot cannot pass this x
+        self.refuse = refuse or {}
+        self.pitch_at = pitch_at        # (x from, pitch)
+        self.silent = silent            # requests never answered
+        self.replies = {}
+        self.requests = []              # (t, name)
+        self.log = []                   # (stage, vx, vy, wz, x, y, yaw)
+
+    def run(self, limit_s=300.0):
+        while self.t < limit_s:
+            pitch = 0.0
+            if self.pitch_at and self.x >= self.pitch_at[0]:
+                pitch = self.pitch_at[1]
+            out = self.m.step(Inputs(self.t, self.x, self.y, self.yaw, pitch,
+                                     self.replies))
+            self.replies = {}
+            for name in out.requests:
+                self.requests.append((self.t, name))
+                if name not in self.silent:
+                    self.replies[name] = (name not in self.refuse,
+                                          self.refuse.get(name, ''))
+            self.log.append((out.stage, out.vx, out.vy, out.wz, self.x,
+                             self.y, self.yaw))
+            if out.finished:
+                return out
+            c, s = math.cos(self.yaw), math.sin(self.yaw)
+            nx = self.x + (c * out.vx - s * out.vy) * DT
+            ny = self.y + (s * out.vx + c * out.vy) * DT
+            if self.wall_x is None or nx <= self.wall_x:
+                self.x, self.y = nx, ny
+            self.yaw += out.wz * DT
+            self.t += DT
+        raise AssertionError('crossing did not finish')
+
+    def stages(self):
+        out = []
+        for row in self.log:
+            if not out or out[-1] != row[0]:
+                out.append(row[0])
+        return out
+
+
+def test_straight_terrain_crossing_in_the_crossing_gait():
+    # From the centre of the cell before, 2.04 m to the cell after.
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              x=0.05, y=0.10, yaw=0.6)
+    out = sim.run()
+    assert out.success and out.error == ''
+    assert sim.stages() == [TURN, SWITCH, GO, RETURN, DONE]
+    assert [n for _, n in sim.requests] == [REQ_CROSSING_GAIT,
+                                            REQ_NORMAL_GAIT]
+    assert sim.x == pytest.approx(2.04, abs=0.03)
+    assert abs(sim.y) < 0.04
+    assert out.progress_m == pytest.approx(2.04, abs=0.03)
+    go = [r for r in sim.log if r[0] == GO]
+    # Steady speed, no sideways command, turn rate capped while walking.
+    assert all(r[1] in (0.0, P.speed_mps) for r in go)
+    assert all(r[2] == 0.0 for r in go)
+    assert all(abs(r[3]) <= P.go_max_turn_rps + 1e-9 for r in go)
+    # Onto the line before the gait changes.
+    first_switch = next(r for r in sim.log if r[0] == SWITCH)
+    assert abs(first_switch[5]) < P.align_tol_m
+    assert abs(first_switch[6]) < P.turn_tol_rad
+
+
+def test_gait_is_requested_only_after_standing_still_and_walk_waits():
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0))
+    sim.run()
+    switch = [i for i, r in enumerate(sim.log) if r[0] == SWITCH]
+    t_request = sim.requests[0][0]
+    assert t_request - switch[0] * DT >= P.stop_hold_s - 1e-6
+    t_go = next(i for i, r in enumerate(sim.log) if r[0] == GO) * DT
+    assert t_go - t_request >= P.gait_settle_s - DT
+    assert all(sim.log[i][1:4] == (0.0, 0.0, 0.0) for i in switch)
+    back = [i for i, r in enumerate(sim.log) if r[0] == RETURN]
+    assert all(sim.log[i][1:4] == (0.0, 0.0, 0.0) for i in back)
+    assert sim.requests[1][0] - back[0] * DT >= P.stop_hold_s - 1e-6
+
+
+def test_turn_inside_a_terrain_cell():
+    # In along +x, a left turn at the terrain cell's centre, out along +y.
+    route = [(0.0, 0.0), (1.02, 0.0), (1.02, 1.02)]
+    sim = Sim(StraightCrossing(P, route, 0.0))
+    out = sim.run()
+    assert out.success
+    assert sim.stages() == [SWITCH, GO, TURN, GO, RETURN, DONE]
+    assert (sim.x, sim.y) == pytest.approx((1.02, 1.02), abs=0.04)
+    assert sim.yaw == pytest.approx(math.pi / 2, abs=0.1)
+    assert out.progress_m == pytest.approx(2.04, abs=0.05)
+    # The turn is made standing at the centre, in one gait throughout.
+    turn2 = [r for r in sim.log[10:] if r[0] == TURN and r[4] > 0.5]
+    assert turn2 and all(r[1] == 0.0 for r in turn2)
+    assert all(math.hypot(r[4] - 1.02, r[5]) < 0.06 for r in turn2)
+    assert [n for _, n in sim.requests] == [REQ_CROSSING_GAIT,
+                                            REQ_NORMAL_GAIT]
+
+
+def test_two_legs_in_line_are_walked_without_stopping():
+    route = [(0.0, 0.0), (1.02, 0.0), (2.04, 0.0)]
+    sim = Sim(StraightCrossing(P, route, 0.0))
+    assert sim.run().success
+    assert sim.stages() == [SWITCH, GO, RETURN, DONE]
+    # No stop at the point between the legs: full speed on every tick
+    # after the one that starts the walk.
+    go = [r for r in sim.log if r[0] == GO]
+    assert all(r[1] == P.speed_mps for r in go[1:])
+
+
+def test_curtain_push_without_gait_change():
+    p = StraightParams(**{**P.__dict__, 'use_gait': False, 'speed_mps': 0.15})
+    sim = Sim(StraightCrossing(p, [(0.0, 0.0), (1.02, 0.0)], 0.0))
+    out = sim.run()
+    assert out.success and sim.requests == []
+    assert sim.stages() == [GO, DONE]
+    assert sim.x == pytest.approx(1.02, abs=0.03)
+
+
+def test_wall_taken_for_a_curtain_backs_off_and_fails():
+    p = StraightParams(**{**P.__dict__, 'use_gait': False, 'stall_s': 2.0,
+                          'backoff_m': 0.1})
+    sim = Sim(StraightCrossing(p, [(0.0, 0.0), (1.02, 0.0)], 0.0),
+              wall_x=0.30)
+    out = sim.run()
+    assert not out.success and out.error == STALLED
+    assert sim.stages() == [GO, BACKOFF, ABORTED]
+    assert sim.x == pytest.approx(0.20, abs=0.02)
+    pushing = [r for r in sim.log if r[0] == GO and r[4] > 0.29]
+    assert len(pushing) * DT < p.stall_s + 0.6
+
+
+def test_stall_without_backoff_aborts_where_it_stands():
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              wall_x=0.50)
+    out = sim.run()
+    assert out.error == STALLED and sim.stages()[-1] == ABORTED
+    assert sim.x == pytest.approx(0.50, abs=0.02)
+    assert sim.m.engaged
+
+
+def test_pitch_and_heading_abort_with_zero_velocity():
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              pitch_at=(0.6, 0.7))
+    out = sim.run()
+    assert out.error == 'pitch'
+    assert sim.log[-1][1:4] == (0.0, 0.0, 0.0)
+    # Knocked off its heading while walking.
+    machine = StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0)
+    t = 0.0
+    while machine.stage != GO:
+        t += DT
+        machine.step(Inputs(t, 0.0, 0.0, 0.0, 0.0,
+                            {REQ_CROSSING_GAIT: (True, '')}))
+    out = machine.step(Inputs(t + DT, 0.3, 0.0, 0.5))
+    assert out.finished and out.error == 'heading error'
+    assert (out.vx, out.vy, out.wz) == (0.0, 0.0, 0.0)
+
+
+def test_refused_or_unanswered_gait_request_aborts_before_moving():
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              refuse={REQ_CROSSING_GAIT: 'not_stopped'})
+    out = sim.run()
+    assert out.error == 'crossing_gait refused: not_stopped'
+    assert sim.x == 0.0
+    sim = Sim(StraightCrossing(P, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              silent=(REQ_CROSSING_GAIT,))
+    out = sim.run()
+    assert out.error == 'crossing_gait: no reply' and sim.x == 0.0
+
+
+def test_timeout_and_turn_timeout():
+    p = StraightParams(**{**P.__dict__, 'timeout_s': 10.0})
+    out = Sim(StraightCrossing(p, [(0.0, 0.0), (2.04, 0.0)], 0.0)).run()
+    assert out.error == 'timeout'
+    p = StraightParams(**{**P.__dict__, 'turn_timeout_s': 1.0})
+    out = Sim(StraightCrossing(p, [(0.0, 0.0), (2.04, 0.0)], 0.0),
+              yaw=3.0).run()
+    assert out.error == 'could not turn onto the line'
+
+
+def test_bad_routes_are_refused():
+    with pytest.raises(ValueError):
+        StraightCrossing(P, [(0.0, 0.0)], 0.0)
+    with pytest.raises(ValueError):
+        StraightCrossing(P, [(0.0, 0.0), (0.0, 0.0)], 0.0)

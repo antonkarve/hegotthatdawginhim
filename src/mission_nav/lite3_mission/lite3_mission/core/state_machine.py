@@ -2,12 +2,14 @@
 Mission control state machine (SPEC_MISSION_NAV.md 2.5).
 
 ROS-free. States in use: PAUSED, EXPLORING, APPROACHING (P3); FINISHING,
-ON_STAIRS and MANUAL (2026-11-23, booklet v6.3). Curtain and terrain states
-come in P5.
+ON_STAIRS and MANUAL (2026-11-23, booklet v6.3); ON_TERRAIN and
+PUSHING_CURTAIN (P5, 2026-11-25).
 
 - FINISHING: driving to the final cell; once there (finished) the lock is
   set and the state stays FINISHING ("heading to or in the final cell").
 - ON_STAIRS: the stairs behaviour drives; Nav2 has no goal.
+- ON_TERRAIN, PUSHING_CURTAIN: the terrain or curtain behaviour drives;
+  Nav2 has no goal.
 - MANUAL: a declared manual intervention. The lock is set and the
   locomotion manager stops its output, so the remote can drive. START from
   MANUAL goes straight back to exploring.
@@ -33,6 +35,10 @@ class Event(Enum):
     STAIRS_START = 'stairs_start'       # lined up; the crossing begins
     STAIRS_DONE = 'stairs_done'         # crossed
     MANUAL = 'manual'                   # manual service: operator takes over
+    TERRAIN_START = 'terrain_start'     # lined up; the terrain crossing begins
+    TERRAIN_DONE = 'terrain_done'       # crossed, or given up before the gait
+    CURTAIN_START = 'curtain_start'     # lined up; the push begins
+    CURTAIN_DONE = 'curtain_done'       # pushed through, or given up
 
 
 _TABLE: Dict[Tuple[S, Event], S] = {
@@ -46,6 +52,10 @@ _TABLE: Dict[Tuple[S, Event], S] = {
     (S.FINISHING, Event.FINAL_FAILED): S.EXPLORING,
     (S.EXPLORING, Event.STAIRS_START): S.ON_STAIRS,
     (S.ON_STAIRS, Event.STAIRS_DONE): S.EXPLORING,
+    (S.EXPLORING, Event.TERRAIN_START): S.ON_TERRAIN,
+    (S.ON_TERRAIN, Event.TERRAIN_DONE): S.EXPLORING,
+    (S.EXPLORING, Event.CURTAIN_START): S.PUSHING_CURTAIN,
+    (S.PUSHING_CURTAIN, Event.CURTAIN_DONE): S.EXPLORING,
 }
 
 
@@ -86,5 +96,6 @@ class MissionStateMachine:
     @property
     def driving(self) -> bool:
         """Return whether mission control should keep a goal active."""
-        return self.state in (S.EXPLORING, S.APPROACHING, S.ON_STAIRS) or \
+        return self.state in (S.EXPLORING, S.APPROACHING, S.ON_STAIRS,
+                              S.ON_TERRAIN, S.PUSHING_CURTAIN) or \
             (self.state == S.FINISHING and not self.finished)
