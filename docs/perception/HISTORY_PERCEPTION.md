@@ -1911,3 +1911,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Correction to the entry "Walk A (23 Nov) SLAM failure: IMU starvation" (2026-11-24): "walk B's check: under 50 ms" holds for `/leg_odom`, `/leg_odom2` and `/joint_states` only. Walk B's `check_rates_B.txt` has `/livox/imu` at 17.6 Hz with a 272 ms gap, although walk B's bag is clean (about 191 Hz). The Python probe, subscribed to camera topics too, drops messages itself, so the 475 ms gaps in `check_rates_A.txt` are weak evidence of a fault before walk A. That entry's statement "the matching live check points to the NUC" no longer rests on the probe. It now rests on the simultaneous stamp gaps across independent sources in the bag.
 - Tests: none (data analysis).
 - Open: tell Luke (SLAM is mission_nav's). Check the container's `cpu.max` and `cpu.stat` and ask the course staff about host load. Run future rate checks with `/livox/imu` and `/leg_odom` only.
+
+## 2026-11-25 | P6 | AUTO gate run on 1233340: two failures
+- By: Claude
+- Changed: none (test run). Branch `perception/p6-reporter-rebased` already contains `origin/main` (f8d9976; main has not moved), so no rebase or clean build was needed. The three commits on top of `590162a` change docs only.
+- Tests (all in `~/perception_logs/2026-11-25_P6_gate`):
+  - `colcon test --packages-select lite3_perception lite3_perception_interfaces`: 699 tests, 0 errors, 0 failures, 10 skipped (the bag tests, run below). Covers R1-R4, R8, R9, R11, R12 and the P0-P5 unit, launch and lint tests: pass.
+  - P1 G3 rates, walk B: PASS (front 99%, left 100%, right 100% of target).
+  - P2 G3 located, walk B: PASS (95% of persistent detections positioned, target 80%).
+  - P2 H2 survivor cells, walk B: FAIL 6/8, unchanged since 2026-11-24 (p1@front 91 s voted into (1, 1); p2@left 162 s never positioned). Pre-existing; P2's gate has not passed.
+  - P2 H3 people, walk B: PASS. P3 Q3 (10 cm codes) and Q5, walk B: PASS (95 decodes, no wrong text).
+  - P6 R5, walk B, replay of the 2026-11-24 box recording: FAIL only on "query of (4, 0) at 215.0 s in ON_STAIRS". Everything else passes: 4/4 scene cells, blocked-centre (4, 2) queried, every task's last submission right, no wrong confirmed submission, first submission at 52.0 s.
+- The R5 failure is a timing question in the test, not a wrong decision by the reporter: the reporter's (4, 0) centre query has frames at bag 214.50 s and was sent at 214.58 s; ON_STAIRS starts at 215.01 s. The test times each request by its own bag clock when the message arrives (215.0 s), not by the request's frame stamp, which is the time spec 10.1 and the reporter use for the mission-state rule. The same pattern explains both live failures on 2026-11-24 (215.0-215.1 s).
+- Open: proposed R5 measurement change (time a query by its frame stamp, as spec 10.1) needs Anton's approval; H2 (P2); R6 (NET) and R10 (HUMAN) not run, so the P6 gate has not passed.
