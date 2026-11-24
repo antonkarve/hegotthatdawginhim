@@ -614,7 +614,7 @@ Measured on walk A (2026-11-21, start stop, Livox 0.465 m above the floor and pi
   - fewer than `max_queries_per_cell` (2) requests have been sent for the cell, and
   - it is the cell's first pass, or the cell is still unresolved (10.5), and
   - mission state is not `ON_STAIRS`, `ON_TERRAIN` or `PUSHING_CURTAIN` at the frame time (frames are unusable while the body pitches).
-- **Neighbour pass** (added 2026-11-24, Anton; walk B passed three of its four scene cells without entering them, 0.61-0.88 m from their centres): props may fill a cell or leave free space only at its edge, so a cell the robot passes alongside is queried too. While `base_link` is within `query_neighbour_radius_m` (0.75; 0 turns it off) of a cell's centre, in that cell's edge band or in a cell sharing a side with it, but not in its inner region, it is a neighbour pass of that cell. It queries once at its closest approach (the distance grows by `query_retreat_m` past its minimum, or the pass ends), with the same limits (`max_queries_per_cell`, unresolved, mission state at the frame time). Entering the cell's inner region cancels it (the cell's own pass applies), and a cell the robot was inside is not neighbour-passed again until the robot is further than `query_neighbour_radius_m` from its centre. Only cameras whose HFOV contains the cell's centre are used; the open-view check (10.2) measures the ray through the cell from outside it, with `neighbour_wall_max_range_m` (1.6) for `wall_max_range_m`; no blind-view request (10.7) is raised. The robot's own cell may show in these views; `scene_min_requests` (2) limits what one such query can resolve.
+- **Neighbour pass** (added 2026-11-24, Anton; walk B passed three of its four scene cells without entering them, 0.61-0.88 m from their centres): props may fill a cell or leave free space only at its edge, so a cell the robot passes alongside is queried too. While `base_link` is within `query_neighbour_radius_m` (0.85, was 0.75 until 2026-11-25: walk B passed its blocked market cell at 0.78 m; 0 turns it off) of a cell's centre, in that cell's edge band or in a cell sharing a side with it, but not in its inner region, it is a neighbour pass of that cell. It queries once at its closest approach (the distance grows by `query_retreat_m` past its minimum, or the pass ends), with the same limits (`max_queries_per_cell`, unresolved, mission state at the frame time). Entering the cell's inner region cancels it (the cell's own pass applies), and a cell the robot was inside is not neighbour-passed again until the robot is further than `query_neighbour_radius_m` from its centre. Only cameras whose HFOV contains the cell's centre are used; the open-view check (10.2) measures the ray through the cell from outside it, with `neighbour_wall_max_range_m` (1.6) for `wall_max_range_m`; no blind-view request (10.7) is raised. The robot's own cell may show in these views; `scene_min_requests` (2) limits what one such query can resolve.
 - This is a sensor-based trigger (localisation reports the cell), as the booklet requires (p. 17).
 
 ### 10.2 Building the request image
@@ -1052,8 +1052,6 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 | AUTO | Node against two mock HTTP servers (pytest fixtures) | Each backend publishes its own result; a slow backend does not delay the other; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight per backend |
 | NET | Both real backends from a machine on RI_network, with `tools/vlm_eval.py` on per-cell mosaics built from the scene cells of `walk_cells_A` and `walk_cells_B` (was HUMAN "photos of our props", re-tagged 2026-11-20) | Valid JSON from both on >= 95% of queries; latency (median, p95) recorded over at least 10 queries each; scene, object and hazard accuracy per backend recorded on `walk_cells_B`; the cloud provider, prompt and mosaic layout chosen on `walk_cells_A` and logged; every reply saved as a fixture (the VLM cache for P6) |
 
-The dual-homed network test moved to P7 (2026-11-20): it needs the robot's second interface, and the circuit-breaker AUTO tests cover the perception side.
-
 ### P5. Scoring client
 
 | Type | Gate test | Pass when |
@@ -1094,7 +1092,6 @@ Shared phase; gate agreed with the mission_nav owner. Also the compute fallback 
 | AUTO (added) | Compute fallback on one machine: `perception.launch.py compute:=workstation` and `perception_workstation.launch.py` together on `walk_cells_B`, on an isolated domain | No detector in the NUC launch; detections at >= 90% of the configured rates; located share within 5 points of `compute:=onboard` on the same bag; a commit mismatch raises an alert; stopping the workstation launch raises the detection-loss alert within `detections_timeout_s` + 1 s |
 | ROBOT | Lab run on the real robot over marked cells; may be combined with the first P9 run | `arena` frame correct at the start cell; hints and requests received and acted on; all tasks submitted (`dry_run`) during the run; NUC CPU and RAM recorded with both sections running, including qr_reader's full-frame scan |
 | ROBOT (added) | Compute fallback live: robot on RI_network, detector on the workstation, robot standing or walked by the owner | Detection latency p95 < 0.5 s (target), median and p95 recorded; relay bandwidth and NUC CPU recorded; detection-loss alert fires when the workstation launch is stopped. Run even if the NUC copes, so the fallback is known to work |
-| ROBOT (moved from P4) | Dual-homed network (needs the shared network setup): cut RI_network's internet uplink during queries | Cloud queries continue through the hotspot; scoring server and laptop still reachable; record the switch-over time |
 
 ### P8. Fine-tuned detector
 
@@ -1138,8 +1135,7 @@ Timing (revised 2026-11-20): session A as soon as the robot is available; P5's N
 - Whether the robot's camera-lidar mount values in `/tf_static` are measured or driver defaults.
 - RAM and CPU of the detector on the NUC (OpenVINO runtime, FP32 and INT8; P1 H2). (Ultralytics requires PyTorch: verified 2026-11-17; not used on the robot.)
 - Whether the VM can use the integrated GPU (would allow OpenVINO `GPU` device).
-- Second network interface visible in the VM; route metrics; DDS restricted to RI_network.
-- Cloud VLM latency and rate limits from RI_network and over the hotspot.
+- Cloud VLM latency and rate limits from RI_network.
 - Compute fallback (6.8): the workstation's CPU and the detector rates on it; relay bandwidth and detection latency over RI_network's Wi-Fi; JPEG size of relay frames.
 - CPU of qr_reader's full-frame scan on the NUC (6.3), and whether `return_errors` reports codes too small to decode.
 
@@ -1153,7 +1149,7 @@ Do not reintroduce these without a reason recorded in `docs/perception/HISTORY_P
 |---|---|---|
 | VLM queries triggered by detections (toy furniture) | Replaced | One scene per cell makes the cell the natural query unit; detection triggers need detector classes for every object |
 | `toy_furniture` detector class | Removed | Scenes come from the VLMs |
-| Scene from detected object classes via a mapping table | Rejected | Needs about 20 box-labelled classes from practice-arena data; the second cloud VLM is faster to build. Covers an internet-only outage, which the hotspot now covers |
+| Scene from detected object classes via a mapping table | Rejected | Needs about 20 box-labelled classes from practice-arena data; the second cloud VLM is faster to build |
 | Separate local scene classifier | Rejected | A second model to train and maintain; same data problem |
 | CLIP zero-shot scene classification | Deferred | Plan B if both VLMs prove unusable; heavier on CPU, accuracy on toy props unknown |
 | VLM interpretation of task text at runtime | Rejected | Targets are written into `competition.yaml` before the run, which the coordinators allow |
