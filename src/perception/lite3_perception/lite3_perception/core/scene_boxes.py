@@ -203,3 +203,53 @@ def accumulate(frames: Iterable[tuple]) -> Dict[Cell, CellEvidence]:
                 seen.add((key, cell, 'l', lab))
                 ev.labels[lab] += 1
     return dict(out)
+
+
+UNIQUE_MODES = ('off', 'lead', 'greedy')
+
+
+def resolve(evidence: Dict[Cell, CellEvidence], min_frames: int = 1,
+            min_views: int = 1, view_sep_m: float = 0.0,
+            unique: str = 'off') -> Dict[Cell, str]:
+    """
+    Scene per cell, with each scene type used at most once if unique.
+
+    off: each cell's leading scene. lead: a cell keeps its leading scene
+    only if no other cell has more votes for it (ties drop all). greedy:
+    (votes, cell, scene) taken in falling vote order, each cell and each
+    scene used once, so a cell beaten on its first scene can take its next.
+    """
+    if unique not in UNIQUE_MODES:
+        raise ValueError(f'unique must be one of {UNIQUE_MODES}')
+    if unique == 'greedy':
+        cand = sorted(
+            ((n, c, s) for c, ev in evidence.items()
+             for s, n in ev.scenes.items()
+             if s != NONE and n >= min_frames and (
+                 min_views <= 1 or distinct_views(
+                     ev.views.get(s, []), view_sep_m) >= min_views)),
+            key=lambda x: -x[0])
+        out: Dict[Cell, str] = {}
+        used = set()
+        for i, (n, c, s) in enumerate(cand):
+            if c in out or s in used:
+                continue
+            rivals = [x for x in cand[i + 1:] if x[0] == n and x[2] == s
+                      and x[1] not in out]
+            if rivals:
+                used.add(s)
+                continue
+            out[c] = s
+            used.add(s)
+        return out
+    leads = {c: ev.leading(min_frames, min_views, view_sep_m)
+             for c, ev in evidence.items()}
+    leads = {c: s for c, s in leads.items() if s}
+    if unique == 'off':
+        return leads
+    out = {}
+    for c, s in leads.items():
+        n = evidence[c].scenes[s]
+        if all(evidence[d].scenes[s] < n for d in leads if d != c):
+            out[c] = s
+    return out

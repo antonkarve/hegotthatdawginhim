@@ -61,3 +61,32 @@ def test_accumulate_counts_once_per_frame_and_leading():
     assert ev[(0, 1)].leading(min_frames=3) == ''
     assert ev[(2, 2)].leading() == ''
     assert ev[(3, 3)].leading() == ''
+
+
+def _ev(**scenes):
+    from collections import Counter
+    ev = sb.CellEvidence()
+    ev.scenes = Counter(scenes)
+    return ev
+
+
+def test_unique_lead_keeps_only_the_strongest_cell_per_scene():
+    evidence = {(0, 0): _ev(kitchen=25), (1, 0): _ev(kitchen=8, market=3),
+                (2, 0): _ev(clinic=4)}
+    assert sb.resolve(evidence, unique='off') == {
+        (0, 0): 'kitchen', (1, 0): 'kitchen', (2, 0): 'clinic'}
+    assert sb.resolve(evidence, unique='lead') == {
+        (0, 0): 'kitchen', (2, 0): 'clinic'}
+
+
+def test_unique_greedy_gives_a_beaten_cell_its_next_scene():
+    evidence = {(0, 0): _ev(kitchen=25), (1, 0): _ev(kitchen=8, market=3)}
+    assert sb.resolve(evidence, unique='greedy') == {
+        (0, 0): 'kitchen', (1, 0): 'market'}
+    assert sb.resolve(evidence, min_frames=4, unique='greedy') == {
+        (0, 0): 'kitchen'}
+
+
+def test_unique_greedy_drops_a_tied_scene():
+    evidence = {(0, 0): _ev(kitchen=5), (1, 0): _ev(kitchen=5)}
+    assert sb.resolve(evidence, unique='greedy') == {}

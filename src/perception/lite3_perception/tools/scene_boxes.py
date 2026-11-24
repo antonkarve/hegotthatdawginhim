@@ -387,13 +387,16 @@ def cmd_score(args) -> int:
     boxes = sb.accumulate(box_frames)
     both = sb.accumulate(cell_frames + box_frames)
 
-    def lead(ev):
-        return ev.leading(1, args.min_views, args.view_sep)
+    maps = {name: sb.resolve(ev_map, args.min_frames, args.min_views,
+                             args.view_sep, args.unique)
+            for name, ev_map in (('cell prompt', base), ('boxes', boxes),
+                                 ('combined', both))}
 
     say(f'placement: depth bias {args.depth_bias:g} m (negative: the '
         f'survivor margin rule), max range {args.max_range:g} m (0: none), '
         f'boundary margin {args.boundary_margin:g} m, min views '
-        f'{args.min_views} ({args.view_sep:g} m apart; box votes only)')
+        f'{args.min_views} ({args.view_sep:g} m apart; box votes only), '
+        f'min frames {args.min_frames}, unique scenes {args.unique}')
     say(f'{args.out}: {len(load_rows(args.out, "cell"))} frames, '
         f'{n_ok} cell answers counted (confidence >= '
         f'{rp["vlm_min_conf"]}); {len(recs)} boxes located, {unplaced} '
@@ -419,16 +422,15 @@ def cmd_score(args) -> int:
         for name, ev in (('cell prompt', b), ('boxes', x),
                          ('combined', both.get(cell, sb.CellEvidence()))):
             got = {k for k in ev.labels}
-            say(f'    {name:11s}: leading {lead(ev) or "-":13s} '
+            say(f'    {name:11s}: leading {maps[name].get(cell) or "-":13s} '
                 f'scenes {dict(ev.scenes)}; labels found '
                 f'{sorted(want & got)} of {sorted(want)}')
     say()
     say('cells that are not scene cells, with a leading scene:')
     for name, ev_map in (('cell prompt', base), ('boxes', boxes),
                          ('combined', both)):
-        wrong = {c: (lead(ev), ev.scenes[lead(ev)])
-                 for c, ev in ev_map.items()
-                 if lead(ev) and expect.get(c, ('none',))[0] == 'none'}
+        wrong = {c: (s, ev_map[c].scenes[s]) for c, s in maps[name].items()
+                 if expect.get(c, ('none',))[0] == 'none'}
         say(f'  {name}: {wrong}')
     say()
     say('scene cells whose leading scene is right / wrong / missing:')
@@ -438,7 +440,7 @@ def cmd_score(args) -> int:
         for cell, (scene, _) in expect.items():
             if scene == 'none':
                 continue
-            lead_s = lead(ev_map.get(cell, sb.CellEvidence()))
+            lead_s = maps[name].get(cell, '')
             right += lead_s == scene
             wrong += bool(lead_s) and lead_s != scene
             missing += not lead_s
@@ -446,6 +448,8 @@ def cmd_score(args) -> int:
     name = (f'score_bias{args.depth_bias:g}_range{args.max_range:g}'
             f'_margin{args.boundary_margin:g}'
             f'{f"_views{args.min_views}sep{args.view_sep:g}" if args.min_views > 1 else ""}'
+            f'{f"_frames{args.min_frames}" if args.min_frames > 1 else ""}'
+            f'{f"_unique-{args.unique}" if args.unique != "off" else ""}'
             f'{"_keep" if args.keep_rejected else ""}.txt')
     with open(os.path.join(args.out, name), 'w') as f:
         f.write('\n'.join(lines) + '\n')
@@ -474,6 +478,10 @@ def main() -> int:
                     help='score: a leading scene needs this many camera '
                     'positions --view-sep apart')
     ap.add_argument('--view-sep', type=float, default=0.5)
+    ap.add_argument('--min-frames', type=int, default=1,
+                    help='score: votes a scene needs in a cell')
+    ap.add_argument('--unique', choices=sb.UNIQUE_MODES, default='off',
+                    help='score: each scene type at most once in the arena')
     ap.add_argument('--model', default='')
     ap.add_argument('--thinking-level', default='MINIMAL')
     ap.add_argument('--workers', type=int, default=8)
