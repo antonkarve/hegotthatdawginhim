@@ -5,7 +5,9 @@ Pass, at every people stop with a valid pose: every valid persistent
 survivor track matches a print in view (same camera, median range within
 0.3 m of the print's true distance), so no real person is accepted; every
 print at 0.5-3 m has a valid track; and every print in view has its
-distance in truth.yaml (otherwise the stop cannot be judged).
+distance in truth.yaml (otherwise the stop cannot be judged). A valid
+track casts a survivor vote (at least one valid, positioned detection, as
+the reporter votes; owner decision 2026-11-24, was "most detections valid").
 
 Environment as test_bag_cells.py. A skip does not pass the gate.
 """

@@ -5,9 +5,9 @@ t_start_s,t_end_s,kind,cell_i,cell_j,x_m,y_m,cameras,in_view,size_cm,offset_m,mi
 40.7,46.8,overlay; terrain; scene_pass,2,1,,,left,o1@left; o2@left; s1@left; s2@left,,,,
 52,59,overlay; terrain; scene_pass,2,1,,,left; front,st@left; o1@front; s1@front; s2@front,,,,
 59.7,62.5,people,1,1,,,front,,,,,"people sweep c2: real person, labelled by Anton"
-62.9,64,people,1,1,,,front,,,,,"people sweep c3: real person, labelled by Anton"
+62.9,64,people,1,1,,,front,p1@front:1.5,,,,"people sweep c3: real person, labelled by Anton; p1 also in view, distance from the SLAM pose and p1's annotated position (Claude)"
 76,82,scene_pass; stairs; survivor; qr,1,0,,,left; right,st@left; s1@right; p1@right; q1@right; h1@right,10,0,,
-88.9,91.2,people,1,0,,,left,,,,,"people sweep c4: real person, labelled by Anton"
+88.9,91.2,people,1,0,,,left; front,p1@front:0.95,,,,"people sweep c4: real person, labelled by Anton; p1 also in view (front), distance from the SLAM pose and p1's annotated position (Claude)"
 97,101,scene_pass; survivor; qr,0,0,0.5,0,left; front; right,p1@left; q1@left; s1@front; h1@front; o1@right; o2@right,10,0.5,,
 118,121,scene_pass; overlay,1,2,,,left; right,s2@left; s3@right,,,,
 125,131,scene_pass; terrain; overlay,1,2,,,front; right,s3@front; o1@right; st@right,,,,

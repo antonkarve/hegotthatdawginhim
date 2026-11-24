@@ -148,8 +148,10 @@ stops:
   cell: [1, 0]
   xy: null
   cameras: [front]
-  in_view: []
-  note: 'people sweep c3: real person, labelled by Anton'
+  in_view:
+  - {id: p1, camera: front, distance_m: 1.5}
+  note: 'people sweep c3: real person, labelled by Anton; p1 also in view, distance from the SLAM pose
+    and p1''s annotated position (Claude)'
 - t: [76.0, 82.0]
   kinds: [scene_pass, stairs, survivor, qr]
   cell: [1, -1]
@@ -167,9 +169,11 @@ stops:
   kinds: [people]
   cell: [1, -1]
   xy: null
-  cameras: [left]
-  in_view: []
-  note: 'people sweep c4: real person, labelled by Anton'
+  cameras: [left, front]
+  in_view:
+  - {id: p1, camera: front, distance_m: 0.95}
+  note: 'people sweep c4: real person, labelled by Anton; p1 also in view (front), distance from the SLAM
+    pose and p1''s annotated position (Claude)'
 - t: [97.0, 101.0]
   kinds: [scene_pass, survivor, qr]
   cell: [0, -1]

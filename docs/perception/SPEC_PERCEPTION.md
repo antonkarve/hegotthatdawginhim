@@ -1018,7 +1018,7 @@ Intrinsics, extrinsics in the URDF, lidar_fusion, height check, `cells.py` (bias
 | AUTO | Bag replay of `walk_cells_B` (`test_bag_located.py`) | >= 80% of persistent detections get a position (target) |
 | REVIEW | Overlays of projected lidar points on each camera at the overlay stops of `walk_cells_B` (`tools/overlay.py`; was HUMAN, re-tagged 2026-11-20) | Owner judges that points line up with edges of props and walls |
 | AUTO | Survivor cells: replay of `walk_cells_B`, persistent survivor tracks at the survivor stops against `truth.yaml` (`test_bag_cells.py`; was HUMAN, 2026-11-20) | Every print in the survivor stops has a valid persistent track assigned to its true cell (target); at least 6 prints over at least 4 cells |
-| AUTO | People outside: replay of `walk_cells_B` at the people stops against `truth.yaml` (`test_bag_people.py`; was HUMAN, 2026-11-20) | Every valid survivor track matches a print in view (same camera, range within 0.3 m of its true distance), so no real person is accepted; every print at 0.5-3 m has a valid track |
+| AUTO | People outside: replay of `walk_cells_B` at the people stops against `truth.yaml` (`test_bag_people.py`; was HUMAN, 2026-11-20) | Every valid survivor track matches a print in view (same camera, range within 0.3 m of its true distance), so no real person is accepted; every print at 0.5-3 m has a valid track. A valid track is one with at least one valid, positioned detection, i.e. one that casts a survivor vote, in H2 as here (Anton, 2026-11-24; was "most detections valid") |
 
 ### P3. QR
 

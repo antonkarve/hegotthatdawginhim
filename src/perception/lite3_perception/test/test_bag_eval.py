@@ -184,3 +184,44 @@ def test_replay_cache_round_trip_with_hints(tmp_path):
     located, qrs = load_replay(path)
     assert len(located) == 2 and qrs == [qr]
     assert load_hints(path) == [hint]
+
+
+def _alternate(t0, t1, **kw):
+    """Frames alternating between two kinds of detection on one track."""
+    a, b = kw.pop('a'), kw.pop('b')
+    out = []
+    for i, r in enumerate(frames(t0, t1, **kw)):
+        d = r.__dict__.copy()
+        d.update(a if i % 2 == 0 else b)
+        out.append(Record(**d))
+    return out
+
+
+def test_tracks_count_as_the_reporter_votes():
+    # Owner decision 2026-11-24: a track counts if it has at least one
+    # valid, positioned detection (a survivor vote), not by majority.
+    s_people = stop(10, 12, ('people',), [])
+    # Positioned detections all rejected, the majority valid but never
+    # positioned: no vote (the old majority rule counted it).
+    silent = [Record(**dict(rec.__dict__, valid=False,
+                            reject_reason='seen through')) if i % 3 == 0
+              else Record(**dict(rec.__dict__, has_position=False,
+                                 range_m=math.nan))
+              for i, rec in enumerate(frames(9.0, 12.0, camera='left'))]
+    (r,) = people_outside(truth([s_people]), silent, TRACKING, PITCH,
+                          0.15, 0.3)
+    assert r.tracks and not r.tracks[0].is_valid and r.false_tracks == []
+    # A person with a minority of valid positioned detections votes.
+    minority = [rec if i % 4 == 0 else Record(**dict(
+        rec.__dict__, valid=False, reject_reason='too_high'))
+        for i, rec in enumerate(frames(9.0, 12.0, camera='front'))]
+    (r,) = people_outside(truth([s_people]), minority, TRACKING, PITCH,
+                          0.15, 0.3)
+    assert r.tracks[0].votes >= 1 and len(r.false_tracks) == 1
+    # A print with exactly half its detections cut off is found (H2).
+    half = _alternate(9.0, 12.0, camera='left',
+                      a={}, b={'valid': False, 'reject_reason': 'cut off'})
+    s_print = stop(10, 12, ('survivor',), [Seen('p1', 'left')])
+    (p,) = survivor_cells(truth([s_print]), half, TRACKING, PITCH, 0.15,
+                          0.3)
+    assert p.found

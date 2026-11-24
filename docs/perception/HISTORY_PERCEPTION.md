@@ -1735,3 +1735,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   | P8 REVIEW debug images | not made yet |
 - Walk A (development, P8 model): sweep: only p1 accepted, no people; H2 p1@right 76 s still missed; H3 2 tracks valid but never positioned (decision 2); hints right for every feature in the valid window.
 - Cloud spend of the session: about US$2.18 (ledger `~/perception_logs/vlm_spend.jsonl`, US$2.12, plus the 3.5-flash pilot priced low by about US$0.05 and the live R5 run, about US$0.005, logged only in scene_query's stats).
+
+## 2026-11-24 | P2 | Gate change: H2 and H3 count a track as the reporter votes
+- By: Claude; approved by Anton (2026-11-24, option A of open decision 2)
+- Changed: `core/bag_eval.py` (`TrackSummary.votes`; `is_valid` = at least one valid, positioned detection, was "more than half of all detections valid"), `test/test_bag_eval.py` (`test_tracks_count_as_the_reporter_votes`: fails on the old rule, passes on the new), docstrings of `test_bag_cells.py` and `test_bag_people.py`, spec 15 P2 table. Walk A truth: p1 added to the people stops at 62.9 s (front, 1.5 m) and 88.9 s (front, 0.95 m), distances from the SLAM pose and p1's annotated position, not from the detector.
+- Why: the reporter votes per detection that is valid and positioned. Under the majority rule a track with only never-positioned valid detections failed H3 without casting a vote (walk A 88.9 s), a print track with exactly half its detections cut off failed H2 while casting 21 votes, and a person with a minority of valid positioned detections passed H3 while casting votes. The new rule is stricter on the last case.
+- Tests: `test_bag_eval.py` 10 passed; lint clean. Re-run on the P8 replay caches: walk B H2 6/8 (unchanged: p1@front 91 s voted into (1, 1), p2@left 162 s no vote), H3 PASS (unchanged); walk A (development) H3 PASS (was 3 false tracks, then 2 that were p1 missing from the stops' in_view), H2 still misses p1@right 76 s (no track).
+- Open: none from this change.

@@ -3,7 +3,10 @@ P2 H2: survivor cells, from a walk_cells replay against truth.yaml.
 
 Pass: every print in view at the survivor stops has a valid persistent
 survivor track on its camera assigned to its true cell (target), and the
-stops cover at least 6 prints over at least 4 cells. Stops after the
+stops cover at least 6 prints over at least 4 cells. A valid track is one
+that casts a survivor vote: at least one valid, positioned detection, as
+the reporter votes (owner decision 2026-11-24, was "most detections
+valid"); its cell is the one most of its votes point to. Stops after the
 truth's pose_valid_s are left out (no arena pose).
 
 Environment: LITE3_BAG_WALK_CELLS (bag), LITE3_TRUTH (default

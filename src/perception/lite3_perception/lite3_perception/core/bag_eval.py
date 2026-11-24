@@ -7,7 +7,9 @@ reporter's persistence rules, as the reporter will, and checks the survivor
 stops (H2) and people stops (H3) of a Truth.
 
 A track's cell is the most common target cell (margin bias, then snap,
-spec 8.1) over its positioned, valid detections inside the stop.
+spec 8.1) over its positioned, valid detections inside the stop. A track
+counts (is_valid) when it has at least one such detection, as the reporter
+votes per detection.
 """
 
 import math
@@ -56,9 +58,22 @@ class TrackSummary:
     reasons: Counter = field(default_factory=Counter)
 
     @property
+    def votes(self) -> int:
+        """Return how many survivor votes it casts: valid, positioned dets."""
+        return len(self.positions)
+
+    @property
     def is_valid(self) -> bool:
-        """Return True if most of its detections passed the height check."""
-        return self.valid * 2 > self.detections
+        """
+        Return True if the track casts at least one survivor vote.
+
+        The reporter votes per detection that is valid and positioned
+        (reporter_node._on_located), so a track counts for H2 and H3 when
+        it has one such detection; a valid detection without a position
+        casts no vote (owner decision 2026-11-24, was "most detections
+        valid").
+        """
+        return self.votes > 0
 
     @property
     def cell(self) -> Optional[Cell]:
