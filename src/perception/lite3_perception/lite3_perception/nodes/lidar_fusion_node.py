@@ -7,7 +7,10 @@ cannot see (low and close, spec 9.5) are placed on the first map wall
 along their bearing (spec 9.4). Thin wrapper: the geometry is in
 core/fusion.py and core/frames.py. Detections and scans wait in short queues
 until the TF for their stamp is there (at most tf_wait_s), so the executor
-never blocks on TF.
+never blocks on TF. Scene boxes (10.9) arrive on
+<scene_boxes_topic_prefix>/<camera> as long after their frame as the VLM
+takes, so scans are kept for scene_box_max_delay_s when that is longer
+than cloud_max_age_s.
 """
 
 from collections import deque
@@ -96,6 +99,8 @@ class LidarFusionNode(Node):
             'survivor_near_min_range_m': DOUBLE,
             'survivor_max_bottom_height_m': DOUBLE,
             'scene_class_prefix': STRING,
+            'scene_boxes_topic_prefix': STRING,
+            'scene_box_max_delay_s': DOUBLE,
             'height_check_classes': STRING_ARRAY,
             'floor_ray_classes': STRING_ARRAY,
             'floor_point_classes': STRING_ARRAY,
@@ -138,7 +143,11 @@ class LidarFusionNode(Node):
 
         self._tf = Buffer(cache_time=Duration(seconds=TF_CACHE_S))
         self._tf_listener = TransformListener(self._tf, self)
-        self._clouds = CloudBuffer(max_age_s=p['cloud_max_age_s'])
+        keep_s = p['cloud_max_age_s']
+        if p['scene_boxes_topic_prefix']:
+            keep_s = max(keep_s, p['scene_box_max_delay_s'] +
+                         p['cloud_accumulation_s'])
+        self._clouds = CloudBuffer(max_age_s=keep_s)
         self._pending_clouds: Deque[Tuple[float, str, np.ndarray, float]] = \
             deque(maxlen=MAX_PENDING_CLOUDS)
         self._latency = LatencyStats()
@@ -159,6 +168,12 @@ class LidarFusionNode(Node):
                 Detection2DArray, f'{prefix}/{cam.name}',
                 lambda msg, name=cam.name: self._on_detections(name, msg),
                 QOS_DEPTH))
+            if p['scene_boxes_topic_prefix']:
+                self._subs.append(self.create_subscription(
+                    Detection2DArray,
+                    f'{p["scene_boxes_topic_prefix"]}/{cam.name}',
+                    lambda msg, name=cam.name: self._on_detections(
+                        name, msg), internal_qos.INTERNAL))
             self._subs.append(self.create_subscription(
                 CameraInfo, cam.info_topic,
                 lambda msg, name=cam.name: self._on_camera_info(name, msg),

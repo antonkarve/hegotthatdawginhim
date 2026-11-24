@@ -234,6 +234,43 @@ class ReplayBackend:
         return True
 
 
+class BoxReplayBackend:
+    """
+    Recorded scene-box replies for bag tests (spec 10.9).
+
+    replies: camera -> list of (stamp, raw text or None, latency_s). The
+    worker sets self.cell to (camera, stamp) before each call; the reply
+    recorded for the nearest stamp within tolerance_s answers it.
+    """
+
+    def __init__(self, name: str, replies: Dict[str, List[tuple]],
+                 tolerance_s: float = 0.05,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        """Set the recorded replies."""
+        self.name = name
+        self._replies = {c: sorted(r) for c, r in replies.items()}
+        self._tol = tolerance_s
+        self._sleep = sleep
+        self.cell = ('', 0.0)
+
+    def query(self, jpeg: bytes, prompt: str, timeout_s: float) -> RawReply:
+        """Answer for self.cell = (camera, stamp)."""
+        camera, stamp = self.cell
+        recorded = self._replies.get(camera, [])
+        best = min(recorded, key=lambda r: abs(r[0] - stamp), default=None)
+        if best is None or abs(best[0] - stamp) > self._tol:
+            return RawReply(False, error='no recorded reply for this frame')
+        _, text, latency = best
+        self._sleep(min(latency, timeout_s))
+        if text is None:
+            return RawReply(False, error='recorded failure', latency_s=latency)
+        return RawReply(True, text=text, latency_s=latency)
+
+    def healthy(self, timeout_s: float) -> bool:
+        """Return True: a replay is never down."""
+        return True
+
+
 class CircuitBreaker:
     """
     Opens after fail_limit consecutive failures (spec 12.4).
@@ -434,7 +471,8 @@ def load_replay_file(path: str) -> Dict[str, Dict[tuple, List[tuple]]]:
     Read a reply file saved by tools/vlm_eval.py.
 
     JSON lines with backend, cell [x, y], ok, text, latency_s; returns
-    backend -> cell -> [(text or None, latency_s)] in file order.
+    backend -> cell -> [(text or None, latency_s)] in file order. Scene-box
+    lines (kind "box") are skipped: see load_box_replay().
     """
     out: Dict[str, Dict[tuple, List[tuple]]] = {}
     with open(path, encoding='utf-8') as f:
@@ -442,9 +480,33 @@ def load_replay_file(path: str) -> Dict[str, Dict[tuple, List[tuple]]]:
             if not line.strip():
                 continue
             d = json.loads(line)
+            if d.get('kind') == 'box':
+                continue
             cell = tuple(d['cell'])
             out.setdefault(d['backend'], {}).setdefault(cell, []).append(
                 (d['text'] if d.get('ok') else None,
+                 float(d.get('latency_s', 0.0))))
+    return out
+
+
+def load_box_replay(path: str) -> Dict[str, Dict[str, List[tuple]]]:
+    """
+    Scene-box lines of a reply file (kind "box").
+
+    JSON lines with kind "box", backend, camera, stamp, ok, text,
+    latency_s; returns backend -> camera -> [(stamp, text or None,
+    latency_s)].
+    """
+    out: Dict[str, Dict[str, List[tuple]]] = {}
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            if not line.strip():
+                continue
+            d = json.loads(line)
+            if d.get('kind') != 'box':
+                continue
+            out.setdefault(d['backend'], {}).setdefault(d['camera'], []).append(
+                (float(d['stamp']), d['text'] if d.get('ok') else None,
                  float(d.get('latency_s', 0.0))))
     return out
 

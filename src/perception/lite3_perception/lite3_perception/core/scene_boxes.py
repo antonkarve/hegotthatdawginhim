@@ -61,10 +61,16 @@ def build_box_prompt(scene_types: Sequence[str], object_labels: Sequence[str],
                              hazard_labels=', '.join(hazard_labels))
 
 
+def box_labels(object_labels: Sequence[str],
+               hazard_labels: Sequence[str]) -> List[str]:
+    """Every label a box may carry."""
+    return list(object_labels) + list(hazard_labels) + [PERSON, PROP]
+
+
 def box_schema(scene_types: Sequence[str], object_labels: Sequence[str],
                hazard_labels: Sequence[str]) -> dict:
     """JSON schema for the reply (Gemini responseJsonSchema)."""
-    labels = list(object_labels) + list(hazard_labels) + [PERSON, PROP]
+    labels = box_labels(object_labels, hazard_labels)
     return {
         'type': 'object',
         'properties': {'items': {'type': 'array', 'items': {
@@ -128,6 +134,13 @@ def split_class(name: str) -> Optional[Tuple[str, str]]:
     if len(parts) != 3 or parts[0] != PREFIX:
         return None
     return parts[1], parts[2]
+
+
+def vote_labels(label: str) -> List[str]:
+    """Labels a box adds to its cell: survivor for a printed person."""
+    if label == PERSON:
+        return ['survivor']
+    return [] if label == PROP else [label]
 
 
 def away_cell(point: Sequence[float], camera: Sequence[float], pitch: float,

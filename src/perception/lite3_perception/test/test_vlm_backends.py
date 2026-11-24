@@ -267,3 +267,29 @@ def test_cost_estimate():
              'thoughtsTokenCount': 50}
     assert vb.estimate_cost_usd(usage, 0.30, 2.50) == pytest.approx(
         (1000 * 0.30 + 150 * 2.50) / 1e6)
+
+
+def test_box_replay_answers_the_nearest_frame_within_tolerance():
+    b = vb.BoxReplayBackend('cloud', {'front': [(5.0, 'A', 0.0),
+                                                (6.0, None, 0.0)]},
+                            tolerance_s=0.05, sleep=lambda s: None)
+    b.cell = ('front', 5.02)
+    assert b.query(b'', '', 1.0).text == 'A'
+    b.cell = ('front', 6.0)
+    assert not b.query(b'', '', 1.0).ok
+    b.cell = ('front', 5.5)
+    assert 'no recorded reply' in b.query(b'', '', 1.0).error
+    b.cell = ('left', 5.0)
+    assert not b.query(b'', '', 1.0).ok
+
+
+def test_reply_file_keeps_cell_and_box_lines_apart():
+    path = os.path.join(tempfile.mkdtemp(), 'r.jsonl')
+    with open(path, 'w') as f:
+        f.write(json.dumps({'backend': 'cloud', 'cell': [1, 0], 'ok': True,
+                            'text': 'C', 'latency_s': 0.1}) + '\n')
+        f.write(json.dumps({'kind': 'box', 'backend': 'cloud',
+                            'camera': 'left', 'stamp': 3.5, 'ok': True,
+                            'text': 'B', 'latency_s': 0.2}) + '\n')
+    assert vb.load_replay_file(path) == {'cloud': {(1, 0): [('C', 0.1)]}}
+    assert vb.load_box_replay(path) == {'cloud': {'left': [(3.5, 'B', 0.2)]}}

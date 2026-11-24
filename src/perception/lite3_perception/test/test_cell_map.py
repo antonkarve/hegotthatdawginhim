@@ -116,3 +116,53 @@ def test_finishing_submits_a_one_query_scene():
     assert book.decide(m, q) == []
     subs = book.decide(m, q, finishing=True)
     assert any(s.cell == (0, 1) and s.scene_type == 'market' for s in subs)
+
+
+def _boxes(**changes):
+    kw = dict(scene_source='boxes', w_box=0.5, box_min_frames=2,
+              box_confirm_frames=3)
+    kw.update(changes)
+    return CellMap({'course': 1.0, 'cloud': 1.0}, 1.0, 0.5, 1.0, 1.0, 0.4,
+                   2, **kw)
+
+
+def test_boxes_assign_each_scene_to_one_cell_and_confirm_later():
+    m = _boxes()
+    for i in range(2):
+        m.add_box((3, 1), ('front', i), 'kitchen', [], (0.0, 0.0))
+    assert m.leading((3, 1)) == 'kitchen' and m.resolved((3, 1)) is None
+    for i in range(3):
+        m.add_box((3, 2), ('left', i), 'kitchen', [], (1.0, 0.0))
+    # The true cell overtakes: the neighbour loses the scene.
+    assert m.leading((3, 1)) is None
+    assert m.resolved((3, 2)) == 'kitchen'
+    assert m.scene_cells() == [(3, 2)]
+
+
+def test_boxes_count_once_per_frame_and_add_items():
+    m = _boxes()
+    for _ in range(3):
+        m.add_box((0, 2), ('front', 1.0), 'clinic', ['medical_kit'],
+                  (0.0, 0.0))
+    assert m.boxes[(0, 2)].scenes['clinic'] == 1
+    assert m.item_score((0, 2), 'medical_kit') == 0.5
+    m.add_box((0, 2), ('front', 2.0), 'clinic', ['survivor'], (0.0, 0.0))
+    assert m.survivor_score((0, 2)) == 0.5
+    assert m.leading((0, 2)) == 'clinic'
+
+
+def test_boxes_ignore_cell_query_scenes():
+    m = _boxes()
+    m.add_vlm((1, 1), 'cloud', 1, Vote('workshop', ['hand_tools'], [],
+                                       False, 0.9))
+    m.add_vlm((1, 1), 'cloud', 2, Vote('workshop', [], [], False, 0.9))
+    assert m.resolved((1, 1)) is None and m.leading((1, 1)) is None
+    assert m.item_score((1, 1), 'hand_tools') == 1.0
+
+
+def test_cells_mode_keeps_box_scenes_out():
+    m = CellMap({'cloud': 1.0}, 1.0, 0.5, 1.0, 1.0, 0.4, 1, w_box=0.5)
+    for i in range(5):
+        m.add_box((2, 2), ('front', i), 'market', ['food'], (0.0, 0.0))
+    assert m.resolved((2, 2)) is None and m.assignment() == {}
+    assert m.item_score((2, 2), 'food') == 2.5

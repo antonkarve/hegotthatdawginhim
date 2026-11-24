@@ -8,6 +8,10 @@ The decision-maker of the section. It holds the per-cell map
     query moment from a gated frame ring (lowest IMU rate, then sharpness),
     leaves out views that look through an opening (occupancy grid), and
     sends one mosaic per cell (SceneRequest);
+  - every 1 / scene_box_rate_hz s each camera's best recent frame goes
+    out as a SceneBoxRequest (10.9); the boxes come back placed by
+    lidar_fusion and vote for the cell they are in; with scene_source
+    'boxes' they decide the scenes, each scene type in one cell;
   - SceneResults, persistent valid survivor detections and QR decodes are
     votes; after each, the task book decides what to submit
     (TaskSubmission); TaskStatus updates the reports;
@@ -30,15 +34,15 @@ import cv2
 from geometry_msgs.msg import Point
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_perception_interfaces.msg import (
-    LocatedDetectionArray, QrDecode, SceneRequest, SceneResult, TaskStatus,
-    TaskSubmission)
+    LocatedDetectionArray, QrDecode, SceneBoxRequest, SceneRequest,
+    SceneResult, TaskStatus, TaskSubmission)
 from nav_msgs.msg import OccupancyGrid
 import numpy as np
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import CompressedImage, Imu
+from sensor_msgs.msg import CameraInfo, CompressedImage, Imu
 from std_msgs.msg import ColorRGBA, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
@@ -46,6 +50,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
+from lite3_perception.core import scene_boxes as sb
 from lite3_perception.core.cell_map import CellMap, NONE_SCENE, Vote
 from lite3_perception.core.cell_trigger import CellTrigger
 from lite3_perception.core.cells import (
@@ -53,7 +58,7 @@ from lite3_perception.core.cells import (
 from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
-    blind_point, choose_frame, make_grid, mosaic, OccGrid, point_in_view,
+    blind_point, choose_frame, fit, make_grid, mosaic, OccGrid, point_in_view,
     ray_cell_exit, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
@@ -121,7 +126,8 @@ class ReporterNode(Node):
             'hints_topic', 'attention_topic', 'cell_map_topic',
             'detections_topic_prefix', 'arena_frame', 'base_frame',
             'competition_path', 'arena_path', 'mosaic_layout',
-            'fake_report_task_id')}
+            'fake_report_task_id', 'scene_source',
+            'scene_box_requests_topic', 'scene_class_prefix')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -138,7 +144,8 @@ class ReporterNode(Node):
             'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
             'pose_hold_s', 'run_deadline_s', 'fake_report_score',
             'marker_scale_m', 'marker_text_height_m',
-            'marker_text_offset_m')})
+            'marker_text_offset_m', 'scene_box_rate_hz',
+            'scene_box_max_range_m', 'w_box', 'box_view_sep_m')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'map_max_cells', 'qr_message_min_words',
             'scene_min_requests',
@@ -146,7 +153,10 @@ class ReporterNode(Node):
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
             'hint_persist_frames',
             'qr_approach_after', 'approach_priority',
-            'second_view_priority', 'blind_view_priority')})
+            'second_view_priority', 'blind_view_priority',
+            'scene_box_max_width_px', 'scene_box_max_height_px',
+            'scene_box_jpeg_quality', 'box_min_frames', 'box_min_views',
+            'box_confirm_frames')})
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
             'provisional_submissions', 'publish_fake_report',
@@ -154,6 +164,7 @@ class ReporterNode(Node):
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs['blind_view_cameras'] = STRING_ARRAY
         specs['stairs_hint_cameras'] = STRING_ARRAY
+        specs['scene_box_cameras'] = STRING_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
         p = self._params = declare_typed(self, specs)
         self._cameras = {c.name: c for c in declare_cameras(self)}
@@ -161,6 +172,13 @@ class ReporterNode(Node):
             self.get_logger().fatal(
                 f'blind_view_cameras has unknown cameras: '
                 f'{p["blind_view_cameras"]}')
+            raise SystemExit(1)
+        if set(p['scene_box_cameras']) - set(self._cameras) or \
+                p['scene_source'] not in ('cells', 'boxes'):
+            self.get_logger().fatal(
+                f'scene_box_cameras has unknown cameras '
+                f'({p["scene_box_cameras"]}) or scene_source '
+                f'{p["scene_source"]!r} is not cells or boxes')
             raise SystemExit(1)
         self._colours = {s: self._colour(p[n])
                          for s, n in STATUS_COLOUR_PARAMS.items()}
@@ -174,7 +192,10 @@ class ReporterNode(Node):
                              p['w_local_survivor'], p['vlm_min_conf'],
                              p['scene_min_score'], p['overwrite_margin'],
                              p['min_viewpoint_change_m'],
-                             p['scene_min_requests'])
+                             p['scene_min_requests'], p['scene_source'],
+                             p['w_box'], p['box_min_frames'],
+                             p['box_min_views'], p['box_view_sep_m'],
+                             p['box_confirm_frames'])
         self._book = TaskBook(self._competition, p['item_min_score'],
                               p['submit_threshold'], p['overwrite_margin'],
                               p['finishing_min_score'],
@@ -213,6 +234,9 @@ class ReporterNode(Node):
         self._pose_guard = PoseGuard(p['pose_max_speed_mps'],
                                      p['pose_jump_min_m'], p['pose_hold_s'])
         self._request_id = 0
+        self._box_request_id = 0
+        self._box_sent: Dict[str, float] = {}     # camera -> newest frame t
+        self._info_size: Dict[str, tuple] = {}    # camera -> (w, h)
         self._last_detection: Dict[str, Optional[float]] = {
             n: None for n in self._cameras}
         self._lost = {n: False for n in self._cameras}
@@ -240,6 +264,9 @@ class ReporterNode(Node):
             SceneRequest, p['scene_requests_topic'], internal_qos.INTERNAL)
         self._submissions_pub = self.create_publisher(
             TaskSubmission, p['task_submissions_topic'], internal_qos.TASKS)
+        self._box_requests_pub = self.create_publisher(
+            SceneBoxRequest, p['scene_box_requests_topic'],
+            internal_qos.INTERNAL) if p['scene_box_requests_topic'] else None
 
         self.create_subscription(LocatedDetectionArray, p['located_topic'],
                                  self._on_located, internal_qos.INTERNAL)
@@ -264,6 +291,14 @@ class ReporterNode(Node):
                 self._detections_callback(name), internal_qos.INTERNAL)
         self._image_subs = [subscribe_image(self, cam, self._image_callback(n))
                             for n, cam in self._cameras.items()]
+        for n, cam in self._cameras.items():
+            if cam.info_topic and n in p['scene_box_cameras']:
+                self.create_subscription(
+                    CameraInfo, cam.info_topic,
+                    lambda m, n=n: self._info_size.__setitem__(
+                        n, (m.width, m.height)), qos_profile_sensor_data)
+        if self._box_requests_pub is not None and p['scene_box_rate_hz'] > 0:
+            self.create_timer(0.25, self._on_box_timer)
         self.create_timer(1.0 / p['pose_rate_hz'], self._on_pose_timer)
         self.create_timer(1.0, self._on_watchdog)
         self.create_timer(1.0, self._on_deadline_timer)
@@ -416,6 +451,10 @@ class ReporterNode(Node):
         dets = msg.detections
         if not dets or self._fake:
             return
+        prefix = self._params['scene_class_prefix']
+        if prefix and dets[0].class_name.startswith(prefix):
+            self._on_scene_boxes(msg)
+            return
         camera = dets[0].camera
         tracker = self._trackers.get(camera)
         if tracker is None:
@@ -460,6 +499,75 @@ class ReporterNode(Node):
                     self._publish_hint(hint)
         if changed:
             self._decide()
+
+    def _on_scene_boxes(self, msg: LocatedDetectionArray) -> None:
+        """Count located scene boxes for the cell each is in (10.9)."""
+        if not self._pose_guard.trusted:
+            return
+        p = self._params
+        stamp = _stamp(msg.header)
+        counted = False
+        for d in msg.detections:
+            parts = sb.split_class(d.class_name)
+            if parts is None or not (d.valid and d.has_position):
+                continue
+            if p['scene_box_max_range_m'] > 0 and \
+                    d.range_m > p['scene_box_max_range_m']:
+                continue
+            label, scene = parts
+            pos = (d.position.x, d.position.y, d.position.z)
+            cam = (d.camera_position.x, d.camera_position.y,
+                   d.camera_position.z)
+            cell = point_target_cell(pos, cam, self._pitch,
+                                     p['cell_margin_threshold_m'],
+                                     p['cell_bias_m'])
+            with self._lock:
+                counted |= self._cmap.add_box(
+                    cell, (d.camera, stamp), scene, sb.vote_labels(label),
+                    cam[:2])
+        if counted:
+            self._decide()
+            self._publish_cell_map()
+
+    def _on_box_timer(self) -> None:
+        """Send each camera's best frame since the last request (10.9)."""
+        if self._fake or self._finishing_done or not self._pose_guard.trusted:
+            return
+        p = self._params
+        period = 1.0 / p['scene_box_rate_hz']
+        for name in p['scene_box_cameras']:
+            newest = self._frames.newest(name)
+            last = self._box_sent.get(name)
+            if newest is None or (last is not None and
+                                  last <= newest < last + period):
+                continue
+            self._box_sent[name] = newest
+            cands = [(s, m) for s, m in self._frames.around(
+                name, newest, p['frame_window_s']) if s <= newest]
+            best = choose_frame(cands, list(self._imu),
+                                decode=lambda m: _image(m))
+            if best is None or not self._queries_allowed(best[0]):
+                continue
+            stamp, img_msg = best
+            try:
+                img = _image(img_msg)
+            except ImageDecodeError:
+                continue
+            w, h = self._info_size.get(name, (img.shape[1], img.shape[0]))
+            small = fit(img, p['scene_box_max_width_px'],
+                        p['scene_box_max_height_px'])
+            self._box_request_id += 1
+            req = SceneBoxRequest()
+            req.header = img_msg.header
+            req.request_id = self._box_request_id
+            req.camera = name
+            req.box_width, req.box_height = int(w), int(h)
+            req.image.header = img_msg.header
+            req.image.format = 'jpeg'
+            req.image.data = cv2.imencode(
+                '.jpg', small, [cv2.IMWRITE_JPEG_QUALITY,
+                                p['scene_box_jpeg_quality']])[1].tobytes()
+            self._box_requests_pub.publish(req)
 
     def _on_qr(self, msg: QrDecode) -> None:
         if not msg.text or self._fake:
@@ -860,8 +968,10 @@ class ReporterNode(Node):
         clear.action = Marker.DELETEALL
         array.markers.append(clear)
         with self._lock:
-            cells = list(self._cmap.cells.items())
-        for i, (cell, state) in enumerate(sorted(cells)):
+            cells = [(c, st, self._cmap.resolved(c))
+                     for c, st in self._cmap.cells.items()]
+        for i, (cell, state, scene) in enumerate(sorted(
+                cells, key=lambda x: x[0])):
             m = Marker()
             m.header.frame_id = p['arena_frame']
             m.ns = 'cells'
@@ -874,7 +984,7 @@ class ReporterNode(Node):
             m.scale.z = p['marker_text_height_m']
             m.color = ColorRGBA(r=1.0, g=1.0, b=1.0, a=1.0)
             items = ', '.join(k for k, v in state.items.items() if v > 0)
-            m.text = (f'{state.resolved or "?"}'
+            m.text = (f'{scene or "?"}'
                       + (f' [{items}]' if items else '')
                       + (f' S{state.survivor:g}' if state.survivor else ''))
             array.markers.append(m)

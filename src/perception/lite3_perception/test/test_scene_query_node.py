@@ -17,7 +17,8 @@ from ament_index_python.packages import get_package_share_directory
 from lite3_perception.contract_qos import ALERTS
 from lite3_perception.internal_qos import INTERNAL
 from lite3_perception.nodes.scene_query_node import SceneQueryNode
-from lite3_perception_interfaces.msg import SceneRequest, SceneResult
+from lite3_perception_interfaces.msg import (
+    SceneBoxRequest, SceneRequest, SceneResult)
 from mock_vlm import GOOD, MockCourse, MockGemini
 import numpy as np
 import pytest
@@ -25,6 +26,7 @@ import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.parameter import Parameter
 from std_msgs.msg import String
+from vision_msgs.msg import Detection2DArray
 import yaml
 
 SHARE = get_package_share_directory('lite3_perception')
@@ -67,6 +69,12 @@ class Rig:
             lambda m: self.alerts.append(m.data), ALERTS)
         self.pub = self.probe.create_publisher(
             SceneRequest, '/perception/scene_requests', INTERNAL)
+        self.box_pub = self.probe.create_publisher(
+            SceneBoxRequest, '/perception/scene_box_requests', INTERNAL)
+        self.boxes = []
+        self.probe.create_subscription(
+            Detection2DArray, '/perception/scene_boxes/front',
+            self.boxes.append, INTERNAL)
         self.ex = MultiThreadedExecutor()
         self.ex.add_node(self.node)
         self.ex.add_node(self.probe)
@@ -80,6 +88,16 @@ class Rig:
         msg.image.data = _jpeg() if jpeg is None else jpeg
         self.pub.publish(msg)
         return time.monotonic()
+
+    def box_request(self, rid, stamp=5.0, camera='front'):
+        msg = SceneBoxRequest(request_id=rid, camera=camera, box_width=1280,
+                              box_height=720)
+        msg.header.frame_id = 'camera_color_optical_frame'
+        msg.header.stamp.sec = int(stamp)
+        msg.header.stamp.nanosec = int(round((stamp % 1) * 1e9))
+        msg.image.format = 'jpeg'
+        msg.image.data = _jpeg(1280, 720)
+        self.box_pub.publish(msg)
 
     def of(self, backend, rid=None):
         return [(t, m) for t, m in list(self.results) if m.backend == backend
@@ -295,3 +313,50 @@ def test_replay_mode_answers_from_recorded_replies(env):
     assert wait(lambda: r.of('cloud', 4))
     assert not r.of('cloud', 4)[0][1].success
     assert course.requests == [] and cloud.requests == []
+
+
+BOXES = json.dumps({'items': [
+    {'label': 'medical_kit', 'scene_type': 'clinic',
+     'box_2d': [100, 200, 300, 400]},
+    {'label': 'not_a_label', 'scene_type': 'clinic',
+     'box_2d': [0, 0, 10, 10]}]})
+
+
+def test_scene_box_reply_becomes_detections_in_box_pixels(env):
+    course, cloud, make, _ = env
+    cloud.script = [('ok', BOXES)]
+    r = make()
+    assert wait(lambda: r.box_pub.get_subscription_count() > 0)
+    r.box_request(1)
+    assert wait(lambda: r.boxes)
+    out = r.boxes[0]
+    assert out.header.frame_id == 'camera_color_optical_frame'
+    assert out.header.stamp.sec == 5
+    assert len(out.detections) == 1
+    d = out.detections[0]
+    assert d.results[0].hypothesis.class_id == 'vlm:medical_kit:clinic'
+    assert d.bbox.center.position.x == pytest.approx(384.0)
+    assert d.bbox.center.position.y == pytest.approx(144.0)
+    assert (d.bbox.size_x, d.bbox.size_y) == pytest.approx((256.0, 144.0))
+    req = cloud.requests[0]
+    assert 'items' in req['config']['responseJsonSchema']['properties']
+    assert req['image_size'] == (1280, 720)      # cloud: not shrunk
+    assert course.requests == []                  # box_backends: cloud
+    assert r.results == []                        # no SceneResult
+
+
+def test_scene_box_replay_by_camera_and_stamp(env):
+    course, cloud, make, tmp = env
+    path = os.path.join(tmp, 'box_replies.jsonl')
+    with open(path, 'w') as f:
+        f.write(json.dumps({'kind': 'box', 'backend': 'cloud',
+                            'camera': 'front', 'stamp': 5.0, 'ok': True,
+                            'text': BOXES, 'latency_s': 0.0}) + '\n')
+    r = make(backend_mode='replay', replay_path=path)
+    assert wait(lambda: r.box_pub.get_subscription_count() > 0)
+    r.box_request(1, stamp=9.0)
+    r.box_request(2, stamp=5.0)
+    assert wait(lambda: r.boxes)
+    time.sleep(0.3)
+    assert len(r.boxes) == 1 and r.boxes[0].header.stamp.sec == 5
+    assert cloud.requests == []

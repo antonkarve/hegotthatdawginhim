@@ -141,6 +141,12 @@ class RateRing:
             while q and q[0][0] < stamp - self._window:
                 q.popleft()
 
+    def newest(self, camera: str) -> Optional[float]:
+        """Stamp of the camera's newest item, or None."""
+        with self._lock:
+            q = self._items.get(camera)
+            return q[-1][0] if q else None
+
     def around(self, camera: str, t: float, half_window: float
                ) -> List[Tuple[float, Any]]:
         """Items with |stamp - t| <= half_window; the oldest kept if none."""

@@ -11,6 +11,16 @@ mosaic see the same views, so they count as one); once resolved it changes
 only when a challenger leads it by overwrite_margin and meets the same
 query count. leading() gives the best scene without the query count, for
 final submissions.
+
+With scene_source 'boxes' (10.9), scenes come from scene-box votes
+instead: each located box counts once per frame for the cell it is in,
+and scenes are assigned over the whole arena, each scene type to at most
+one cell (scene_boxes.resolve, greedy). leading() is then that
+assignment, so a cell can lose its scene when another cell overtakes it;
+resolved() is the assigned scene once it has box_confirm_frames votes in
+that cell (far views can lead a neighbour of the true cell for a while
+before the true cell overtakes it). Box labels add to the cell's item and
+survivor scores (w_box) in both modes.
 """
 
 import math
@@ -18,8 +28,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+from lite3_perception.core import scene_boxes as sb
+
 Cell = Tuple[int, int]
 NONE_SCENE = 'none'
+SCENE_SOURCES = ('cells', 'boxes')
+SURVIVOR = 'survivor'
 
 
 @dataclass
@@ -53,8 +67,22 @@ class CellMap:
     def __init__(self, weights: Dict[str, float], w_local_survivor: float,
                  vlm_min_conf: float, scene_min_score: float,
                  overwrite_margin: float, min_viewpoint_change_m: float,
-                 scene_min_requests: int = 1) -> None:
+                 scene_min_requests: int = 1, scene_source: str = 'cells',
+                 w_box: float = 0.0, box_min_frames: int = 1,
+                 box_min_views: int = 1, box_view_sep_m: float = 0.0,
+                 box_confirm_frames: int = 1) -> None:
         """Set the weights (per backend) and thresholds."""
+        if scene_source not in SCENE_SOURCES:
+            raise ValueError(f'scene_source must be one of {SCENE_SOURCES}')
+        self.source = scene_source
+        self.w_box = w_box
+        self.box_min_frames = box_min_frames
+        self.box_min_views = box_min_views
+        self.box_view_sep = box_view_sep_m
+        self.box_confirm = box_confirm_frames
+        self.boxes: Dict[Cell, sb.CellEvidence] = {}
+        self._box_seen: Set[tuple] = set()
+        self._assigned: Dict[Cell, str] = {}
         self.weights = dict(weights)
         self.w_local = w_local_survivor
         self.min_conf = vlm_min_conf
@@ -110,6 +138,44 @@ class CellMap:
         state.survivor += self.w_local
         return True
 
+    def add_box(self, cell: Cell, frame_key: tuple, scene: str,
+                labels: Sequence[str],
+                camera_xy: Tuple[float, float]) -> bool:
+        """
+        Count one located scene box; return True if anything counted.
+
+        One frame counts each scene and each label at most once per cell.
+        labels: object or hazard labels, or 'survivor' for a printed person.
+        """
+        cell = tuple(cell)
+        ev = self.boxes.setdefault(cell, sb.CellEvidence())
+        state = self.cell(cell)
+        counted = False
+        if scene and (frame_key, cell, 's', scene) not in self._box_seen:
+            self._box_seen.add((frame_key, cell, 's', scene))
+            ev.scenes[scene] += 1
+            ev.views[scene].append(tuple(camera_xy[:2]))
+            counted = True
+        for label in labels:
+            if (frame_key, cell, 'l', label) in self._box_seen:
+                continue
+            self._box_seen.add((frame_key, cell, 'l', label))
+            ev.labels[label] += 1
+            if label == SURVIVOR:
+                state.survivor += self.w_box
+            else:
+                state.items[label] += self.w_box
+            counted = True
+        if counted and self.source == 'boxes':
+            self._assigned = sb.resolve(
+                self.boxes, self.box_min_frames, self.box_min_views,
+                self.box_view_sep, 'greedy')
+        return counted
+
+    def assignment(self) -> Dict[Cell, str]:
+        """Return the box scenes per cell; empty with scene_source cells."""
+        return dict(self._assigned)
+
     def _leader(self, state: CellState) -> Optional[str]:
         """Top scene at scene_min_score and strictly above the second."""
         ranked = state.scenes.most_common()
@@ -138,11 +204,19 @@ class CellMap:
 
     def resolved(self, cell: Cell) -> Optional[str]:
         """Return the resolved scene of a cell, or None."""
+        if self.source == 'boxes':
+            scene = self._assigned.get(tuple(cell))
+            if scene and self.boxes[tuple(cell)].scenes[scene] \
+                    >= self.box_confirm:
+                return scene
+            return None
         state = self.cells.get(tuple(cell))
         return None if state is None else state.resolved
 
     def leading(self, cell: Cell) -> Optional[str]:
         """Return the resolved scene, else the leading one without the query count."""
+        if self.source == 'boxes':
+            return self._assigned.get(tuple(cell))
         state = self.cells.get(tuple(cell))
         if state is None:
             return None
@@ -172,7 +246,7 @@ class CellMap:
         count.
         """
         out = []
-        for c in self.cells:
+        for c in set(self.cells) | set(self._assigned):
             scene = self.leading(c) if finishing else self.resolved(c)
             if scene and scene != NONE_SCENE:
                 out.append(c)

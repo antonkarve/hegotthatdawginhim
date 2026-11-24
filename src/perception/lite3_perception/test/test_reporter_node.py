@@ -23,8 +23,8 @@ from lite3_perception.internal_qos import INTERNAL, TASKS
 from lite3_perception.nodes.reporter_node import ReporterNode
 from lite3_perception.nodes.scoring_client_node import ScoringClientNode
 from lite3_perception_interfaces.msg import (
-    LocatedDetection, LocatedDetectionArray, QrDecode, SceneRequest,
-    SceneResult, TaskStatus, TaskSubmission)
+    LocatedDetection, LocatedDetectionArray, QrDecode, SceneBoxRequest,
+    SceneRequest, SceneResult, TaskStatus, TaskSubmission)
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
@@ -64,7 +64,8 @@ def _params(node, **changes):
                                                'competition.yaml'),
                  arena_path=os.path.join(BRINGUP, 'config', 'arena.yaml'),
                  map_topic='', detections_timeout_s=1.0,
-                 scene_min_requests=1)
+                 scene_min_requests=1, scene_source='cells',
+                 scene_box_requests_topic='')
     p.update(changes)
     return [Parameter(k, value=v) for k, v in p.items()]
 
@@ -203,6 +204,18 @@ class Rig:
             arr.detections.append(d)
             self.located.publish(arr)
             time.sleep(0.05)
+
+    def scene_box(self, xy, cls, t, camera='front', valid=True):
+        arr = LocatedDetectionArray()
+        arr.header.stamp.sec = int(t)
+        arr.header.stamp.nanosec = int((t % 1) * 1e9)
+        d = LocatedDetection(camera=camera, class_name=cls, score=1.0,
+                             has_position=True, valid=valid, range_m=1.0)
+        d.position.x, d.position.y, d.position.z = xy[0], xy[1], 0.2
+        d.camera_position.x, d.camera_position.y = xy[0] - 1.0, xy[1]
+        arr.detections.append(d)
+        self.located.publish(arr)
+        time.sleep(0.02)
 
     def by_task(self):
         out = {}
@@ -490,3 +503,46 @@ def test_no_blind_request_while_cameras_send(make):
                             for q in r.requests))
     time.sleep(0.5)
     assert _blind(r) == []
+
+
+def test_scene_boxes_decide_scenes_and_items(make):
+    """10.9: a box scene goes to the cell it is in, each scene once."""
+    r = make(scene_source='boxes', box_min_frames=2, box_confirm_frames=4)
+    time.sleep(0.3)
+    # A neighbour leads first, then the true cell overtakes it.
+    for i in range(2):
+        r.scene_box((3.06, 1.02), 'vlm:scene_prop:clinic', 10 + i)
+    for i in range(4):
+        r.scene_box((3.06, 0.0), 'vlm:medical_kit:clinic', 20 + i)
+    r.scene_box((3.06, 0.0), 'vlm:scene_prop:clinic', 30, valid=False)
+    assert wait(lambda: 'M01' in r.by_task())
+    s = r.by_task()['M01'][-1]
+    assert s.scene_type == 'clinic' and s.label == 'medical_kit'
+    assert (s.pos_x, s.pos_y) == pytest.approx((3.06, 0.0))
+    # Submitted provisionally, confirmed at box_confirm_frames votes.
+    assert wait(lambda: r.reporter._book.submitted['M01'].confirmed)
+    with r.reporter._lock:
+        assert r.reporter._cmap.assignment() == {(3, 0): 'clinic'}
+
+
+def test_scene_box_requests_per_camera_at_the_rate(make):
+    r = make(scene_box_requests_topic='/perception/scene_box_requests',
+             scene_box_rate_hz=2.0, scene_box_cameras=['front', 'left'])
+    got = []
+    r.probe.create_subscription(SceneBoxRequest,
+                                '/perception/scene_box_requests',
+                                got.append, INTERNAL)
+    time.sleep(0.3)
+    t0 = time.monotonic()
+    for _ in range(10):
+        r.pose(0.0, 0.0)
+    span = time.monotonic() - t0
+    time.sleep(0.4)
+    cams = [m.camera for m in got]
+    assert set(cams) == {'front', 'left'}
+    for cam in ('front', 'left'):
+        n = cams.count(cam)
+        assert 1 <= n <= int(span * 2.0) + 2
+    m = got[0]
+    assert (m.box_width, m.box_height) == (64, 48)   # no camera_info: image
+    assert m.image.format == 'jpeg' and len(m.image.data) > 0

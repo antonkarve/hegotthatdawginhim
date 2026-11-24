@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LocatedDetection.msg"
   "msg/LocatedDetectionArray.msg"
   "msg/QrDecode.msg"
+  "msg/SceneBoxRequest.msg"
   "msg/SceneRequest.msg"
   "msg/SceneResult.msg"
   "msg/TaskSubmission.msg"
