@@ -67,9 +67,37 @@ def stairs_plus_y(lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
 V63_FLOORS: Dict[Cell, HeightFn] = {(4, 1): stairs_plus_y}
 
 
+# Rotating-pipe obstacle (owner, 2026-11-24, from photos): a raised wooden
+# base filling the cell, a loose plastic pipe across the direction of
+# travel between two wooden end blocks, its top about 0.18 m above the base.
+# Base height, pipe diameter and length, and the blocks: UNVERIFIED.
+PIPE_BASE_M = 0.10
+PIPE_TOP_M = 0.18                   # above the base
+PIPE_RADIUS_M = 0.075
+PIPE_HALF_LENGTH_M = 0.40
+PIPE_BLOCK_HALF_M = 0.08            # end blocks, along the travel direction
+PIPE_BLOCK_TOP_M = 0.20             # above the base
+
+
+def pipe_across_x(lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
+    """Return the pipe obstacle crossed along x: the pipe lies along y."""
+    h = np.full(np.shape(lx), PIPE_BASE_M)
+    crown = np.sqrt(np.maximum(PIPE_RADIUS_M ** 2 - lx ** 2, 0.0))
+    pipe = (np.abs(lx) <= PIPE_RADIUS_M) & (np.abs(ly) <= PIPE_HALF_LENGTH_M)
+    h = np.where(pipe, PIPE_BASE_M + PIPE_TOP_M - PIPE_RADIUS_M + crown, h)
+    block = (np.abs(lx) <= PIPE_BLOCK_HALF_M) & \
+        (np.abs(ly) > PIPE_HALF_LENGTH_M)
+    return np.where(block, PIPE_BASE_M + PIPE_BLOCK_TOP_M, h)
+
+
+# arenas.arena_pipe: the pipe in (1, 0), crossed from (0, 0) to (2, 0).
+PIPE_FLOORS: Dict[Cell, HeightFn] = {(1, 0): pipe_across_x}
+
+
 def floors_for(mode: str) -> Dict[Cell, HeightFn]:
     """Return the floor features for a FAKE_ROBOT_3D mode."""
-    return {'lab': LAB_FLOORS, 'v63': V63_FLOORS}.get(mode, {})
+    return {'lab': LAB_FLOORS, 'v63': V63_FLOORS,
+            'pipe': PIPE_FLOORS}.get(mode, {})
 
 
 class HeightWorld:

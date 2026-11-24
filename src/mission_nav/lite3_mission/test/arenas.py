@@ -211,6 +211,17 @@ def arena_v63(opening: Tuple[str, int, int] = ('v', 5, 2)) -> ArenaSpec:
                         ('h', 0, 1), ('h', 3, 0), ('h', 3, 1)})
 
 
+def arena_pipe() -> ArenaSpec:
+    """
+    Return a corridor of four cells for the rotating-pipe obstacle.
+
+    Start (0, 0) facing +i; the pipe cell is (1, 0) (world3d.PIPE_FLOORS:
+    the pipe lies across the corridor); then (2, 0) and the final cell
+    (3, 0), open on its far side. Planar here: the pipe is in the heights.
+    """
+    return ArenaSpec(cells=rect(4, 1, 0, 0), opening=('v', 3, 0))
+
+
 def arena_lab() -> ArenaSpec:
     """
     Return the 20 Nov lab mock arena (config/arena_lab.yaml), 2 x 3 cells.

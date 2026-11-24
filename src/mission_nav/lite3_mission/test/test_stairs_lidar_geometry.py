@@ -2,7 +2,7 @@
 Step or wall: the stairs behaviour's lidar check on the lab world geometry.
 
 The lab height world (world3d.py) is seen through the lidar mount, cut to
-the height slice (slice.yaml: 0.20-0.40 m, from 0.45 m) and flattened as
+the height slice (slice.yaml: 0.35-0.50 m, from 0.45 m) and flattened as
 pointcloud_to_laserscan does; the ToF sees the same scene. The stairs must
 give "step" and a wall "wall" (lite3_locomotion core/stairs.py, P4-D9):
 by the lidar slice from 0.55 m, by the ToF alone nearer.
@@ -25,7 +25,7 @@ BASE_H = 0.32
 TOF = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)      # locomotion.yaml
 LIDAR_XYZ = np.array([0.187, 0.0, 0.125])
 LIDAR_PITCH = math.radians(15.0)
-SLICE = (0.20, 0.40, 0.45)          # min height, max height, range_min
+SLICE = (0.35, 0.50, 0.45)          # slice.yaml: min, max height, range_min
 BIN = math.radians(0.5)
 CORRIDOR = 0.15                     # locomotion.yaml
 STAIRS_RISER_X = 0.51               # first riser of (0, 2), seen from +x
