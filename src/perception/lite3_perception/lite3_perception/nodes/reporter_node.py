@@ -235,7 +235,7 @@ class ReporterNode(Node):
                                      p['pose_jump_min_m'], p['pose_hold_s'])
         self._request_id = 0
         self._box_request_id = 0
-        self._box_sent: Dict[str, float] = {}     # camera -> newest frame t
+        self._box_sent: Dict[str, int] = {}       # camera -> last grid index
         self._info_size: Dict[str, tuple] = {}    # camera -> (w, h)
         self._last_detection: Dict[str, Optional[float]] = {
             n: None for n in self._cameras}
@@ -507,6 +507,7 @@ class ReporterNode(Node):
         p = self._params
         stamp = _stamp(msg.header)
         counted = False
+        before = self._cmap.assignment()
         for d in msg.detections:
             parts = sb.split_class(d.class_name)
             if parts is None or not (d.valid and d.has_position):
@@ -526,24 +527,38 @@ class ReporterNode(Node):
                     cell, (d.camera, stamp), scene, sb.vote_labels(label),
                     cam[:2])
         if counted:
+            after = self._cmap.assignment()
+            if after != before:
+                self.get_logger().info('scene boxes: ' + ', '.join(
+                    f'{c} {s} {self._cmap.boxes[c].scenes[s]}'
+                    + ('' if self._cmap.resolved(c) else ' (leading)')
+                    for c, s in sorted(after.items())))
             self._decide()
             self._publish_cell_map()
 
     def _on_box_timer(self) -> None:
-        """Send each camera's best frame since the last request (10.9)."""
+        """
+        Send each camera's best frame around each grid time (10.9).
+
+        Grid times are whole multiples of 1 / scene_box_rate_hz in image
+        time, taken once frames up to frame_window_s past them are in, so a
+        replay of a bag asks about the same frames as the recording.
+        """
         if self._fake or self._finishing_done or not self._pose_guard.trusted:
             return
         p = self._params
         period = 1.0 / p['scene_box_rate_hz']
+        half = min(p['frame_window_s'], period / 2.0)
         for name in p['scene_box_cameras']:
             newest = self._frames.newest(name)
-            last = self._box_sent.get(name)
-            if newest is None or (last is not None and
-                                  last <= newest < last + period):
+            if newest is None:
                 continue
-            self._box_sent[name] = newest
-            cands = [(s, m) for s, m in self._frames.around(
-                name, newest, p['frame_window_s']) if s <= newest]
+            k = math.floor((newest - half) / period)
+            last = self._box_sent.get(name)
+            if last is not None and k <= last:
+                continue
+            self._box_sent[name] = k
+            cands = self._frames.around(name, k * period, half)
             best = choose_frame(cands, list(self._imu),
                                 decode=lambda m: _image(m))
             if best is None or not self._queries_allowed(best[0]):
