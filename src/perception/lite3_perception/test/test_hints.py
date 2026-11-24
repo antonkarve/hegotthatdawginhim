@@ -160,3 +160,25 @@ def test_blind_view_kinds_share_one_priority_and_are_separate():
     assert r.ask('blind_view:left', (1, 0), 1.0) is None       # live
     assert r.satisfied('blind_view:left', (1, 0)).cancel
     assert ('blind_view:right', (1, 0)) in r.live
+
+
+def test_stairs_front_only_and_pushed_away_from_the_camera():
+    # Head-on from the cell before, the first step's edge is on the
+    # boundary (x = 1.53 between cells 1 and 2) and snaps to the robot's
+    # cell; pushed 0.25 m away it lands in the stairs cell. Side cameras
+    # are ignored.
+    ht = HintTracker(PITCH, 3, 2.0, 10.0, 0.6, 0.15, ('front',), 0.25)
+    edge = (1.50, 0.0, 0.1)
+    out = [ht.add(FeatureSighting(t, 'stairs', 0.8, edge, (0.7, 0.0, 0.4),
+                                  None, 'front'), t)
+           for t in (0.0, 0.2, 0.4)]
+    assert out[-1] is not None and out[-1].near == (2, 0)
+    side = HintTracker(PITCH, 3, 2.0, 10.0, 0.6, 0.15, ('front',), 0.25)
+    assert all(side.add(FeatureSighting(t, 'stairs', 0.8, edge,
+                                        (1.5, 0.8, 0.4), None, 'left'), t)
+               is None for t in (0.0, 0.2, 0.4, 0.6))
+    plain = HintTracker(PITCH, 3, 2.0, 10.0, 0.6, 0.15)
+    out = [plain.add(FeatureSighting(t, 'stairs', 0.8, edge,
+                                     (0.7, 0.0, 0.4), None, 'left'), t)
+           for t in (0.0, 0.2, 0.4)]
+    assert out[-1].near == (1, 0)          # old behaviour without the rules

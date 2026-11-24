@@ -518,7 +518,8 @@ Objects, hazards, scenes and the VLM's survivor flag belong to the cell the requ
 
 Stairs are a one-cell obstacle, so near and far in the hint are both the stairs cell.
 
-- **Cell:** lidar position (section 9), snapped to the nearest cell centre. No bias: stairs fill the cell.
+- **Cell:** lidar position (section 9), moved `stairs_depth_bias_m` (0.25) away from the camera, then snapped to the nearest cell centre. The nearest lidar cluster is the first step's front edge, on the boundary with the cell the robot stands in, so without the move a head-on view from the cell before snaps to that cell (walk B: 3 of 107 front detections in the stairs cell; with it 90 of 107). Changed 2026-11-24 (Anton); was "No bias: stairs fill the cell".
+- **Cameras:** only `stairs_hint_cameras` (`[front]`). The stairs hint is for switching gaits one cell before the stairs (and back one cell after), which needs the head-on front view; side views placed the stairs in neighbouring cells (Anton, 2026-11-24).
 - **Hint `position`:** the nearest observed point where the stairs meet the floor (approximate), from the floor ray at the bottom-centre pixel of the box (as in 8.4, without snapping). Mission_nav uses it to line up on the first step.
 
 ### 8.4 Uneven terrain

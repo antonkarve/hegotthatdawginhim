@@ -5,7 +5,9 @@ ROS-free.
 
 HintTracker turns located stairs, terrain and curtain detections into hints.
 A physical feature is keyed by its kind and cells (stairs and terrain: the
-cell; curtain: the unordered near/far pair), which gives it a stable
+cell; curtain: the unordered near/far pair; stairs only from
+stairs_cameras, moved stairs_depth_bias_m away from the camera before
+snapping, spec 8.3), which gives it a stable
 hint_id across cameras and republishes. A feature is hinted once it is
 persistent (persist_frames detections within persist_window_s), at most
 hint_rate_hz, stamped with the newest frame that saw it. Curtain detections
@@ -38,6 +40,7 @@ class FeatureSighting:
     position: Optional[Tuple[float, float, float]]   # lidar
     camera: Tuple[float, float, float]
     floor: Optional[Tuple[float, float, float]] = None   # floor-ray hit
+    camera_name: str = ''             # front | left | right
 
 
 @dataclass(frozen=True)
@@ -70,14 +73,25 @@ class HintTracker:
 
     def __init__(self, pitch: float, persist_frames: int,
                  persist_window_s: float, hint_rate_hz: float,
-                 curtain_min_score: float, corner_ambiguity_m: float) -> None:
-        """Set the rules."""
+                 curtain_min_score: float, corner_ambiguity_m: float,
+                 stairs_cameras: Sequence[str] = (),
+                 stairs_depth_bias_m: float = 0.0) -> None:
+        """
+        Set the rules.
+
+        stairs_cameras: cameras whose stairs sightings count (empty: all).
+        stairs_depth_bias_m: a stairs point is moved this far away from the
+        camera before snapping, since the nearest lidar cluster is the
+        first step's front edge, on the boundary with the cell before.
+        """
         self.pitch = pitch
         self.persist = persist_frames
         self.window = persist_window_s
         self.period = 1.0 / hint_rate_hz if hint_rate_hz > 0 else math.inf
         self.curtain_min = curtain_min_score
         self.corner = corner_ambiguity_m
+        self.stairs_cameras = tuple(stairs_cameras)
+        self.stairs_bias = stairs_depth_bias_m
         self._features: Dict[tuple, _Feature] = {}
         self._next_id = 1
 
@@ -90,9 +104,15 @@ class HintTracker:
             key = ('curtain', tuple(sorted((pair.near, pair.far))))
             return key, pair.near, pair.far, pair.midpoint
         if s.kind == 'stairs':
-            if s.position is None:
+            if s.position is None or (self.stairs_cameras and
+                                      s.camera_name not in self.stairs_cameras):
                 return None
-            cell = snap(s.position, self.pitch)
+            dx = s.position[0] - s.camera[0]
+            dy = s.position[1] - s.camera[1]
+            d = math.hypot(dx, dy)
+            k = self.stairs_bias / d if d > 0 else 0.0
+            cell = snap((s.position[0] + k * dx, s.position[1] + k * dy),
+                        self.pitch)
             where = s.floor or s.position
             return ('stairs', cell), cell, cell, (where[0], where[1])
         if s.kind == 'uneven_terrain':

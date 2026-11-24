@@ -206,6 +206,13 @@ reporter:
     # Hints and requests (10.6, 10.7)
     hint_rate_hz: 2.0
     curtain_hint_min_score: 0.6
+    # Stairs hints are for switching gaits one cell before the stairs, so
+    # the head-on front view is what counts (Anton, 2026-11-24); side views
+    # placed the stairs in neighbouring cells. The nearest lidar cluster is
+    # the first step's front edge, on the cell boundary: move it this far
+    # away from the camera before snapping (spec 8.3).
+    stairs_hint_cameras: [front]                      # [] = all cameras
+    stairs_depth_bias_m: 0.25
     qr_approach_after: 3
     request_ttl_s: 45.0
     approach_priority: 2

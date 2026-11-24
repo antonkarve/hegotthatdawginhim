@@ -131,6 +131,7 @@ class ReporterNode(Node):
             'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
+            'stairs_depth_bias_m',
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
             'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
@@ -150,6 +151,7 @@ class ReporterNode(Node):
             'blind_view_requests')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs['blind_view_cameras'] = STRING_ARRAY
+        specs['stairs_hint_cameras'] = STRING_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
         p = self._params = declare_typed(self, specs)
         self._cameras = {c.name: c for c in declare_cameras(self)}
@@ -184,7 +186,8 @@ class ReporterNode(Node):
         self._hints = HintTracker(
             self._pitch, p['persist_frames'], p['persist_window_s'],
             p['hint_rate_hz'], p['curtain_hint_min_score'],
-            p['corner_ambiguity_m'])
+            p['corner_ambiguity_m'], p['stairs_hint_cameras'],
+            p['stairs_depth_bias_m'])
         self._requests = Requests(p['request_ttl_s'], p['approach_priority'],
                                   p['second_view_priority'],
                                   p['blind_view_priority'])
@@ -448,7 +451,8 @@ class ReporterNode(Node):
                 floor = (d.floor_position.x, d.floor_position.y, 0.0) \
                     if d.has_floor_position else None
                 hint = self._hints.add(FeatureSighting(
-                    stamp, d.class_name, d.score, pos, cam, floor), now)
+                    stamp, d.class_name, d.score, pos, cam, floor,
+                    d.camera), now)
                 if hint is not None:
                     self._publish_hint(hint)
         if changed:
