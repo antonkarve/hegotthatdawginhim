@@ -66,6 +66,25 @@ Coordinates: box_2d = [ymin, xmin, ymax, xmax], each an integer from 0 to
 1000, relative to the image height (y) and width (x).
 """
 
+# Re-query one class with a tighter convention (--relabel); other classes'
+# boxes are kept.
+CLASS_PROMPTS = {
+    'stairs': """\
+This image is from a camera on a quadruped robot in an indoor robotics
+competition arena. Find every staircase: in this arena, steel checker-plate
+steps on an aluminium frame (other staircases may appear in the hall).
+
+Return one box per staircase that tightly covers only its steps: the
+treads and risers, and the side stringers directly beside them. Do NOT
+include the handrails, posts or frame above the top step, the wall or hall
+behind, wooden terrain blocks, ramps, slanted boards or people. When the
+robot is close and sees only some steps, box those visible steps. If no
+step is visible (only rails or frame), return an empty list.
+Coordinates: box_2d = [ymin, xmin, ymax, xmax], each an integer from 0 to
+1000, relative to the image height (y) and width (x).
+""",
+}
+
 SCHEMA = {
     'type': 'object',
     'properties': {
@@ -97,6 +116,12 @@ def main() -> int:
     ap.add_argument('--split', default='')
     ap.add_argument('--bags', nargs='*', default=[])
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--relabel', default='', choices=[''] + CLASSES,
+                    help='re-query only this class in existing label '
+                    'files, replacing its boxes (CLASS_PROMPTS)')
+    ap.add_argument('--min-area', type=float, default=0.0,
+                    help='relabel: drop new boxes smaller than this '
+                    'fraction of the image')
     ap.add_argument('--labels-dir', default='labels',
                     help='folder under the dataset for the label files')
     ap.add_argument('--files', default='',
@@ -125,13 +150,23 @@ def main() -> int:
         with open(args.files) as f:
             wanted = {line.strip() for line in f if line.strip()}
         rows = [r for r in rows if r['file'] in wanted]
+    prompt = CLASS_PROMPTS[args.relabel] if args.relabel else PROMPT
+    done_path = os.path.join(args.dataset, f'{args.labels_dir}_relabel_'
+                             f'{args.relabel}.done')
+    done = set()
+    if args.relabel and os.path.isfile(done_path):
+        with open(done_path) as f:
+            done = {line.strip() for line in f}
     todo = []
     for r in rows:
         rel = r['file'][len('images/'):] if r['file'].startswith(
             'images/') else r['file']
         lab = os.path.join(args.dataset, args.labels_dir,
                            os.path.splitext(rel)[0] + '.txt')
-        if not os.path.isfile(lab):
+        if args.relabel:
+            if os.path.isfile(lab) and lab not in done:
+                todo.append((r, lab))
+        elif not os.path.isfile(lab):
             todo.append((r, lab))
     if args.limit:
         todo = todo[:args.limit]
@@ -163,7 +198,7 @@ def main() -> int:
             if wait > 0:
                 time.sleep(wait)
             last_call = time.monotonic()
-            reply = backend.query(jpeg, PROMPT, args.timeout)
+            reply = backend.query(jpeg, prompt, args.timeout)
             cost = vb.estimate_cost_usd(reply.usage, args.price_in,
                                         args.price_out)
             if reply.usage:
@@ -202,9 +237,19 @@ def main() -> int:
             print(f'{row["file"]}: {err}')
             continue
         os.makedirs(os.path.dirname(lab_path), exist_ok=True)
+        lines = to_yolo_lines(labels, CLASSES)
+        if args.relabel:
+            idx = str(CLASSES.index(args.relabel))
+            kept_lines = [line for line in open(lab_path).read().splitlines()
+                          if line.strip() and line.split()[0] != idx]
+            new = [x for x in labels if x.cls == args.relabel
+                   and x.w * x.h >= args.min_area]
+            labels = new
+            lines = kept_lines + to_yolo_lines(new, CLASSES)
+            with open(done_path, 'a') as f:
+                f.write(lab_path + '\n')
         with open(lab_path, 'w') as f:
-            f.write('\n'.join(to_yolo_lines(labels, CLASSES)) +
-                    ('\n' if labels else ''))
+            f.write('\n'.join(lines) + ('\n' if lines else ''))
         boxes += len(labels)
         if n % 25 == 0:
             print(f'{n}/{len(todo)}: {boxes} boxes, {failures} failures, '

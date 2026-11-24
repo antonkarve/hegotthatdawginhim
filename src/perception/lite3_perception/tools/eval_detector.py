@@ -53,6 +53,11 @@ def main() -> int:
                     help='overlap for a match; 0.25 also counts a box on '
                     'the person in a print against a box on the sheet')
     ap.add_argument('--threads', type=int, default=4)
+    ap.add_argument('--ignore-small', nargs='*', default=[],
+                    metavar='CLASS:AREA',
+                    help='leave out labels and predictions of CLASS smaller '
+                    'than AREA (fraction of the image), e.g. stairs:0.02 '
+                    '(the stairs labels drop smaller boxes)')
     ap.add_argument('--out', default='')
     args = ap.parse_args()
 
@@ -81,10 +86,17 @@ def main() -> int:
         preds[image] = [(Label(d.class_name, (d.x1 + d.x2) / 2 / w,
                                (d.y1 + d.y2) / 2 / h, (d.x2 - d.x1) / w,
                                (d.y2 - d.y1) / h), d.score) for d in dets]
+    small = {c: float(a) for c, a in (x.split(':') for x in args.ignore_small)}
+
+    def keep(lab: Label) -> bool:
+        return lab.w * lab.h >= small.get(lab.cls, 0.0)
+    truth = {k: [g for g in v if keep(g)] for k, v in truth.items()}
+    preds = {k: [(p, s) for p, s in v if keep(p)] for k, v in preds.items()}
     metrics = evaluate(truth, preds, CLASSES, args.score, args.iou)
     mapped = set(cmap._mapping.values())
     print(f'{os.path.basename(model_dir)} on {len(truth)} images '
-          f'(score {args.score}, IoU {args.iou}):')
+          f'(score {args.score}, IoU {args.iou}'
+          f'{", ignoring " + " ".join(args.ignore_small) if small else ""}):')
     ap_name = f'AP{int(round(args.iou * 100))}'
     print(f'  {"class":15s} {"truths":>6s} {ap_name:>6s} {"recall":>7s} '
           f'{"precision":>9s}')
