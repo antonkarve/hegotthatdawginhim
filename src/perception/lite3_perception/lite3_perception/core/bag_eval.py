@@ -40,6 +40,8 @@ class Record:
     valid: bool
     reject_reason: str = ''
     top_height_m: float = float('nan')
+    score: float = float('nan')   # caches before 2026-11-24 15:00: NaN
+    floor: Optional[Tuple[float, float, float]] = None   # floor-ray hit
 
 
 @dataclass
@@ -495,3 +497,38 @@ def hint_check(truth: Truth, hints: Sequence[HintRecord]
             tuple(sorted({(h.near, h.far) for h in match}))))
     false = [h for h in valid if id(h) not in used]
     return results, false
+
+
+def simulate_hints(records: Sequence[Record], hints, track_iou: float,
+                   persist_frames: int, persist_window_s: float,
+                   track_max_age_s: float) -> List[HintRecord]:
+    """
+    Run located records through the reporter's hint path, offline.
+
+    As reporter_node: per camera, one frame's records go through a
+    Tracker; persistent detections of a hint class go to hints (a
+    HintTracker), whose output is returned as HintRecords. The frame stamp
+    stands in for the node clock (the rate limit). Needs records with
+    score and floor (caches from 2026-11-24 15:00).
+    """
+    from lite3_perception.core.hints import FeatureSighting, KINDS
+    frames: Dict[Tuple[float, str], List[Record]] = {}
+    for r in records:
+        frames.setdefault((r.t, r.camera), []).append(r)
+    trackers: Dict[str, Tracker] = {}
+    out: List[HintRecord] = []
+    for (t, camera), dets in sorted(frames.items()):
+        tracker = trackers.setdefault(camera, Tracker(
+            track_iou, persist_frames, persist_window_s, track_max_age_s))
+        boxes = [(d.class_name, Box(*d.box)) for d in dets]
+        for d, a in zip(dets, tracker.update(t, boxes)):
+            if not a.persistent or d.class_name not in KINDS:
+                continue
+            h = hints.add(FeatureSighting(
+                t, d.class_name, d.score,
+                d.position if d.has_position else None, d.camera_position,
+                d.floor, d.camera), t)
+            if h is not None:
+                out.append(HintRecord(h.stamp, h.hint_id, h.kind, h.near,
+                                      h.far, h.confidence))
+    return out

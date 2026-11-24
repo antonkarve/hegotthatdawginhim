@@ -205,7 +205,9 @@ reporter:
     overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
     # Hints and requests (10.6, 10.7)
     hint_rate_hz: 2.0
+    hint_persist_frames: 4                            # sightings of one feature (any camera) within persist_window_s before it is hinted; 3 -> 4 tuned on walks A and B 2026-11-24
     curtain_hint_min_score: 0.6
+    terrain_hint_min_score: 0.55                      # walk B's weakest true terrain cell scores 0.62
     # Stairs hints are for switching gaits one cell before the stairs, so
     # the head-on front view is what counts (Anton, 2026-11-24); side views
     # placed the stairs in neighbouring cells. The nearest lidar cluster is

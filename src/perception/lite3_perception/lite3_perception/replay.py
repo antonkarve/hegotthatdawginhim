@@ -128,7 +128,9 @@ def _record(d, bag_start: float) -> Record:
         has_position=d.has_position, position=(p.x, p.y, p.z),
         camera_position=(c.x, c.y, c.z), range_m=float(d.range_m),
         valid=d.valid, reject_reason=d.reject_reason,
-        top_height_m=float(d.top_height_m))
+        top_height_m=float(d.top_height_m), score=float(d.score),
+        floor=((d.floor_position.x, d.floor_position.y, 0.0)
+               if d.has_floor_position else None))
 
 
 def save_records(path: str, records: List[Record],
@@ -181,6 +183,8 @@ def load_replay(path: str) -> Tuple[List[Record], List[QrRecord]]:
                 continue
             for k in ('box', 'position', 'camera_position'):
                 d[k] = tuple(d[k])
+            if d.get('floor') is not None:
+                d['floor'] = tuple(d['floor'])
             located.append(Record(**d))
     return located, qr
 

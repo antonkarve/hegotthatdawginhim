@@ -663,7 +663,8 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 - Persistent `curtain`, `stairs` and `uneven_terrain` detections are published on `/perception/hints` with cells from section 8, at up to `hint_rate_hz` (2) per hint. `header.stamp` is the time of the newest camera frame that saw the feature, never the publish time, so mission_nav's freshness rule for curtains measures how old the observation is.
 - Each physical feature keeps a stable `hint_id` across republishes, assigned by the persistence tracking in `core/tracking.py`.
-- Curtain hints need score >= `curtain_hint_min_score` (0.6).
+- A feature is hinted once `hint_persist_frames` (4) of its sightings, from any camera, fall within `persist_window_s` (2), each from a persistent track (3 within 2 s, as survivors). Tuned on walks B and A (2026-11-24): 3 gave 15 and 7 hint ids matching no feature, 4 with the terrain threshold below gives 7 and 4, every feature still hinted, first hints at most 1.0 s later (5 gives 5 and 4 but up to 2.6 s later).
+- Curtain hints need score >= `curtain_hint_min_score` (0.6); terrain hints need score >= `terrain_hint_min_score` (0.55).
 
 ### 10.7 Attention requests
 

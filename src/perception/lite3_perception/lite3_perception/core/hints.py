@@ -11,7 +11,8 @@ snapping, spec 8.3), which gives it a stable
 hint_id across cameras and republishes. A feature is hinted once it is
 persistent (persist_frames detections within persist_window_s), at most
 hint_rate_hz, stamped with the newest frame that saw it. Curtain detections
-below curtain_hint_min_score do not count.
+below curtain_hint_min_score and terrain detections below
+terrain_hint_min_score do not count.
 
 Requests issues SECOND_VIEW requests for cells left with votes but no
 resolved scene, and APPROACH requests (fed from P8, when the detector has a
@@ -75,14 +76,19 @@ class HintTracker:
                  persist_window_s: float, hint_rate_hz: float,
                  curtain_min_score: float, corner_ambiguity_m: float,
                  stairs_cameras: Sequence[str] = (),
-                 stairs_depth_bias_m: float = 0.0) -> None:
+                 stairs_depth_bias_m: float = 0.0,
+                 terrain_min_score: float = 0.0) -> None:
         """
         Set the rules.
+
+        persist_frames: located sightings of one feature, from any camera,
+        within persist_window_s before it is hinted.
 
         stairs_cameras: cameras whose stairs sightings count (empty: all).
         stairs_depth_bias_m: a stairs point is moved this far away from the
         camera before snapping, since the nearest lidar cluster is the
         first step's front edge, on the boundary with the cell before.
+        terrain_min_score: uneven_terrain sightings below it do not count.
         """
         self.pitch = pitch
         self.persist = persist_frames
@@ -92,6 +98,7 @@ class HintTracker:
         self.corner = corner_ambiguity_m
         self.stairs_cameras = tuple(stairs_cameras)
         self.stairs_bias = stairs_depth_bias_m
+        self.terrain_min = terrain_min_score
         self._features: Dict[tuple, _Feature] = {}
         self._next_id = 1
 
@@ -116,7 +123,7 @@ class HintTracker:
             where = s.floor or s.position
             return ('stairs', cell), cell, cell, (where[0], where[1])
         if s.kind == 'uneven_terrain':
-            if s.floor is None:
+            if s.floor is None or s.score < self.terrain_min:
                 return None
             cell = terrain_cell(s.floor, self.pitch)
             return (('uneven_terrain', cell), cell, cell,

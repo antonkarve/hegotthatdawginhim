@@ -325,7 +325,7 @@ def test_finishing_submits_remaining(make):
 def test_hint_with_stable_id(rig):
     r = rig
     r.drive([(-0.2, 0.0), (0.0, 0.0)])
-    r.survivor((2.1, 0.0), frames=5, camera='front', cls='stairs',
+    r.survivor((2.1, 0.0), frames=6, camera='front', cls='stairs',
                floor=(1.7, 0.0))
     assert wait(lambda: r.hints)
     ids = {h.hint_id for h in r.hints}

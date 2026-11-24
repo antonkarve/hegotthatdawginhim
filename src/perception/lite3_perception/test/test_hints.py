@@ -182,3 +182,18 @@ def test_stairs_front_only_and_pushed_away_from_the_camera():
                                      (0.7, 0.0, 0.4), None, 'left'), t)
            for t in (0.0, 0.2, 0.4)]
     assert out[-1].near == (1, 0)          # old behaviour without the rules
+
+
+def test_terrain_below_min_score_does_not_count():
+    """Weak terrain sightings are ignored; strong ones are hinted."""
+    t = HintTracker(1.02, 2, 2.0, 2.0, 0.6, 0.15, terrain_min_score=0.55)
+
+    def seen(time, score):
+        return t.add(FeatureSighting(time, 'uneven_terrain', score, None,
+                                     (0.0, 0.0, 0.5),
+                                     floor=(1.02, 0.0, 0.0)), time)
+
+    assert seen(0.0, 0.5) is None and seen(0.1, 0.5) is None
+    assert seen(0.2, 0.7) is None
+    hint = seen(0.3, 0.7)
+    assert hint is not None and hint.near == (1, 0)

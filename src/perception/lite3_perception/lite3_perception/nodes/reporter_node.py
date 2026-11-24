@@ -131,7 +131,7 @@ class ReporterNode(Node):
             'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
-            'stairs_depth_bias_m',
+            'terrain_hint_min_score', 'stairs_depth_bias_m',
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
             'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
@@ -143,6 +143,7 @@ class ReporterNode(Node):
             'scene_min_requests',
             'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
+            'hint_persist_frames',
             'qr_approach_after', 'approach_priority',
             'second_view_priority', 'blind_view_priority')})
         specs.update({name: BOOL for name in (
@@ -184,10 +185,10 @@ class ReporterNode(Node):
             self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
             p['query_retreat_m'], p['max_queries_per_cell'])
         self._hints = HintTracker(
-            self._pitch, p['persist_frames'], p['persist_window_s'],
+            self._pitch, p['hint_persist_frames'], p['persist_window_s'],
             p['hint_rate_hz'], p['curtain_hint_min_score'],
             p['corner_ambiguity_m'], p['stairs_hint_cameras'],
-            p['stairs_depth_bias_m'])
+            p['stairs_depth_bias_m'], p['terrain_hint_min_score'])
         self._requests = Requests(p['request_ttl_s'], p['approach_priority'],
                                   p['second_view_priority'],
                                   p['blind_view_priority'])

@@ -225,3 +225,24 @@ def test_tracks_count_as_the_reporter_votes():
     (p,) = survivor_cells(truth([s_print]), half, TRACKING, PITCH, 0.15,
                           0.3)
     assert p.found
+
+
+def test_simulate_hints_follows_the_reporter_path():
+    """Persistent terrain detections give one hint; a one-off does not."""
+    from lite3_perception.core.bag_eval import simulate_hints
+    from lite3_perception.core.hints import HintTracker
+
+    def det(t, cell_x, box_x=200.0):
+        return Record(t=t, camera='front', class_name='uneven_terrain',
+                      box=(box_x, 300.0, 80.0, 40.0), has_position=False,
+                      position=(0.0, 0.0, 0.0),
+                      camera_position=(0.0, 0.0, 0.5),
+                      range_m=float('nan'), valid=True, score=0.8,
+                      floor=(cell_x * 1.02, 0.0, 0.0))
+
+    records = [det(0.1 * i, 1) for i in range(5)] + [det(3.0, 3, 600.0)]
+    tracker = HintTracker(1.02, 3, 2.0, 2.0, 0.6, 0.15)
+    hints = simulate_hints(records, tracker, 0.3, 3, 2.0, 2.0)
+    assert hints and {(h.kind, h.near) for h in hints} == {
+        ('uneven_terrain', (1, 0))}
+    assert len({h.hint_id for h in hints}) == 1
