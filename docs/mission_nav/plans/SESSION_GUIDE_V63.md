@@ -1,6 +1,6 @@
 # Robot session guide: auto mode, manual hand-over, first run under the v6.3 rules
 
-For Luke. Work through the parts in order. Every command is short and runs on the robot itself, so a slow Wi-Fi link only delays what you see, not what the robot does.
+For Luke. Work through the parts in order. Every command is short and runs on the robot itself, so a slow or dropped link only delays what you see, not what the robot does.
 
 - **Branch:** `mission_nav/mission-start`. The commit is printed by the deploy step; write it down.
 - **You need:** the remote, a spotter, 2 m of clear flat floor, and later the practice arena.
@@ -242,14 +242,14 @@ For a second attempt: robot back on the start pose, standing still, then `rr res
 From the laptop (resumes if the link drops; run it again until it finishes):
 
 ```bash
-rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/session_v63/
-rsync -avP user@192.168.1.79:session_auto_app :session_auto_code ~/bags/session_v63/
+rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_20261124/
+rsync -avP user@192.168.1.79:session_auto_app :session_auto_code ~/bags/robot_session_20261124/
 ```
 
 The bags are large. If the link is very slow, copy only the logs now and leave the bags for later:
 
 ```bash
-rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.1.79:~/mn_logs/ ~/bags/session_v63/
+rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_20261124/
 ```
 
 ## What to tell me afterwards
