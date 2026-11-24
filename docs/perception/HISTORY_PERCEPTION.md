@@ -1869,3 +1869,32 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `test_reporter_node.py` with flake8 and pep257: 20 passed.
   - R5 replay on walk B of the 2026-11-24 box recording (`~/perception_logs/2026-11-25_R5_B_leading_replay`, no API spend): FAIL only on the blocked-centre (4, 2) not queried (pre-existing). Scene cells 4 of 4: workshop (0, 1), clinic (0, 2), kitchen (3, 2), market (4, 2); no wrong scene in any other cell. Every task submitted once and right (M03 71.0 s, M04 71.0 s, M02 79.6 s, M01 108.1 s, M05 139.4 s); no wrong submission at any time; no query in ON_STAIRS or ON_TERRAIN in this run.
 - Open: blocked-centre query (4, 2); the stairs-window race at (4, 0) (passed in this run); walk A not replayed (no box reply file).
+
+## 2026-11-25 | P7 | Dual-homed network dropped
+- By: Claude (decision and gate-test removal approved by Anton, 2026-11-25)
+- Changed:
+  - Spec 15 P4 (note that the dual-homed test moved to P7) and P7 (ROBOT row "Dual-homed network") removed; spec 16 open facts: second interface, route metrics and the hotspot latency removed; spec 17 mapping-table row no longer claims the hotspot covers an internet-only outage.
+  - `PLAN_P7_PERCEPTION.md`: gate row and procedure R3 removed.
+  - Shared `docs/SPEC.md` (at Anton's request): section 3 "Dual-homed robot" bullet, the "dual-homed network" part of the 21 Nov milestone and the open-question row removed.
+- Why: in the interest of time the robot uses RI_network only; no hotspot or second interface will be set up. Rejected: keeping the gate test open as a P7 blocker.
+- Tests: none (documentation only).
+- Open:
+  - An internet outage on RI_network now stops both VLM backends (the course server needs internet too); scenes then go unresolved and only the circuit breakers and FINISHING fallbacks apply.
+  - Luke to confirm for mission_nav (the P7 gate is shared); no mission_nav files mention the hotspot.
+
+## 2026-11-25 | P6 | Neighbour-pass radius 0.75 -> 0.85 m; R5 passes on walk B
+- By: Claude (Anton approved 0.85, 2026-11-25)
+- Changed: `query_neighbour_radius_m` 0.75 -> 0.85 in `config/perception.yaml`; spec 10.1 neighbour-pass paragraph.
+- Why:
+  - The blocked-centre market cell (4, 2) was never queried. From the bag's base_link track in the arena frame (`map -> odom -> base_link`, then the truth arena transform; the same track gives the kitchen (3, 2) 0.37 m, matching the reporter's closest-approach log), the robot passed it no closer than 0.78 m from its centre, at 222.8 s in (4, 1), just after the stairs.
+  - CellTrigger offline on that track (5 Hz, ON_TERRAIN and ON_STAIRS blocked, without the HFOV and open-view checks): radius 0.75 gives 33 queries, 11 of them neighbour passes, and none of (4, 2); 0.80 gives 37 and queries (4, 2) at 0.78 m; 0.85 gives 39; 0.90 gives 43. 0.85 chosen for margin over 0.78 m, since 0.80 would be fitted to this one walk.
+  - Rejected: changing the R5 criterion to "the blocked-centre cell gets a scene, from boxes or a query". The query is the only source of items and survivors inside a cell the robot cannot enter.
+  - In boxes mode the extra queries cannot set a scene; their item and survivor labels count, and a neighbour view can include the robot's own cell (risk unchanged in kind from 0.75 m).
+- Tests (commit 855d795):
+  - Unit, launch and lint, non-bag (`pytest test/ --ignore-glob='test/test_bag_*'`): 674 passed.
+  - R5 replay on walk B of the 2026-11-24 box recording (`~/perception_logs/2026-11-25_R5_B_radius085_replay`, no API spend): PASS. (4, 2) neighbour-queried at 0.78 m (223.8 s) and 0.79 m (230.3 s), left camera; the replay has no recorded cell reply for these new requests. Scene cells 4 of 4 right (market leading from FINISHING); no wrong scene in any other cell. Every task submitted once and right (M03 and M04 at 71.1 s, M02 79.6 s, M01 107.8 s, M05 139.4 s); no wrong submission at any time; no query in ON_STAIRS or ON_TERRAIN. 19 cell queries in all.
+- Open:
+  - The stairs-window race at (4, 0): passed here, failed in both live runs on 2026-11-24; still undecided.
+  - A live run would get real replies for the (4, 2) queries (about US$0.3); not run.
+  - How close the robot gets to a blocked cell depends on the props and mission_nav's path: to raise with Luke.
+  - Walk A not replayed (no box reply file).
