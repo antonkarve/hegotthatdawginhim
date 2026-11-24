@@ -94,6 +94,71 @@ Facts to verify:
 - Whether mission_nav turns towards a SECOND_VIEW `point`; ask Luke.
 - Fallback rates 13/16 Hz (detector) and 3/5 Hz (front scan) are provisional; the NUC's CPU with one side lost is not measured.
 
+## Added 2026-11-24: booklet v6.4 missions
+
+Status: draft for approval (2026-11-24). Anton approved the design in session (2026-11-24): the v6.4 config (vocabulary and tasks) and the QR-to-survivor link by snapped cell with an adjacent-cell tolerance.
+
+Booklet v6.4 (`docs/perception/SUTD_Legged_Robot_Challenge_Booklet_2026_v6.4.pdf`, pp. 13-15, FAQ 4-11) fixes the missions for practice, prelims and finals:
+- M01: object, label `hand_tools` (fixed); its scene may vary.
+- M02: hazard; the hazard type may vary between arenas.
+- M03: the conscious survivor, beside the one QR code; report its scene and cell.
+- M04: that QR code's message, exactly as decoded.
+- M05: the other survivor (no QR code); report its scene and cell.
+
+Exactly two survivors per arena, at most one per cell, exactly one QR code, on the nearer half of a wall of the survivor's cell and readable from the neighbouring cell. Vocabulary: 8 scene types (`clothes_shop`, `fitness_centre`, `furniture_shop` added); `medical_kit` becomes `medical_equipment`. The QR message no longer names a scene, so `from_qr` has nothing to read.
+
+Tasks (one commit each; unit tests and lint after each):
+
+14. **Competition schema** (`core/competition.py`). Hazard tasks accept `label: any`; object tasks keep a fixed label. Survivor tasks take `scene_type` (a scene or `any`) and `qr: with | without`. `from_qr` and `fallback` are removed. `test_competition.py`.
+15. **Hazard `any`** (`core/tasks.py` `_items`). For `label: any`, every hazard label in every scene cell is a hypothesis (label, cell, scene) scored by that cell's label score. The submitted label is the one found. The overwrite rules are unchanged: a different label is a different hypothesis. `test_tasks.py`.
+16. **QR decodes placed by lidar**:
+    - qr_reader also publishes each decode as a `vision_msgs/Detection2DArray` on `/perception/qr_boxes/<camera>`: class `qr`, the decoded text in the detection `id`, header from the image.
+    - lidar_fusion subscribes to those topics and places them like other prints: the 8.1 margin rule, the blind-zone fallback (9.4; `qr` added to `blind_zone_classes`), and no height check.
+    - The reporter keeps, per decoded text, its sightings: cell, raw arena point and camera position.
+    - Placed `qr_code` detector boxes (no text) are kept too, as evidence that a cell holds a code.
+    - Tests: `test_qr_reader_node.py`, `test_fusion.py`, `test_reporter_node.py`.
+17. **QR-linked survivors** (`core/tasks.py`).
+    - **QR cell:** the cell with the most placed sightings of the mission text (task 18).
+    - **M03 (`qr: with`):** the survivor cell equal to the QR cell. If that cell has no survivor score, a cell sharing a side with it is used instead, when that survivor score is enough and at least `qr_link_band_m` (0.15, the margin band) of the code's raw sightings lie within that distance of their shared boundary. This covers a code near a doorway that was read from outside and pushed across the boundary by the margin bias.
+    - **M05 (`qr: without`):** the best survivor cell other than the linked cell.
+    - **Precedence over `survivor_tasks_distinct_cells`:** the link wins. A cell M05 has already submitted is released when it becomes the linked cell, and M05 moves to another survivor cell (only the latest submission counts).
+    - **Before any link:** M03 submits nothing. M05 takes the best survivor cell, provisionally, so an early guess is in.
+    - **At FINISHING with two survivor cells and no link:** M03 takes the cell with more code evidence (placed `qr_code` boxes, then the VLM's `qr_visible` votes, which the cell map starts keeping). If there is no code evidence at all, the cell with the higher survivor score goes to M05 and the other to M03. A wrong valid submission scores the same as none.
+    - Tests: the cases below (R1).
+18. **M04 message** (`core/tasks.py` `QrTally`, `core/qr_text.py`).
+    - **The rule:** the most-decoded text among texts placed in or next to a survivor cell, with the first decoded winning ties. Before any such text, nothing is submitted. At FINISHING, the most-decoded text not on the stray list.
+    - **Stray list:** `qr_ignore_texts` (`["J", "I", "27199"]`, the practice-arena codes; Anton 2026-11-21).
+    - **Retired:** `qr_message_min_words`, which would block a short real message ("Help!"), and `scene_in_message`.
+    - **Exactly as decoded:** the text is submitted with no trimming or case change; a test pins it.
+19. **Config and fixtures**:
+    - `config/competition.yaml`: v6.4 vocabulary, `scene_synonyms` for the new scenes, the five tasks above (M01 `hand_tools`, M02 `any`, M03 `any`/`with`, M04, M05 `any`/`without`).
+    - `samples/contract/` (reports and README), `test_contract_samples.py`, `test_vlm_backends.py`, `tools/score_check.py`: the v6.4 p. 14 examples (M01 workshop `hand_tools` [3.06, 2.04]; M04 "Please help me.").
+    - Spec 11.1, 11.2, 11.3 rule 5, 14 and 15 P5/P6 brought to v6.4; spec 1 source line.
+    - Walks A and B: their own `competition.yaml` keep the v5.1 vocabulary of their layouts, and M03/M05 are rewritten in the new form. Their `tasks.csv` expected answers follow from it; check with Anton.
+20. **Replays.** R5 on walk B (replay of the 2026-11-24 box recording, no API spend), then walk A to 92 s; compare with the pre-change results logged on 2026-11-24.
+
+Files: `core/competition.py`, `core/tasks.py`, `core/qr_text.py`, `core/cell_map.py` (`qr_visible`, code evidence), `core/fusion.py`, `nodes/qr_reader_node.py`, `nodes/lidar_fusion_node.py`, `nodes/reporter_node.py`, `config/competition.yaml`, `config/perception.yaml`, `samples/contract/`, `tools/score_check.py`, the tests named above, `SPEC_PERCEPTION.md`, `HISTORY_PERCEPTION.md`. No shared or contract files.
+
+Gate tests:
+
+| # | Type | Test | Pass when |
+|---|---|---|---|
+| R1 (changed, needs Anton's approval) | AUTO | `pytest` for `cell_map.py` and `tasks.py` | As before, with "`from_qr` and both fallbacks" replaced by: M03 is the survivor in the QR cell; a code placed one cell outside its survivor's cell, within the band of their shared boundary, still links; one outside the band does not; before a link M03 submits nothing and M05 takes the best survivor; a link arriving later moves M05 off the linked cell; at FINISHING with no link both survivors are submitted to different tasks; hazard `any` submits the label found; stray texts are never submitted; the M04 text is submitted byte for byte |
+| R11 (added) | AUTO | `test_competition.py` | The v6.4 `competition.yaml` loads; `label: any` is rejected for object tasks; `qr` is required on survivor tasks and only allowed there; `from_qr` is rejected |
+| R12 (added) | AUTO | `test_fusion.py`, `test_qr_reader_node.py` | A decode is published as a `qr` detection with its text and image header, and placed with the margin rule; a code low on a wall in the blind zone is placed by the map ray-cast |
+| R5 | AUTO | As before, walk B with its rewritten `competition.yaml` | Criteria unchanged |
+| R7 | AUTO | P0-P5 regression | All pass, with P5's "booklet examples (p. 12)" read as the v6.4 examples (p. 14) |
+
+Facts to verify:
+- Where the codes sit relative to the survivors in walks A and B. The practice layouts followed booklet v5.1, so a code may not be beside a survivor; then R5 cannot exercise the link, and a recording of the v6.4 placement is needed.
+- Whether the course VLM's `qr_visible` is reliable enough to order the no-link fallback (it is in every reply; never scored).
+- Whether a 12 cm code read through a doorway decodes from the neighbouring cell (FAQ 4; P3 measured 10 cm codes from inside the cell).
+
+Risks and open questions:
+- **Restarts (not in this plan; Anton to choose).** Each v6.4 restart is a new attempt with cleared submissions. The scoring client never resends a payload it has already had accepted, so an attempt that reports the same result as the one before would send nothing. Options: relaunch perception per attempt (no contract change; recommended), or a reset message from mission_nav (contract change, Luke).
+- **MANUAL state** (spec 10.8): v6.4 caps missions reached under manual control at 8 points instead of 0, so perception keeps reporting under MANUAL. A spec edit only; included in task 19.
+- **Scene uniqueness:** `box_min_frames` and the one-cell-per-scene assignment (10.9) were tuned with 5 scene types. With 8, more scenes are on offer to the VLM; check on the replays (task 20).
+
 ## Procedures
 
 ### R10: side-camera loss on the standing robot (HUMAN)
