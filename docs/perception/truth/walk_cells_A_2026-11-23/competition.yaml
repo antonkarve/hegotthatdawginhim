@@ -35,11 +35,13 @@ tasks:
   M02:                              # warning sign: high_voltage (kitchen (0, 0) in the CSV grid)
     task_type: hazard
     label: high_voltage
-  M03:                              # survivor in the room for food preparation
+  M03:                              # booklet v6.4: the survivor beside the QR code (p1)
     task_type: survivor
-    scene_type: kitchen
-  M04:                              # the first survivor's QR message
+    scene_type: any
+    qr: with
+  M04:                              # that QR code's message
     task_type: qr
-  M05:                              # another survivor (p2, cleaning room); the QR names the
-    task_type: survivor             # market, which has no survivor here, so
-    scene_type: any                 # from_qr would have no answer
+  M05:                              # the other survivor (p2, cleaning room)
+    task_type: survivor
+    scene_type: any
+    qr: without

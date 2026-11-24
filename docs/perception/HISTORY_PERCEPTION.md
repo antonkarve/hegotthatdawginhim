@@ -1832,3 +1832,29 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Rejected: placing codes without snapping (proposed first). Linking at cell level matches how survivors and scenes are held; only boundary cases need the raw point.
 - Tests: none.
 - Open: plan approval; R1 criteria change (needs Anton's approval); restart handling (relaunch per attempt or a reset message, a contract change); QR placement relative to survivors in walks A and B; shared `docs/SPEC.md` changes for v6.4 (not proposed yet).
+
+## 2026-11-24 | P6 | Booklet v6.4 missions built (tasks 14-20)
+- By: Claude (Anton approved the plan, the R1 change and relaunching perception per attempt, 2026-11-24)
+- Changed:
+  - `core/competition.py`: hazard `label: any`; survivor tasks take `qr: with | without`; `from_qr` and `fallback` removed.
+  - `core/tasks.py`: hazard `any`; QR-linked survivors; M04 from the linked text; stray list. `QrTally` takes `ignore` and records placed decodes (`place`) and placed `qr_code` boxes (`add_code`).
+  - `core/cell_map.py`: VLM `qr_visible` votes.
+  - `core/fusion.py`: per-class rules by the class part before the first `:`.
+  - `qr_reader` publishes each decode as a `qr:<text>` detection on `/perception/qr_boxes/<camera>`; `lidar_fusion` places them (`qr` added to `blind_zone_classes`); the reporter records them and logs QR cell and link changes; new `fake_report_scene_type`.
+  - Config: `competition.yaml` to v6.4; `perception.yaml` gets `qr_ignore_texts`, `qr_class_prefix`, `qr_code_class`, `qr_link_band_m`, `qr_boxes_topic_prefix`; `qr_message_min_words` removed.
+  - Contract samples (M01 `hand_tools`; M03/M05 wording), `tools/score_check.py` and `test_scoring.py` moved to the v6.4 p. 14 examples.
+  - Walks A and B: `competition.yaml` M03/M05 in the new form. B's `tasks.csv` and the `tasks` block of `truth.yaml` now have M03 = workshop (0, 1) (p1, with q1) and M05 = kitchen (3, 2). `truth.yaml` was edited by hand, since regenerating it needs the bag's arena arguments and only these two rows changed. A's answers are unchanged (q1 and p1 share the kitchen cell).
+  - Spec 6.2, 6.3, 9.4, 10.8 (MANUAL), 11.1-11.4 (restarts: relaunch per attempt), 14, 15 (P5 row; P6 R1 changed; two rows added).
+- Why:
+  - Booklet v6.4 fixes the missions, and M03/M05 are told apart by the one QR code. Design approved in session (snap with the margin rule, adjacent-cell tolerance within the margin band).
+  - Deviation from the plan: `qr_text.py` is kept, since its pytest is a P3 gate test; the tasks no longer call it.
+  - Found on the first walk B replay (`~/perception_logs/2026-11-24_R5_B_v64_replay2`, link logging): the front camera saw q1 (x 0.24, y 1.50 on the workshop's +y wall) from (1, 1), and the margin bias put 3 of 4 placements in (1, 1). (1, 1) had leaked survivor votes, so the link moved there; M03 had no candidate, and M05 was submitted to the workshop at 77.6 s, until 139.5 s. Fix: only a scene cell with survivor votes can hold the link; otherwise the band test applies to the neighbours. A point pushed across a boundary by the bias always lies within `cell_margin_threshold_m` (0.15) of it, the band's width. Regression test `test_survivor_votes_leaking_into_a_corridor_do_not_take_the_link`.
+  - Fusion test placement: a code with its bottom 0.25 m up and 0.5 m away gets no blind-zone position (its floor hit is 1.33 m out, past `blind_zone_max_range_m` 1.2); the test uses a lower code. The limit is spec 9.4's, unchanged.
+- Tests:
+  - Unit, launch and lint, non-bag (`pytest test/ --ignore-glob='test/test_bag_*'`): 671 passed before the last two commits; then 43 passed (reporter node, fake report, tasks, lint) and the R12 qr_reader test.
+  - R5 replay on walk B of the 2026-11-24 box recording (`~/perception_logs/2026-11-24_R5_B_v64_replay3`, no API spend): FAIL on the same two criteria as before this work (3/4 scene cells resolved; blocked-centre (4, 2) not queried). Each task was submitted once and every submission is right: M03 workshop (0, 1) at 71.0 s, M04 "My friend is in the market." at 71.0 s, M02 clinic radioactive, M01 clinic medical_kit, M05 kitchen (3, 2) at 139.5 s. No wrong submission at any time.
+- Open:
+  - Walk A not replayed: there is no recorded box reply file for A, and a live run costs cloud credit (about US$0.1 for the 92 s of valid pose). For Anton.
+  - Restart procedure (relaunch perception per attempt): to be written into the run procedure with mission_nav.
+  - Shared `docs/SPEC.md` v6.4 changes: not proposed yet.
+  - Codes high on a wall close to the robot get no blind-zone position (spec 9.4 bound); the competition code height is unknown.

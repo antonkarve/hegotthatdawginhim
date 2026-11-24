@@ -322,3 +322,18 @@ def test_m04_message_exactly_as_decoded():
     text = '  please HELP me.\n'
     decode(q, text, (2, 3), (2.2, 3.5))
     assert ids(b.decide(m, q))['M04'].message == text
+
+
+def test_survivor_votes_leaking_into_a_corridor_do_not_take_the_link():
+    # Walk B, 2026-11-24 replay: the code on the +y wall of the workshop
+    # (0, 1) at x 0.39, seen from (1, 1), is pushed into (1, 1) by the
+    # margin bias; (1, 1) has leaked survivor votes but no scene.
+    m, q, b = cmap(), QrTally(), book()
+    vlm(m, (0, 1), 'workshop', person=True)
+    vlm(m, (3, 2), 'kitchen', person=True)
+    m.add_local_survivor((1, 1), 1, (1.0, 1.0))    # leak, no scene
+    decode(q, MSG, (0, 1), (0.32, 1.45))
+    decode(q, MSG, (1, 1), (0.39, 1.46), n=3)
+    subs = ids(b.decide(m, q))
+    assert subs['M03'].cell == (0, 1)
+    assert subs['M05'].cell == (3, 2)

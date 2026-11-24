@@ -205,6 +205,7 @@ class ReporterNode(Node):
                               p['provisional_submissions'], self._pitch,
                               p['qr_link_band_m'])
         self._qr = QrTally(p['qr_ignore_texts'])
+        self._last_link = None
         self._trigger = CellTrigger(
             self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
             p['query_retreat_m'], p['max_queries_per_cell'],
@@ -540,7 +541,13 @@ class ReporterNode(Node):
                                      p['cell_margin_threshold_m'],
                                      p['cell_bias_m'])
             with self._lock:
+                before = self._qr.cell_of(text)
                 self._qr.place(text, cell, (pos[0], pos[1]))
+                after = self._qr.cell_of(text)
+            if after != before:
+                self.get_logger().info(
+                    f'qr cell: {text!r} now in {after} ({d.camera}, placed '
+                    f'at ({pos[0]:.2f}, {pos[1]:.2f}) in {cell})')
             placed = True
         if placed:
             self._decide()
@@ -693,10 +700,16 @@ class ReporterNode(Node):
         finishing = finishing or self._finishing_done
         with self._lock:
             subs = self._book.decide(self._cmap, self._qr, finishing)
+            link = self._book.link
             for task in self._competition.tasks:
                 cand = self._book.submitted.get(task.task_id) or \
                     self._book.candidate(self._cmap, self._qr, task.task_id)
                 self._update_report(task.task_id, cand)
+        if link != self._last_link:
+            self.get_logger().info(
+                f'qr link: {link[0]!r} -> survivor cell {link[1]}' if link
+                else f'qr link lost (was {self._last_link})')
+            self._last_link = link
         for c in subs:
             self._submit(c)
         if subs:

@@ -378,9 +378,9 @@ tasks:
     scene: clinic
     label: radioactive
   M03:
-    cell: [3, 2]
-    scene: kitchen
-  M04: {message: My friend is in the market.}
-  M05:
     cell: [0, 1]
     scene: workshop
+  M04: {message: My friend is in the market.}
+  M05:
+    cell: [3, 2]
+    scene: kitchen

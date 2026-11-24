@@ -30,9 +30,10 @@ Survivor tasks are told apart by the one QR code (booklet v6.4): a task with
 qr 'with' is the survivor in the code's cell, one with qr 'without' any
 other survivor. The code's cell is where its decodes were placed (margin
 rule, spec 8.1). A code near a doorway read from the neighbouring cell can
-be pushed across the boundary by that rule, so if the code's cell holds no
-survivor, a side neighbour with one is taken when most of the code's
-placed points there lie within qr_link_band_m of their shared boundary.
+be pushed across the boundary by that rule, so if the code's cell is not a
+scene cell with survivor votes, a side neighbour that is one is taken when
+most of the code's placed points there lie within qr_link_band_m of their
+shared boundary.
 The QR task's message is the most decoded text linked to a survivor this
 way; unlinked texts are used only when finishing, and stray texts never.
 """
@@ -175,8 +176,13 @@ class TaskBook:
 
     # QR link --------------------------------------------------------------
 
+    @staticmethod
+    def _survivor_cell(cmap: CellMap, cell: Cell, scene_cells: set) -> bool:
+        """Whether a survivor could be submitted in the cell."""
+        return cell in scene_cells and cmap.survivor_score(cell) > 0
+
     def _neighbour_link(self, cmap: CellMap, qr: QrTally, text: str,
-                        cell: Cell) -> Optional[Cell]:
+                        cell: Cell, scene_cells: set) -> Optional[Cell]:
         """Side neighbour of cell holding the code's survivor, or None."""
         points = [p for c, p in qr.points[text] if c == cell]
         best = None
@@ -185,9 +191,9 @@ class TaskBook:
                 other = list(cell)
                 other[axis] += step
                 other = tuple(other)
-                score = cmap.survivor_score(other)
-                if score <= 0:
+                if not self._survivor_cell(cmap, other, scene_cells):
                     continue
+                score = cmap.survivor_score(other)
                 boundary = (cell[axis] + step / 2.0) * self.pitch
                 near = sum(abs(p[axis] - boundary) <= self.band
                            for p in points)
@@ -196,21 +202,25 @@ class TaskBook:
                     best = (score, other)
         return None if best is None else best[1]
 
-    def find_link(self, cmap: CellMap, qr: QrTally
+    def find_link(self, cmap: CellMap, qr: QrTally, finishing: bool = False
                   ) -> Optional[Tuple[str, Cell]]:
         """
         (QR text, survivor cell) of the best-decoded linked text.
 
-        A submitted QR text that is still linked is kept unless another
-        linked text leads it by overwrite_margin decodes.
+        Only a scene cell with survivor votes can hold the code's survivor:
+        survivor votes that leak into a corridor cell must not take the
+        link. A submitted QR text that is still linked is kept unless
+        another linked text leads it by overwrite_margin decodes.
         """
+        scene_cells = set(cmap.scene_cells(finishing))
         linked: Dict[str, Cell] = {}
         for text in qr.answers():
             cell = qr.cell_of(text)
             if cell is None:
                 continue
-            if cmap.survivor_score(cell) <= 0:
-                cell = self._neighbour_link(cmap, qr, text, cell)
+            if not self._survivor_cell(cmap, cell, scene_cells):
+                cell = self._neighbour_link(cmap, qr, text, cell,
+                                            scene_cells)
                 if cell is None:
                     continue
             linked[text] = cell
@@ -303,7 +313,7 @@ class TaskBook:
         """
         final = finishing
         finishing = finishing or self.provisional
-        self.link = self.find_link(cmap, qr)
+        self.link = self.find_link(cmap, qr, finishing)
         survivors = self._survivor_hyps(cmap, qr, min_score, finishing,
                                         final)
         out: Dict[str, List[Candidate]] = {}

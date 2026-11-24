@@ -331,8 +331,9 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 ### 6.2 lidar_fusion
 
 - **Purpose:** give each detection an `arena` position, camera position, range and (survivors) top height.
-- **Subscribes:** `/perception/detections/<camera>`, camera `camera_info`, the lidar cloud, TF.
+- **Subscribes:** `/perception/detections/<camera>`, `/perception/scene_boxes/<camera>` (10.9), `/perception/qr_boxes/<camera>` (decoded QR codes, 6.3), camera `camera_info`, the lidar cloud, TF.
 - **Publishes:** `/perception/located`, `/perception/debug/rejected`.
+- **Per-class rules** (height check, floor ray, floor point, blind-zone fallback) use the part of the class before the first `:`, so a decode `qr:<text>` follows the `qr` rules: placed like a print (blind-zone fallback, no height check), its text kept in the class name (added 2026-11-24).
 - **Algorithm:** section 9. Uneven-terrain detections use the floor ray instead (section 8.4).
 - **Built in-house**, using `ultralytics_ros`'s `tracker_with_cloud_node` as a reference only.
 - **Parameters:**
@@ -349,7 +350,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 - **Purpose:** find and decode QR codes.
 - **Subscribes:** camera images at full resolution, `/perception/detections/<camera>`, `/mission/state`.
-- **Publishes:** `/perception/qr`.
+- **Publishes:** `/perception/qr`; each decode also as a `vision_msgs/Detection2DArray` on `qr_boxes_topic_prefix`/`<camera>` (`/perception/qr_boxes`), class `qr_class_prefix` + text (`qr:<text>`), with the image header and the decode's box, for lidar_fusion to place (added 2026-11-24: booklet v6.4 tells M03 from M05 by the QR code's cell, 11.2).
 - **Two paths** (decided 2026-11-20). **zxing-cpp** both finds and decodes codes in a whole frame, so reading codes does not depend on the detector:
   1. **Full-frame scan (main path).** Each camera in `scan_cameras` is gated on image stamps at its rate in `scan_rate_hz`, with the detector's `RateGate`, so live and bag replay behave the same. Each gated frame is decoded whole, in grayscale, at 1x. Defaults: left and right 3 Hz, front 1 Hz. QR codes are on the side walls of rooms (`docs/SPEC.md` 1), which the side cameras face from inside the cell.
   2. **Crop path (small codes, from P8).** When a `qr_code` detection arrives, its box (with `crop_margin`) is cropped from the matching full-resolution frame and decoded at 1x. If that fails, the crop is upscaled `crop_upscale` times (2, cubic) and decoded once more. This reads codes too small to decode in the whole frame. A detection's frame is not scanned whole again if the scan already decoded it. The COCO model has no `qr_code` class, so this path is idle until the P8 model.
@@ -578,7 +579,7 @@ Range is essential: angle alone cannot separate a far spectator from a near prin
 
 ### 9.4 Fallbacks
 
-- **Ray-cast on the 2D map (blind zone, as built 2026-11-21):** for a `blind_zone_classes` detection (survivor) with no lidar cluster:
+- **Ray-cast on the 2D map (blind zone, as built 2026-11-21):** for a `blind_zone_classes` detection (survivor; decoded QR codes `qr`, added 2026-11-24) with no lidar cluster:
   1. The box-bottom-centre ray's floor hit bounds the target's horizontal distance, since the box bottom is at or above the floor. Beyond `blind_zone_max_range_m` (1.2) the fallback is not used.
   2. Cast a ray from the camera along the box-centre bearing across `/map`, up to that bound plus `blind_zone_range_margin_m` (0.15), and take the first occupied cell (value at least `map_occupied_threshold`) as the wall the print is on.
   3. Position: that wall point backed off `blind_zone_wall_backoff_m` (0.1) towards the camera, so the margin bias keeps it on the camera's side. The height check (9.3) uses the wall range.
@@ -683,7 +684,7 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 | PUSHING_CURTAIN | No cell queries |
 | FINISHING | Final submissions (11.4) |
 | PAUSED | Normal (robot stationary) |
-| MANUAL | Normal. TODO(perception): ask the coordinators whether results from observations made under manual control count (rule 3) |
+| MANUAL | Normal. Booklet v6.4 (p. 18): a mission reached under manual control scores up to 8 points instead of 10, so it is still reported |
 | UNKNOWN (or no message yet) | Normal |
 
 A cell query needs both the state at its frames' time and the state when it would be sent to allow it (2026-11-24: walk B sent a query 0.2 s into ON_STAIRS with frames from just before).
@@ -711,8 +712,8 @@ Each task's target is written into `competition.yaml` before the run (section 14
 | `task_type` | Target fields | Meaning |
 |---|---|---|
 | object | `label`, optional `scene_type` | A cell with that object label, and a resolved scene (matching, if given) |
-| hazard | `label`, optional `scene_type` | As object, with a hazard label |
-| survivor | `scene_type`: a scene name, `from_qr` or `any`; `fallback` for `from_qr`: `any` or `wait` | A cell with survivor votes and a resolved scene matching the target |
+| hazard | `label` (a hazard label or `any`), optional `scene_type` | As object, with a hazard label; with `any`, any hazard label, and the label found is submitted (v6.4: M02's hazard type varies between arenas) |
+| survivor | `scene_type`: a scene name or `any`; `qr`: `with` (the survivor beside the QR code, M03) or `without` (any other survivor, M05) | A cell with survivor votes and a resolved scene matching the target, linked to the QR code or not (11.2) |
 | qr | none | The decoded QR message |
 
 The task list itself (IDs, types, targets) comes from the YAML, so changes to M01-M05 are YAML edits. A new `task_type` would need code.
@@ -720,9 +721,14 @@ The task list itself (IDs, types, targets) comes from the YAML, so changes to M0
 ### 11.2 Candidates and assignment
 
 - **Object and hazard:** hypothesis = (label, cell, the cell's resolved scene); score = the cell's label score. The best hypothesis with score >= `item_min_score` (1.0) is the candidate.
-- **Survivor:** hypothesis = (cell, the cell's resolved scene); score = the cell's survivor score. Survivor tasks are filled in YAML order, and a cell assigned to an earlier survivor task is excluded from later ones (`survivor_tasks_distinct_cells`, true).
-  - `from_qr`: the target scene is the first scene name found in a decoded QR message (`qr_text.py`, using `scene_synonyms`). Until then, `fallback` applies: `any` uses any remaining survivor; `wait` submits nothing.
-- **QR:** message = the most frequently decoded text that reads as a message (first decoded wins ties). A message names a scene or has at least `qr_message_min_words` (3) words. Practice arenas hold stray codes ("J", "I", "27199", Anton 2026-11-21) that are not part of any mission: they are decoded and counted (QR tests use them) but never submitted.
+- **Survivor:** hypothesis = (cell, the cell's resolved scene); score = the cell's survivor score. Booklet v6.4 (pp. 14-15, FAQ 7-8): exactly two survivors, at most one per cell, one with the arena's only QR code beside it (M03, M04) and one without (M05). As built 2026-11-24 (`core/tasks.py`):
+  - **The code's cell:** each decode is placed by lidar_fusion (6.2, 6.3) and snapped with the margin rule (8.1); the code's cell is the cell holding most placed decodes of its text.
+  - **Link:** a `qr: with` task takes the survivor in the code's cell. Only a scene cell (resolved or leading scene other than `none`) with survivor votes can hold it: walk B (2026-11-24 replay) put leaked survivor votes and most of the code's decodes in the corridor cell (1, 1). If the code's cell is not one, it takes a side neighbour that is, when more than half of the code's placed points in its cell lie within `qr_link_band_m` (0.15, the margin band) of their shared boundary: a code on the nearer half of a wall (FAQ 4) read from the neighbouring cell through the doorway is pushed out of its cell by the margin bias. The linked text is the most decoded text with a link; a submitted linked text is kept until another leads it by `overwrite_margin` decodes.
+  - **`qr: without`** takes the best survivor cell other than the linked one, and other than the cell a `with` task holds (`survivor_tasks_distinct_cells`, true). Before any link it takes the best survivor cell; when the link comes and names that cell, it moves (only the latest submission counts).
+  - **No link:** a `with` task submits nothing during the run. When finishing (11.4) with no link, it takes the survivor cell with the most code evidence: placed `qr_code` detections (`qr_code_class`), then VLM `qr_visible` votes. With no evidence and at least two survivor cells, it takes the best one other than the strongest, which goes to the `without` task.
+  - The reporter logs each change of the code's cell (`qr cell: ...`) and of the link (`qr link: ...`).
+  - A submission ruled out by the link (a `with` submission off the linked cell, a `without` one on it) scores 0 and is replaced under 11.3.
+- **QR:** message = the linked text (above), exactly as decoded (no trimming or case change; booklet v6.4: "exactly as decoded"). Without a link, nothing is submitted during the run; when finishing, the most decoded text. Texts in `qr_ignore_texts` (`J`, `I`, `27199`: stray codes in the practice arenas, Anton 2026-11-21) are decoded and counted (QR tests use them) but never submitted. The earlier rule (a scene name or at least `qr_message_min_words` 3 words) was dropped on 2026-11-24: v6.4 messages need not name a scene, and a short real message ("Help!") would never have been sent. `qr_text.py` (scene names in QR text) is kept, unused by the tasks.
 - **Position:** `pos` = cell centre [x, y] in `arena`, rounded to 2 decimals.
 
 ### 11.3 Submit early, overwrite only on a clear lead
@@ -737,11 +743,13 @@ The **preferred** candidate of a task is its best confirmed one, unless its best
 2. **Submitted, of the other kind:** the preferred candidate replaces it as soon as it reaches `submit_threshold`. The comparison between kinds has no gap (a provisional candidate wins only by the margin, a confirmed one otherwise), so submissions cannot flip back and forth.
 3. **Submitted, of the same kind:** submit a different candidate only when its score is at least the submitted one's score + `overwrite_margin` (1.0). On a tie, the submitted one stays.
 4. **The submitted hypothesis itself changed** (for example, its cell's scene changed): it scores 0 and is no longer confirmed, so the changed version replaces it under rules 2 and 3. A provisional submission whose cell becomes confirmed with the same answer is kept, now confirmed, and not sent again.
-5. **QR:** submit on the first decode; overwrite only if another text overtakes it by `overwrite_margin` decodes.
+5. **QR:** submit on the first linked decode (11.2); overwrite only if another linked text overtakes it by `overwrite_margin` decodes, or if the link moves to another text.
 
 ### 11.4 Final submissions
 
 On `FINISHING`, or `run_deadline_s` (300 s) after the mission state first leaves UNKNOWN or PAUSED, whichever comes first, any task with no submission gets its best candidate submitted if its score is at least `finishing_min_score` (0.5); decisions after that keep this floor. The deadline is a fallback for a FINISHING that never comes or comes too late. 300 s is confirmed (Anton, 2026-11-21): the run clock starts when the robot is switched to autonomous mode in the start cell. Until mission_nav publishes a mission start signal (being agreed with Luke; a contract change), the first mission state outside UNKNOWN and PAUSED stands in for it. `run_deadline_s` is a parameter, so bag tests can use a shorter value. A wrong valid submission scores the same as none, so a weakly supported guess is better than nothing at the end, as long as it is supported by at least one sensor observation (rule 13).
+
+**Restarts** (booklet v6.4, p. 15 and pp. 18-19): each restart is a new attempt with zero points and cleared submissions, and the best attempt counts. Perception is relaunched for every attempt (Anton, 2026-11-24), as part of the team's predefined restart procedure, so every task, the QR tally, the cell map and the scoring client's record of accepted payloads (13.2, "never resent") start empty, and `run_deadline_s` counts from that attempt's start.
 
 Whether submissions still count after the robot reaches the final cell is an open question (`docs/SPEC.md` section 10). Mission_nav enters `FINISHING` before arrival so this step runs while the run is still live.
 
@@ -826,7 +834,7 @@ Before sending, the payload is checked against the vocabularies in `competition.
 | Timeout, connection error, HTTP 5xx | FAILING | Retry the same payload with backoff 1, 2, 4 s, capped at 5 s, until it succeeds or a newer payload supersedes it. Resending is safe because only the latest submission counts |
 | Unparseable response | FAILING | As timeout |
 
-**Practice-mode feedback.** Until the competition, the server also returns true or false for each evaluated field, checked against the booklet's example missions (p. 12). If present, the client parses it, logs it, and copies it into the task's `Report.detail` for the debug display (e.g. `practice: scene_type=true pos=false`). It never changes the status or any decision, and the client must work unchanged when it is absent, as it will be during the competition. Field names UNVERIFIED; parse defensively.
+**Practice-mode feedback.** Until the competition, the server also returns true or false for each evaluated field, checked against the booklet's example missions (v6.4 p. 14; p. 12 in v5.1). If present, the client parses it, logs it, and copies it into the task's `Report.detail` for the debug display (e.g. `practice: scene_type=true pos=false`). It never changes the status or any decision, and the client must work unchanged when it is absent, as it will be during the competition. Field names UNVERIFIED; parse defensively.
 
 Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "accepted", "group_id": "group01", "task_id": "M01", "message": "Submission recorded"}`; rejected `{"status": "rejected", "group_id", "task_id", "reason": "Invalid scene_type"}`. The returned `group_id` omits the PIN on purpose. Which HTTP status code comes with a rejection (200 or 4xx) is UNVERIFIED; check it in P5 against the practice server. Until known, a 4xx response with a parseable `rejected` body is REJECTED, and any other 4xx is REJECTED with the HTTP code as the reason.
 
@@ -840,7 +848,7 @@ Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "acce
 - The node refuses to start with `dry_run` false and the placeholder group ID still in place (P5).
 - **Launch argument `dry_run`** (P5): `perception.launch.py` defaults to false (the run); `perception_bag.launch.py` defaults to true, and every launch test sets it, so no replay or test can submit with the registered group ID.
 - **Threads** (P5): submissions on one worker thread (one request in flight), the health probe on another, so a hanging probe never delays a submission; the first probe result raises an alert only if it is unhealthy, then each change raises one.
-- **Validation** (P5, `core/scoring.py`): object, hazard and survivor results need `scene_type` from `scene_types` and `pos`; object and hazard `label` from its list; survivor and qr `label` is `""`; a qr result needs a non-empty `message`, and may carry a `scene_type` (the p. 12 example does) and `pos` or `null`; `group_id` must match `group##_XXXX` and `competition.yaml`.
+- **Validation** (P5, `core/scoring.py`): object, hazard and survivor results need `scene_type` from `scene_types` and `pos`; object and hazard `label` from its list; survivor and qr `label` is `""`; a qr result needs a non-empty `message`, and may carry a `scene_type` (the booklet example does) and `pos` or `null`; `group_id` must match `group##_XXXX` and `competition.yaml`.
 - **Practice check** (P5 S6): `tools/score_check.py --practice` sends the booklet examples and the rejection and `pos` tolerance checks, and saves every raw exchange.
 
 ---
@@ -856,7 +864,7 @@ Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "acce
 | `config/prompts.yaml` | VLM prompt template; vocabularies are inserted at startup |
 | `lite3_bringup/config/arena.yaml` | Shared: `cell_pitch_m` |
 
-`competition.yaml`, with booklet v5.1 values and the example tasks from p. 12 (final tasks are expected during the week of 16 Nov):
+`competition.yaml`, with booklet v6.4 values and its fixed missions (p. 14; vocabularies p. 13):
 
 ```yaml
 group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
@@ -866,39 +874,25 @@ vlm:
   course:
     url: http://192.168.10.141:8000
   cloud:
-    provider: TODO                  # chosen in P4
-    model: TODO
+    provider: gemini
+    model: gemini-3.1-flash-lite
     api_key_env: CLOUD_VLM_API_KEY
 
-vocab:                              # booklet v5.1, p. 11
+vocab:                              # booklet v6.4, p. 13
   task_types: [object, hazard, survivor, qr]
-  scene_types: [kitchen, market, workshop, clinic, cleaning_room]
-  object_labels: [medical_kit, hand_tools, food, water, utensils]
+  scene_types: [clothes_shop, fitness_centre, kitchen, market, workshop,
+                clinic, cleaning_room, furniture_shop]
+  object_labels: [medical_equipment, hand_tools, food, water, utensils]
   hazard_labels: [high_voltage, radioactive, chemical, biological, flammable]
 
-scene_synonyms:                     # for reading scene names in QR messages
-  kitchen: [kitchen]
-  market: [market]
-  workshop: [workshop]
-  clinic: [clinic]
-  cleaning_room: [cleaning room, cleaning_room]
+scene_synonyms: {...}               # scene names in QR text (qr_text.py)
 
-tasks:
-  M01:                              # "...Find a location where medical equipment may be available"
-    task_type: object
-    label: medical_kit
-  M02:                              # "...identify the warning sign displayed nearby"
-    task_type: hazard
-    label: high_voltage
-  M03:                              # "A survivor is believed to be in ... the room for food preparation"
-    task_type: survivor
-    scene_type: kitchen
-  M04:                              # "The first survivor may be able to share useful information"
-    task_type: qr
-  M05:                              # "Locate and report the location of another survivor"
-    task_type: survivor
-    scene_type: from_qr
-    fallback: any
+tasks:                              # booklet v6.4, p. 14 (fixed)
+  M01: {task_type: object, label: hand_tools}
+  M02: {task_type: hazard, label: any}          # varies between arenas
+  M03: {task_type: survivor, scene_type: any, qr: with}
+  M04: {task_type: qr}
+  M05: {task_type: survivor, scene_type: any, qr: without}
 ```
 
 At startup, `core/competition.py` checks that every target value is in its vocabulary and every task type is supported; the reporter refuses to start otherwise.
@@ -1064,7 +1058,7 @@ The dual-homed network test moved to P7 (2026-11-20): it needs the robot's secon
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for payload building, `""` and `null` handling, pre-send validation | Payloads match the booklet examples (p. 12) exactly |
+| AUTO | `pytest` for payload building, `""` and `null` handling, pre-send validation | Payloads match the booklet examples exactly (v6.4 p. 14 since 2026-11-24, approved by Anton; was v5.1 p. 12) |
 | AUTO | Node against a mock scoring server | Accepted, rejected, timeout, 5xx and unparseable cases give the statuses in 13.3; a newer payload supersedes a retrying one; an accepted payload is never resent; one request in flight; every exchange logged |
 | AUTO | `dry_run` | Nothing sent; DRY_RUN status; log written |
 | AUTO | Start-up check (13.4) | Node exits with an error when `dry_run` is false and the group ID is the placeholder; starts with `dry_run` true, or with a non-placeholder ID |
@@ -1077,7 +1071,9 @@ Cell triggers, frames and mosaics, open-view check, votes, scene resolution, tas
 
 | Type | Gate test | Pass when |
 |---|---|---|
-| AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells, `from_qr` and both fallbacks; final submissions; ties keep the submitted hypothesis |
+| AUTO | `pytest` for `cell_map.py` and `tasks.py` | Votes, scene resolution and overwrite margin; survivor assignment for M03 then M05 with distinct cells; final submissions; ties keep the submitted hypothesis. Booklet v6.4 (changed 2026-11-24, approved by Anton; replaces "`from_qr` and both fallbacks"): M03 is the survivor in the QR cell; a code placed one cell outside its survivor's cell, within the band of their shared boundary, still links, and one outside the band does not; before a link M03 submits nothing and M05 takes the best survivor; a link arriving later moves M05 off the linked cell; at FINISHING with no link both survivors are submitted to different tasks (code evidence first); hazard `any` submits the label found; stray texts are never submitted; the M04 text is submitted byte for byte |
+| AUTO (added 2026-11-24) | `test_competition.py` (v6.4 schema) | The v6.4 `competition.yaml` loads; `label: any` is accepted for hazard tasks and rejected for object tasks; `qr` is required on survivor tasks and allowed only there; `from_qr` and `fallback` are rejected |
+| AUTO (added 2026-11-24) | `test_fusion.py`, `test_qr_reader_node.py` (QR placement) | A decode is published as a `qr:<text>` detection with its image header and box; it is placed with the `qr` rules, including the blind-zone fallback low on a wall, and is never height-checked |
 | AUTO | `pytest` for the cell-query trigger (10.1) on synthetic pose tracks | A pass through the centre queries at the 0.25 m point; a pass that never comes within 0.25 m (blocked centre) queries once at its closest approach, with frames from that moment; one query per pass; no query outside the inner region; `max_queries_per_cell` respected; (added 2026-11-24) a cell passed alongside and never entered is queried once at its closest approach (neighbour pass), a cell walked into or just left gets no neighbour query |
 | AUTO | `launch_testing` with scripted inputs, mock backends and `dry_run` scoring | Expected `TaskSubmission` sequence; no queries in ON_STAIRS; FINISHING submits remaining tasks; `run_deadline_s` submits them without FINISHING; a one-query scene is submitted provisionally and a confirmed candidate replaces it (added 2026-11-21); requests issued and cancelled; scripted hints published with stable `hint_id`; detection-loss alert raised after `detections_timeout_s` and cleared on resumption; a lost side camera gives a SECOND_VIEW with its wall point, cancelled by a later view that has the point in its HFOV, kept by one that does not, none while it sends (added 2026-11-23) |
 | AUTO (added 2026-11-23) | Side-camera supervisor: `test_camera_supervision.py`, `test_side_camera_supervisor_node.py` (fake driver, devices in `/dev/shm`), `test_side_cameras_launch.py` | A silent driver is restarted and publishes again, the other side untouched; a driver that ignores SIGINT is killed; one that exits is restarted with backoff; a device that does not open starts no driver until it opens; no driver outlives the supervisor; the launch file runs the supervisor by default and the drivers directly with `supervise:=false` |
