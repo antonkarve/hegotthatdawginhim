@@ -1257,3 +1257,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: 0.35 m leaves 0.10 m over the worst floor offset seen (0.25 m). Alternative not taken now: measure the floor from the cloud and correct body z in `odom_bridge` (raised tiles make a floor fit unreliable). Cost: the lidar no longer sees anything under 0.35 m (18 cm obstacles, raised-tile edges); ToF and the depth camera are the near-floor sensors (D4).
 - Tests: `pytest test_explore test_cells test_frontiers test_keepout test_stairs_lidar_geometry test_flake8 test_pep257 test_session_tools_c1 test_arena_frame`: 71 passed. New `test_plans_from_map_edge_when_just_off_map` fails on the old code and passes on the new. Simulation and launch tests not run here (owner's desktop).
 - Open: simulation tests with the new slice and footprint (desktop); the sims' fake robot still uses a symmetric 0.57 m body (`test/fake_robot.py`, `test/test_sim_gz_sensors.py`); whether `rr up` in run 2 happened with the robot low (bag starts after it); body-height correction from the cloud; items (2), (5)-(8) of the session entry still open.
+
+## 2026-11-24 | P3 | Slice top 0.50 m
+- By: Claude Code (agent), owner Luke.
+- Changed: `slice.yaml` `max_height` 0.45 -> 0.50 m; spec 5 updated.
+- Why: owner, 2026-11-24: the robot starts on flat ground, not on a raised tile, so the 0.40 m limit (a 0.56 m wall top seen from a 0.15 m tile) no longer applies; 0.50 m stays under the wall top. Beams with a return, run 2 standing and walking and run 3 (front; left; right): 0.35-0.45 m 90-97 %; 61-65 %; 32-37 %. 0.35-0.50 m 97 %; 67-89 %; 47-55 %. The back stays at 0 % (lidar pitched 15 degrees down).
+- Tests: config only; none run.
+- Open: on a raised tile inside the arena, the band reaches above the wall tops (0.65 m above the lower floor).
