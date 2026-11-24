@@ -7,10 +7,15 @@ used by truth.yaml, spec section 15), the clock time, and the robot's pose
 in `arena` (or `map` if the bag has no arena frame) from /tf and /tf_static,
 with its cell. Runs on the dev machine; plays in any H.264 player.
 
+With --model, every frame is run through the detector pipeline (our
+preprocess and postprocess, classes.yaml map) and its boxes are drawn: a
+review video for a detector model.
+
 Usage (workspace sourced):
   python3 tools/bag_video.py bags/walk_cells_A_<date> \
       --out bags/walk_cells_A_<date>.mp4 [--fps 10] [--height 360] \
-      [--start 0] [--end 0]
+      [--start 0] [--end 0] [--model models/<name>_openvino] \
+      [--class-map auto] [--score 0.35]
 """
 
 import argparse
@@ -57,6 +62,10 @@ def main() -> int:
                         'for the rest of the video (SLAM divergence)')
     parser.add_argument('--cell-pitch', type=float, default=1.02,
                         help='cell pitch for the cell label in arena (m)')
+    parser.add_argument('--model', default='',
+                        help='OpenVINO model dir: draw its detections')
+    parser.add_argument('--class-map', default='auto')
+    parser.add_argument('--score', type=float, default=0.35)
     args = parser.parse_args()
 
     info = rosbag2_py.Info().read_metadata(args.bag, '')
@@ -79,6 +88,27 @@ def main() -> int:
                 rosbag2_py.ConverterOptions('cdr', 'cdr'))
     reader.set_filter(rosbag2_py.StorageFilter(
         topics=list(topics) + ['/tf', '/tf_static']))
+
+    detect = None
+    if args.model:
+        import os
+        from lite3_perception.core.detection import (
+            ClassMap, draw_detections, load_yaml, postprocess, preprocess)
+        from lite3_perception.core.openvino_model import (
+            load_model_info, OpenVinoDetector)
+        pkg = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        info = load_model_info(args.model if os.path.isabs(args.model)
+                               else os.path.join(pkg, args.model))
+        model = OpenVinoDetector(info, 'CPU', 4)
+        cmap = ClassMap.build(load_yaml(os.path.join(pkg, 'config',
+                                                     'classes.yaml')),
+                              args.class_map, info.names)
+
+        def detect(img):
+            tensor, lb = preprocess(img, info.imgsz)
+            dets = postprocess(model.infer(tensor), lb, cmap, args.score,
+                               0.5, 50)
+            return draw_detections(img, dets)
 
     tree = StaticTree()
     latest = {name: None for name, _, _ in PANELS}   # undecoded bytes
@@ -107,6 +137,8 @@ def main() -> int:
                         msg = deserialize_message(latest[name],
                                                   CompressedImage)
                         decoded[name] = decode_compressed(bytes(msg.data))
+                        if detect is not None:
+                            decoded[name] = detect(decoded[name])
                     except ImageDecodeError:
                         pass
                     latest[name] = None
