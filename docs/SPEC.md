@@ -168,11 +168,6 @@ Source: `Lite3_Robot_specs.md` unless stated.
 | Cloud VLM | Provider API (TODO(perception): Gemini or Claude, chosen in perception P4) | Internet | External cloud models are allowed **(coord.)**. API key from an environment variable, never committed |
 
 - **RI_network** has internet access and carries the LAN services above. If the LAN fails, nothing can be scored.
-- **Dual-homed robot** (TODO(both): set up and test). A second network interface on the robot (USB 4G modem or USB Wi-Fi to a hotspot) is a backup route to the internet only:
-  - The LAN route to `192.168.10.0/24` (subnet UNVERIFIED) always uses RI_network.
-  - Internet traffic prefers RI_network and falls back to the hotspot (route metrics).
-  - ROS 2 DDS discovery and traffic are restricted to the RI_network interface on every machine, so DDS never advertises or uses the hotspot address. Exact middleware setting UNVERIFIED (Humble default is Fast DDS).
-  - Whether the NUC VM can see a second USB network interface: UNVERIFIED.
 - **ROS_DOMAIN_ID**: 9 (agreed 2026-11-17). Other teams share RI_network, so use it on the robot, workstation and laptop.
 - **Debug display**: Anton's laptop subscribes to `/reports`, `/reports/markers` and `/perception/alerts` over RI_network. It is for the team only; scoring is done by the server.
 
@@ -450,7 +445,7 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 |---|---|---|
 | 17 Nov | Skeleton | Workspace builds; `lite3_interfaces` builds; each section has a stub node exchanging the section 7 topics |
 | 19 Nov | Sections work alone | Each section passes its own tests on bags or in simulation |
-| 21 Nov | First integration | Full system runs end to end on the real robot in the lab, including the `arena` frame and the dual-homed network |
+| 21 Nov | First integration | Full system runs end to end on the real robot in the lab, including the `arena` frame |
 | 23-26 Nov | Arena tuning | Practice arena: data collection, detector fine-tuning, threshold tuning, timing |
 | 26 Nov | Freeze | Only bug fixes and `competition.yaml` edits after this (cut-off time TBC by organisers) |
 | 27 Nov | Competition | |
@@ -467,7 +462,6 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Group ID chosen and registered | Anton |
 | Who handles the drone launch, and how is it triggered? | TODO(both) |
 | Who writes and launches the `map -> arena` node (section 6.1)? Mission_nav (agreed 2026-11-17); remove this row once the node exists | mission_nav |
-| Dual-homed network and DDS interface restriction on robot, laptop and workstation | TODO(both) |
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
 | Side camera mounting positions and left/right port assignment (models and driver settled 2026-11-17) | perception |
