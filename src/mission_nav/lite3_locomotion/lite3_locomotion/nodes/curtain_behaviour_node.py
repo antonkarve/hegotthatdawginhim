@@ -136,8 +136,9 @@ class CurtainBehaviourNode(Node):
                                               CMD_QOS_DEPTH)
         self._covered_pub = self.create_publisher(
             Bool, p['lidar_covered_topic'], LATCHED)
-        self.create_subscription(Imu, p['imu_topic'], self._on_imu,
-                                 qos_profile_sensor_data)
+        # The IMU arrives at about 200 Hz: subscribed only while a crossing
+        # runs, to spare the robot's computer (history 2026-11-24, NUC load).
+        self._imu_sub = None
         self.create_subscription(LaserScan, p['scan_topic'], self._on_scan,
                                  qos_profile_sensor_data)
         self._gait = self.create_client(SetGait, p['set_gait_service'])
@@ -218,6 +219,11 @@ class CurtainBehaviourNode(Node):
     def _begin(self, goal: ServerGoalHandle, kind: str, machine) -> Future:
         self._goal, self._kind, self._machine = goal, kind, machine
         self._replies = {}
+        self._pitch = 0.0
+        if kind != 'lidar':
+            self._imu_sub = self.create_subscription(
+                Imu, self._params['imu_topic'], self._on_imu,
+                qos_profile_sensor_data)
         self._no_pose_since = None
         self._done = Future()
         self.get_logger().info(f'{kind} behaviour started')
@@ -305,6 +311,9 @@ class CurtainBehaviourNode(Node):
             f'{self._kind} behaviour {"done" if success else "ended"}: '
             f'{error or "success"}')
         self._machine = None
+        if self._imu_sub is not None:
+            self.destroy_subscription(self._imu_sub)
+            self._imu_sub = None
         self._done.set_result(result)
 
     def _tick(self) -> None:

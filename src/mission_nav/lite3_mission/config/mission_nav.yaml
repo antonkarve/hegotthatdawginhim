@@ -157,6 +157,7 @@ stairs_registry:
     keepout_mask_topic: /mission_nav/keepout_mask   # read by Nav2's KeepoutFilter (nav2.yaml)
     map_frame: map
     arena_frame: arena
+    footprint_frame: base_footprint   # a terrain hint for the cell the robot stands in is not taken until it has left the cell
     arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
     keepout_margin_m: 0.03          # keepout grown past the cell side; small, so that the robot can turn in place at a neighbouring cell centre (0.51 m from the side) with the mapped walls 5 to 10 cm thick (2026-11-24; was 0.1); RPP checks the footprint against the keepout before moving
     keepout_resolution_m: 0.05      # matches the costmaps

@@ -43,10 +43,12 @@ lite3_auto
 lite3_manual
 ```
 
-**Gait** (terminal 1, robot standing still, after `rr up`):
+**Gait.** Since 2026-11-25 the software sets the gait itself: at every `rr go` it requests the ordinary gait (`{gait: 0}`: REG low speed, `normal_gait_code` in `locomotion.yaml`) and waits 3 s before the first goal, so a gait set by hand before `rr go` is overwritten. `{gait: 2}` is now the **high-step** gait, which the software uses only to cross a terrain cell. To run a whole attempt in another gait (as the obstacle gait on 24 Nov), `normal_gait_code` must be changed before deploying; say so before the session.
+
+By hand, robot standing still, only for tests outside a run:
 
 ```bash
-ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"   # obstacle gait for terrain; {gait: 0} is normal
+ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 0}"   # ordinary gait; {gait: 2} is high step
 ```
 
 Expect `success=True`; then check the App still shows auto.
@@ -215,18 +217,10 @@ Tell me the result of each of the three steps.
 
 **What the robot will do:** explore every cell it can reach, keep out of the stairs cell, then go to the middle of the cell before the stairs, turn to face them and perhaps sidestep a few centimetres to centre itself. With no ToF sensor it then refuses to climb and ends `PAUSED` there. That is the expected end of this run.
 
-**Two things the software does not do yet:**
+**Terrain and curtains (new on 2026-11-25, simulated only, never run on the robot; test procedures G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`):**
 
-- **Uneven terrain.** It does not change gait for terrain cells and cannot see low terrain (under 0.20 m), so it will walk onto it in whatever gait the robot is in. If the arena has terrain cells, choose one before you start:
-  - stop the robot with `rr stop` before it steps onto terrain, and count that as the end of the run; or
-  - run the whole attempt in the obstacle gait: right after `rr up` (step 4), run
-
-    ```bash
-    ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"
-    ```
-
-    Expect `success=True` and the App showing the obstacle gait. Then check the App still shows auto mode; if not, set auto again.
-- **Curtains.** It treats a curtain as a wall and does not push through.
+- **Uneven terrain.** The software crosses a terrain cell only if it has been told about it by a terrain hint (from perception, or sent by hand with `tools/play_contract.py --send`). It then keeps Nav2 out of the cell, lines up at the centre of the cell before, switches to the high-step gait, walks straight through at 0.10 m/s and switches back. **Without a hint it knows nothing of the terrain:** the lidar sees nothing under 0.35 m, so it walks onto the terrain in the ordinary gait (REG low speed). If the arena has terrain cells and no hint will come, stop the robot with `rr stop` before it steps onto terrain and count that as the end of the run.
+- **Curtains.** Without a curtain hint it treats a curtain as a wall. With a hint under 1 s old for that side, once it has nothing else to do it lines up and walks straight through. If the curtain then covers the lidar, it stops and turns left and right until the lidar is clear.
 
 1. Place the robot on the start cell, facing the marked direction, square to the walls. It must be standing up (not sitting or lying) and still before `rr up`.
 2. Put it in auto mode (the way that worked in Part 2).

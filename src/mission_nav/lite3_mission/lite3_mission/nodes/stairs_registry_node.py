@@ -10,6 +10,8 @@ manager (the cell rule of the stairs gait), and as the keepout mask that
 Nav2's KeepoutFilter reads, once the arena frame exists.
 """
 
+import math
+
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER_ARRAY, STRING, declare_typed)
@@ -37,6 +39,7 @@ class StairsRegistryNode(Node):
             'keepout_mask_topic': STRING,
             'map_frame': STRING,
             'arena_frame': STRING,
+            'footprint_frame': STRING,
             'arena_yaml_path': STRING,
             'keepout_margin_m': DOUBLE,
             'keepout_resolution_m': DOUBLE,
@@ -97,6 +100,14 @@ class StairsRegistryNode(Node):
             if msg.confidence >= p['terrain_min_confidence'] and \
                     far == cell and cell not in self._terrain and \
                     cell not in self._cells:
+                if self._robot_cell() == cell:
+                    # Closing the cell now would shut the robot in (Nav2
+                    # cannot plan out of its own keepout). The hint comes
+                    # again; it is taken once the robot has left the cell.
+                    self.get_logger().warn(
+                        f'terrain hint for cell {cell}, where the robot '
+                        'stands: not closed yet', throttle_duration_sec=5.0)
+                    return
                 self._terrain.append(cell)
                 self.get_logger().info(
                     f'terrain in cell {cell} (hint {msg.hint_id}, '
@@ -124,6 +135,16 @@ class StairsRegistryNode(Node):
             f'stairs in cell {cell} (hint {msg.hint_id}, confidence '
             f'{msg.confidence:.2f})')
         self._publish_cells()
+
+    def _robot_cell(self):
+        """Return the arena cell the robot stands in, or None."""
+        p = self._params
+        tf = lookup_2d(self._tf_buffer, p['arena_frame'],
+                       p['footprint_frame'])
+        if tf is None:
+            return None
+        return (int(math.floor(tf.x / self._pitch + 0.5)),
+                int(math.floor(tf.y / self._pitch + 0.5)))
 
     def _publish_cells(self) -> None:
         msg = Int32MultiArray()
