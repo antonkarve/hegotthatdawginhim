@@ -19,7 +19,7 @@
 static const int PIN_SDA = 21;
 static const int PIN_SCL = 22;
 static const int PIN_LPN = -1;
-static const uint32_t I2C_HZ = 1000000;   // VL53L7CX supports 1 MHz
+static const uint32_t I2C_HZ = 400000;    // 1 MHz is supported; 400 kHz tolerates jumper wires
 static const uint32_t SERIAL_BAUD = 115200;
 static const uint8_t RANGING_HZ = 15;     // 8 x 8 supports up to 15 Hz
 static const uint8_t FRAME_VERSION = 1;
@@ -51,6 +51,7 @@ static void fail(const char *what) {
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
+  Serial.println("esp32_tof boot: init_sensor (firmware upload, about 10 s)");
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(I2C_HZ);
   sensor.begin();
@@ -58,6 +59,7 @@ void setup() {
   if (sensor.vl53l7cx_set_resolution(VL53L7CX_RESOLUTION_8X8) != 0) fail("resolution");
   if (sensor.vl53l7cx_set_ranging_frequency_hz(RANGING_HZ) != 0) fail("frequency");
   if (sensor.vl53l7cx_start_ranging() != 0) fail("start_ranging");
+  Serial.println("esp32_tof ready");
 }
 
 void loop() {
