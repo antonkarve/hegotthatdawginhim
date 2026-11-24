@@ -4,12 +4,12 @@ from dataclasses import replace
 import math
 
 from arenas import (
-    arena_a, arena_b, arena_b_pocket, arena_c, arena_v63, hide, render,
-    reveal)
+    arena_a, arena_b, arena_b_pocket, arena_c, arena_pipe, arena_v63,
+    ArenaSpec, hide, render, reveal)
 from lite3_mission.core.cells import CellBook, CellParams, cell_of
 from lite3_mission.core.explore import (
-    CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, GOAL_FAILED,
-    NO_PATH, NO_ROOM, REACHED, STAIRS)
+    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER,
+    GOAL_FAILED, NO_PATH, NO_ROOM, NOT_CROSSED, REACHED, STAIRS, TERRAIN)
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, safe_mask, wavefront)
 from lite3_mission.core.walls import WallParams
@@ -414,3 +414,198 @@ def test_no_stairs_goal_from_the_far_side():
     assert g is not None and g.kind == FINAL
     ex.report(g, REACHED)
     assert ex.next_goal(5 * 1.02, 2 * 1.02) is None
+
+
+# Terrain cells and curtains (PLAN_P5_MISSION_NAV.md, P5-D3 to D5, D8).
+
+def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, **explorer_args):
+    """
+    Explore with terrain cells and curtains; walk each crossing's route.
+
+    A curtain side is a wall in the truth grid, as the lidar maps it. fail:
+    goals for which fail(goal) is true are reported failed and not walked.
+    """
+    truth = render(spec)
+    known = np.zeros(truth.shape, dtype=bool)
+    ex = Explorer(EP, **explorer_args)
+    pos = (0.0, 0.0)
+    goals = []
+    for _ in range(max_steps):
+        known = reveal(truth, known, *pos)
+        ex.update_map(hide(truth, known), Transform2D())
+        ex.observe_pose(*pos)
+        g = ex.next_goal(*pos)
+        if g is None:
+            return ex, goals, pos, True
+        goals.append(g)
+        if fail is not None and fail(g):
+            ex.report(g, FAILED)
+            continue
+        pos = g.route[-1] if g.kind in (TERRAIN, CURTAIN) else (g.x, g.y)
+        known = reveal(truth, known, *pos)
+        ex.update_map(hide(truth, known), Transform2D())
+        ex.observe_pose(*pos)
+        ex.report(g, REACHED)
+    return ex, goals, pos, False
+
+
+def _cells_of(route):
+    return [cell_of(x, y, PITCH) for x, y in route]
+
+
+def test_terrain_cell_is_crossed_straight_by_a_route_not_by_goals():
+    # arena_pipe: (0, 0) start, (1, 0) terrain, (2, 0), (3, 0) final.
+    ex, goals, pos, done = _explore_doors(
+        arena_pipe(), terrain_cells=frozenset({(1, 0)}),
+        final_cell_override=(3, 0))
+    assert done
+    terrain = [g for g in goals if g.kind == TERRAIN]
+    assert len(terrain) == 1
+    g = terrain[0]
+    assert g.cell == (1, 0) and g.yaw == pytest.approx(0.0)
+    assert (g.x, g.y) == pytest.approx((0.0, 0.0), abs=0.06)
+    assert _cells_of(g.route) == [(0, 0), (2, 0)]
+    assert g.route[0] == pytest.approx((0.0, 0.0))
+    assert g.route[1] == pytest.approx((2.04, 0.0))
+    # No Nav2 goal inside the terrain cell, and the run ends in the final
+    # cell beyond it with the terrain cell counted as passed.
+    assert all(cell_of(g.x, g.y, PITCH) != (1, 0) for g in goals)
+    assert goals[-1].kind == FINAL and goals[-1].cell == (3, 0)
+    assert {(0, 0), (1, 0), (2, 0), (3, 0)} <= ex.book.passed
+    assert ex.unreached(*pos) == []
+
+
+def test_terrain_cell_with_a_turn_at_its_centre():
+    # (0, 0) -> terrain (1, 0) -> north to (1, 1), (1, 2): the east side of
+    # the terrain cell is a wall, so the way out is to the left.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (1, 1), (1, 2)}),
+                     opening=('h', 1, 2))
+    ex, goals, pos, done = _explore_doors(
+        spec, terrain_cells=frozenset({(1, 0)}), final_cell_override=(1, 2))
+    assert done
+    terrain = [g for g in goals if g.kind == TERRAIN]
+    assert len(terrain) == 1
+    assert _cells_of(terrain[0].route) == [(0, 0), (1, 0), (1, 1)]
+    assert terrain[0].route[1] == pytest.approx((1.02, 0.0))
+    assert goals[-1].kind == FINAL
+    assert spec.cells <= ex.book.passed
+
+
+def test_terrain_crossed_straight_is_never_turned_in():
+    # A terrain cell open ahead and to the side: only the straight route.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (1, 1)}),
+                     opening=('v', 2, 0))
+    ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}))
+    ex.update_map(render(spec), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == TERRAIN
+    assert _cells_of(g.route) == [(0, 0), (2, 0)]
+
+
+def test_terrain_is_crossed_back_when_work_is_left_on_the_near_side():
+    # The final cell (0, 1) is on the start side; (2, 0) lies beyond the
+    # terrain cell. Out, cover (2, 0), back, then the final cell.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (0, 1), (1, 0), (2, 0)}),
+                     opening=('h', 0, 1))
+    ex, goals, pos, done = _explore_doors(
+        spec, terrain_cells=frozenset({(1, 0)}), final_cell_override=(0, 1))
+    assert done
+    terrain = [g for g in goals if g.kind == TERRAIN]
+    assert [_cells_of(g.route) for g in terrain] == [
+        [(0, 0), (2, 0)], [(2, 0), (0, 0)]]
+    assert terrain[1].yaw == pytest.approx(math.pi)
+    assert goals[-1].kind == FINAL and goals[-1].cell == (0, 1)
+    assert spec.cells <= ex.book.passed
+    # Nothing is left: no further crossing either way.
+    assert ex.next_goal(*pos) is None
+
+
+def test_failed_terrain_crossing_is_given_up_and_reported():
+    ex, goals, pos, done = _explore_doors(
+        arena_pipe(), terrain_cells=frozenset({(1, 0)}),
+        final_cell_override=(3, 0), fail=lambda g: g.kind == TERRAIN)
+    assert done
+    assert [g.kind for g in goals].count(TERRAIN) == CP.max_attempts
+    left = dict(ex.unreached(*pos))
+    assert left[(1, 0)] == NOT_CROSSED
+    assert (2, 0) not in ex.book.passed
+
+
+def test_no_terrain_goal_through_a_walled_side_or_onto_stairs():
+    # Terrain cell (1, 0) with a wall on its far side and none to turn to:
+    # no way through.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0)}), opening=('h', 0, 0))
+    ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}),
+                  final_cell_override=(0, 0))
+    ex.update_map(render(spec), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0)
+    assert g is None or g.kind != TERRAIN
+    # A stairs cell beyond the terrain cell is not a place to come out.
+    ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}),
+                  stairs_cells=frozenset({(2, 0)}))
+    ex.update_map(render(arena_pipe()), Transform2D())
+    g = ex.next_goal(0.0, 0.0)
+    assert g is None or g.kind != TERRAIN
+
+
+CURTAIN_SIDE = ((1, 0), (2, 0))
+
+
+def _curtain_arena(opening):
+    return ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (3, 0)}),
+                     opening=opening, interior_walls={('v', 1, 0)})
+
+
+def test_curtain_mapped_as_a_wall_is_pushed_through_once():
+    ex, goals, pos, done = _explore_doors(
+        _curtain_arena(('v', 3, 0)), final_cell_override=(3, 0),
+        curtain_sides=frozenset({CURTAIN_SIDE}))
+    assert done
+    curtain = [g for g in goals if g.kind == CURTAIN]
+    assert len(curtain) == 1
+    g = curtain[0]
+    assert _cells_of(g.route) == [(1, 0), (2, 0)]
+    assert g.yaw == pytest.approx(0.0)
+    assert (g.x, g.y) == pytest.approx((1.02, 0.0), abs=0.06)
+    assert goals[-1].kind == FINAL and goals[-1].cell == (3, 0)
+    assert {(0, 0), (1, 0), (2, 0), (3, 0)} <= ex.book.passed
+
+
+def test_curtain_is_pushed_back_through_for_the_final_cell():
+    spec = ArenaSpec(cells=frozenset({(0, 0), (0, 1), (1, 0), (2, 0)}),
+                     opening=('h', 0, 1), interior_walls={('v', 1, 0)})
+    ex, goals, pos, done = _explore_doors(
+        spec, final_cell_override=(0, 1),
+        curtain_sides=frozenset({CURTAIN_SIDE}))
+    assert done
+    curtain = [g for g in goals if g.kind == CURTAIN]
+    assert [_cells_of(g.route) for g in curtain] == [
+        [(1, 0), (2, 0)], [(2, 0), (1, 0)]]
+    assert goals[-1].kind == FINAL and goals[-1].cell == (0, 1)
+
+
+def test_curtain_not_in_the_map_or_failed_is_not_pushed():
+    # The side reads open (the lidar does not see this curtain): Nav2
+    # drives through as through any open side.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (3, 0)}),
+                     opening=('v', 3, 0))
+    ex, goals, _, done = _explore_doors(
+        spec, final_cell_override=(3, 0),
+        curtain_sides=frozenset({CURTAIN_SIDE}))
+    assert done and all(g.kind != CURTAIN for g in goals)
+    # Each side of a curtain is given up after max_attempts failures.
+    ex, goals, pos, done = _explore_doors(
+        _curtain_arena(('v', 3, 0)), final_cell_override=(3, 0),
+        curtain_sides=frozenset({CURTAIN_SIDE}),
+        fail=lambda g: g.kind == CURTAIN)
+    assert done
+    assert [g.kind for g in goals].count(CURTAIN) == CP.max_attempts
+    assert (2, 0) not in ex.book.passed
+
+
+def test_a_wall_without_a_curtain_hint_is_never_pushed():
+    ex, goals, _, done = _explore_doors(
+        _curtain_arena(('v', 3, 0)), final_cell_override=(3, 0))
+    assert done and all(g.kind != CURTAIN for g in goals)

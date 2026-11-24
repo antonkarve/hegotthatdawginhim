@@ -9,7 +9,12 @@ declines attention requests (core/attention.py) and drives accepted detours
 is P4/P5. When only the final cell is left it drives there (FINISHING) and
 stops in it. When nothing else can be reached and stairs are known it drives
 to the line-up point before them and runs the stairs behaviour with the
-crossing direction (ON_STAIRS), one way only. The manual service hands the robot
+crossing direction (ON_STAIRS), one way only. Terrain cells and curtains are
+crossed the same way, by their own behaviours (ON_TERRAIN, PUSHING_CURTAIN;
+PLAN_P5_MISSION_NAV.md): a curtain only on a hint under curtain_hint_max_age_s
+old. If the lidar is reported covered while exploring, the goal is dropped and
+the robot turns in arcs until it sees again. At each start the run's ordinary
+gait is requested. The manual service hands the robot
 to the operator (MANUAL: lock set, locomotion output off); start resumes.
 The first accepted start of the run is also announced once on the mission
 start topic (latched), so perception knows when to begin reporting.
@@ -22,9 +27,11 @@ from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_mission_nav_common import contract_qos
-from lite3_mission_nav_common.ros_params import DOUBLE, STRING, declare_typed
+from lite3_mission_nav_common.ros_params import (
+    BOOL, DOUBLE, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
-from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
+from lite3_mission_nav_interfaces.action import (
+    ClearLidar, CrossStairs, CrossTerrain, PushCurtain)
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 from nav2_msgs.action import NavigateToPose, Spin
 from nav2_msgs.srv import ManageLifecycleNodes
@@ -50,6 +57,17 @@ EXPLORE, DETOUR, FACE = 'explore', 'detour', 'face'
 FINAL = 'final'
 STAIRS_APPROACH, STAIRS_CROSS = 'stairs_approach', 'stairs_cross'
 STAIRS_PURPOSES = (STAIRS_APPROACH, STAIRS_CROSS)
+TERRAIN_APPROACH, TERRAIN_CROSS = 'terrain_approach', 'terrain_cross'
+CURTAIN_APPROACH, CURTAIN_PUSH = 'curtain_approach', 'curtain_push'
+DOOR_PURPOSES = (TERRAIN_APPROACH, TERRAIN_CROSS, CURTAIN_APPROACH,
+                 CURTAIN_PUSH)
+CLEAR_LIDAR = 'clear_lidar'
+# Goals whose result message says whether the behaviour succeeded.
+BEHAVIOUR_PURPOSES = (STAIRS_CROSS, TERRAIN_CROSS, CURTAIN_PUSH, CLEAR_LIDAR)
+# Nav2 goals that are dropped when the lidar is reported covered.
+NAV_PURPOSES = (EXPLORE, FINAL, STAIRS_APPROACH, TERRAIN_APPROACH,
+                CURTAIN_APPROACH)
+TERRAIN, CURTAIN = 'terrain', 'curtain'
 # Stairs behaviour errors that do not depend on the side approached.
 STAIRS_SENSOR_ERRORS = ('no ToF data',)
 DETOUR_PURPOSES = (DETOUR, FACE)
@@ -74,6 +92,12 @@ class MissionControlNode(Node):
             'map_topic': STRING,
             'cross_stairs_action': STRING,
             'push_curtain_action': STRING,
+            'cross_terrain_action': STRING,
+            'clear_lidar_action': STRING,
+            'lidar_covered_topic': STRING,
+            'curtain_wait_s': DOUBLE,
+            'start_gait_enabled': BOOL,
+            'start_gait_settle_s': DOUBLE,
             'set_gait_service': STRING,
             'start_service': STRING,
             'stop_service': STRING,
@@ -115,6 +139,7 @@ class MissionControlNode(Node):
             p['expected_run_s'], p['detour_path_factor'],
             p['nominal_speed_mps'], p['approach_distance_m'], pitch))
         self._hints = HintStore(p['curtain_hint_max_age_s'])
+        self._pitch = pitch
 
         # Nav2 goal bookkeeping: one goal at a time, tagged with a sequence
         # number so callbacks of cancelled goals are ignored.
@@ -163,6 +188,14 @@ class MissionControlNode(Node):
             self, CrossStairs, p['cross_stairs_action'])
         self._push_curtain = ActionClient(
             self, PushCurtain, p['push_curtain_action'])
+        self._cross_terrain = ActionClient(
+            self, CrossTerrain, p['cross_terrain_action'])
+        self._clear_lidar = ActionClient(
+            self, ClearLidar, p['clear_lidar_action'])
+        self._lidar_covered = False
+        self._covered_sub = self.create_subscription(
+            Bool, p['lidar_covered_topic'], self._on_lidar_covered,
+            contract_qos.LATCHED)
         self._set_gait = self.create_client(SetGait, p['set_gait_service'])
         self._nav = ActionClient(self, NavigateToPose, p['navigate_action'])
         # Nav2's goal checker ignores heading (exploration goals), so an
@@ -182,6 +215,13 @@ class MissionControlNode(Node):
         # Stairs being approached or crossed: (cell, line-up pose, heading).
         self._stairs = None
         self._stairs_engaged = False
+        # Terrain cell or curtain being approached or crossed:
+        # (TERRAIN or CURTAIN, cell, route as poses).
+        self._door = None
+        self._door_engaged = False
+        self._curtain_wait_until: Optional[float] = None
+        # No goal before this time: the gait requested at the start settles.
+        self._hold_until = 0.0
 
         self._publish_state()
         self._pause_timer = self.create_timer(
@@ -234,6 +274,7 @@ class MissionControlNode(Node):
             self._wait_since_s = None
             self._event(Event.START, 'start service')
             self._announce_start()
+            self._request_start_gait()
             response.success = True
             response.message = 'exploring'
             return response
@@ -250,8 +291,32 @@ class MissionControlNode(Node):
         self._start_pub.publish(msg)
         self.get_logger().info('mission start announced')
 
+    def _request_start_gait(self) -> None:
+        """Ask for the run's ordinary gait and give it time (P5-D7)."""
+        p = self._params
+        if not p['start_gait_enabled'] or \
+                not self._set_gait.service_is_ready():
+            return
+        self._hold_until = self._now() + p['start_gait_settle_s']
+        fut = self._set_gait.call_async(
+            SetGait.Request(gait=SetGait.Request.GAIT_NORMAL))
+        fut.add_done_callback(self._on_start_gait)
+
+    def _on_start_gait(self, future) -> None:
+        res = future.result()
+        if res is not None and res.success:
+            self.get_logger().info('ordinary gait requested at the start')
+            return
+        # Without robot output there is no gait to set: carry on at once.
+        self._hold_until = 0.0
+        self.get_logger().info(
+            'ordinary gait not set at the start: '
+            f'{"no response" if res is None else res.error}')
+
     def _on_stop(self, request: Trigger.Request,
                  response: Trigger.Response) -> Trigger.Response:
+        self._door = None
+        self._curtain_wait_until = None
         self._cancel_goal()
         self._attention.end_active(self._now())
         self._event(Event.STOP, 'stop service')
@@ -265,6 +330,8 @@ class MissionControlNode(Node):
         self._cancel_goal()
         self._attention.end_active(self._now())
         self._stairs = None
+        self._door = None
+        self._curtain_wait_until = None
         self._event(Event.MANUAL, 'manual service')
         response.success = True
         response.message = 'manual: output off; call start to resume'
@@ -294,9 +361,18 @@ class MissionControlNode(Node):
             elif overrun:
                 self.get_logger().info(f'detour ended: {overrun}')
                 self._end_goal(DETOUR)
+            elif self._lidar_covered and self._goal_purpose in NAV_PURPOSES:
+                self._start_clear_lidar()
+            return
+        if self._curtain_wait_until is not None:
+            self._curtain_wait(now)
+            return
+        if self._lidar_covered and self._sm.state in (
+                ContractState.EXPLORING, ContractState.FINISHING):
+            self._start_clear_lidar()
             return
         if self._sm.state == ContractState.EXPLORING and \
-                not self._pending_next_goal:
+                not self._pending_next_goal and now >= self._hold_until:
             self._request_next_goal()
 
     # Nav2 start-up
@@ -438,6 +514,18 @@ class MissionControlNode(Node):
                 f'lining up for the stairs in cell {self._stairs[0]}')
             self._send_goal(res.goal, STAIRS_APPROACH)
             return
+        if res.kind in (NextGoal.Response.KIND_TERRAIN,
+                        NextGoal.Response.KIND_CURTAIN):
+            terrain = res.kind == NextGoal.Response.KIND_TERRAIN
+            self._door = (TERRAIN if terrain else CURTAIN,
+                          (res.cell_x, res.cell_y), list(res.route))
+            self.get_logger().info(
+                f'lining up to cross the terrain cell {self._door[1]}'
+                if terrain else
+                f'lining up for the curtain from cell {self._door[1]}')
+            self._send_goal(res.goal, TERRAIN_APPROACH if terrain
+                            else CURTAIN_APPROACH)
+            return
         self._send_goal(res.goal, EXPLORE)
 
     # Nav2
@@ -483,10 +571,13 @@ class MissionControlNode(Node):
         ok = result is not None and \
             result.status == GoalStatus.STATUS_SUCCEEDED
         error = ''
-        if self._goal_purpose == STAIRS_CROSS and result is not None:
+        if self._goal_purpose in BEHAVIOUR_PURPOSES and result is not None:
             ok = ok and result.result.success
             error = result.result.error
-            self._stairs_engaged = result.result.engaged
+            if self._goal_purpose == STAIRS_CROSS:
+                self._stairs_engaged = result.result.engaged
+            elif self._goal_purpose == TERRAIN_CROSS:
+                self._door_engaged = result.result.engaged
         self._goal_done(self._goal_purpose, succeeded=ok, error=error)
 
     def _cancel_goal(self) -> None:
@@ -550,6 +641,13 @@ class MissionControlNode(Node):
                 self._event(Event.FINAL_FAILED, 'final cell goal failed')
         elif purpose in STAIRS_PURPOSES:
             self._stairs_step(purpose, succeeded, error)
+        elif purpose in DOOR_PURPOSES:
+            self._door_step(purpose, succeeded, error)
+        elif purpose == CLEAR_LIDAR:
+            if succeeded:
+                self.get_logger().info('lidar clear again: carrying on')
+            else:
+                self._event(Event.FAULT, f'lidar not cleared: {error}')
         elif purpose == DETOUR and succeeded and self._start_face():
             return
         elif purpose in DETOUR_PURPOSES:
@@ -607,6 +705,128 @@ class MissionControlNode(Node):
         self._event(Event.STAIRS_START, f'crossing the stairs in {cell}')
         self._send_action(self._cross_stairs, goal, STAIRS_CROSS)
 
+    # Terrain cells and curtains: line up (Nav2), then their behaviour.
+
+    def _door_failed(self, why: str) -> None:
+        self._door = None
+        self._curtain_wait_until = None
+        self._last_outcome = NextGoal.Request.OUTCOME_FAILED
+        self.get_logger().warn(why)
+
+    def _door_step(self, done: str, succeeded: bool, error: str) -> None:
+        """Carry on after one step of a terrain or curtain crossing ended."""
+        if self._door is None:
+            return
+        kind, cell, route = self._door
+        if done == TERRAIN_CROSS:
+            self._door = None
+            if succeeded:
+                self._last_outcome = NextGoal.Request.OUTCOME_REACHED
+                self._event(Event.TERRAIN_DONE,
+                            f'terrain cell {cell} crossed')
+            elif self._door_engaged:
+                # Stop for the operator: the robot may stand inside the
+                # terrain cell in the terrain gait.
+                self._last_outcome = NextGoal.Request.OUTCOME_FAILED
+                self._event(Event.FAULT,
+                            f'terrain crossing in {cell} failed: {error}')
+            else:
+                self._last_outcome = NextGoal.Request.OUTCOME_FAILED
+                self._event(Event.TERRAIN_DONE,
+                            f'terrain cell {cell} not crossed from here: '
+                            f'{error}')
+            return
+        if done == CURTAIN_PUSH:
+            self._door = None
+            self._last_outcome = NextGoal.Request.OUTCOME_REACHED \
+                if succeeded else NextGoal.Request.OUTCOME_FAILED
+            self._event(Event.CURTAIN_DONE,
+                        f'curtain from cell {cell} passed' if succeeded else
+                        f'curtain from cell {cell} not passed: {error}')
+            return
+        if not succeeded:
+            self._door_failed(f'{done} failed for cell {cell}')
+        elif done == TERRAIN_APPROACH:
+            if not self._cross_terrain.server_is_ready():
+                self._door_failed('terrain behaviour not available')
+                return
+            self._door_engaged = False
+            self._event(Event.TERRAIN_START,
+                        f'crossing the terrain cell {cell}')
+            self._send_action(self._cross_terrain,
+                              CrossTerrain.Goal(route=route), TERRAIN_CROSS)
+        else:
+            # Lined up at the curtain: push only on a fresh hint (SPEC 7.3).
+            self._curtain_wait_until = \
+                self._now() + self._params['curtain_wait_s']
+            self._curtain_wait(self._now())
+
+    def _curtain_side_fresh(self, now: float) -> bool:
+        """Return whether a fresh hint names the curtain being approached."""
+        route = self._door[2]
+        map_from_arena = lookup_2d(self._tf_buffer, self._params['map_frame'],
+                                   self._params['arena_frame'])
+        if map_from_arena is None:
+            return False
+        inv = map_from_arena.inverse()
+        cells = set()
+        for ps in (route[0], route[-1]):
+            ax, ay = inv.apply(ps.pose.position.x, ps.pose.position.y)
+            cells.add((int(math.floor(ax / self._pitch + 0.5)),
+                       int(math.floor(ay / self._pitch + 0.5))))
+        return any({h.near, h.far} == cells
+                   for h in self._hints.fresh_curtains(now))
+
+    def _curtain_wait(self, now: float) -> None:
+        """Start the push once a fresh hint is there; give up after a while."""
+        if self._door is None:
+            self._curtain_wait_until = None
+            return
+        kind, cell, route = self._door
+        if self._curtain_side_fresh(now):
+            self._curtain_wait_until = None
+            if not self._push_curtain.server_is_ready():
+                self._door_failed('curtain behaviour not available')
+                return
+            goal = PushCurtain.Goal()
+            goal.start_pose = route[0]
+            a, b = route[0].pose.position, route[-1].pose.position
+            goal.push_distance_m = float(math.hypot(b.x - a.x, b.y - a.y))
+            self._event(Event.CURTAIN_START,
+                        f'pushing through the curtain from cell {cell}')
+            self._send_action(self._push_curtain, goal, CURTAIN_PUSH)
+        elif now > self._curtain_wait_until:
+            self._door_failed(
+                f'no fresh curtain hint at cell {cell}: not pushing')
+
+    # Covered lidar (P5-D9, P5-D10)
+
+    def _on_lidar_covered(self, msg: Bool) -> None:
+        if msg.data != self._lidar_covered:
+            self.get_logger().warn('lidar reported covered' if msg.data
+                                   else 'lidar reported clear')
+        self._lidar_covered = msg.data
+
+    def _start_clear_lidar(self) -> None:
+        """Drop the Nav2 goal and turn until the lidar sees again."""
+        if not self._clear_lidar.server_is_ready():
+            self._event(Event.FAULT, 'lidar covered and the behaviour that '
+                        'clears it is not available')
+            return
+        if self._goal_purpose is not None:
+            # The dropped goal is neither reached nor failed. With no goal
+            # running, the outcome of the last one (a curtain just passed)
+            # is still to be reported and is kept.
+            self._cancel_goal()
+            self._last_outcome = NextGoal.Request.OUTCOME_NONE
+        self._stairs = None
+        self._door = None
+        if self._sm.state == ContractState.FINISHING:
+            self._event(Event.FINAL_FAILED, 'lidar covered on the way to '
+                        'the final cell')
+        self.get_logger().warn('lidar covered: turning until it is clear')
+        self._send_action(self._clear_lidar, ClearLidar.Goal(), CLEAR_LIDAR)
+
     def _start_face(self) -> bool:
         """Turn to face a detour's target point; False if not needed."""
         p = self._params
@@ -650,9 +870,11 @@ class MissionControlNode(Node):
             self.get_logger().info(
                 f'attention {req.request_id} declined: no arena pose')
             return
-        # No detour while lining up for the stairs.
+        # No detour while lining up for the stairs, terrain or a curtain,
+        # nor while the lidar is being cleared.
         state = ContractState.ON_STAIRS if self._goal_purpose in \
-            STAIRS_PURPOSES else self._sm.state
+            STAIRS_PURPOSES + DOOR_PURPOSES + (CLEAR_LIDAR,) \
+            or self._curtain_wait_until is not None else self._sm.state
         decision = self._attention.offer(req, self._now(), robot or (0, 0),
                                          state)
         self.get_logger().info(

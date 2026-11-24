@@ -74,6 +74,17 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   FAKE_ROBOT_COVER_OFF_TURN_RAD=<rad> it also comes off by itself once the
   robot has turned that much in total since it was covered. What a covered
   lidar really returns is UNVERIFIED (no recording).
+- FAKE_ROBOT_CURTAIN="i j k l" (2D scan only): a curtain hangs on the side
+  between cells (i, j) and (k, l). The scan sees it as a wall; the robot
+  walks through it. With FAKE_ROBOT_CURTAIN_COVERS=1 it drapes over the
+  lidar when the robot has passed through (taken off as above).
+  /sim/curtain_passes counts the passes.
+- With FAKE_ROBOT_3D=pipe, /sim/pipe_faults counts the steps in which the
+  robot is over the pipe (world3d.PIPE_FLOORS) and breaks a rule of the
+  crossing (owner, 2026-11-24): not in the high-step gait (the last gait
+  code on /sim/simple_cmd), more than 0.15 rad off square, more than
+  0.15 m off the centre line, turning faster than 0.12 rad/s, or moving
+  sideways. Where the feet land is not modelled.
 """
 
 import math
@@ -118,6 +129,12 @@ HEARTBEAT_TIMEOUT_S = 1.7      # the robot stops this long after the last one (P
 NUDGE_SPEED_MPS = 0.1
 MAX_BODY_DROP_M = 0.27         # lying down: base_link about 0.05 m above the floor
 COVER_RANGE_M = (0.05, 0.2)    # where a covered lidar's points lie
+HIGH_STEP_CODE = 0x21010407
+GAIT_CODES = (0x21010300, 0x21010307, 0x21010303, 0x21010401, 0x21010402,
+              HIGH_STEP_CODE, 0x2101052A)
+PIPE_MAX_YAW_RAD, PIPE_MAX_OFFSET_M = 0.15, 0.15
+PIPE_MAX_TURN_RPS, PIPE_MAX_SIDE_MPS = 0.12, 0.02
+CURTAIN_THICKNESS_M = 0.06
 # Lidar mount, base_link -> livox_frame (bag /tf_static, spec 2.11).
 LIDAR_XYZ = gz_world.LIDAR_XYZ
 LIDAR_PITCH_RAD = gz_world.LIDAR_PITCH_RAD
@@ -159,6 +176,19 @@ class FakeRobot(Node):
         self._boxes = props.boxes if props is not None else ()
         sim_props.mark_objects(self._truth, self._boxes)
         self._occ = self._truth.data == arenas.OCC
+        # A curtain: in the scan, not a collision.
+        self._curtain = None                   # (x, y, ux, uy) in the world
+        self._curtain_side = 0.0
+        self._curtain_passes = 0
+        self._curtain_covers = \
+            os.environ.get('FAKE_ROBOT_CURTAIN_COVERS', '') == '1'
+        self._scan_occ = self._occ
+        curtain = os.environ.get('FAKE_ROBOT_CURTAIN', '').split()
+        if len(curtain) == 4:
+            self._add_curtain(*(int(v) for v in curtain))
+            self._curtain_side = self._curtain_across(x0, y0)
+        self._gait_code = 0
+        self._pipe_faults = 0
         self.x, self.y, self.yaw = x0, y0, yaw0
         self._cmd = Twist()
         self._cmd_t = -1e9
@@ -236,6 +266,12 @@ class FakeRobot(Node):
         self._scan = self.create_publisher(LaserScan, '/mission_nav/scan', 10)
         self._coll = self.create_publisher(Int32, '/sim/collisions', 10)
         self._legs = self.create_publisher(Int32, '/sim/leg_contacts', 10)
+        self._pipe_pub = self.create_publisher(Int32, '/sim/pipe_faults', 10)
+        self._curtain_pub = self.create_publisher(
+            Int32, '/sim/curtain_passes', 10)
+        self._pipes = [(ci * world3d.PITCH, cj * world3d.PITCH)
+                       for ci, cj in world3d.PIPE_FLOORS] \
+            if os.environ.get('FAKE_ROBOT_3D', '') == 'pipe' else []
         self._pose = self.create_publisher(Pose2D, '/sim/pose', 10)
         self.create_timer(1.0 / STEP_HZ, self._step)
         self.create_timer(1.0 / ODOM_HZ, self._publish_odom)
@@ -355,6 +391,55 @@ class FakeRobot(Node):
     def _on_code(self, msg: MotionSimpleCMD) -> None:
         if msg.cmd_code == HEARTBEAT_CODE:
             self._heartbeat_t = self._now()
+        elif msg.cmd_code in GAIT_CODES:
+            self._gait_code = msg.cmd_code
+
+    def _add_curtain(self, i: int, j: int, k: int, m: int) -> None:
+        """Put a curtain on the side between cells (i, j) and (k, m)."""
+        p = arenas.PITCH
+        cx, cy = (i + k) / 2.0 * p, (j + m) / 2.0 * p
+        ux, uy = float(k - i), float(m - j)     # across the curtain
+        g = self._truth
+        rows, cols = np.mgrid[0:g.shape[0], 0:g.shape[1]]
+        x, y = g.to_world(rows, cols)
+        across = (x - cx) * ux + (y - cy) * uy
+        along = -(x - cx) * uy + (y - cy) * ux
+        self._scan_occ = self._occ | (
+            (np.abs(across) <= CURTAIN_THICKNESS_M / 2)
+            & (np.abs(along) <= p / 2))
+        self._curtain = (cx, cy, ux, uy)
+
+    def _curtain_across(self, x: float, y: float) -> float:
+        cx, cy, ux, uy = self._curtain
+        return (x - cx) * ux + (y - cy) * uy
+
+    def _check_curtain(self) -> None:
+        """Count a pass through the curtain; it may cover the lidar."""
+        cx, cy, ux, uy = self._curtain
+        along = -(self.x - cx) * uy + (self.y - cy) * ux
+        side = self._curtain_across(self.x, self.y)
+        # Through once the body's rear end is past it.
+        if abs(along) <= arenas.PITCH / 2 and \
+                side * self._curtain_side < 0 and \
+                abs(side) > HALF_LENGTH_M:
+            self._curtain_side = side
+            self._curtain_passes += 1
+            if self._curtain_covers and not self._covered:
+                self._covered, self._cover_turned = True, 0.0
+
+    def _check_pipe(self) -> None:
+        """Count a step that breaks a rule of the pipe crossing."""
+        for px, py in self._pipes:
+            if abs(self.x - px) > HALF_LENGTH_M + world3d.PIPE_RADIUS_M or \
+                    abs(self.y - py) > world3d.PITCH / 2:
+                continue
+            off_square = abs(math.remainder(self.yaw, math.pi))
+            if self._gait_code != HIGH_STEP_CODE or \
+                    off_square > PIPE_MAX_YAW_RAD or \
+                    abs(self.y - py) > PIPE_MAX_OFFSET_M or \
+                    abs(self._wz) > PIPE_MAX_TURN_RPS or \
+                    abs(self._vy) > PIPE_MAX_SIDE_MPS:
+                self._pipe_faults += 1
 
     def _set_body_drop(self, drop: float) -> None:
         self._body_drop = min(max(float(drop), 0.0), MAX_BODY_DROP_M)
@@ -441,8 +526,14 @@ class FakeRobot(Node):
             (p.orientation.x, p.orientation.y, p.orientation.z,
              p.orientation.w) = _quat(*self._tilt, self.yaw)
             self._gz_pose.publish(p)
+        if self._curtain is not None:
+            self._check_curtain()
+        if self._pipes:
+            self._check_pipe()
         self._coll.publish(Int32(data=self._collisions))
         self._legs.publish(Int32(data=self._leg_contacts))
+        self._pipe_pub.publish(Int32(data=self._pipe_faults))
+        self._curtain_pub.publish(Int32(data=self._curtain_passes))
         self._pose.publish(Pose2D(x=self.x, y=self.y, theta=self.yaw))
 
     def _gait_response(self, cmd, dt):
@@ -512,7 +603,7 @@ class FakeRobot(Node):
         a = angles + self.yaw
         px = self.x + np.outer(np.cos(a), ranges)
         py = self.y + np.outer(np.sin(a), ranges)
-        hit = g.sample(self._occ, px, py, outside=False)
+        hit = g.sample(self._scan_occ, px, py, outside=False)
         first = np.where(hit.any(axis=1), hit.argmax(axis=1), -1)
         out = np.where(first >= 0, ranges[np.maximum(first, 0)], np.inf)
         out = np.where(np.abs(angles) <= self._scan_half_fov, out, np.inf)

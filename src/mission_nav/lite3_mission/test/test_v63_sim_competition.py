@@ -37,6 +37,7 @@ ARENA = 'arena_v63'
 STAIRS = (4, 1)
 BEFORE, AFTER, FINAL = (4, 0), (4, 2), (5, 2)
 AI_ENTER, AI_BASIC, AI_EXIT = 0x21010528, 0x2101052A, 0x2101052B
+REG_LOW = 0x21010300
 HEARTBEAT = 0x21040001
 SESSION_S = 720.0                   # booklet H: one 12 minute session
 
@@ -119,6 +120,9 @@ class TestCompetitionRun(unittest.TestCase):
                  and cell_of(*p) == AFTER]
         self.assertTrue(after, summary)
         self.assertLess(abs(after[0][0] - STAIRS[0] * PITCH), 0.15, summary)
+        # The ordinary gait is requested at the start (plan P5-D7).
+        self.assertEqual(codes[0], (REG_LOW, (0, 0)), summary)
+        codes = codes[1:]
         # Rule F.6: AI from the cell before the stairs to the cell after.
         self.assertEqual([c for c, _ in codes[:3]],
                          [AI_ENTER, AI_BASIC, AI_EXIT], summary)

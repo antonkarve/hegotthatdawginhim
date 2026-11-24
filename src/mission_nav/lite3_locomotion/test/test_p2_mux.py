@@ -28,7 +28,7 @@ from transfer_interfaces.msg import MotionSimpleCMD
 ROBOT_TOPIC = '/p2test/cmd_vel'
 GAIT_TOPIC = '/p2test/simple_cmd'
 NORMAL_CODE = 0x21010300
-TERRAIN_CODE = 0x21010401
+TERRAIN_CODE = 0x21010407
 MOVING_MODE = 0x21010D06
 PUBLISH_PERIOD_S = 0.05
 LOCK_PERIOD_S = 0.5

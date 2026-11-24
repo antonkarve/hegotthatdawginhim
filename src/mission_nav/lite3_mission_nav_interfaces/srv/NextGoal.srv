@@ -13,9 +13,12 @@ uint8 KIND_FRONTIER=2
 uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
 uint8 KIND_FINAL=4                      # everything else is done: go to the final cell and stop there
 uint8 KIND_STAIRS=5                     # nothing else can be reached: line up at goal, face heading, cross the stairs in (cell_x, cell_y)
+uint8 KIND_TERRAIN=6                    # nothing else can be reached: line up at goal, cross the terrain cell (cell_x, cell_y) along route
+uint8 KIND_CURTAIN=7                    # nothing else can be reached: line up at goal, push through the curtain along route
 uint8 kind
 geometry_msgs/PoseStamped goal          # map
 int32 cell_x                            # arena cell of the goal
 int32 cell_y
 float32 heading                         # KIND_STAIRS: crossing direction, rad in map
+geometry_msgs/PoseStamped[] route       # KIND_TERRAIN, KIND_CURTAIN: map points to walk in straight lines, from the line-up point
 int32[] unreached_cells                 # KIND_NONE and KIND_FINAL: cells seen but not reached, flat [i0, j0, i1, j1, ...]

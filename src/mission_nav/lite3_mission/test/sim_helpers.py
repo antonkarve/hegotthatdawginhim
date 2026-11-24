@@ -182,6 +182,8 @@ class SimRecord:
         self.poses: List[Tuple[float, float]] = []
         self.collisions = 0
         self.leg_contacts = 0       # steps with a wall in the rear knees' reach
+        self.pipe_faults = 0        # steps over the pipe that break a rule
+        self.curtain_passes = 0
         self.collision_poses: List[Tuple[float, float]] = []   # where each run of contact began
         self._collision_t = -1e9
         self.max_cmd = [0.0, 0.0, 0.0]
@@ -199,6 +201,12 @@ class SimRecord:
         n.create_subscription(Pose2D, '/sim/pose', self._pose, 10)
         n.create_subscription(Int32, '/sim/collisions', self._coll, 10)
         n.create_subscription(Int32, '/sim/leg_contacts', self._legs, 10)
+        n.create_subscription(
+            Int32, '/sim/pipe_faults',
+            lambda m: setattr(self, 'pipe_faults', m.data), 10)
+        n.create_subscription(
+            Int32, '/sim/curtain_passes',
+            lambda m: setattr(self, 'curtain_passes', m.data), 10)
         n.create_subscription(Twist, '/cmd_vel/nav', self._cmd, 10)
         n.create_subscription(MarkerArray, '/mission_nav/exploration/markers',
                               self._markers, 10)

@@ -1,0 +1,301 @@
+"""
+Scripted crossing along straight legs: terrain cells and curtains. ROS-free.
+
+PLAN_P5_MISSION_NAV.md, decisions P5-D3, P5-D6 and P5-D8.
+
+A crossing is a route of points in the map frame, walked leg by leg in a
+straight line. A terrain cell crossed straight is one leg from the centre
+of the cell before to the centre of the cell after; with a turn inside it
+is two legs that meet at the terrain cell's centre; a curtain is one leg
+from one cell centre to the next. The node calls step() every control
+period with the robot's pose and the replies to earlier requests, and
+carries out what comes back: a body velocity and gait requests. Stages:
+
+  TURN     turn on the spot to the leg's direction, then sidestep onto
+           the leg's line (Nav2 delivers the robot with up to 0.15 m of
+           sideways error)
+  SWITCH   first leg only, if a gait is asked for: stand still
+           stop_hold_s, request the crossing gait, wait for the reply and
+           gait_settle_s (gaits change only from a stop, spec C4)
+  GO       walk the leg at speed_mps with the heading held; no sideways
+           command, and the turn rate capped at go_max_turn_rps (nothing
+           may turn the robot while it is over the pipe). A following leg
+           in the same direction is walked without stopping
+  BACKOFF  no progress for stall_s (a wall taken for a curtain): walk
+           back backoff_m, then ABORTED with the error STALLED
+  RETURN   stand still stop_hold_s, request the normal gait, wait
+  DONE     success
+  ABORTED  stopped; error says why
+
+The pose comes from SLAM, which keeps running; no ToF is used for now
+(P5-D6). The inputs leave room for one: a later check needs only another
+field in Inputs and a condition in GO.
+"""
+
+from dataclasses import dataclass, field
+import math
+from typing import List, Optional, Sequence, Tuple
+
+TURN, SWITCH, GO, BACKOFF, RETURN, DONE, ABORTED = (
+    'turn', 'switch', 'go', 'backoff', 'return', 'done', 'aborted')
+REQ_CROSSING_GAIT, REQ_NORMAL_GAIT = 'crossing_gait', 'normal_gait'
+STALLED = 'no progress'
+
+Point = Tuple[float, float]
+
+
+@dataclass(frozen=True)
+class StraightParams:
+    """Behaviour parameters (all from config)."""
+
+    speed_mps: float                   # along a leg
+    heading_gain: float                # rad/s per rad of heading error
+    max_turn_rps: float                # while turning on the spot
+    go_max_turn_rps: float             # heading corrections while walking
+    turn_tol_rad: float                # TURN ends within this of the leg
+    align_tol_m: float                 # and within this of its line
+    align_gain: float                  # m/s sideways per metre off the line
+    align_speed_mps: float
+    arrive_tol_m: float                # a leg ends this far before its end
+    turn_timeout_s: float
+    timeout_s: float                   # the whole crossing
+    max_heading_error_rad: float       # while walking a leg
+    max_pitch_rad: float
+    stall_s: float                     # no progress for this long
+    stall_progress_m: float            # less than this counts as none
+    backoff_m: float                   # walked back after a stall; 0: none
+    backoff_speed_mps: float
+    stop_hold_s: float                 # stand still before a gait request
+    gait_settle_s: float               # wait after a gait reply
+    request_timeout_s: float
+    use_gait: bool                     # request the crossing gait
+
+
+@dataclass
+class Inputs:
+    """One control tick's view of the robot."""
+
+    t: float
+    x: float                           # map
+    y: float
+    yaw: float
+    pitch: float = 0.0
+    replies: dict = field(default_factory=dict)   # request -> (ok, error)
+
+
+@dataclass
+class Output:
+    """What the node must do this tick."""
+
+    vx: float = 0.0
+    vy: float = 0.0
+    wz: float = 0.0
+    requests: List[str] = field(default_factory=list)
+    stage: str = TURN
+    finished: bool = False
+    success: bool = False
+    error: str = ''
+    progress_m: float = 0.0            # walked along the legs so far
+
+
+def _wrap(a: float) -> float:
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def _clip(v: float, limit: float) -> float:
+    return max(-limit, min(limit, v))
+
+
+class StraightCrossing:
+    """One crossing along a route of at least two points."""
+
+    def __init__(self, p: StraightParams, route: Sequence[Point],
+                 t0: float) -> None:
+        """Start turning to the first leg at time t0."""
+        if len(route) < 2:
+            raise ValueError('a route needs at least two points')
+        self.p = p
+        self.route = [(float(x), float(y)) for x, y in route]
+        for a, b in zip(self.route, self.route[1:]):
+            if math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3:
+                raise ValueError('a leg has no length')
+        self.stage = TURN
+        self.error = ''
+        self.engaged = False            # the crossing gait was requested
+        self._leg = 0
+        self._t0 = t0
+        self._stage_t = t0
+        self._done_m = 0.0              # length of the legs walked
+        self._progress_m = 0.0
+        self._best = -math.inf          # stall check on the current leg
+        self._best_t = t0
+        self._back_from: Optional[float] = None
+        self._returning = False
+        self._pending: dict = {}
+        self._done_req: set = set()
+        self._reply_t: Optional[float] = None
+
+    # Geometry of the current leg
+
+    def _leg_frame(self, x: float, y: float) -> Tuple[float, float, float,
+                                                      float]:
+        """Return (heading, length, along, left of the line) for a pose."""
+        (ax, ay), (bx, by) = self.route[self._leg], self.route[self._leg + 1]
+        length = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / length, (by - ay) / length
+        dx, dy = x - ax, y - ay
+        return (math.atan2(uy, ux), length, dx * ux + dy * uy,
+                -dx * uy + dy * ux)
+
+    def _same_direction_next(self) -> bool:
+        if self._leg + 2 >= len(self.route):
+            return False
+        h0 = self._leg_frame(*self.route[self._leg])[0]
+        (ax, ay), (bx, by) = self.route[self._leg + 1], \
+            self.route[self._leg + 2]
+        return abs(_wrap(math.atan2(by - ay, bx - ax) - h0)) < \
+            self.p.turn_tol_rad
+
+    # Requests
+
+    def _go(self, stage: str, t: float) -> None:
+        self.stage = stage
+        self._stage_t = t
+
+    def _abort(self, why: str, t: float) -> Output:
+        self.error = why
+        self._go(ABORTED, t)
+        return Output(stage=ABORTED, finished=True, error=why,
+                      progress_m=self._progress_m)
+
+    def _replies(self, inp: Inputs) -> str:
+        for name, (ok, err) in inp.replies.items():
+            if name in self._pending:
+                del self._pending[name]
+                if not ok:
+                    return f'{name} refused: {err}'
+                self._done_req.add(name)
+                self._reply_t = inp.t
+        for name, sent in self._pending.items():
+            if inp.t - sent > self.p.request_timeout_s:
+                return f'{name}: no reply'
+        return ''
+
+    def _request_after_hold(self, out: Output, name: str, t: float) -> bool:
+        """Send a gait request once the robot has stood still; True if sent."""
+        if t - self._stage_t < self.p.stop_hold_s:
+            return False
+        self._pending[name] = t
+        out.requests.append(name)
+        self._reply_t = None
+        return True
+
+    def _settled(self, name: str, t: float) -> bool:
+        return name in self._done_req and self._reply_t is not None and \
+            t - self._reply_t >= self.p.gait_settle_s
+
+    def _start_leg(self, t: float) -> None:
+        self._best, self._best_t = -math.inf, t
+        self._go(GO, t)
+
+    # Control
+
+    def step(self, inp: Inputs) -> Output:
+        """Advance one control tick."""
+        p, t = self.p, inp.t
+        if self.stage in (DONE, ABORTED):
+            return Output(stage=self.stage, finished=True,
+                          success=self.stage == DONE, error=self.error,
+                          progress_m=self._progress_m)
+        err = self._replies(inp)
+        if err:
+            return self._abort(err, t)
+        if t - self._t0 > p.timeout_s and self.stage != BACKOFF:
+            return self._abort('timeout', t)
+        out = Output(stage=self.stage, progress_m=self._progress_m)
+        heading, length, along, left = self._leg_frame(inp.x, inp.y)
+        herr = _wrap(heading - inp.yaw)
+
+        if self.stage == TURN:
+            turned = abs(herr) < p.turn_tol_rad
+            if turned and abs(left) < p.align_tol_m:
+                if self._leg == 0 and p.use_gait and not self.engaged:
+                    self._go(SWITCH, t)
+                else:
+                    self._start_leg(t)
+                out.stage = self.stage
+                return out
+            if t - self._stage_t > p.turn_timeout_s:
+                return self._abort('could not turn onto the line', t)
+            out.wz = _clip(p.heading_gain * herr, p.max_turn_rps)
+            if turned:
+                # Left of the line is corrected by moving right.
+                out.vy = _clip(-p.align_gain * left, p.align_speed_mps)
+            return out
+
+        if self.stage == SWITCH:
+            if not self.engaged:
+                self.engaged = self._request_after_hold(
+                    out, REQ_CROSSING_GAIT, t)
+            elif self._settled(REQ_CROSSING_GAIT, t):
+                self._start_leg(t)
+                out.stage = self.stage
+            return out
+
+        if self.stage == GO:
+            if abs(herr) > p.max_heading_error_rad:
+                return self._abort('heading error', t)
+            if abs(inp.pitch) > p.max_pitch_rad:
+                return self._abort('pitch', t)
+            self._progress_m = self._done_m + max(0.0, min(along, length))
+            out.progress_m = self._progress_m
+            if along >= length - p.arrive_tol_m:
+                self._done_m += length
+                last = self._leg + 2 >= len(self.route)
+                straight_on = self._same_direction_next()
+                if not last:
+                    self._leg += 1
+                    if straight_on:
+                        self._start_leg(t)
+                        out.vx = p.speed_mps
+                    else:
+                        self._go(TURN, t)
+                elif p.use_gait:
+                    self._go(RETURN, t)
+                    self._returning = False
+                else:
+                    self._go(DONE, t)
+                    return Output(stage=DONE, finished=True, success=True,
+                                  progress_m=self._progress_m)
+                out.stage = self.stage
+                return out
+            if along > self._best + p.stall_progress_m:
+                self._best, self._best_t = along, t
+            elif t - self._best_t > p.stall_s:
+                if p.backoff_m > 0.0:
+                    self._back_from = along
+                    self._go(BACKOFF, t)
+                    out.stage = BACKOFF
+                    return out
+                return self._abort(STALLED, t)
+            out.vx = p.speed_mps
+            out.wz = _clip(p.heading_gain * herr, p.go_max_turn_rps)
+            return out
+
+        if self.stage == BACKOFF:
+            gone = self._back_from - along
+            limit = 2.0 * p.backoff_m / max(p.backoff_speed_mps, 1e-6)
+            if gone >= p.backoff_m or t - self._stage_t > limit:
+                return self._abort(STALLED, t)
+            out.vx = -p.backoff_speed_mps
+            return out
+
+        if self.stage == RETURN:
+            if not self._returning:
+                self._returning = self._request_after_hold(
+                    out, REQ_NORMAL_GAIT, t)
+            elif self._settled(REQ_NORMAL_GAIT, t):
+                self._go(DONE, t)
+                return Output(stage=DONE, finished=True, success=True,
+                              progress_m=self._progress_m)
+        return out

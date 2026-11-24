@@ -1,6 +1,7 @@
 """P0 G4 (and P3): internal interface fields match SPEC_MISSION_NAV.md 4."""
 
-from lite3_mission_nav_interfaces.action import CrossStairs, PushCurtain
+from lite3_mission_nav_interfaces.action import (
+    ClearLidar, CrossStairs, CrossTerrain, PushCurtain)
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 import pytest
 
@@ -12,6 +13,15 @@ EXPECTED = {
     CrossStairs.Result: {'success': 'boolean', 'error': 'string',
                          'engaged': 'boolean'},
     CrossStairs.Feedback: {'stage': 'string'},
+    CrossTerrain.Goal: {
+        'route': 'sequence<geometry_msgs/PoseStamped>',
+    },
+    CrossTerrain.Result: {'success': 'boolean', 'error': 'string',
+                          'engaged': 'boolean'},
+    CrossTerrain.Feedback: {'stage': 'string', 'progress_m': 'float'},
+    ClearLidar.Goal: {'arc_rad': 'float', 'timeout_s': 'float'},
+    ClearLidar.Result: {'success': 'boolean', 'error': 'string'},
+    ClearLidar.Feedback: {'front_share': 'float'},
     PushCurtain.Goal: {
         'start_pose': 'geometry_msgs/PoseStamped',
         'push_distance_m': 'float',
@@ -30,6 +40,7 @@ EXPECTED = {
         'cell_x': 'int32',
         'cell_y': 'int32',
         'heading': 'float',
+        'route': 'sequence<geometry_msgs/PoseStamped>',
         'unreached_cells': 'sequence<int32>',
     },
 }
@@ -61,3 +72,5 @@ def test_next_goal_constants():
     assert NextGoal.Response.KIND_WAIT == 3
     assert NextGoal.Response.KIND_FINAL == 4
     assert NextGoal.Response.KIND_STAIRS == 5
+    assert NextGoal.Response.KIND_TERRAIN == 6
+    assert NextGoal.Response.KIND_CURTAIN == 7

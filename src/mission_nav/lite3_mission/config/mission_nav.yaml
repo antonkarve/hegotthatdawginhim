@@ -13,6 +13,12 @@ mission_control:
     map_topic: /map
     cross_stairs_action: /mission_nav/cross_stairs
     push_curtain_action: /mission_nav/push_curtain
+    cross_terrain_action: /mission_nav/cross_terrain
+    clear_lidar_action: /mission_nav/clear_lidar
+    lidar_covered_topic: /mission_nav/lidar_covered   # std_msgs/Bool, latched, from curtain_behaviour (plan P5-D9)
+    curtain_wait_s: 5.0             # lined up at a curtain: wait this long for a hint under curtain_hint_max_age_s old, else do not push
+    start_gait_enabled: true        # request the run's ordinary gait (locomotion.yaml normal_gait_code) at each start (plan P5-D7)
+    start_gait_settle_s: 3.0        # no goal for this long after that request
     set_gait_service: /mission_nav/set_gait
     start_service: /mission_nav/start   # std_srvs/Trigger (P3-D7)
     stop_service: /mission_nav/stop     # std_srvs/Trigger: lock and PAUSED
@@ -75,6 +81,9 @@ exploration:
     stairs_cells_topic: /mission_nav/stairs_cells   # from the stairs registry: no goals or paths in these cells
     stairs_lineup_distance_m: 0.51  # line-up point this far before the stairs cell's side: the centre of the cell before, the one place with room to turn on the spot (0.477 m corner radius, 0.48 m left with the keepout margin). The stairs behaviour turns, squares up and backs off if the first riser is too near
     stairs_lineup_search_m: 0.15    # a safe pixel this near the line-up point is accepted
+    terrain_cells_topic: /mission_nav/terrain_cells   # from the stairs registry: no goals or paths in these cells; crossed by script
+    curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
+    terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
     stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
@@ -154,6 +163,10 @@ stairs_registry:
     hints_topic: /perception/hints
     stairs_cells_topic: /mission_nav/stairs_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, i1, j1, ...]
     stairs_min_confidence: 0.5      # KIND_STAIRS hints below this are ignored
+    terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
+    terrain_min_confidence: 0.5     # KIND_UNEVEN_TERRAIN hints below this are ignored
+    curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
+    curtain_min_confidence: 0.5     # KIND_CURTAIN hints below this are ignored
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
     lab_keepout_cells: [0, 0]       # flat [i0, j0, ...] arena cells; only if lab_keepout_set
     arena_check_period_s: 0.5       # poll for map -> arena before publishing the lab mask

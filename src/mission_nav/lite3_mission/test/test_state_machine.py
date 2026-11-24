@@ -79,3 +79,19 @@ def test_manual_from_anywhere_locks_and_start_resumes():
     sm.mark_finished()
     assert sm.handle(Event.MANUAL) == S.MANUAL           # reposition by hand
     assert sm.handle(Event.STOP) == S.PAUSED and not sm.finished
+
+
+def test_terrain_and_curtain_states():
+    m = MissionStateMachine()
+    m.handle(Event.START)
+    assert m.handle(Event.TERRAIN_START) == S.ON_TERRAIN
+    assert m.driving and not m.locked
+    assert m.handle(Event.TERRAIN_DONE) == S.EXPLORING
+    assert m.handle(Event.CURTAIN_START) == S.PUSHING_CURTAIN
+    assert m.driving and not m.locked
+    assert m.handle(Event.CURTAIN_DONE) == S.EXPLORING
+    # Only from EXPLORING; a fault during either ends PAUSED.
+    assert m.handle(Event.TERRAIN_DONE) is None
+    m.handle(Event.TERRAIN_START)
+    assert m.handle(Event.CURTAIN_START) is None
+    assert m.handle(Event.FAULT) == S.PAUSED and m.locked

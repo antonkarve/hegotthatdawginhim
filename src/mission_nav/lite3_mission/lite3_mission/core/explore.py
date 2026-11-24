@@ -17,6 +17,15 @@ goal leads to it. Stairs cells (from the stairs registry) are closed to
 Nav2 goals and paths. When neither an ordinary goal nor the final cell can
 be reached, a STAIRS goal gives the line-up point in the cell before stairs
 not yet crossed and the crossing direction.
+
+Terrain cells (perception's hints, through the stairs registry) are closed
+to Nav2 as well and crossed by a scripted behaviour: when no ordinary goal
+is left on the robot's side, a TERRAIN goal gives the line-up point and the
+route through the cell, as long as the cell has not been crossed or
+something is left to do beyond it. They are crossed in either direction, as
+often as needed; stairs once only. A CURTAIN goal does the same for a cell
+side that perception reports as a curtain and the map shows as a wall
+(PLAN_P5_MISSION_NAV.md, P5-D3 to P5-D5, P5-D8).
 """
 
 from dataclasses import dataclass, field, replace
@@ -36,11 +45,14 @@ from lite3_mission.core.walls import (
 
 Point = Tuple[float, float]
 CELL, FRONTIER, FINAL, STAIRS = 'cell', 'frontier', 'final', 'stairs'
+TERRAIN, CURTAIN = 'terrain', 'curtain'
+DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 REACHED, FAILED = 'reached', 'failed'
 # Why a cell that was seen has not been reached (Explorer.unreached).
 NO_ROOM = 'no point with the clearance'
 GOAL_FAILED = 'goals failed'
 NO_PATH = 'no safe path'
+NOT_CROSSED = 'terrain not crossed'
 
 
 @dataclass(frozen=True)
@@ -61,6 +73,7 @@ class ExploreParams:
     lineup_distance_m: float = 0.51  # stairs line-up, before the cell side
     lineup_search_m: float = 0.15   # safe pixel this near the line-up point
     stairs_side_band_m: float = 0.08    # band read across a stairs cell side
+    turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
 
 
 @dataclass(frozen=True)
@@ -73,6 +86,8 @@ class Goal:
     yaw: float
     cell: CellIndex                 # arena cell of the goal point
     cost_m: float
+    route: Tuple[Point, ...] = ()   # TERRAIN, CURTAIN: map points to walk
+    door: Tuple = ()                # TERRAIN, CURTAIN: which crossing it is
 
 
 @dataclass
@@ -95,6 +110,11 @@ class Explorer:
     _stairs_failures: Dict[Tuple, int] = field(default_factory=dict)
     _final_done: bool = False
     _final_failures: int = 0
+    terrain_cells: FrozenSet[CellIndex] = frozenset()
+    curtain_sides: FrozenSet[Tuple[CellIndex, CellIndex]] = frozenset()
+    _terrain_done: Set[CellIndex] = field(default_factory=set)
+    _curtains_done: Set[Tuple] = field(default_factory=set)
+    _door_failures: Dict[Tuple, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Create the cell book."""
@@ -122,8 +142,9 @@ class Explorer:
         virtual = self._virtual_walls(grid, self.model.exclusions())
         if self.allowed_cells is not None:
             virtual |= self._outside_allowed(grid)
-        if self.stairs_cells:
-            virtual |= self._cell_mask(grid, self.stairs_cells)
+        if self.stairs_cells or self.terrain_cells:
+            virtual |= self._cell_mask(
+                grid, self.stairs_cells | self.terrain_cells)
         occ = grid.occupied(th) | virtual
         self._passable = free & ~virtual
         self._safe = free & ~virtual & ~dilate(
@@ -162,7 +183,7 @@ class Explorer:
         cover. Positions outside allowed_cells are neither goals nor needed
         for completion.
         """
-        if idx in self.stairs_cells:
+        if idx in self.stairs_cells or idx in self.terrain_cells:
             return False
         return self.allowed_cells is None or idx in self.allowed_cells
 
@@ -222,7 +243,9 @@ class Explorer:
         candidates = self._cell_candidates(grid, dist) + \
             self._frontier_candidates(grid, dist, reachable, (r, c))
         if not candidates:
-            return self._final_goal(grid, dist, x, y) or \
+            return self._terrain_goal(grid, dist) or \
+                self._curtain_goal(grid, dist) or \
+                self._final_goal(grid, dist, x, y) or \
                 self._stairs_goal(grid, dist)
         kind, gx, gy, cost = min(candidates, key=lambda k: k[3])
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
@@ -305,6 +328,163 @@ class Explorer:
                                  cost))
         return None if best is None else best[1]
 
+    # Terrain cells and curtains: crossed by a scripted behaviour
+
+    def _centre_pixel(self, grid: Grid, cell: CellIndex
+                      ) -> Optional[Tuple[int, int]]:
+        """Return the safe pixel nearest a cell's centre, or None."""
+        pitch = self.params.cells.pitch
+        mx, my = self.map_from_arena.apply(cell[0] * pitch, cell[1] * pitch)
+        r, c = grid.to_pixel(float(mx), float(my))
+        if not grid.inside(int(r), int(c)):
+            return None
+        search = int(round(self.params.lineup_search_m / grid.resolution))
+        return nearest_true(self._safe, (int(r), int(c)), search)
+
+    def _centre_map(self, cell: CellIndex) -> Point:
+        pitch = self.params.cells.pitch
+        mx, my = self.map_from_arena.apply(cell[0] * pitch, cell[1] * pitch)
+        return float(mx), float(my)
+
+    def _left_beyond(self, grid: Grid, cell: CellIndex,
+                     skip_terrain: FrozenSet[CellIndex] = frozenset()
+                     ) -> bool:
+        """
+        Return whether anything is left to do from a cell's centre.
+
+        An ordinary cell or frontier to cover, the final cell, stairs not
+        yet crossed, or another terrain cell not yet crossed. A centre that
+        is not mapped free yet counts: nothing is known beyond it.
+        """
+        start = self._centre_pixel(grid, cell)
+        if start is None:
+            return True
+        dist = wavefront(self._safe, start)
+        if self._cell_candidates(grid, dist) or self._frontier_candidates(
+                grid, dist, np.isfinite(dist), start):
+            return True
+        mx, my = grid.to_world(start[0], start[1])
+        if self._final_goal(grid, dist, float(mx), float(my)) is not None \
+                or self._stairs_goal(grid, dist) is not None:
+            return True
+        return any(self._terrain_routes(grid, dist, t)
+                   for t in self.terrain_cells - self._terrain_done
+                   - skip_terrain)
+
+    def _terrain_routes(self, grid: Grid, dist: np.ndarray,
+                        cell: CellIndex) -> List[Tuple]:
+        """
+        Return the ways through a terrain cell from where dist is finite.
+
+        Each is (entry direction, exit direction, line-up pixel). The entry
+        is from a neighbouring cell whose centre can be reached, through a
+        side that is not a wall; the exit is straight on if that side is
+        not a wall, otherwise to the left or right (a cell that can be
+        crossed straight is never turned in: the pipe lies across such a
+        cell, P5-D3).
+        """
+        p = self.params
+        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
+        padded, free, occ = edge_padded(grid, p.thresholds)
+
+        def walled(a: CellIndex, b: CellIndex) -> bool:
+            return side_state(padded, free, occ, self.map_from_arena,
+                              side_between(a, b), narrow) == WALL
+
+        out = []
+        for d in DIRECTIONS:
+            near = (cell[0] - d[0], cell[1] - d[1])
+            if near in self.stairs_cells or near in self.terrain_cells:
+                continue
+            rc = self._centre_pixel(grid, near)
+            if rc is None or not np.isfinite(dist[rc]) or walled(near, cell):
+                continue
+            ahead = (cell[0] + d[0], cell[1] + d[1])
+            exits = [d] if not walled(cell, ahead) else \
+                [e for e in DIRECTIONS if e != d and e != (-d[0], -d[1])
+                 and not walled(cell, (cell[0] + e[0], cell[1] + e[1]))]
+            for e in exits:
+                far = (cell[0] + e[0], cell[1] + e[1])
+                if far in self.stairs_cells or far in self.terrain_cells:
+                    continue
+                if self._door_failures.get((TERRAIN, cell, d, e), 0) < \
+                        p.cells.max_attempts:
+                    out.append((d, e, rc))
+        return out
+
+    def _terrain_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
+        """
+        Return the cheapest terrain crossing worth making, or None.
+
+        Worth making: the cell has not been crossed yet, or something is
+        left to do beyond its exit. The goal is the line-up point (the
+        centre of the cell before) facing the entry; route gives the points
+        to walk: the line-up point, the terrain cell's centre if the exit
+        is to the side, and the centre of the cell after.
+        """
+        p = self.params
+        best = None
+        for cell in sorted(self.terrain_cells):
+            for d, e, rc in self._terrain_routes(grid, dist, cell):
+                far = (cell[0] + e[0], cell[1] + e[1])
+                if cell in self._terrain_done and not self._left_beyond(
+                        grid, far, frozenset({cell})):
+                    continue
+                cost = float(dist[rc]) * grid.resolution + \
+                    (p.turn_penalty_m if e != d else 0.0)
+                if best is not None and cost >= best.cost_m:
+                    continue
+                gx, gy = grid.to_world(rc[0], rc[1])
+                near = (cell[0] - d[0], cell[1] - d[1])
+                route = [self._centre_map(near)]
+                if e != d:
+                    route.append(self._centre_map(cell))
+                route.append(self._centre_map(far))
+                yaw = math.atan2(d[1], d[0]) + self.map_from_arena.yaw
+                best = Goal(TERRAIN, float(gx), float(gy), yaw, cell, cost,
+                            tuple(route), (TERRAIN, cell, d, e))
+        return best
+
+    def _curtain_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
+        """
+        Return the nearest curtain worth pushing through, or None.
+
+        Only a side that the map shows as a wall: a curtain the lidar does
+        not see is open floor to Nav2. Worth pushing: not pushed through
+        yet (it scores by itself), or something is left to do beyond it.
+        """
+        p = self.params
+        padded, free, occ = edge_padded(grid, p.thresholds)
+        best = None
+        for side in sorted(self.curtain_sides):
+            if side_state(padded, free, occ, self.map_from_arena,
+                          side_between(*side), p.walls) != WALL:
+                continue
+            for near, far in (side, side[::-1]):
+                if self._door_failures.get((CURTAIN, side, near), 0) >= \
+                        p.cells.max_attempts:
+                    continue
+                rc = self._centre_pixel(grid, near)
+                if rc is None or not np.isfinite(dist[rc]):
+                    continue
+                if side in self._curtains_done and not self._left_beyond(
+                        grid, far):
+                    continue
+                cost = float(dist[rc]) * grid.resolution
+                if best is not None and cost >= best.cost_m:
+                    continue
+                gx, gy = grid.to_world(rc[0], rc[1])
+                yaw = math.atan2(far[1] - near[1], far[0] - near[0]) + \
+                    self.map_from_arena.yaw
+                best = Goal(CURTAIN, float(gx), float(gy), yaw, near, cost,
+                            (self._centre_map(near), self._centre_map(far)),
+                            (CURTAIN, side, near))
+        return best
+
+    def terrain_crossed(self, idx: CellIndex) -> bool:
+        """Return whether a terrain cell has been crossed."""
+        return idx in self._terrain_done
+
     def unreached(self, x: float, y: float) -> List[Tuple[CellIndex, str]]:
         """
         Return the cells seen but not reached from (x, y), each with why.
@@ -332,12 +512,15 @@ class Explorer:
                 side = side_between(cell, nxt)
                 if nxt in seen or side in closed or \
                         self.model.states.get(side, WALL) == WALL or \
-                        not self.book.is_cell(nxt):
+                        not (self.book.is_cell(nxt)
+                             or nxt in self.terrain_cells):
                     continue
                 seen.add(nxt)
                 queue.append(nxt)
         out = []
         for idx in sorted(seen):
+            if idx in self.terrain_cells and idx not in self._terrain_done:
+                out.append((idx, NOT_CROSSED))
             if not self.book.is_cell(idx) or not self.allowed(idx):
                 continue
             final = idx == self.final_cell
@@ -354,6 +537,16 @@ class Explorer:
 
     def report(self, goal: Goal, outcome: str) -> None:
         """Record the outcome of a goal sent earlier."""
+        if goal.kind in (TERRAIN, CURTAIN):
+            if outcome != REACHED:
+                self._door_failures[goal.door] = \
+                    self._door_failures.get(goal.door, 0) + 1
+            elif goal.kind == TERRAIN:
+                self._terrain_done.add(goal.door[1])
+                self.book.passed.add(goal.door[1])
+            else:
+                self._curtains_done.add(goal.door[1])
+            return
         if goal.kind == STAIRS:
             # REACHED: crossed. A failed crossing is not tried again by
             # itself (mission control stops for the operator).
