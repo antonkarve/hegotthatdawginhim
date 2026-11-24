@@ -1272,3 +1272,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why it matters: invisible to the lidar slice (0.35-0.50 m); only the ToF and the depth camera can see it. Crossing it needs a step-over gait; stepping onto it is a fall risk.
 - Tests: none (owner: no simulations for it).
 - Open: base height and pipe diameter UNVERIFIED (measure); whether to cross it or keep out of its cell; how ToF and depth camera detect it.
+
+## 2026-11-24 | P3-P5 | Findings document for the desktop; pipe needs high step; curtain may cover the lidar
+- By: Claude Code (agent), owner Luke.
+- Changed: new `plans/FINDINGS_20261124.md` (session results, false-wall cause, changes since, new arena facts, simulation tasks in order); spec 2.8 (covered lidar) and 2.9 (high step for the pipe); `test/fake_robot.py` collides with the 0.72 m outline (0.285 m ahead, 0.435 m behind; ground pose still from the 0.57 m body).
+- Facts (owner): the pipe obstacle must be stepped over, which the RUG high-step gait (`0x21010407`) can do. Passing through the curtain, it may (small chance) drape over the lidar; the robot must then turn on the spot for a while.
+- Why: the desktop runs the next simulations from one summary.
+- Tests: `test_flake8`, `test_pep257` passed; simulations not run here.
+- Open: `terrain_gait_code` is still general obstacle; how the pipe crossing selects high step (config or a contract change with Anton); covered-lidar detection and turn (P5).

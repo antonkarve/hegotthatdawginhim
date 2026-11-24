@@ -158,11 +158,12 @@ Contract states (`docs/SPEC.md` 7.2, with proposal 1): UNKNOWN, EXPLORING, APPRO
 - Behaviour: line up facing the curtain, push straight through at `push_speed_mps`, stop once past (`clear_distance_m` beyond the boundary midpoint along the push direction), hand back to Nav2. State PUSHING_CURTAIN.
 - The curtain stays in the SLAM map (perception rejected removing curtain points). How Nav2 plans a route through the curtain gap: TODO(mission_nav) (e.g. mission control sends the goal beyond the curtain only to the behaviour, not to Nav2).
 - Curtain material, stiffness and lidar visibility: UNVERIFIED.
+- **Covered lidar (owner, 2026-11-24):** passing through, the curtain may (small chance) drape over the lidar and cover it. The robot must then turn on the spot for a while until the lidar sees clearly again; SLAM must not map from a covered lidar. Detection and turn: TODO(mission_nav), P5 (`plans/FINDINGS_20261124.md` 5.2).
 
 ### 2.9 Uneven terrain (O2)
 
 - Nav2 crosses at a reduced speed limit (`terrain_max_speed_mps`, applied by the locomotion manager) while the state is ON_TERRAIN. Terrain hints from perception, confirmed by the ToF, switch the limit.
-- Gait for terrain: a normal gait only; the AI state is not allowed on terrain (organiser rule, section 2.7). Candidates from the motion host manual (section 1.2.5, valid only outside the AI state and in moving mode): general obstacle gait `0x21010401`, grip obstacle gait `0x21010402`, high-step obstacle gait `0x21010407`. These are the organisers' RUG gaits (REG is the flat-ground gaits; section 2.7). Choice among them: TODO(mission_nav), P5. Cell type and geometry: UNVERIFIED.
+- Gait for terrain: a normal gait only; the AI state is not allowed on terrain (organiser rule, section 2.7). Candidates from the motion host manual (section 1.2.5, valid only outside the AI state and in moving mode): general obstacle gait `0x21010401`, grip obstacle gait `0x21010402`, high-step obstacle gait `0x21010407`. These are the organisers' RUG gaits (REG is the flat-ground gaits; section 2.7). Choice among them: TODO(mission_nav), P5. Cell type and geometry: UNVERIFIED. **Owner, 2026-11-24:** the rotating-pipe obstacle (section 2, arena facts) must be stepped over in the high-step gait `0x21010407`; the general obstacle gait used in the 2026-11-24 runs is not enough (`plans/FINDINGS_20261124.md` 5.1).
 - No detours on terrain (SPEC 7.3).
 
 ### 2.10 Attention requests
