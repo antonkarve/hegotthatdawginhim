@@ -1763,3 +1763,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: rule set beforehand: deploy only if at least as good as the deployed model on every class on walk B. Walk B test set (310 images, relabelled stairs, `--ignore-small stairs:0.02`, score 0.35), AP50 deployed -> candidate: survivor 0.744 -> 0.690, qr_code 0.995 -> 0.986, curtain 0.738 -> 0.767, stairs 0.769 -> 0.877 (recall 0.571 -> 0.857), uneven_terrain 0.715 -> 0.723. AP25: survivor 0.855 -> 0.798, stairs 0.783 -> 0.918. Front camera only (101 images): survivor 0.845 -> 0.807, stairs 1.000 -> 0.917 (3 labels), uneven_terrain 0.720 -> 0.659. Survivor is the scored class (H2) and drops 5.4 points; the stairs gain matters less now that the stairs hint is front-only and the deployed model finds all 3 head-on stairs labels on walk B. The deployed model stays.
 - Tests: `tools/eval_detector.py` on both models, IoU 0.5 and 0.25, full and front-only test lists.
 - Open: with the step 2 stairs recording, retrain once more and compare by the same rule (the survivor drop may be run-to-run variance; a second seed would tell).
+
+## 2026-11-24 | P2-P8 | Anton's answers to the open decisions
+- By: Claude, recording Anton's decisions (2026-11-24)
+- Decisions:
+  1. Branch: keep `perception/p6-reporter-rebased`; pushed to origin. `perception/p6-reporter` (local and on origin) is superseded, not deleted.
+  2. H2/H3 track rule: option A (entry above).
+  3. Walk B stays held out for H3, with the survivor bottom-height rule and Claude's labels of B's people stops as they are.
+  4. Q3 gates 10 cm codes only (`fdb2932`; `test_bag_qr.py`, spec 15 P3). Re-run on the walk B P8 cache: PASS (every 10 cm centre sighting decodes, 87 decodes, no wrong text); Q5 2.2% of one core.
+  5. R5 coverage: open, Anton asked how blocked centres are handled (entry below).
+  6. Missions for A and B (`competition.yaml`, `tasks.csv`): approved.
+  7. Shared `docs/SPEC.md` (walls 0.55 m): Anton commits it.
+  8. P8 INT8 vs FP32: survivor recall 5.2 points higher with INT8 accepted as a pass ("within 5 points" read as not more than 5 points worse).
+  9. Tuning on walk B is allowed from now on (the next step is live integration), so walk B is no longer held out for tuning hints or other parameters; it stays the H3 test bag.
+- Tests: `test_bag_qr.py` on `~/perception_logs/2026-11-24_B_p8_stairshint/replay`: 2 passed.
+- Open: R5 coverage (blocked or unentered scene cells), hint tuning on walk B (running).
