@@ -138,29 +138,45 @@ def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
     return actions, extra
 
 
+def _shm_in_use() -> bool:
+    """Return whether another process has a Fast DDS shared-memory file mapped."""
+    me = os.getpid()
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit() or int(pid) == me:
+            continue
+        try:
+            with open(f'/proc/{pid}/maps') as f:
+                if 'fastrtps_' in f.read():
+                    return True
+        except OSError:
+            continue                    # gone, or another user's process
+    return False
+
+
 def clean_stale_shm() -> None:
     """
-    Remove Fast DDS shared-memory port files left by killed processes.
+    Remove Fast DDS shared-memory files left by killed processes.
 
     Only with the shared-memory-only profile of this section's tools
-    (mirrored WSL, src/mission_nav/CLAUDE.md), and only when no port is in
-    use, i.e. no other ROS process is running. A node killed at the end of
-    one launch test leaves port files that `fastdds shm clean` does not
-    remove; the nodes of a later test then fail to open a port ("Failed
-    init_port ... open_and_lock_file failed") and cannot hear each other
-    (seen 2026-11-23: "arena frame not published yet").
+    (mirrored WSL, src/mission_nav/CLAUDE.md), and only when no other
+    process has such a file mapped, i.e. no other ROS process is running.
+    A node killed at the end of one launch test leaves port files that
+    `fastdds shm clean` does not always remove; the nodes of a later test
+    then fail to open a port ("Failed init_port ... open_and_lock_file
+    failed") and cannot hear each other (seen 2026-11-23: "arena frame not
+    published yet"; 2026-11-25: six start-ups lost in one suite run).
     """
     if 'shm_only' not in os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE', ''):
         return
     try:
-        out = subprocess.run(['fastdds', 'shm', 'clean'], capture_output=True,
-                             text=True, timeout=20).stdout
+        subprocess.run(['fastdds', 'shm', 'clean'], capture_output=True,
+                       text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
+        pass
+    if _shm_in_use():
         return
-    if '0 ports in use' not in out:
-        return
-    for path in glob.glob('/dev/shm/fastrtps_port*') + \
-            glob.glob('/dev/shm/sem.fastrtps_port*'):
+    for path in glob.glob('/dev/shm/fastrtps_*') + \
+            glob.glob('/dev/shm/sem.fastrtps_*'):
         try:
             os.remove(path)
         except OSError:

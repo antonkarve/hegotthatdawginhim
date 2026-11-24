@@ -21,6 +21,7 @@ import launch_testing.actions
 from lite3_mission_nav_interfaces.srv import SetGait
 import pytest
 import rclpy
+from sim_helpers import clean_stale_shm
 from std_msgs.msg import Bool
 from transfer_interfaces.msg import MotionSimpleCMD
 
@@ -33,6 +34,7 @@ SERVICE_TIMEOUT_S = 10.0
 @pytest.mark.rostest
 def generate_test_description():
     """Launch mission_nav.launch.py with default arguments."""
+    clean_stale_shm()
     launch_file = os.path.join(
         get_package_share_directory('lite3_mission'),
         'launch', 'mission_nav.launch.py')

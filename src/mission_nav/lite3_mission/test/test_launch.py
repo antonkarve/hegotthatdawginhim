@@ -14,6 +14,7 @@ import launch_testing.actions
 import launch_testing.asserts
 import pytest
 import rclpy
+from sim_helpers import clean_stale_shm
 
 NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
               'odom_bridge', 'locomotion_manager', 'stairs_behaviour',
@@ -30,6 +31,7 @@ DISCOVERY_TIMEOUT_S = 10.0
 @pytest.mark.rostest
 def generate_test_description():
     """Launch mission_nav.launch.py with default arguments."""
+    clean_stale_shm()
     launch_file = os.path.join(
         get_package_share_directory('lite3_mission'),
         'launch', 'mission_nav.launch.py')
