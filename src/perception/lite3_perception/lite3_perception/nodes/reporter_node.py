@@ -297,8 +297,13 @@ class ReporterNode(Node):
                     CameraInfo, cam.info_topic,
                     lambda m, n=n: self._info_size.__setitem__(
                         n, (m.width, m.height)), qos_profile_sensor_data)
+        self._box_jobs = deque(maxlen=2 * len(self._cameras))
+        self._box_cond = threading.Condition()
+        self._box_stop = False
         if self._box_requests_pub is not None and p['scene_box_rate_hz'] > 0:
             self.create_timer(0.25, self._on_box_timer)
+            threading.Thread(target=self._box_worker, daemon=True,
+                             name='scene_box_requests').start()
         self.create_timer(1.0 / p['pose_rate_hz'], self._on_pose_timer)
         self.create_timer(1.0, self._on_watchdog)
         self.create_timer(1.0, self._on_deadline_timer)
@@ -559,30 +564,52 @@ class ReporterNode(Node):
                 continue
             self._box_sent[name] = k
             cands = self._frames.around(name, k * period, half)
-            best = choose_frame(cands, list(self._imu),
-                                decode=lambda m: _image(m))
-            if best is None or not self._queries_allowed(best[0]):
-                continue
-            stamp, img_msg = best
+            if cands:
+                with self._box_cond:
+                    self._box_jobs.append((name, cands, list(self._imu)))
+                    self._box_cond.notify()
+
+    def _box_worker(self) -> None:
+        """Pick, decode and encode box frames off the executor (10.9)."""
+        p = self._params
+        while True:
+            with self._box_cond:
+                while not self._box_jobs and not self._box_stop:
+                    self._box_cond.wait(0.5)
+                if self._box_stop:
+                    return
+                name, cands, imu = self._box_jobs.popleft()
             try:
-                img = _image(img_msg)
-            except ImageDecodeError:
-                continue
-            w, h = self._info_size.get(name, (img.shape[1], img.shape[0]))
-            small = fit(img, p['scene_box_max_width_px'],
-                        p['scene_box_max_height_px'])
-            self._box_request_id += 1
-            req = SceneBoxRequest()
-            req.header = img_msg.header
-            req.request_id = self._box_request_id
-            req.camera = name
-            req.box_width, req.box_height = int(w), int(h)
-            req.image.header = img_msg.header
-            req.image.format = 'jpeg'
-            req.image.data = cv2.imencode(
-                '.jpg', small, [cv2.IMWRITE_JPEG_QUALITY,
-                                p['scene_box_jpeg_quality']])[1].tobytes()
-            self._box_requests_pub.publish(req)
+                self._send_box_request(p, name, cands, imu)
+            except Exception as e:  # keep serving the other cameras
+                self.get_logger().error(
+                    f'scene box request {name}: {type(e).__name__}: {e}',
+                    throttle_duration_sec=5.0)
+
+    def _send_box_request(self, p, name, cands, imu) -> None:
+        best = choose_frame(cands, imu, decode=lambda m: _image(m))
+        if best is None or not self._queries_allowed(best[0]):
+            return
+        stamp, img_msg = best
+        try:
+            img = _image(img_msg)
+        except ImageDecodeError:
+            return
+        w, h = self._info_size.get(name, (img.shape[1], img.shape[0]))
+        small = fit(img, p['scene_box_max_width_px'],
+                    p['scene_box_max_height_px'])
+        self._box_request_id += 1
+        req = SceneBoxRequest()
+        req.header = img_msg.header
+        req.request_id = self._box_request_id
+        req.camera = name
+        req.box_width, req.box_height = int(w), int(h)
+        req.image.header = img_msg.header
+        req.image.format = 'jpeg'
+        req.image.data = cv2.imencode(
+            '.jpg', small, [cv2.IMWRITE_JPEG_QUALITY,
+                            p['scene_box_jpeg_quality']])[1].tobytes()
+        self._box_requests_pub.publish(req)
 
     def _on_qr(self, msg: QrDecode) -> None:
         if not msg.text or self._fake:
@@ -1043,6 +1070,13 @@ class ReporterNode(Node):
             text.text = f'{report.task_id}: {STATUS_NAMES[report.status]}'
             array.markers.extend([shape, text])
         return array
+
+    def destroy_node(self) -> None:
+        """Stop the scene box worker."""
+        with self._box_cond:
+            self._box_stop = True
+            self._box_cond.notify_all()
+        super().destroy_node()
 
 
 def main(args=None) -> None:

@@ -223,7 +223,8 @@ UNIQUE_MODES = ('off', 'lead', 'greedy')
 
 def resolve(evidence: Dict[Cell, CellEvidence], min_frames: int = 1,
             min_views: int = 1, view_sep_m: float = 0.0,
-            unique: str = 'off') -> Dict[Cell, str]:
+            unique: str = 'off',
+            keep: Optional[Dict[Cell, str]] = None) -> Dict[Cell, str]:
     """
     Scene per cell, with each scene type used at most once if unique.
 
@@ -231,9 +232,12 @@ def resolve(evidence: Dict[Cell, CellEvidence], min_frames: int = 1,
     only if no other cell has more votes for it (ties drop all). greedy:
     (votes, cell, scene) taken in falling vote order, each cell and each
     scene used once, so a cell beaten on its first scene can take its next.
+    A tie for a scene drops it, unless one of the tied cells holds it in
+    keep (the previous assignment): that cell keeps it.
     """
     if unique not in UNIQUE_MODES:
         raise ValueError(f'unique must be one of {UNIQUE_MODES}')
+    keep = keep or {}
     if unique == 'greedy':
         cand = sorted(
             ((n, c, s) for c, ev in evidence.items()
@@ -241,7 +245,7 @@ def resolve(evidence: Dict[Cell, CellEvidence], min_frames: int = 1,
              if s != NONE and n >= min_frames and (
                  min_views <= 1 or distinct_views(
                      ev.views.get(s, []), view_sep_m) >= min_views)),
-            key=lambda x: -x[0])
+            key=lambda x: (-x[0], keep.get(x[1]) != x[2]))
         out: Dict[Cell, str] = {}
         used = set()
         for i, (n, c, s) in enumerate(cand):
@@ -249,7 +253,7 @@ def resolve(evidence: Dict[Cell, CellEvidence], min_frames: int = 1,
                 continue
             rivals = [x for x in cand[i + 1:] if x[0] == n and x[2] == s
                       and x[1] not in out]
-            if rivals:
+            if rivals and keep.get(c) != s:
                 used.add(s)
                 continue
             out[c] = s

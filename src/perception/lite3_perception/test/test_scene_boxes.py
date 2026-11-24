@@ -90,3 +90,9 @@ def test_unique_greedy_gives_a_beaten_cell_its_next_scene():
 def test_unique_greedy_drops_a_tied_scene():
     evidence = {(0, 0): _ev(kitchen=5), (1, 0): _ev(kitchen=5)}
     assert sb.resolve(evidence, unique='greedy') == {}
+
+
+def test_unique_greedy_tie_keeps_the_previous_holder():
+    evidence = {(0, 0): _ev(kitchen=5), (1, 0): _ev(kitchen=5)}
+    assert sb.resolve(evidence, unique='greedy',
+                      keep={(1, 0): 'kitchen'}) == {(1, 0): 'kitchen'}

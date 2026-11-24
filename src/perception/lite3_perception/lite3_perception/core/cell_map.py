@@ -169,7 +169,7 @@ class CellMap:
         if counted and self.source == 'boxes':
             self._assigned = sb.resolve(
                 self.boxes, self.box_min_frames, self.box_min_views,
-                self.box_view_sep, 'greedy')
+                self.box_view_sep, 'greedy', self._assigned)
         return counted
 
     def assignment(self) -> Dict[Cell, str]:

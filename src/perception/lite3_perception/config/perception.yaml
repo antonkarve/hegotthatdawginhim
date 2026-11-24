@@ -150,7 +150,7 @@ scene_query:
     box_workers: 8                                    # per backend, one request in flight each: 3 cameras at 1 Hz x 2.1 s median reply
     box_max_queue: 1                                  # per worker; an older frame is dropped for a newer one
     box_timeout_s: 4.0                                # no retry: a late box is a stale box
-    box_replay_tolerance_s: 0.05                      # replay: a recorded reply answers a frame stamped this close
+    box_replay_tolerance_s: 0.3                       # replay: the nearest recorded frame this close answers (under playback load the reporter can pick a neighbouring frame)
 
 reporter:
   ros__parameters:
