@@ -1,0 +1,167 @@
+"""
+Scene evidence as boxes, placed by lidar (experiment, 2026-11-24).
+
+ROS-free. The cloud VLM is asked for a box around every item that shows
+what an area is set up as (objects, scene props, hazard signs, printed
+people), each with the scene type it suggests. lidar_fusion places each
+box like a detector box; the item then counts for the cell it is in, not
+for the cell the robot stands in. tools/scene_boxes.py runs the
+experiment and compares it with the per-cell prompt (10.3).
+"""
+
+import json
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from lite3_perception.core.labels import from_box_2d
+
+Cell = Tuple[int, int]
+PREFIX = 'vlm'
+PERSON = 'printed_person'
+PROP = 'scene_prop'
+NONE = 'none'
+
+BOX_PROMPT = """\
+The image is from one camera of a robot in a robotics competition arena:
+a grid of cells about 1 m x 1 m with low walls. The arena is a simulated
+post-disaster environment. Some cells are set up as rooms ({scene_types})
+with miniature, toy, cardboard or printed props; interpret props as the
+real-world objects or places they represent.
+
+Find every item inside the arena that shows what kind of room an area is
+set up as, every hazard warning sign, and every printed picture of a
+person. Ignore anything outside the arena walls (real people, furniture,
+equipment, the room beyond).
+
+Return one JSON object {{"items": [...]}}. Each item has:
+- "label": one of {object_labels} for those objects; one of
+  {hazard_labels} for a hazard sign (yellow triangle with a black
+  pictogram: high_voltage a lightning bolt, radioactive a trefoil,
+  chemical a corrosive symbol or a flask, biological the biohazard
+  symbol, flammable a flame); "printed_person" for a printed picture of
+  a person; "scene_prop" for any other prop that suggests a room type
+  (furniture, appliances, signs, tools, equipment).
+- "scene_type": the room type this item suggests: one of {scene_types},
+  or "none" if it suggests none.
+- "box_2d": [ymin, xmin, ymax, xmax], integers 0-1000 relative to the
+  image height (y) and width (x), tight around the item.
+
+Use [] if there is nothing. Do not invent items you cannot see. Output
+valid JSON only."""
+
+
+def build_box_prompt(scene_types: Sequence[str], object_labels: Sequence[str],
+                     hazard_labels: Sequence[str]) -> str:
+    """Fill the vocabularies into BOX_PROMPT."""
+    return BOX_PROMPT.format(scene_types=', '.join(scene_types),
+                             object_labels=', '.join(object_labels),
+                             hazard_labels=', '.join(hazard_labels))
+
+
+def box_schema(scene_types: Sequence[str], object_labels: Sequence[str],
+               hazard_labels: Sequence[str]) -> dict:
+    """JSON schema for the reply (Gemini responseJsonSchema)."""
+    labels = list(object_labels) + list(hazard_labels) + [PERSON, PROP]
+    return {
+        'type': 'object',
+        'properties': {'items': {'type': 'array', 'items': {
+            'type': 'object',
+            'properties': {
+                'label': {'type': 'string', 'enum': labels},
+                'scene_type': {'type': 'string',
+                               'enum': list(scene_types) + [NONE]},
+                'box_2d': {'type': 'array', 'items': {'type': 'integer'},
+                           'minItems': 4, 'maxItems': 4},
+            },
+            'required': ['label', 'scene_type', 'box_2d'],
+        }}},
+        'required': ['items'],
+    }
+
+
+@dataclass(frozen=True)
+class Item:
+    """One box from the VLM, in pixels (centre and size)."""
+
+    label: str
+    scene_type: str
+    cx: float
+    cy: float
+    w: float
+    h: float
+
+
+def parse_items(text: str, width: int, height: int,
+                allowed_labels: Iterable[str],
+                allowed_scenes: Iterable[str]) -> List[Item]:
+    """Parse a reply into pixel boxes; unknown values and bad boxes dropped."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    labels, scenes = set(allowed_labels), set(allowed_scenes) | {NONE}
+    out = []
+    for it in data.get('items', []) if isinstance(data, dict) else []:
+        if not isinstance(it, dict) or it.get('label') not in labels:
+            continue
+        scene = it.get('scene_type', NONE)
+        scene = scene if scene in scenes else NONE
+        lab = from_box_2d(it['label'], it.get('box_2d', []))
+        if lab is None:
+            continue
+        out.append(Item(it['label'], scene, lab.cx * width,
+                        lab.cy * height, lab.w * width, lab.h * height))
+    return out
+
+
+def class_name(item: Item) -> str:
+    """Return the detection class carrying label and scene."""
+    return f'{PREFIX}:{item.label}:{item.scene_type}'
+
+
+def split_class(name: str) -> Optional[Tuple[str, str]]:
+    """(label, scene) from class_name(), or None for other classes."""
+    parts = name.split(':')
+    if len(parts) != 3 or parts[0] != PREFIX:
+        return None
+    return parts[1], parts[2]
+
+
+@dataclass
+class CellEvidence:
+    """What one method found for one cell, counted once per frame."""
+
+    scenes: Counter = field(default_factory=Counter)
+    labels: Counter = field(default_factory=Counter)
+
+    def leading(self, min_frames: int = 1) -> str:
+        """Top scene other than none with at least min_frames, else ''."""
+        top = [(n, s) for s, n in self.scenes.items() if s != NONE]
+        if not top:
+            return ''
+        n, s = max(top)
+        tied = [x for m, x in top if m == n]
+        return s if n >= min_frames and len(tied) == 1 else ''
+
+
+def accumulate(frames: Iterable[Tuple[object, Cell, str, Sequence[str]]]
+               ) -> Dict[Cell, CellEvidence]:
+    """
+    Evidence per cell from (frame key, cell, scene, labels) tuples.
+
+    A frame counts each scene and label at most once per cell, so one
+    picture with three kitchen props is one kitchen vote for that cell.
+    """
+    seen = set()
+    out: Dict[Cell, CellEvidence] = defaultdict(CellEvidence)
+    for key, cell, scene, labels in frames:
+        ev = out[cell]
+        if scene and (key, cell, 's', scene) not in seen:
+            seen.add((key, cell, 's', scene))
+            ev.scenes[scene] += 1
+        for lab in labels:
+            if (key, cell, 'l', lab) not in seen:
+                seen.add((key, cell, 'l', lab))
+                ev.labels[lab] += 1
+    return dict(out)

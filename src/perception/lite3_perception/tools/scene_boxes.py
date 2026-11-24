@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+r"""
+Compare VLM boxes placed by lidar with the per-cell prompt (experiment).
+
+Scene evidence as boxes (core/scene_boxes.py) against the current cell
+prompt credited to the robot's cell.
+
+query  samples each camera every --period s of bag time (inside the
+       truth's pose window), sends each frame to the cloud VLM twice (the
+       box prompt and the current cell prompt, config/prompts.yaml) and
+       writes <out>/replies.jsonl. Every call is priced and added to the
+       spend ledger; the run stops before the ledger passes --budget-usd.
+inject (a ROS node, started by run) publishes the boxes of each sampled
+       frame on /perception/detections/<camera> when that image is
+       played, with the image header, as the detector does; lidar_fusion
+       places them like detector boxes.
+run    plays the bag through perception with inject running and writes
+       the located records to <out>/located.jsonl.
+score  compares both methods per cell against truth.yaml and writes
+       <out>/score.txt.
+
+Usage (workspace sourced, the key in the environment variable named in
+competition.yaml):
+  python3 tools/scene_boxes.py query bags/walk_cells_B_2026-11-23 \
+      --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
+      --out ~/perception_logs/scene_boxes_B [--period 1.0]
+  python3 tools/scene_boxes.py run   <bag> --truth <truth> --out <out>
+  python3 tools/scene_boxes.py score <bag> --truth <truth> --out <out>
+"""
+
+import argparse
+import concurrent.futures as cf
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import cv2
+import numpy as np
+import rosbag2_py
+from rclpy.serialization import deserialize_message
+from sensor_msgs.msg import CompressedImage
+from tf2_msgs.msg import TFMessage
+import yaml
+
+from lite3_perception.core import scene_boxes as sb
+from lite3_perception.core import vlm_backends as vb
+from lite3_perception.core.cells import point_target_cell, snap
+from lite3_perception.core.competition import load_competition
+from lite3_perception.core.images import decode_compressed, ImageDecodeError
+from lite3_perception.core.projection import make_transform
+from lite3_perception.core.tf_tree import StaticTree
+from lite3_perception.core.truth import load_truth
+from lite3_perception.core.validation import validate_reply
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(HERE, '..', 'config')
+PITCH = 1.02
+CAMERA_TOPICS = {
+    'front': ['/camera/color/image_raw/compressed'],
+    'left': ['/bag/cam_left/image_raw/compressed',
+             '/cam_left/image_raw/compressed'],
+    'right': ['/bag/cam_right/image_raw/compressed',
+              '/cam_right/image_raw/compressed'],
+}
+INFO_TOPICS = {'front': '/camera/color/camera_info',
+               'left': '/cam_left/camera_info',
+               'right': '/cam_right/camera_info'}
+
+
+def _setup(args):
+    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
+    truth = load_truth(args.truth, comp.vocab,
+                       [t.task_id for t in comp.tasks])
+    with open(os.path.join(CONFIG, 'perception.yaml')) as f:
+        params = yaml.safe_load(f)
+    return comp, truth, params
+
+
+def _valid(truth, t: float) -> bool:
+    if not truth.pose_valid_s:
+        return True
+    lo, hi = truth.pose_valid_s
+    return t >= lo and (hi is None or t <= hi)
+
+
+def sample_frames(bag: str, truth, period: float, out_dir: str):
+    """Yield one dict per sampled frame, with the robot's arena pose."""
+    info = rosbag2_py.Info().read_metadata(bag, '')
+    present = {t.topic_metadata.name for t in info.topics_with_message_count
+               if t.message_count}
+    topic_cam = {}
+    for cam, cands in CAMERA_TOPICS.items():
+        topic = next((t for t in cands if t in present), None)
+        if topic:
+            topic_cam[topic] = cam
+    start = info.starting_time.nanoseconds / 1e9
+    reader = rosbag2_py.SequentialReader()
+    reader.open(rosbag2_py.StorageOptions(uri=bag,
+                                          storage_id=info.storage_identifier),
+                rosbag2_py.ConverterOptions('cdr', 'cdr'))
+    reader.set_filter(rosbag2_py.StorageFilter(
+        topics=list(topic_cam) + ['/tf', '/tf_static']))
+    tree = StaticTree()
+    map_arena_inv = np.linalg.inv(truth.arena) if truth.arena is not None \
+        else None
+    next_t = {c: 0.0 for c in topic_cam.values()}
+    os.makedirs(out_dir, exist_ok=True)
+    while reader.has_next():
+        topic, data, t_ns = reader.read_next()
+        if topic in ('/tf', '/tf_static'):
+            for tf in deserialize_message(data, TFMessage).transforms:
+                tr, q = tf.transform.translation, tf.transform.rotation
+                tree.add(tf.header.frame_id, tf.child_frame_id,
+                         make_transform([tr.x, tr.y, tr.z],
+                                        [q.x, q.y, q.z, q.w]))
+            continue
+        cam = topic_cam[topic]
+        t = t_ns / 1e9 - start
+        if t < next_t[cam] or not _valid(truth, t):
+            continue
+        frame = 'map' if map_arena_inv is not None else 'arena'
+        if frame not in tree.frames() or 'base_link' not in tree.frames():
+            continue
+        pose = tree.lookup(frame, 'base_link')
+        if pose is None:
+            continue
+        if map_arena_inv is not None:
+            pose = map_arena_inv @ pose
+        msg = deserialize_message(data, CompressedImage)
+        try:
+            img = decode_compressed(bytes(msg.data))
+        except ImageDecodeError:
+            continue
+        next_t[cam] = t + period
+        key = f'{cam}_{t:07.2f}'
+        path = os.path.join(out_dir, key + '.jpg')
+        cv2.imwrite(path, img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        x, y = float(pose[0, 3]), float(pose[1, 3])
+        yield {'key': key, 'camera': cam, 'topic': topic, 't': round(t, 3),
+               'sec': msg.header.stamp.sec,
+               'nanosec': msg.header.stamp.nanosec,
+               'width': img.shape[1], 'height': img.shape[0],
+               'robot_xy': [round(x, 3), round(y, 3)],
+               'robot_cell': list(snap((x, y), PITCH)), 'image': path}
+
+
+def cmd_query(args) -> int:
+    """Sample frames and query both prompts."""
+    comp, truth, params = _setup(args)
+    v = comp.vocab
+    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    if not key:
+        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        return 1
+    sq = params['scene_query']['ros__parameters']
+    price_in, price_out = sq['cloud_price_in_per_m'], \
+        sq['cloud_price_out_per_m']
+    model = args.model or comp.cloud_vlm.model
+    with open(os.path.join(CONFIG, 'prompts.yaml')) as f:
+        cell_prompt = vb.build_prompt(yaml.safe_load(f)['cell_prompt'], v)
+    prompts = {
+        'box': (sb.build_box_prompt(v.scene_types, v.object_labels,
+                                    v.hazard_labels),
+                vb.GeminiBackend(model, key, sb.box_schema(
+                    v.scene_types, v.object_labels, v.hazard_labels),
+                    args.thinking_level)),
+        'cell': (cell_prompt, vb.GeminiBackend(
+            model, key, vb.response_schema(v), args.thinking_level)),
+    }
+    os.makedirs(args.out, exist_ok=True)
+    frames = list(sample_frames(args.bag, truth, args.period,
+                                os.path.join(args.out, 'frames')))
+    print(f'{len(frames)} frames sampled')
+    lock = threading.Lock()
+    spent = [ledger_total(args.ledger)]
+    stop = threading.Event()
+
+    def one(frame, kind):
+        if stop.is_set():
+            return None
+        with lock:
+            if spent[0] + 0.002 > args.budget_usd:
+                stop.set()
+                return None
+        prompt, backend = prompts[kind]
+        with open(frame['image'], 'rb') as f:
+            jpeg = f.read()
+        reply = backend.query(jpeg, prompt, args.timeout)
+        cost = vb.estimate_cost_usd(reply.usage, price_in, price_out)
+        with lock:
+            spent[0] += cost
+            with open(args.ledger, 'a') as led:
+                led.write(json.dumps({'t': time.time(), 'model': model,
+                                      'usage': reply.usage,
+                                      'cost_usd': cost,
+                                      'run': args.out}) + '\n')
+        return dict(frame, kind=kind, ok=reply.ok, text=reply.text,
+                    error=reply.error, latency_s=reply.latency_s,
+                    cost_usd=cost)
+
+    rows = 0
+    with open(os.path.join(args.out, 'replies.jsonl'), 'w') as out, \
+            cf.ThreadPoolExecutor(args.workers) as pool:
+        futs = [pool.submit(one, fr, k) for fr in frames
+                for k in ('box', 'cell')]
+        for fut in cf.as_completed(futs):
+            row = fut.result()
+            if row is None:
+                continue
+            out.write(json.dumps(row) + '\n')
+            rows += 1
+    print(f'{rows} replies; ledger US${spent[0]:.4f}'
+          + ('; stopped at the budget' if stop.is_set() else ''))
+    return 0
+
+
+def ledger_total(path: str) -> float:
+    """Spend so far in the ledger (USD)."""
+    if not os.path.isfile(path):
+        return 0.0
+    with open(path) as f:
+        return sum(json.loads(line).get('cost_usd', 0.0)
+                   for line in f if line.strip())
+
+
+def load_rows(out: str, kind: str):
+    """Return the replies of one kind from <out>/replies.jsonl."""
+    with open(os.path.join(out, 'replies.jsonl')) as f:
+        return [r for r in map(json.loads, f) if r['kind'] == kind]
+
+
+def cmd_inject(args) -> int:
+    """ROS node: publish the stored boxes when their image is played."""
+    import rclpy
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CameraInfo
+    from vision_msgs.msg import (Detection2D, Detection2DArray,
+                                 ObjectHypothesisWithPose)
+    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
+    v = comp.vocab
+    labels = list(v.object_labels) + list(v.hazard_labels) + [sb.PERSON,
+                                                              sb.PROP]
+    boxes = {}
+    for r in load_rows(args.out, 'box'):
+        items = sb.parse_items(r['text'], r['width'], r['height'], labels,
+                               v.scene_types) if r['ok'] else []
+        boxes[(r['topic'], r['sec'], r['nanosec'])] = (r['camera'], items,
+                                                       r['width'],
+                                                       r['height'])
+    rclpy.init()
+    node = rclpy.create_node('scene_boxes_inject')
+    pubs = {c: node.create_publisher(Detection2DArray,
+                                     f'/perception/detections/{c}', 10)
+            for c in CAMERA_TOPICS}
+    info = {}
+    sent = [0, 0]
+
+    def on_info(cam):
+        def cb(msg):
+            info[cam] = (msg.width, msg.height)
+        return cb
+
+    def on_image(topic):
+        def cb(msg):
+            hit = boxes.get((topic, msg.header.stamp.sec,
+                             msg.header.stamp.nanosec))
+            if hit is None:
+                return
+            cam, items, w, h = hit
+            iw, ih = info.get(cam, (w, h))
+            sx, sy = iw / w, ih / h
+            out = Detection2DArray(header=msg.header)
+            for it in items:
+                d = Detection2D(header=msg.header)
+                d.bbox.center.position.x = it.cx * sx
+                d.bbox.center.position.y = it.cy * sy
+                d.bbox.size_x = it.w * sx
+                d.bbox.size_y = it.h * sy
+                hyp = ObjectHypothesisWithPose()
+                hyp.hypothesis.class_id = sb.class_name(it)
+                hyp.hypothesis.score = 1.0
+                d.results.append(hyp)
+                out.detections.append(d)
+            if out.detections:
+                pubs[cam].publish(out)
+                sent[0] += 1
+                sent[1] += len(out.detections)
+        return cb
+
+    for cam, cands in CAMERA_TOPICS.items():
+        for topic in cands:
+            node.create_subscription(CompressedImage, topic, on_image(topic),
+                                     qos_profile_sensor_data)
+        node.create_subscription(CameraInfo, INFO_TOPICS[cam], on_info(cam),
+                                 qos_profile_sensor_data)
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    print(f'inject: {sent[0]} frames, {sent[1]} boxes', flush=True)
+    return 0
+
+
+def cmd_run(args) -> int:
+    """Replay the bag through perception with the boxes injected."""
+    from lite3_perception.replay import (replay_bag, save_records,
+                                         walk_extrinsics)
+    _, truth, _ = _setup(args)
+    log = open(os.path.join(args.out, 'inject.log'), 'w')
+    inject = subprocess.Popen([sys.executable, os.path.abspath(__file__),
+                               'inject', args.bag, '--truth', args.truth,
+                               '--out', args.out],
+                              stdout=log, stderr=subprocess.STDOUT)
+    try:
+        time.sleep(3.0)
+        records, _ = replay_bag(
+            args.bag, truth.arena,
+            launch_log=os.path.join(args.out, 'replay.launch.log'),
+            extrinsics=walk_extrinsics(args.truth))
+    finally:
+        inject.send_signal(2)
+        inject.wait(timeout=15)
+    mine = [r for r in records if sb.split_class(r.class_name)]
+    save_records(os.path.join(args.out, 'located.jsonl'), mine)
+    print(f'{len(mine)} located VLM boxes '
+          f'({sum(r.has_position for r in mine)} with a position)')
+    return 0
+
+
+def cmd_score(args) -> int:
+    """Compare both methods per cell against truth.yaml."""
+    from lite3_perception.replay import load_records
+    comp, truth, params = _setup(args)
+    v = comp.vocab
+    rp = params['reporter']['ros__parameters']
+    lines = []
+
+    def say(s=''):
+        print(s)
+        lines.append(s)
+
+    cell_frames, robot_cells = [], set()
+    n_ok = 0
+    for r in load_rows(args.out, 'cell'):
+        robot_cells.add(tuple(r['robot_cell']))
+        parsed, _, _ = validate_reply(r['text'], v) if r['ok'] else \
+            (None, '', False)
+        if parsed is None or parsed.confidence < rp['vlm_min_conf']:
+            continue
+        n_ok += 1
+        labels = list(parsed.object_labels) + list(parsed.hazard_labels) \
+            + (['survivor'] if parsed.printed_person_visible else [])
+        cell_frames.append((r['key'], tuple(r['robot_cell']),
+                            parsed.scene_type, labels))
+    base = sb.accumulate(cell_frames)
+
+    recs = load_records(os.path.join(args.out, 'located.jsonl'))
+    box_frames, unplaced = [], 0
+    for r in recs:
+        label, scene = sb.split_class(r.class_name)
+        if not r.has_position:
+            unplaced += 1
+            continue
+        cell = point_target_cell(r.position, r.camera_position, PITCH,
+                                 rp['cell_margin_threshold_m'],
+                                 rp['cell_bias_m'])
+        lab = ['survivor'] if label == sb.PERSON else \
+            ([] if label == sb.PROP else [label])
+        box_frames.append(((r.camera, r.t), cell, scene, lab))
+    boxes = sb.accumulate(box_frames)
+
+    say(f'{args.out}: {len(load_rows(args.out, "cell"))} frames, '
+        f'{n_ok} cell answers counted (confidence >= '
+        f'{rp["vlm_min_conf"]}); {len(recs)} boxes located, {unplaced} '
+        'without a position')
+    expect = {}
+    for c, cell in truth.cells.items():
+        want = set(cell.get('objects', [])) | set(cell.get('hazards', []))
+        if cell.get('survivors'):
+            want.add('survivor')
+        expect[tuple(c)] = (cell.get('scene', 'none'), want)
+    for task in truth.tasks.values():
+        if task.get('cell') and task.get('label'):
+            expect.setdefault(tuple(task['cell']), ('none', set()))[1].add(
+                task['label'])
+    say()
+    say('scene cells (robot entered = a sampled frame from inside it):')
+    for cell, (scene, want) in sorted(expect.items()):
+        if scene == 'none':
+            continue
+        b, x = base.get(cell, sb.CellEvidence()), boxes.get(
+            cell, sb.CellEvidence())
+        say(f'  {cell} {scene}{"" if cell in robot_cells else " (never entered)"}:')
+        for name, ev in (('cell prompt', b), ('boxes', x)):
+            got = {k for k in ev.labels}
+            say(f'    {name:11s}: leading {ev.leading() or "-":13s} '
+                f'scenes {dict(ev.scenes)}; labels found '
+                f'{sorted(want & got)} of {sorted(want)}')
+    say()
+    say('cells that are not scene cells, with a leading scene:')
+    for name, ev_map in (('cell prompt', base), ('boxes', boxes)):
+        wrong = {c: (ev.leading(), ev.scenes[ev.leading()])
+                 for c, ev in ev_map.items()
+                 if ev.leading() and expect.get(c, ('none',))[0] == 'none'}
+        say(f'  {name}: {wrong}')
+    say()
+    say('scene cells whose leading scene is right / wrong / missing:')
+    for name, ev_map in (('cell prompt', base), ('boxes', boxes)):
+        right = wrong = missing = 0
+        for cell, (scene, _) in expect.items():
+            if scene == 'none':
+                continue
+            lead = ev_map.get(cell, sb.CellEvidence()).leading()
+            right += lead == scene
+            wrong += bool(lead) and lead != scene
+            missing += not lead
+        say(f'  {name}: {right} / {wrong} / {missing}')
+    with open(os.path.join(args.out, 'score.txt'), 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    return 0
+
+
+def main() -> int:
+    """Dispatch the subcommand."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument('cmd', choices=('query', 'inject', 'run', 'score'))
+    ap.add_argument('bag')
+    ap.add_argument('--truth', required=True)
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--period', type=float, default=1.0)
+    ap.add_argument('--model', default='')
+    ap.add_argument('--thinking-level', default='MINIMAL')
+    ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--timeout', type=float, default=20.0)
+    ap.add_argument('--budget-usd', type=float, default=5.0)
+    ap.add_argument('--ledger', default=os.path.expanduser(
+        '~/perception_logs/vlm_spend.jsonl'))
+    args = ap.parse_args()
+    args.out = os.path.expanduser(args.out)
+    return {'query': cmd_query, 'inject': cmd_inject, 'run': cmd_run,
+            'score': cmd_score}[args.cmd](args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
