@@ -49,7 +49,7 @@ steps:
   - {t: 58, topic: /reports, file: reports/M04_pending.yaml, robot: [2, 0]}
   - {t: 59, topic: /reports, file: reports/M04_accepted.yaml, robot: [2, 0]}
 
-  # Through the curtain into the clinic (2, -1): medical kit, second survivor.
+  # Through the curtain into the clinic (2, -1): hand tools, the survivor without a QR code.
   - {t: 66, topic: /perception/hints, file: hints/curtain_from_clinic.yaml, repeat_hz: 2, repeat_for_s: 2, robot: [2, -1]}
   - {t: 70, topic: /reports, file: reports/M01_pending.yaml, robot: [2, -1]}
   - {t: 71, topic: /reports, file: reports/M01_accepted.yaml, robot: [2, -1]}

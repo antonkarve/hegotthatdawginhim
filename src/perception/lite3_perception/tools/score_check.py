@@ -7,7 +7,7 @@ to run without --practice. Run it only while the server is in practice mode
 (until 26 Nov), never during a competition run. Sends, in order:
 
   1. GET /health
-  2. the five booklet example payloads (p. 12) with our group ID
+  2. the five booklet example payloads (v6.4 p. 14) with our group ID
   3. M01 with an invalid scene_type (expect a rejection)
   4. M01 with pos off by 0.4 m on x (expect pos true), then by 0.6 m
      (expect pos false)
@@ -40,10 +40,10 @@ CONFIG = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), 'config')
 
 BOOKLET = [
-    Submission('M01', 'object', 'clinic', 'medical_kit', (3.06, 2.04)),
+    Submission('M01', 'object', 'workshop', 'hand_tools', (3.06, 2.04)),
     Submission('M02', 'hazard', 'kitchen', 'high_voltage', (4.08, 2.04)),
     Submission('M03', 'survivor', 'kitchen', pos=(2.04, 3.06)),
-    Submission('M04', 'qr', 'kitchen', message='My friend is in the market.'),
+    Submission('M04', 'qr', 'kitchen', message='Please help me.'),
     Submission('M05', 'survivor', 'market', pos=(3.06, 3.06)),
 ]
 

@@ -54,6 +54,7 @@ lidar_fusion:
   ros__parameters:
     detections_topic_prefix: /perception/detections
     located_topic: /perception/located
+    qr_boxes_topic_prefix: /perception/qr_boxes       # + /<camera>: qr_reader's decodes to place (class 'qr:<text>'); "" = off
     rejected_topic: /perception/debug/rejected
     cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
     arena_frame: arena
@@ -83,7 +84,7 @@ lidar_fusion:
     # box bottom meets the floor within blind_zone_max_range_m is placed on
     # the first map wall along its bearing. Tuned on walk A (2026-11-21).
     map_topic: /map
-    blind_zone_classes: [survivor]                    # [] disables the fallback
+    blind_zone_classes: [survivor, qr]                # [] disables the fallback; qr: decoded codes ('qr:<text>')
     blind_zone_max_range_m: 1.2                       # floor-hit bound of the box bottom
     blind_zone_range_margin_m: 0.15                   # wall search beyond that bound
     blind_zone_wall_backoff_m: 0.1                    # back off from the wall towards the camera
@@ -95,6 +96,8 @@ qr_reader:
   ros__parameters:
     detections_topic_prefix: /perception/detections
     qr_topic: /perception/qr
+    qr_boxes_topic_prefix: /perception/qr_boxes       # + /<camera>: every decode as a detection for lidar_fusion; "" = off
+    qr_class_prefix: 'qr:'                            # class of a decode: prefix + its text
     mission_state_topic: /mission/state
     qr_class: qr_code                                 # crop path; the COCO model has none (idle until P8)
     scan_cameras: [front, left, right]                # full-frame scan, the main path (6.3)
@@ -167,7 +170,10 @@ reporter:
     map_max_cells: 4000000                            # larger maps (a SLAM failure) are dropped: 100 m x 100 m at 5 cm
     detections_topic_prefix: /perception/detections   # detection-loss alert (6.5)
     detections_timeout_s: 3.0
-    qr_message_min_words: 3                           # QR texts with fewer words that name no scene (stray codes like "J") are never submitted
+    qr_ignore_texts: ['J', 'I', '27199']              # stray practice-arena codes (Anton, 2026-11-21): never submitted
+    qr_class_prefix: 'qr:'                            # located decodes (as qr_reader)
+    qr_code_class: qr_code                            # detector class: a code seen, text unknown (no-link fallback, 11.2)
+    qr_link_band_m: 0.15                              # a code within this of a boundary links to the survivor across it (11.2)
     detections_startup_s: 20.0                        # a camera with no detections this long after start is lost (model load is about 5 s)
     reports_topic: /reports
     markers_topic: /reports/markers
@@ -259,6 +265,7 @@ reporter:
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
     fake_report_task_id: M03
+    fake_report_scene_type: kitchen                   # shown scene ("" = none); targets may be 'any'
     fake_report_cell: [1, 0]
     fake_report_score: 1.0
     # Debug display (11.5): one marker per located task, RGBA by status

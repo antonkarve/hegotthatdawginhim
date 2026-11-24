@@ -19,8 +19,8 @@ Cell (i, j) has its centre at (1.02 i, 1.02 j) in `arena`, and the start cell is
 | Cell | What is there | Used by |
 |---|---|---|
 | (1, 1) | workshop, `high_voltage` sign | M02; SECOND_VIEW request |
-| (2, 0) | kitchen, first survivor, QR code on its left wall at (2.10, 0.50, 0.35) | M03, M04; APPROACH request |
-| (2, -1) | clinic, `medical_kit`, second survivor | M01, M05 |
+| (2, 0) | kitchen, the survivor with the QR code; the code on its left wall at (2.10, 0.50, 0.35) | M03, M04; APPROACH request |
+| (2, -1) | clinic, `hand_tools`, the survivor without a QR code | M01, M05 |
 | (2, 0) / (2, -1) boundary | curtain, midpoint (2.04, -0.51) | hint 1 |
 | (3, 0) | stairs, foot near x = 2.6 | hint 2 |
 | (4, 0), (4, 1) | uneven terrain | hints 3, 4 |

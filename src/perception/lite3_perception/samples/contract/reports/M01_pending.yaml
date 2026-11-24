@@ -1,11 +1,11 @@
-# M01: medical kit in the clinic, queued.
+# M01: hand tools in the clinic, queued.
 header:
   stamp: now
   frame_id: arena
 task_id: M01
 task_type: object
 scene_type: clinic
-label: medical_kit
+label: hand_tools
 has_cell: true
 cell_x: 2
 cell_y: -1

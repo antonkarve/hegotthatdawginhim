@@ -18,10 +18,10 @@ import pytest
 SHIPPED = os.path.join(os.path.dirname(__file__), '..', 'config',
                        'competition.yaml')
 
-# Booklet v5.1 p. 12, verbatim apart from whitespace.
+# Booklet v6.4 p. 14, verbatim apart from whitespace.
 BOOKLET = {
     'M01': '{"group_id": "group01_A7K2", "task_id": "M01", "task_type": '
-           '"object", "scene_type": "clinic", "label": "medical_kit", '
+           '"object", "scene_type": "workshop", "label": "hand_tools", '
            '"pos": [3.06, 2.04], "message": ""}',
     'M02': '{"group_id": "group01_A7K2", "task_id": "M02", "task_type": '
            '"hazard", "scene_type": "kitchen", "label": "high_voltage", '
@@ -31,19 +31,19 @@ BOOKLET = {
            '"pos": [2.04, 3.06], "message": ""}',
     'M04': '{"group_id": "group01_A7K2", "task_id": "M04", "task_type": '
            '"qr", "scene_type": "kitchen", "label": "", "pos": null, '
-           '"message": "My friend is in the market."}',
+           '"message": "Please help me."}',
     'M05': '{"group_id": "group01_A7K2", "task_id": "M05", "task_type": '
            '"survivor", "scene_type": "market", "label": "", '
            '"pos": [3.06, 3.06], "message": ""}',
 }
 SUBMISSIONS = {
-    'M01': Submission('M01', 'object', 'clinic', 'medical_kit',
+    'M01': Submission('M01', 'object', 'workshop', 'hand_tools',
                       (3.0600001, 2.04)),
     'M02': Submission('M02', 'hazard', 'kitchen', 'high_voltage',
                       (4.08, 2.0399999)),
     'M03': Submission('M03', 'survivor', 'kitchen', pos=(2.04, 3.06)),
     'M04': Submission('M04', 'qr', 'kitchen',
-                      message='My friend is in the market.'),
+                      message='Please help me.'),
     'M05': Submission('M05', 'survivor', 'market', pos=(3.06, 3.06)),
 }
 

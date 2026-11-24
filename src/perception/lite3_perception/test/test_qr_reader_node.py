@@ -296,3 +296,22 @@ def test_other_classes_and_unknown_stamps_ignored(rig):
     assert wait(lambda: r.node.stats()['left']['no_frame'] == 1)
     time.sleep(0.3)
     assert r.texts() == [] and r.node.stats()['left']['crops'] == 0
+
+
+def test_decode_published_as_a_qr_detection_to_place(rig):
+    """R12: each decode is also a 'qr:<text>' detection, image header kept."""
+    r = rig()
+    boxes = []
+    r.probe.create_subscription(
+        Detection2DArray, '/perception/qr_boxes/left', boxes.append,
+        INTERNAL)
+    img, _ = _frame(BIG)
+    stamps = r.stream('left', img, 1.0)
+    assert wait(lambda: boxes and r.texts('left'))
+    out = boxes[0]
+    assert out.header.frame_id == 'left_optical'
+    stamp = out.header.stamp.sec + out.header.stamp.nanosec * 1e-9
+    assert min(abs(stamp - s) for s in stamps) < 1e-6
+    (d,) = out.detections
+    assert d.results[0].hypothesis.class_id == 'qr:' + BIG
+    assert 400 < d.bbox.center.position.x < 600 and d.bbox.size_x > 100

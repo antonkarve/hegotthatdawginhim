@@ -22,7 +22,7 @@ JPEG = cv2.imencode('.jpg', np.full((768, 1024, 3), 90, np.uint8))[1] \
 def test_build_prompt_inserts_vocabularies():
     p = vb.build_prompt('scenes {scene_types}; objects {object_labels}; '
                         'hazards {hazard_labels}; {{json}}', VOCAB)
-    assert 'kitchen, market' in p and 'medical_kit' in p
+    assert 'kitchen, market' in p and 'hand_tools' in p
     assert 'high_voltage' in p and '{json}' in p
 
 

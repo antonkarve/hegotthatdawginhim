@@ -1,4 +1,4 @@
-# M05: second survivor, in the clinic named by the QR message, queued.
+# M05: the survivor without a QR code, in the clinic, queued.
 header:
   stamp: now
   frame_id: arena

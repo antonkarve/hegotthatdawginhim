@@ -305,3 +305,20 @@ def test_scene_box_seen_past_a_near_wall_is_rejected():
     (kept,) = locate_frame([Detection('vlm:food:kitchen', 1.0, near)],
                            CAMERA, t, apply(invert(t), scene()), params)
     assert kept.valid
+
+
+def test_decoded_qr_follows_the_qr_rules():
+    # R12: 'qr:<text>' uses the rules of 'qr': placed by the blind-zone
+    # fallback low on a wall, and never height-checked like a survivor.
+    params = dataclasses.replace(BLIND, blind_zone_classes=frozenset(
+        {'survivor', 'qr'}))
+    t = camera_to_arena(pitch_deg=30.0)
+    box = box_around(np.array([[NEAR_WALL, -0.06, 0.12],
+                               [NEAR_WALL, 0.06, 0.24]]), t)
+    det = Detection('qr:Please help me: now', 1.0, box)
+    located = locate_frame([det], CAMERA, t, np.zeros((0, 3)), params,
+                           wall_at(NEAR_WALL))[0]
+    assert located.has_position and located.blind_zone and located.valid
+    assert located.position[0] == pytest.approx(NEAR_WALL - 0.1, abs=0.02)
+    assert math.isnan(located.top_height_m)
+    assert located.detection.class_name == 'qr:Please help me: now'

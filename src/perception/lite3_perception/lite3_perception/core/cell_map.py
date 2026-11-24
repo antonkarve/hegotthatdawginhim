@@ -43,6 +43,7 @@ class CellState:
     scenes: Counter = field(default_factory=Counter)
     items: Counter = field(default_factory=Counter)     # object/hazard labels
     survivor: float = 0.0
+    qr: float = 0.0                                      # VLM qr_visible votes
     resolved: Optional[str] = None
     requests: Set[Tuple[str, int]] = field(default_factory=set)
     scene_requests: Dict[str, Set[int]] = field(default_factory=dict)
@@ -59,6 +60,7 @@ class Vote:
     hazard_labels: Sequence[str]
     printed_person_visible: bool
     confidence: float
+    qr_visible: bool = False
 
 
 class CellMap:
@@ -119,6 +121,8 @@ class CellMap:
             state.items[label] += weight
         if vote.printed_person_visible:
             state.survivor += weight
+        if vote.qr_visible:
+            state.qr += weight
         self._resolve(state)
         return True
 
@@ -231,6 +235,11 @@ class CellMap:
         """Survivor votes in a cell."""
         state = self.cells.get(tuple(cell))
         return 0.0 if state is None else state.survivor
+
+    def qr_score(self, cell: Cell) -> float:
+        """VLM votes that a QR code is visible in the cell."""
+        state = self.cells.get(tuple(cell))
+        return 0.0 if state is None else state.qr
 
     def has_item_votes(self, cell: Cell) -> bool:
         """Whether a cell holds survivor, object or hazard votes."""

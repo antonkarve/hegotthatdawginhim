@@ -13,9 +13,9 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 import yaml
 
 SUPPORTED_TASK_TYPES = ('object', 'hazard', 'survivor', 'qr')
-SURVIVOR_SCENE_SPECIAL = ('from_qr', 'any')
-FROM_QR = 'from_qr'
-FALLBACKS = ('any', 'wait')
+ANY = 'any'
+# Booklet v6.4 p. 14: M03 is the survivor beside the QR code, M05 the other.
+QR_LINKS = ('with', 'without')
 URL_SCHEMES = ('http://', 'https://')
 # Booklet p. 9: group##_XXXX, a four-character alphanumeric PIN.
 GROUP_ID_RE = re.compile(r'^group\d{2}_[A-Za-z0-9]{4}$')
@@ -25,7 +25,7 @@ VOCAB_KEYS = {'task_types', 'scene_types', 'object_labels', 'hazard_labels'}
 TASK_KEYS = {
     'object': ({'task_type', 'label'}, {'scene_type'}),
     'hazard': ({'task_type', 'label'}, {'scene_type'}),
-    'survivor': ({'task_type', 'scene_type'}, {'fallback'}),
+    'survivor': ({'task_type', 'scene_type', 'qr'}, set()),
     'qr': ({'task_type'}, set()),
 }
 
@@ -61,7 +61,7 @@ class TaskTarget:
     task_type: str
     label: Optional[str] = None
     scene_type: Optional[str] = None
-    fallback: Optional[str] = None
+    qr: Optional[str] = None          # survivor tasks: 'with' or 'without'
 
 
 @dataclass(frozen=True)
@@ -157,29 +157,26 @@ def _parse_task(task_id: str, spec: Any, vocab: Vocab) -> TaskTarget:
 
     label = spec.get('label')
     scene_type = spec.get('scene_type')
-    fallback = spec.get('fallback')
+    qr = spec.get('qr')
 
     if task_type in ('object', 'hazard'):
         labels = (vocab.object_labels if task_type == 'object'
                   else vocab.hazard_labels)
-        _member(label, labels, f'{where}.label', f'vocab.{task_type}_labels')
+        if task_type == 'hazard':
+            # v6.4: the hazard type may vary between arenas.
+            labels = labels + (ANY,)
+        _member(label, labels, f'{where}.label', f'vocab.{task_type}_labels'
+                + (' or any' if task_type == 'hazard' else ''))
         if scene_type is not None:
             _member(scene_type, vocab.scene_types, f'{where}.scene_type',
                     'vocab.scene_types')
     elif task_type == 'survivor':
-        _member(scene_type, vocab.scene_types + SURVIVOR_SCENE_SPECIAL,
-                f'{where}.scene_type', 'vocab.scene_types, from_qr or any')
-        if scene_type == FROM_QR:
-            if fallback is None:
-                raise CompetitionError(
-                    f'{where}.fallback: required when scene_type is from_qr')
-            _member(fallback, FALLBACKS, f'{where}.fallback', 'any or wait')
-        elif fallback is not None:
-            raise CompetitionError(
-                f'{where}.fallback: only allowed when scene_type is from_qr')
+        _member(scene_type, vocab.scene_types + (ANY,),
+                f'{where}.scene_type', 'vocab.scene_types or any')
+        _member(qr, QR_LINKS, f'{where}.qr', 'with or without')
 
     return TaskTarget(task_id=task_id, task_type=task_type, label=label,
-                      scene_type=scene_type, fallback=fallback)
+                      scene_type=scene_type, qr=qr)
 
 
 def _check_keys(data: Any, required: set, optional: set, where: str) -> None:

@@ -26,7 +26,8 @@ from lite3_perception_interfaces.msg import QrDecode
 from rclpy.node import Node
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import Header
-from vision_msgs.msg import BoundingBox2D, Detection2DArray
+from vision_msgs.msg import (
+    BoundingBox2D, Detection2D, Detection2DArray, ObjectHypothesisWithPose)
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
@@ -75,6 +76,8 @@ class QrReaderNode(Node):
         p = self._params = declare_typed(self, {
             'detections_topic_prefix': STRING,
             'qr_topic': STRING,
+            'qr_boxes_topic_prefix': STRING,
+            'qr_class_prefix': STRING,
             'mission_state_topic': STRING,
             'qr_class': STRING,
             'scan_cameras': STRING_ARRAY,
@@ -130,6 +133,13 @@ class QrReaderNode(Node):
 
         self._qr_pub = self.create_publisher(
             QrDecode, p['qr_topic'], internal_qos.INTERNAL)
+        # Each decode also as a detection for lidar_fusion to place, so the
+        # reporter knows which cell the code is in (M03, booklet v6.4).
+        self._box_pubs = {
+            name: self.create_publisher(
+                Detection2DArray, f'{p["qr_boxes_topic_prefix"]}/{name}',
+                internal_qos.INTERNAL)
+            for name in self._cameras} if p['qr_boxes_topic_prefix'] else {}
         prefix = p['detections_topic_prefix']
         self._detection_subs = [
             self.create_subscription(
@@ -305,6 +315,14 @@ class QrReaderNode(Node):
         box.size_x, box.size_y = w, h
         self._qr_pub.publish(QrDecode(header=header, camera=camera,
                                       text=r.text, bbox=box))
+        pub = self._box_pubs.get(camera)
+        if pub is not None:
+            hyp = ObjectHypothesisWithPose()
+            hyp.hypothesis.class_id = self._params['qr_class_prefix'] + \
+                r.text
+            hyp.hypothesis.score = 1.0
+            pub.publish(Detection2DArray(header=header, detections=[
+                Detection2D(header=header, bbox=box, results=[hyp])]))
 
     def _count(self, camera: str, key: str, n: int = 1) -> None:
         with self._stats_lock:

@@ -32,10 +32,11 @@ VALID = {
         'M01': {'task_type': 'object', 'label': 'medical_kit'},
         'M02': {'task_type': 'hazard', 'label': 'chemical',
                 'scene_type': 'clinic'},
-        'M03': {'task_type': 'survivor', 'scene_type': 'kitchen'},
+        'M03': {'task_type': 'survivor', 'scene_type': 'kitchen',
+                'qr': 'with'},
         'M04': {'task_type': 'qr'},
-        'M05': {'task_type': 'survivor', 'scene_type': 'from_qr',
-                'fallback': 'wait'},
+        'M05': {'task_type': 'survivor', 'scene_type': 'any',
+                'qr': 'without'},
     },
 }
 
@@ -59,11 +60,17 @@ def test_shipped_file_loads():
     """The competition.yaml in config/ is valid and matches spec section 14."""
     comp = load_competition(SHIPPED)
     assert [t.task_id for t in comp.tasks] == ['M01', 'M02', 'M03', 'M04', 'M05']
-    m05 = comp.tasks[4]
-    assert (m05.task_type, m05.scene_type, m05.fallback) == (
-        'survivor', 'from_qr', 'any')
+    m01, m02, m03, _, m05 = comp.tasks
+    assert (m01.task_type, m01.label) == ('object', 'hand_tools')
+    assert (m02.task_type, m02.label) == ('hazard', 'any')
+    assert (m03.task_type, m03.scene_type, m03.qr) == (
+        'survivor', 'any', 'with')
+    assert (m05.task_type, m05.scene_type, m05.qr) == (
+        'survivor', 'any', 'without')
     assert comp.vocab.scene_types == (
-        'kitchen', 'market', 'workshop', 'clinic', 'cleaning_room')
+        'clothes_shop', 'fitness_centre', 'kitchen', 'market', 'workshop',
+        'clinic', 'cleaning_room', 'furniture_shop')
+    assert 'medical_equipment' in comp.vocab.object_labels
     assert comp.cloud_vlm.api_key_env == 'CLOUD_VLM_API_KEY'
 
 
@@ -75,6 +82,12 @@ def test_valid_dict_parses_in_yaml_order():
     assert comp.tasks[3].label is None
     assert comp.scene_synonyms['cleaning_room'] == ('cleaning room',
                                                     'cleaning_room')
+
+
+def test_hazard_label_any_accepted():
+    """v6.4: M02's hazard type varies between arenas."""
+    comp = parse_competition(variant(('tasks.M02.label', 'any')))
+    assert comp.tasks[1].label == 'any'
 
 
 def test_round_trip_through_yaml(tmp_path):
@@ -100,9 +113,12 @@ REJECTED = {
     'object without label': [('tasks.M01.label', None)],
     'label on survivor task': [('tasks.M03.label', 'food')],
     'field on qr task': [('tasks.M04.scene_type', 'kitchen')],
-    'from_qr without fallback': [('tasks.M05.fallback', None)],
-    'invalid fallback': [('tasks.M05.fallback', 'guess')],
-    'fallback without from_qr': [('tasks.M03.fallback', 'any')],
+    'survivor without qr': [('tasks.M05.qr', None)],
+    'invalid qr link': [('tasks.M05.qr', 'maybe')],
+    'qr link on object task': [('tasks.M01.qr', 'with')],
+    'from_qr retired': [('tasks.M05.scene_type', 'from_qr')],
+    'fallback retired': [('tasks.M05.fallback', 'any')],
+    'any label on object task': [('tasks.M01.label', 'any')],
     'no tasks': [('tasks', {})],
     'task not a mapping': [('tasks.M04', 'qr')],
     # File shape.

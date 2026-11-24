@@ -126,8 +126,9 @@ class ReporterNode(Node):
             'hints_topic', 'attention_topic', 'cell_map_topic',
             'detections_topic_prefix', 'arena_frame', 'base_frame',
             'competition_path', 'arena_path', 'mosaic_layout',
-            'fake_report_task_id', 'scene_source',
-            'scene_box_requests_topic', 'scene_class_prefix')}
+            'fake_report_task_id', 'fake_report_scene_type', 'scene_source',
+            'scene_box_requests_topic', 'scene_class_prefix',
+            'qr_class_prefix', 'qr_code_class')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -145,10 +146,10 @@ class ReporterNode(Node):
             'pose_hold_s', 'run_deadline_s', 'fake_report_score',
             'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m', 'scene_box_rate_hz',
-            'scene_box_max_range_m', 'w_box', 'box_view_sep_m')})
+            'scene_box_max_range_m', 'w_box', 'box_view_sep_m',
+            'qr_link_band_m')})
         specs.update({name: INTEGER for name in (
-            'max_queries_per_cell', 'map_max_cells', 'qr_message_min_words',
-            'scene_min_requests',
+            'max_queries_per_cell', 'map_max_cells', 'scene_min_requests',
             'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
             'hint_persist_frames',
@@ -165,6 +166,7 @@ class ReporterNode(Node):
         specs['blind_view_cameras'] = STRING_ARRAY
         specs['stairs_hint_cameras'] = STRING_ARRAY
         specs['scene_box_cameras'] = STRING_ARRAY
+        specs['qr_ignore_texts'] = STRING_ARRAY
         specs.update({p: DOUBLE_ARRAY for p in STATUS_COLOUR_PARAMS.values()})
         p = self._params = declare_typed(self, specs)
         self._cameras = {c.name: c for c in declare_cameras(self)}
@@ -200,9 +202,9 @@ class ReporterNode(Node):
                               p['submit_threshold'], p['overwrite_margin'],
                               p['finishing_min_score'],
                               p['survivor_tasks_distinct_cells'],
-                              p['provisional_submissions'])
-        self._qr = QrTally(self._competition.scene_synonyms,
-                           p['qr_message_min_words'])
+                              p['provisional_submissions'], self._pitch,
+                              p['qr_link_band_m'])
+        self._qr = QrTally(p['qr_ignore_texts'])
         self._trigger = CellTrigger(
             self._pitch, p['query_centre_radius_m'], p['query_min_inside_m'],
             p['query_retreat_m'], p['max_queries_per_cell'],
@@ -354,10 +356,13 @@ class ReporterNode(Node):
                     if t.task_id == task_id)
         x, y = cell_centre(cell[0], cell[1], self._pitch)
         report = self._reports[task_id]
-        scenes = self._competition.vocab.scene_types
-        report.scene_type = task.scene_type if task.scene_type in scenes \
-            else ''
-        report.label = task.label or ''
+        vocab = self._competition.vocab
+        # Targets may be 'any' (booklet v6.4), so the shown scene is a
+        # parameter and the label is shown only if it is a real label.
+        scene = p['fake_report_scene_type']
+        report.scene_type = scene if scene in vocab.scene_types else ''
+        report.label = task.label if task.label in (
+            vocab.object_labels + vocab.hazard_labels) else ''
         report.has_cell = True
         report.cell_x, report.cell_y = cell[0], cell[1]
         report.position = Point(x=x, y=y, z=0.0)
@@ -462,6 +467,10 @@ class ReporterNode(Node):
         if prefix and dets[0].class_name.startswith(prefix):
             self._on_scene_boxes(msg)
             return
+        qr_prefix = self._params['qr_class_prefix']
+        if qr_prefix and dets[0].class_name.startswith(qr_prefix):
+            self._on_qr_located(msg)
+            return
         camera = dets[0].camera
         tracker = self._trackers.get(camera)
         if tracker is None:
@@ -494,6 +503,13 @@ class ReporterNode(Node):
                 with self._lock:
                     changed |= self._cmap.add_local_survivor(cell, pass_id,
                                                              robot)
+            elif d.class_name == p['qr_code_class']:
+                if d.valid and d.has_position:
+                    pos = (d.position.x, d.position.y, d.position.z)
+                    with self._lock:
+                        self._qr.add_code(point_target_cell(
+                            pos, cam, self._pitch,
+                            p['cell_margin_threshold_m'], p['cell_bias_m']))
             elif d.class_name in HINT_KINDS:
                 pos = (d.position.x, d.position.y, d.position.z) \
                     if d.has_position else None
@@ -505,6 +521,28 @@ class ReporterNode(Node):
                 if hint is not None:
                     self._publish_hint(hint)
         if changed:
+            self._decide()
+
+    def _on_qr_located(self, msg: LocatedDetectionArray) -> None:
+        """Record where decoded QR codes are (11.2, the M03 link)."""
+        if not self._pose_guard.trusted:
+            return
+        p = self._params
+        placed = False
+        for d in msg.detections:
+            if not (d.valid and d.has_position):
+                continue
+            text = d.class_name[len(p['qr_class_prefix']):]
+            pos = (d.position.x, d.position.y, d.position.z)
+            cam = (d.camera_position.x, d.camera_position.y,
+                   d.camera_position.z)
+            cell = point_target_cell(pos, cam, self._pitch,
+                                     p['cell_margin_threshold_m'],
+                                     p['cell_bias_m'])
+            with self._lock:
+                self._qr.place(text, cell, (pos[0], pos[1]))
+            placed = True
+        if placed:
             self._decide()
 
     def _on_scene_boxes(self, msg: LocatedDetectionArray) -> None:
@@ -625,7 +663,7 @@ class ReporterNode(Node):
             return
         vote = Vote(msg.scene_type, list(msg.object_labels),
                     list(msg.hazard_labels), msg.printed_person_visible,
-                    msg.confidence)
+                    msg.confidence, msg.qr_visible)
         with self._lock:
             counted = self._cmap.add_vlm((msg.cell_x, msg.cell_y),
                                          msg.backend, msg.request_id, vote)

@@ -72,7 +72,7 @@ def _params(node, **changes):
 
 SCENES = {(1, 0): ('kitchen', ['food'], [], True),
           (2, 0): ('market', [], [], True),
-          (3, 0): ('clinic', ['medical_kit'], ['high_voltage'], False)}
+          (3, 0): ('clinic', ['hand_tools'], ['high_voltage'], False)}
 
 
 class Rig:
@@ -261,11 +261,15 @@ def test_mission_sequence(rig):
     """Queries, votes, submissions, FINISHING, dry_run statuses."""
     r = rig
     # Walk through cells (0,0) -> (1,0) -> (2,0) -> (3,0) along y = 0.
-    r.drive([(-0.2, 0.0), (1.02, 0.0)])
+    # The QR code beside the kitchen survivor is read from the start cell,
+    # so M03 and M05 are told apart before either survivor is seen.
+    r.drive([(-0.2, 0.0), (0.3, 0.0)])
+    r.qr.publish(QrDecode(camera='left', text='Please help me.'))
+    r.survivor((1.3, 0.45), frames=2, cls='qr:Please help me.')
+    r.drive([(0.3, 0.0), (1.02, 0.0)])
     r.survivor((1.4, 0.3))                          # print in the kitchen
     r.drive([(1.02, 0.0), (2.04, 0.0)])
     r.survivor((2.4, -0.3))                         # print in the market
-    r.qr.publish(QrDecode(camera='left', text='My friend is in the market.'))
     r.drive([(2.04, 0.0), (3.06, 0.0), (3.5, 0.0)])
     assert wait(lambda: {(q.cell_x, q.cell_y) for q in r.requests} >=
                 {(1, 0), (2, 0), (3, 0)})
@@ -274,13 +278,13 @@ def test_mission_sequence(rig):
                                              'M05'})
     subs = r.by_task()
     assert (subs['M01'][-1].scene_type, subs['M01'][-1].label) == \
-        ('clinic', 'medical_kit')
+        ('clinic', 'hand_tools')
     assert (subs['M01'][-1].pos_x, subs['M01'][-1].pos_y) == \
         pytest.approx((3.06, 0.0))
     assert subs['M02'][-1].label == 'high_voltage'
     assert (subs['M03'][-1].scene_type, subs['M03'][-1].pos_x) == \
         ('kitchen', pytest.approx(1.02))
-    assert subs['M04'][-1].message == 'My friend is in the market.'
+    assert subs['M04'][-1].message == 'Please help me.'
     assert (subs['M05'][-1].scene_type, subs['M05'][-1].pos_x) == \
         ('market', pytest.approx(2.04))
     assert wait(lambda: all(r.reports.get(t) and r.reports[t].status ==
@@ -513,11 +517,11 @@ def test_scene_boxes_decide_scenes_and_items(make):
     for i in range(2):
         r.scene_box((3.06, 1.02), 'vlm:scene_prop:clinic', 10 + i)
     for i in range(4):
-        r.scene_box((3.06, 0.0), 'vlm:medical_kit:clinic', 20 + i)
+        r.scene_box((3.06, 0.0), 'vlm:hand_tools:clinic', 20 + i)
     r.scene_box((3.06, 0.0), 'vlm:scene_prop:clinic', 30, valid=False)
     assert wait(lambda: 'M01' in r.by_task())
     s = r.by_task()['M01'][-1]
-    assert s.scene_type == 'clinic' and s.label == 'medical_kit'
+    assert s.scene_type == 'clinic' and s.label == 'hand_tools'
     assert (s.pos_x, s.pos_y) == pytest.approx((3.06, 0.0))
     # Submitted provisionally, confirmed at box_confirm_frames votes.
     assert wait(lambda: r.reporter._book.submitted['M01'].confirmed)

@@ -1,6 +1,6 @@
 # Competition data (SPEC_PERCEPTION.md section 14): group ID, servers,
-# vocabularies and task targets. Booklet v5.1 values; the tasks are the
-# booklet example missions (p. 12) until the final tasks are released.
+# vocabularies and task targets. Booklet v6.4 values (pp. 13-14): the
+# missions are fixed for practice, prelims and finals.
 # Validated at start-up by core/competition.py.
 
 group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
@@ -14,32 +14,37 @@ vlm:
     model: gemini-3.1-flash-lite    # chosen in P4 on walk A (2026-11-21); thinkingLevel MINIMAL
     api_key_env: CLOUD_VLM_API_KEY
 
-vocab:                              # booklet v5.1, p. 11
+vocab:                              # booklet v6.4, p. 13
   task_types: [object, hazard, survivor, qr]
-  scene_types: [kitchen, market, workshop, clinic, cleaning_room]
-  object_labels: [medical_kit, hand_tools, food, water, utensils]
+  scene_types: [clothes_shop, fitness_centre, kitchen, market, workshop,
+                clinic, cleaning_room, furniture_shop]
+  object_labels: [medical_equipment, hand_tools, food, water, utensils]
   hazard_labels: [high_voltage, radioactive, chemical, biological, flammable]
 
-scene_synonyms:                     # for reading scene names in QR messages
+scene_synonyms:                     # scene names in QR text (qr_text.py)
+  clothes_shop: [clothes shop, clothes_shop, clothing shop]
+  fitness_centre: [fitness centre, fitness center, fitness_centre, gym]
   kitchen: [kitchen]
   market: [market]
   workshop: [workshop]
   clinic: [clinic]
   cleaning_room: [cleaning room, cleaning_room]
+  furniture_shop: [furniture shop, furniture_shop]
 
-tasks:
-  M01:                              # "...Find a location where medical equipment may be available"
+tasks:                              # booklet v6.4, p. 14 (fixed)
+  M01:                              # "Locate hand tools and report their location"
     task_type: object
-    label: medical_kit
-  M02:                              # "...identify the warning sign displayed nearby"
+    label: hand_tools
+  M02:                              # "Locate the hazard warning sign, identify the type"; varies by arena
     task_type: hazard
-    label: high_voltage
-  M03:                              # "A survivor is believed to be in ... the room for food preparation"
+    label: any
+  M03:                              # "a conscious survivor who has left a message (QR code)"
     task_type: survivor
-    scene_type: kitchen
-  M04:                              # "The first survivor may be able to share useful information"
+    scene_type: any
+    qr: with
+  M04:                              # "decode the QR code beside the conscious survivor"
     task_type: qr
-  M05:                              # "Locate and report the location of another survivor"
+  M05:                              # "another survivor ... (without a QR code)"
     task_type: survivor
-    scene_type: from_qr
-    fallback: any
+    scene_type: any
+    qr: without

@@ -10,7 +10,9 @@ until the TF for their stamp is there (at most tf_wait_s), so the executor
 never blocks on TF. Scene boxes (10.9) arrive on
 <scene_boxes_topic_prefix>/<camera> as long after their frame as the VLM
 takes, so scans are kept for scene_box_max_delay_s when that is longer
-than cloud_max_age_s.
+than cloud_max_age_s. Decoded QR codes arrive on
+<qr_boxes_topic_prefix>/<camera> as class 'qr:<text>' and follow the 'qr'
+rules.
 """
 
 from collections import deque
@@ -100,6 +102,7 @@ class LidarFusionNode(Node):
             'survivor_max_bottom_height_m': DOUBLE,
             'scene_class_prefix': STRING,
             'scene_boxes_topic_prefix': STRING,
+            'qr_boxes_topic_prefix': STRING,
             'scene_box_max_delay_s': DOUBLE,
             'height_check_classes': STRING_ARRAY,
             'floor_ray_classes': STRING_ARRAY,
@@ -168,12 +171,13 @@ class LidarFusionNode(Node):
                 Detection2DArray, f'{prefix}/{cam.name}',
                 lambda msg, name=cam.name: self._on_detections(name, msg),
                 QOS_DEPTH))
-            if p['scene_boxes_topic_prefix']:
-                self._subs.append(self.create_subscription(
-                    Detection2DArray,
-                    f'{p["scene_boxes_topic_prefix"]}/{cam.name}',
-                    lambda msg, name=cam.name: self._on_detections(
-                        name, msg), internal_qos.INTERNAL))
+            for extra in ('scene_boxes_topic_prefix',
+                          'qr_boxes_topic_prefix'):
+                if p[extra]:
+                    self._subs.append(self.create_subscription(
+                        Detection2DArray, f'{p[extra]}/{cam.name}',
+                        lambda msg, name=cam.name: self._on_detections(
+                            name, msg), internal_qos.INTERNAL))
             self._subs.append(self.create_subscription(
                 CameraInfo, cam.info_topic,
                 lambda msg, name=cam.name: self._on_camera_info(name, msg),

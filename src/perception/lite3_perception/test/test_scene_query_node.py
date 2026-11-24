@@ -316,7 +316,7 @@ def test_replay_mode_answers_from_recorded_replies(env):
 
 
 BOXES = json.dumps({'items': [
-    {'label': 'medical_kit', 'scene_type': 'clinic',
+    {'label': 'hand_tools', 'scene_type': 'clinic',
      'box_2d': [100, 200, 300, 400]},
     {'label': 'not_a_label', 'scene_type': 'clinic',
      'box_2d': [0, 0, 10, 10]}]})
@@ -334,7 +334,7 @@ def test_scene_box_reply_becomes_detections_in_box_pixels(env):
     assert out.header.stamp.sec == 5
     assert len(out.detections) == 1
     d = out.detections[0]
-    assert d.results[0].hypothesis.class_id == 'vlm:medical_kit:clinic'
+    assert d.results[0].hypothesis.class_id == 'vlm:hand_tools:clinic'
     assert d.bbox.center.position.x == pytest.approx(384.0)
     assert d.bbox.center.position.y == pytest.approx(144.0)
     assert (d.bbox.size_x, d.bbox.size_y) == pytest.approx((256.0, 144.0))

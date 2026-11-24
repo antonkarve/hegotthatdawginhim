@@ -185,11 +185,14 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     position: Optional[np.ndarray] = None
     floor: Optional[np.ndarray] = None
     box_points = np.zeros((0, 3))
-    if det.class_name in params.floor_ray_classes or \
-            det.class_name in params.floor_point_classes:
+    # Per-class rules use the part before the first ':', so a decoded QR
+    # code ('qr:<text>') follows the rules of 'qr'.
+    rule = det.class_name.split(':', 1)[0]
+    if rule in params.floor_ray_classes or \
+            rule in params.floor_point_classes:
         floor = _floor_point(camera, t_arena_opt, det.box)
 
-    if det.class_name in params.floor_ray_classes:
+    if rule in params.floor_ray_classes:
         position = floor
     elif uv.shape[0]:
         mask = points_in_box(uv, in_front, det.box.shrunk(params.box_shrink))
@@ -202,7 +205,7 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
 
     blind = None
     if position is None and walls is not None and \
-            det.class_name in params.blind_zone_classes:
+            rule in params.blind_zone_classes:
         blind = _blind_zone(det, camera, t_arena_opt, walls, params)
         if blind is not None:
             position = blind[0]
@@ -211,7 +214,7 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
                if position is not None else math.nan)
     top_height = math.nan
     valid, reason = True, ''
-    if det.class_name in params.height_check_classes:
+    if rule in params.height_check_classes:
         origin, direction = apply_ray(t_arena_opt, np.zeros(3),
                                       camera.pixel_ray(*det.box.top_centre()))
         # A blind-zone target is on the wall: check its height there.
