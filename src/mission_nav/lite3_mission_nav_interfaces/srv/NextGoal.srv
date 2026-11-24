@@ -7,7 +7,7 @@ uint8 OUTCOME_FAILED=2                  # Nav2 aborted or goal_timeout_s passed
 uint8 last_outcome
 geometry_msgs/PoseStamped last_goal     # map; as returned by the previous call
 ---
-uint8 KIND_NONE=0                       # exploration complete
+uint8 KIND_NONE=0                       # exploration has ended: complete if unreached_cells is empty
 uint8 KIND_CELL=1
 uint8 KIND_FRONTIER=2
 uint8 KIND_WAIT=3                       # map, arena frame or pose not ready; ask again
@@ -18,3 +18,4 @@ geometry_msgs/PoseStamped goal          # map
 int32 cell_x                            # arena cell of the goal
 int32 cell_y
 float32 heading                         # KIND_STAIRS: crossing direction, rad in map
+int32[] unreached_cells                 # KIND_NONE and KIND_FINAL: cells seen but not reached, flat [i0, j0, i1, j1, ...]

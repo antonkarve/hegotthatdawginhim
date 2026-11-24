@@ -417,7 +417,13 @@ class MissionControlNode(Node):
             return
         self._wait_since_s = None
         if res.kind == NextGoal.Response.KIND_NONE:
-            self._event(Event.EXPLORATION_DONE, 'exploration complete')
+            left = list(zip(res.unreached_cells[0::2],
+                            res.unreached_cells[1::2]))
+            self._event(
+                Event.EXPLORATION_DONE,
+                'exploration complete' if not left else
+                f'exploration ended short: {len(left)} cells seen but not '
+                f'reached {left}')
             return
         if res.kind == NextGoal.Response.KIND_FINAL:
             self._event(Event.FINAL_GOAL,

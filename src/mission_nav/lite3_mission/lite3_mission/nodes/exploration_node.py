@@ -277,10 +277,14 @@ class ExplorationNode(Node):
             return response
         if goal is None:
             response.kind = NextGoal.Response.KIND_NONE
-            self.get_logger().info(
-                f'exploration complete: {len(self._explorer.book.passed)} '
-                f'cells passed, {len(self._explorer.book.blocked)} blocked, '
-                f'final cell {self._explorer.final_cell}')
+            left = self._unreached(pose, response)
+            counts = (f'{len(self._explorer.book.passed)} cells passed, '
+                      f'final cell {self._explorer.final_cell}')
+            if left:
+                self.get_logger().warn(
+                    f'exploration ended short: {counts}; {left}')
+            else:
+                self.get_logger().info(f'exploration complete: {counts}')
             return response
         self._last_goal = goal
         response.kind = KINDS[goal.kind]
@@ -295,7 +299,22 @@ class ExplorationNode(Node):
         self.get_logger().info(
             f'next goal: {goal.kind} in cell {goal.cell}, '
             f'{goal.cost_m:.1f} m away')
+        if goal.kind == FINAL:
+            left = self._unreached(pose, response, skip=goal.cell)
+            if left:
+                self.get_logger().warn(f'heading to the final cell; {left}')
         return response
+
+    def _unreached(self, pose: Tuple[float, float],
+                   response: NextGoal.Response, skip=None) -> str:
+        """Fill the response's unreached cells; return them as text."""
+        left = [(cell, why) for cell, why in self._explorer.unreached(*pose)
+                if cell != skip]
+        response.unreached_cells = [int(v) for cell, _ in left for v in cell]
+        if not left:
+            return ''
+        return f'{len(left)} cells seen but not reached: ' + \
+            ', '.join(f'{cell} {why}' for cell, why in left)
 
     def _pose_msg(self, x: float, y: float, yaw: float) -> PoseStamped:
         msg = PoseStamped()

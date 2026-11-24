@@ -37,6 +37,10 @@ from lite3_mission.core.walls import (
 Point = Tuple[float, float]
 CELL, FRONTIER, FINAL, STAIRS = 'cell', 'frontier', 'final', 'stairs'
 REACHED, FAILED = 'reached', 'failed'
+# Why a cell that was seen has not been reached (Explorer.unreached).
+NO_ROOM = 'no point with the clearance'
+GOAL_FAILED = 'goals failed'
+NO_PATH = 'no safe path'
 
 
 @dataclass(frozen=True)
@@ -300,6 +304,53 @@ class Explorer:
                             Goal(STAIRS, float(gx), float(gy), yaw, cell,
                                  cost))
         return None if best is None else best[1]
+
+    def unreached(self, x: float, y: float) -> List[Tuple[CellIndex, str]]:
+        """
+        Return the cells seen but not reached from (x, y), each with why.
+
+        For the end of exploration: with none left it is complete, otherwise
+        it ended short (2026-11-24, run 2: two empty cells had no point with
+        the clearance and the run still said "complete"). A cell is seen
+        when it can be reached from the robot's cell, cell by cell, through
+        sides that do not read as a wall and are not an opening of the arena;
+        the lab floor outside is therefore left out, and so is anything
+        behind a wall with gaps. Stairs cells are passed through but never
+        listed: cells beyond stairs not crossed are.
+        """
+        if self.model is None:
+            return []
+        p = self.params
+        ax, ay = self.map_from_arena.inverse().apply(x, y)
+        here = cell_of(float(ax), float(ay), p.cells.pitch)
+        closed = set(self.model.exclusions())
+        seen, queue = {here}, [here]
+        while queue:
+            cell = queue.pop()
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (cell[0] + d[0], cell[1] + d[1])
+                side = side_between(cell, nxt)
+                if nxt in seen or side in closed or \
+                        self.model.states.get(side, WALL) == WALL or \
+                        not self.book.is_cell(nxt):
+                    continue
+                seen.add(nxt)
+                queue.append(nxt)
+        out = []
+        for idx in sorted(seen):
+            if not self.book.is_cell(idx) or not self.allowed(idx):
+                continue
+            final = idx == self.final_cell
+            if self._final_done if final else idx in self.book.passed:
+                continue
+            if self.book.goals.get(idx) is None:
+                out.append((idx, NO_ROOM))
+            elif idx in self.book.blocked or (
+                    final and self._final_failures >= p.cells.max_attempts):
+                out.append((idx, GOAL_FAILED))
+            else:
+                out.append((idx, NO_PATH))
+        return out
 
     def report(self, goal: Goal, outcome: str) -> None:
         """Record the outcome of a goal sent earlier."""

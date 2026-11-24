@@ -30,6 +30,7 @@ EXPECTED = {
         'cell_x': 'int32',
         'cell_y': 'int32',
         'heading': 'float',
+        'unreached_cells': 'sequence<int32>',
     },
 }
 
