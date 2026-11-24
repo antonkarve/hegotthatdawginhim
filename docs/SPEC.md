@@ -178,7 +178,7 @@ Source: `Lite3_Robot_specs.md` unless stated.
 
 ### Arena (team observations and assumptions)
 
-- Wooden construction; walls about 0.35-0.5 m tall, so people outside the arena are visible over them.
+- Wooden construction; walls 0.55 m tall (Anton, 2026-11-24; earlier 0.35-0.5 m), so people outside the arena are visible over them.
 - Staircase of steel checker plate. Uneven-terrain cells and hanging curtains present.
 - Daytime indoor lighting at SUTD Campus Centre.
 - Final arena dimensions TBC by organisers (p. 17).
