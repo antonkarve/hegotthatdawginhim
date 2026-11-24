@@ -82,7 +82,10 @@ STEP_HZ = 50.0
 SCAN_HZ = 10.0
 ODOM_HZ = 50.0
 BODY_HEIGHT_M = gz_world.BODY_HEIGHT_M
-HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195    # 0.57 x 0.39 m incl. legs (owner, 2026-11-20)
+# Body 0.57 x 0.39 m: feet for the ground pose (owner, 2026-11-20).
+HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195
+# Collision outline: the rear knees swing 0.15 m past the body (owner, 2026-11-24).
+FRONT_M, REAR_M = 0.285, 0.435
 SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
@@ -306,7 +309,7 @@ class FakeRobot(Node):
 
     def _footprint_hits(self, x: float, y: float, yaw: float) -> bool:
         s = np.linspace(-1.0, 1.0, 9)
-        u, v = np.meshgrid(s * HALF_LENGTH_M, s * HALF_WIDTH_M)
+        u, v = np.meshgrid(np.linspace(-REAR_M, FRONT_M, 11), s * HALF_WIDTH_M)
         c, sn = math.cos(yaw), math.sin(yaw)
         px = x + c * u - sn * v
         py = y + sn * u + c * v
