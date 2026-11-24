@@ -8,7 +8,8 @@ from arenas import (
     reveal)
 from lite3_mission.core.cells import CellBook, CellParams, cell_of
 from lite3_mission.core.explore import (
-    CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, REACHED, STAIRS)
+    CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, GOAL_FAILED,
+    NO_PATH, NO_ROOM, REACHED, STAIRS)
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, safe_mask, wavefront)
 from lite3_mission.core.walls import WallParams
@@ -154,6 +155,71 @@ def test_plans_from_map_edge_when_just_off_map():
     assert ex.can_plan(0.0, 0.0)
     assert ex.next_goal(0.0, 0.0) is not None
     assert not ex.can_plan(grid.origin_x - 1.0, 0.0)   # too far off
+
+
+# Cells seen but not reached (2026-11-24, run 2).
+
+def test_nothing_unreached_when_every_cell_is_passed():
+    ex, _, _, done = _explore(arena_c())
+    assert done
+    assert ex.unreached(0.0, 0.0) == []
+
+
+def test_cell_filled_by_a_prop_is_unreached_and_the_lab_floor_is_not():
+    # arena_a: the props in (1, 0) and (2, 1) leave no point with the
+    # clearance. The lab floor seen through the opening is outside the
+    # arena: not listed.
+    ex, goals, _, done = _explore(arena_a())
+    assert done
+    assert ex.unreached(goals[-1].x, goals[-1].y) == [
+        ((1, 0), NO_ROOM), ((2, 1), NO_ROOM)]
+
+
+def test_empty_cell_with_false_hits_is_unreached_not_complete():
+    # Run 2: a few false wall pixels left the next cell free but with no
+    # point at the clearance, and exploration ended "complete" with two
+    # cells passed.
+    spec = arena_c()
+    truth = render(spec)
+    for x in (0.8, 1.02, 1.25):
+        for y in (-0.25, 0.0, 0.25):
+            r, c = truth.to_pixel(x, y)
+            truth.data[r, c] = 100
+    ex = Explorer(EP)
+    ex.update_map(truth, Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    assert ex.book.is_cell((1, 0)) and ex.book.goals[(1, 0)] is None
+    left = dict(ex.unreached(0.0, 0.0))
+    assert left[(1, 0)] == NO_ROOM
+    assert (0, 0) not in left
+    assert set(left) <= set(spec.cells)
+
+
+def test_failed_and_cut_off_cells_are_unreached_with_the_reason():
+    spec = arena_a()
+    ex = Explorer(EP)
+    ex.update_map(render(spec), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == CELL
+    ex.report(g, FAILED)
+    ex.report(g, FAILED)
+    left = dict(ex.unreached(0.0, 0.0))
+    assert left[g.cell] == GOAL_FAILED
+    # The props in (1, 0) and (2, 1) leave no point with the clearance.
+    assert left[(2, 1)] == NO_ROOM
+    others = {c: why for c, why in left.items()
+              if c not in (g.cell, (1, 0), (2, 1))}
+    assert others and set(others.values()) == {NO_PATH}
+
+
+def test_cells_beyond_stairs_not_crossed_are_unreached():
+    spec = arena_v63()
+    ex = Explorer(EPB, stairs_cells=frozenset({V63_STAIRS}))
+    ex.update_map(render(spec), Transform2D())
+    left = dict(ex.unreached(0.0, 0.0))
+    assert V63_STAIRS not in left
+    assert left[(4, 2)] == NO_PATH
 
 
 def test_failed_cell_goal_blocks_after_attempts():
