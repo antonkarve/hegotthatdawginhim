@@ -66,7 +66,9 @@ Expect `success=True`; then check the App still shows auto.
 | `rr rec <name>` / `rr recstop` | Start / stop recording a bag of the run |
 | `rr cpu` | Measure CPU and memory load for 10 s and save it |
 
-**Hand-over sequence:** `rr manual`, `lite3_manual`, drive; then stand still, auto mode (pub line, `lite3_auto`), check the gait in the App, `rr go`.
+**Hand-over sequence:** `rr manual`, `lite3_manual`, drive; then stand still, `rr stop`, auto mode (pub line, `lite3_auto`), gait if the App does not show it (refused with `error='manual'` until `rr stop`), `rr go`.
+
+**`rr go` prints a blank line** (it shows only the last line of the reply); check with `rr status`.
 
 **Copy results back** (laptop, WSL; run again until it finishes):
 
