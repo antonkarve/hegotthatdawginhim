@@ -402,6 +402,8 @@ class ReporterNode(Node):
 
     def _on_mission_state(self, msg: MissionState) -> None:
         t = self.get_clock().now().nanoseconds * 1e-9
+        if msg.state != self._state:
+            self.get_logger().info(f'mission state {msg.state} at {t:.2f}')
         self._state = msg.state
         self._states.append((t, msg.state))
         if msg.state not in (MissionState.STATE_UNKNOWN,
@@ -803,7 +805,9 @@ class ReporterNode(Node):
                               p['mosaic_jpeg_quality']])[1].tobytes()
             self._scene_requests_pub.publish(req)
             self.get_logger().info(
-                f'query cell {q.cell} ({q.reason}, {q.distance_m:.2f} m) '
+                f'query cell {q.cell} ({q.reason}, {q.distance_m:.2f} m, '
+                f'frames {q.t:.2f}, now '
+                f'{self.get_clock().now().nanoseconds * 1e-9:.2f}) '
                 f'request {self._request_id}: {names}')
 
     def _lookup_near(self, target: str, source: str, stamp: float):
