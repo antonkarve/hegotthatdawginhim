@@ -35,25 +35,25 @@ Expect: `Already up to date` or a list of updated files.
 ## Part 1. Connect and deploy (robot may stay sitting)
 
 1. Power-cycle the robot. Wait one minute.
-2. Laptop on `RI_network`. Check the link:
+2. Laptop on the robot's switch by Ethernet cable (USB adapter, Windows name `Ethernet 3`, fixed address `192.168.1.200/24`, VirtualBox Host-Only adapter disabled). Check the link:
 
    ```bash
-   ping -c 2 192.168.10.79
+   ping -c 2 192.168.1.79
    ```
 
-   If it fails, open an **administrator PowerShell** on the laptop and run:
+   If it fails, check the cable and that `Ethernet 3` still has `192.168.1.200` (`ipconfig` in PowerShell). If Windows renamed the adapter (different USB port), set the address again on the new name in an **administrator PowerShell**:
 
    ```powershell
-   Set-NetIPInterface -InterfaceAlias "Wi-Fi 2" -InterfaceMetric 10
-   Set-NetIPInterface -InterfaceAlias "Wi-Fi"   -InterfaceMetric 50
-   New-NetRoute -DestinationPrefix 192.168.10.0/24 -InterfaceAlias "Wi-Fi" -NextHop 192.168.20.1 -RouteMetric 1
+   Disable-NetAdapter -Name "VirtualBox Host-Only Network" -Confirm:$false
+   Set-NetIPInterface -InterfaceAlias "<adapter name>" -AddressFamily IPv4 -Dhcp Disabled
+   New-NetIPAddress -InterfaceAlias "<adapter name>" -IPAddress 192.168.1.200 -PrefixLength 24
    ```
 
 3. Deploy (one command; it retries the copy by itself on a slow link):
 
    ```bash
    cd ~/hegotthatdawginhim
-   bash src/mission_nav/tools/deploy_robot.sh
+   ROBOT=user@192.168.1.79 bash src/mission_nav/tools/deploy_robot.sh
    ```
 
    Expect four lines `1/4` to `4/4`, and `ALL PASS` above the last one. Note the commit shown after `1/4 archive`.
@@ -61,7 +61,7 @@ Expect: `Already up to date` or a list of updated files.
 4. Open **one** terminal on the robot and set the shortcut:
 
    ```bash
-   ssh -o ServerAliveInterval=5 user@192.168.10.79
+   ssh -o ServerAliveInterval=5 user@192.168.1.79
    cd ~/mn_ws_p3
    alias rr='bash src/mission_nav/tools/run_robot.sh'
    rr status
@@ -241,14 +241,14 @@ For a second attempt: robot back on the start pose, standing still, then `rr res
 From the laptop (resumes if the link drops; run it again until it finishes):
 
 ```bash
-rsync -avP user@192.168.10.79:~/mn_logs/ ~/bags/session_v63/
-rsync -avP user@192.168.10.79:session_auto_app :session_auto_code ~/bags/session_v63/
+rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/session_v63/
+rsync -avP user@192.168.1.79:session_auto_app :session_auto_code ~/bags/session_v63/
 ```
 
 The bags are large. If the link is very slow, copy only the logs now and leave the bags for later:
 
 ```bash
-rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.10.79:~/mn_logs/ ~/bags/session_v63/
+rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.1.79:~/mn_logs/ ~/bags/session_v63/
 ```
 
 ## What to tell me afterwards
