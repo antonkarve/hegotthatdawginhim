@@ -27,6 +27,7 @@ mission_control:
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
     nav2_startup_retry_s: 5.0       # retry Nav2 start-up this often until it succeeds
+    nav2_settle_s: 5.0              # the lifecycle manager must have been visible this long before the start-up call (a call sent sooner can lose its first reply and leave Nav2 down for good, 2026-11-25)
     nav2_manage_timeout_s: 60.0     # warn (and keep waiting) when a Nav2 start-up or reset has no reply after this
     map_frame: map
     footprint_frame: base_footprint

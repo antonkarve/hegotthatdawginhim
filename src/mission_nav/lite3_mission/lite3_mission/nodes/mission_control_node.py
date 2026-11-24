@@ -106,6 +106,7 @@ class MissionControlNode(Node):
             'navigate_action': STRING,
             'nav2_manage_service': STRING,
             'nav2_startup_retry_s': DOUBLE,
+            'nav2_settle_s': DOUBLE,
             'nav2_manage_timeout_s': DOUBLE,
             'map_frame': STRING,
             'footprint_frame': STRING,
@@ -162,6 +163,7 @@ class MissionControlNode(Node):
         self._wait_since_s: Optional[float] = None
         self._nav2_state = 'down'   # down, starting, up, resetting
         self._nav2_tried_s = -1e9
+        self._nav2_seen_s: Optional[float] = None   # manager first visible
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -386,6 +388,15 @@ class MissionControlNode(Node):
                      p['arena_frame']) is None:
             return
         if not self._nav2_manage.service_is_ready():
+            self._nav2_seen_s = None
+            return
+        # The lifecycle manager must have been visible for a while: its own
+        # service clients are still being discovered by the Nav2 nodes when
+        # it starts, and a start-up sent then loses the first reply, after
+        # which the manager waits for ever (seen 2026-11-25).
+        if self._nav2_seen_s is None:
+            self._nav2_seen_s = now
+        if now - self._nav2_seen_s < p['nav2_settle_s']:
             return
         self._nav2_tried_s = now
         self.get_logger().info('starting Nav2')
