@@ -11,11 +11,69 @@ For Luke. Work through the parts in order. Every command is short and runs on th
 | Situation | Do this |
 |---|---|
 | Anything unsafe | Remote: stand/sit button. It works even while our software runs |
-| Stop and hold still | `rr stop` |
-| You want to drive it yourself | `rr manual`, then the remote |
+| Stop and hold still | `rr stop`, then auto mode (terminal 2) so the sticks stay off |
+| You want to drive it yourself | `rr manual`, then `lite3_manual` (terminal 2), then the remote |
 | SSH has dropped | Use the remote. The software keeps running on the robot; reconnect and type `rr status` |
 
-`rr` is a shortcut you set up in Part 1.
+## Quick reference
+
+Terminal 1 runs `rr`; terminal 2 changes the robot's mode. Both are ssh sessions on the robot.
+
+**Connect** (laptop, WSL). Paste this line on its own and wait for the prompt `user@group9` before pasting anything else; if ssh drops, the next lines would run on the laptop.
+
+```bash
+ping -c 2 192.168.1.79                                                 # is the cable link up?
+ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=12 user@192.168.1.79   # open a robot terminal
+```
+
+**Set up each robot terminal** (two separate lines: an alias only works from the next line on):
+
+```bash
+cd ~/mn_ws_p3 && source install/setup.bash                 # use the deployed code, not the older ~/hegotthatdawginhim
+alias rr='bash src/mission_nav/tools/run_robot.sh'         # the rr shortcut (terminal 1)
+```
+
+**Robot mode** (terminal 2). `rr manual` and `rr stop` do not change the robot's mode; these do. The App's Auto Mode switch did not work (24 Nov).
+
+```bash
+# Auto mode (our software drives, sticks off): the pub line, wait 3 s, then lite3_auto. Check the App shows auto.
+ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
+lite3_auto
+# Manual mode (the remote drives):
+lite3_manual
+```
+
+**Gait** (terminal 1, robot standing still, after `rr up`):
+
+```bash
+ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 2}"   # obstacle gait for terrain; {gait: 0} is normal
+```
+
+Expect `success=True`; then check the App still shows auto.
+
+**`rr` commands** (terminal 1, from `~/mn_ws_p3`):
+
+| Command | What it is for |
+|---|---|
+| `rr status` | State and the last log lines; `stack NOT running` when stopped |
+| `rr up` | Start our software; waits for `READY`. Robot must stand still |
+| `rr go` | Start or resume the autonomous run (robot in auto mode first) |
+| `rr stop` | Pause: our software holds the robot still |
+| `rr manual` | Hand over: our output off. Follow with `lite3_manual` |
+| `rr restart` | New attempt: fresh map and state. Robot still on the start pose |
+| `rr down` | Stop our software (zero velocity is sent first) |
+| `rr stairs <i> <j>` | Practice only: mark the stairs cell; expect `keepout mask published` |
+| `rr rec <name>` / `rr recstop` | Start / stop recording a bag of the run |
+| `rr cpu` | Measure CPU and memory load for 10 s and save it |
+
+**Hand-over sequence:** `rr manual`, `lite3_manual`, drive; then stand still, auto mode (pub line, `lite3_auto`), check the gait in the App, `rr go`.
+
+**Copy results back** (laptop, WSL; run again until it finishes):
+
+```bash
+rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_20261124/                                        # run logs and bags
+rsync -avP user@192.168.1.79:session_auto_app2 :session_auto_code ~/bags/robot_session_20261124/              # Part 2 results
+```
 
 ---
 
@@ -243,7 +301,7 @@ From the laptop (resumes if the link drops; run it again until it finishes):
 
 ```bash
 rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_20261124/
-rsync -avP user@192.168.1.79:session_auto_app :session_auto_code ~/bags/robot_session_20261124/
+rsync -avP user@192.168.1.79:session_auto_app2 :session_auto_code ~/bags/robot_session_20261124/
 ```
 
 The bags are large. If the link is very slow, copy only the logs now and leave the bags for later:
@@ -259,18 +317,3 @@ rsync -avP --include='*.log' --exclude='*/' --exclude='*.db3*' user@192.168.1.79
 3. Part 3: the three stick results, and whether the App was needed.
 4. Part 4: where the robot ended, any stop you made and why, and the stairs cell numbers you used.
 5. Anything that looked wrong, in your own words.
-
-## Command card
-
-| Command | What it does |
-|---|---|
-| `rr up` | Start the software; waits until ready |
-| `rr go` | Start or resume the autonomous run |
-| `rr stop` | Pause: robot held still |
-| `rr manual` | Hand over to the remote |
-| `rr restart` | New attempt: fresh map and state |
-| `rr down` | Stop the software |
-| `rr status` | State and last log lines |
-| `rr rec <name>` / `rr recstop` | Record a bag / stop recording |
-| `rr cpu` | Measure CPU and memory load (10 s) and save it |
-| `rr stairs <i> <j>` | Practice only: mark the stairs cell |
