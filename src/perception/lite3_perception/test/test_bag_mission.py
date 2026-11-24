@@ -7,15 +7,18 @@ injected from the truth stops that carry a mission_state, FINISHING at the
 end (or at the end of pose_valid_s), and dry_run scoring.
 
 Pass (spec 15, P6): every resolved cell's scene matches truth.yaml; at
-least 80% of the scene cells resolved (target); each blocked-centre cell
+least 80% of the scene cells resolved (target), where from FINISHING a
+cell's leading scene counts, as the final submissions use it (owner
+approval 2026-11-25); each blocked-centre cell
 queried once at its closest approach; no query during injected ON_STAIRS
 or ON_TERRAIN; every task's last submission matches the truth.yaml tasks;
 no wrong confirmed submission at any time (a wrong provisional one, from a
 single query, passes only if a later submission replaces it; owner
 approval 2026-11-21); the time to the first submission is printed.
 
-The resolved scenes are read from the reporter's log ('query cell' and
-'submit' lines), so the launch log is kept next to LITE3_REPLAY_CACHE.
+The scenes are read from the reporter's last cell map, which shows the
+leading scenes once FINISHING has been sent; the launch log is kept next
+to LITE3_REPLAY_CACHE.
 
 Environment: LITE3_BAG_WALK_CELLS, LITE3_TRUTH, LITE3_VLM_REPLAY,
 LITE3_REPLAY_CACHE (folder prefix for the launch log), LITE3_COMPETITION
@@ -110,8 +113,9 @@ def test_bag_mission_replay():
     if rec.submissions:
         print(f'first submission at {rec.submissions[0][0]:.1f} s of bag '
               'time')
-    # Resolved scenes against truth; share of scene cells resolved.
-    print(f'resolved scenes: {rec.scenes}')
+    # Scenes at the end (leading ones count from FINISHING) against truth;
+    # share of scene cells with a scene.
+    print(f'scenes at the end: {rec.scenes}')
     for cell, scene in rec.scenes.items():
         if scene == '?':
             continue

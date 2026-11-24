@@ -425,6 +425,7 @@ class ReporterNode(Node):
         self._finishing_done = True
         self.get_logger().info(f'{why}: final submissions')
         self._decide(finishing=True)
+        self._publish_cell_map()
 
     def _on_deadline_timer(self) -> None:
         # The run clock starts when the mission leaves UNKNOWN or PAUSED and
@@ -1064,8 +1065,9 @@ class ReporterNode(Node):
         clear.header.frame_id = p['arena_frame']
         clear.action = Marker.DELETEALL
         array.markers.append(clear)
+        # From FINISHING on, the scenes the final submissions use (leading).
         with self._lock:
-            cells = [(c, st, self._cmap.resolved(c))
+            cells = [(c, st, self._cmap.scene(c, self._finishing_done))
                      for c, st in self._cmap.cells.items()]
         for i, (cell, state, scene) in enumerate(sorted(
                 cells, key=lambda x: x[0])):

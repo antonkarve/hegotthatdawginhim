@@ -35,6 +35,7 @@ from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 from vision_msgs.msg import Detection2DArray
 from tf2_ros import StaticTransformBroadcaster
+from visualization_msgs.msg import MarkerArray
 import yaml
 
 SHARE = get_package_share_directory('lite3_perception')
@@ -527,6 +528,30 @@ def test_scene_boxes_decide_scenes_and_items(make):
     assert wait(lambda: r.reporter._book.submitted['M01'].confirmed)
     with r.reporter._lock:
         assert r.reporter._cmap.assignment() == {(3, 0): 'clinic'}
+
+
+def test_cell_map_shows_leading_scenes_from_finishing(make):
+    """10.9: a leading box scene below confirmation shows only at FINISHING."""
+    r = make(scene_source='boxes', box_min_frames=2, box_confirm_frames=10)
+    maps = []
+    r.probe.create_subscription(
+        MarkerArray, r.reporter._params['cell_map_topic'], maps.append,
+        INTERNAL)
+    time.sleep(0.3)
+
+    def shown():
+        if not maps:
+            return None
+        for m in maps[-1].markers:
+            if m.ns == 'cells' and round(m.pose.position.x / 1.02) == 3 \
+                    and round(m.pose.position.y / 1.02) == 0:
+                return m.text.split()[0]
+        return None
+    for i in range(3):
+        r.scene_box((3.06, 0.0), 'vlm:scene_prop:clinic', 40 + i)
+    assert wait(lambda: shown() == '?')
+    r.state.publish(MissionState(state=MissionState.STATE_FINISHING))
+    assert wait(lambda: shown() == 'clinic')
 
 
 def test_scene_box_requests_per_camera_at_the_rate(make):

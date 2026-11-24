@@ -1858,3 +1858,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Restart procedure (relaunch perception per attempt): to be written into the run procedure with mission_nav.
   - Shared `docs/SPEC.md` v6.4 changes: not proposed yet.
   - Codes high on a wall close to the robot get no blind-zone position (spec 9.4 bound); the competition code height is unknown.
+
+## 2026-11-25 | P6 | R5 coverage counts leading scenes from FINISHING
+- By: Claude (gate change approved by Anton, 2026-11-25)
+- Changed:
+  - R5 criterion (spec 15 P6 row, `PLAN_P6_PERCEPTION.md`, `test_bag_mission.py`): ">= 80% of scene cells resolved" now counts, from FINISHING, a cell's leading scene, since that is what the final submissions report. The check that every scene shown matches `truth.yaml` now applies to those leading scenes too, which makes it stricter.
+  - `reporter_node`: from FINISHING the cell map shows `CellMap.scene(c, finishing=True)` and is republished after the final submissions; spec 11 debug-topic line updated. New test `test_cell_map_shows_leading_scenes_from_finishing`.
+- Why: with scene boxes the market (4, 2) leads correctly at 4 votes but the robot never gets close enough for the 15 votes that confirm it (`box_confirm_frames`). Anton chose to keep the 15-vote bar, since wrong neighbours led a scene with up to 11 votes on walk B, and to count the leading scene for coverage. Rejected: lowering `box_confirm_frames`.
+- Tests:
+  - `test_reporter_node.py` with flake8 and pep257: 20 passed.
+  - R5 replay on walk B of the 2026-11-24 box recording (`~/perception_logs/2026-11-25_R5_B_leading_replay`, no API spend): FAIL only on the blocked-centre (4, 2) not queried (pre-existing). Scene cells 4 of 4: workshop (0, 1), clinic (0, 2), kitchen (3, 2), market (4, 2); no wrong scene in any other cell. Every task submitted once and right (M03 71.0 s, M04 71.0 s, M02 79.6 s, M01 108.1 s, M05 139.4 s); no wrong submission at any time; no query in ON_STAIRS or ON_TERRAIN in this run.
+- Open: blocked-centre query (4, 2); the stairs-window race at (4, 0) (passed in this run); walk A not replayed (no box reply file).
