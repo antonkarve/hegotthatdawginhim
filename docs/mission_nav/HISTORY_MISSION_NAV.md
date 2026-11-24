@@ -1264,3 +1264,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner, 2026-11-24: the robot starts on flat ground, not on a raised tile, so the 0.40 m limit (a 0.56 m wall top seen from a 0.15 m tile) no longer applies; 0.50 m stays under the wall top. Beams with a return, run 2 standing and walking and run 3 (front; left; right): 0.35-0.45 m 90-97 %; 61-65 %; 32-37 %. 0.35-0.50 m 97 %; 67-89 %; 47-55 %. The back stays at 0 % (lidar pitched 15 degrees down).
 - Tests: config only; none run.
 - Open: on a raised tile inside the arena, the band reaches above the wall tops (0.65 m above the lower floor).
+
+## 2026-11-24 | P3 | New arena obstacle: rotating pipe on a raised base
+- By: Claude Code (agent), from Luke's report and two photos.
+- Changed: spec 2 arena facts.
+- Fact (owner): a cell-sized raised wooden base with a loose plastic pipe across the direction of travel, held between two wooden end blocks; top about 0.18 m above the base. The pipe rotates; a foot on it, or the robot stepping off to the side onto it, slips.
+- Why it matters: invisible to the lidar slice (0.35-0.50 m); only the ToF and the depth camera can see it. Crossing it needs a step-over gait; stepping onto it is a fall risk.
+- Tests: none (owner: no simulations for it).
+- Open: base height and pipe diameter UNVERIFIED (measure); whether to cross it or keep out of its cell; how ToF and depth camera detect it.
