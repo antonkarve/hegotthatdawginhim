@@ -20,7 +20,6 @@ Status: written 2026-11-24 by Claude during the unattended session (Anton's inst
 | AUTO (added) | Compute fallback on one machine (`test_bag_compute_fallback.py`, walk B) | No detector in the NUC launch; detections at >= 90% of the configured rates; located share within 5 points of `compute:=onboard`; a commit mismatch raises an alert; stopping the workstation launch raises the detection-loss alert within `detections_timeout_s` + 1 s | PASS 2026-11-24 on `99d8252`: front 9.69 Hz, sides 3.00 Hz; located 0.660 vs 0.686; loss alert after 3.1 s; mismatch alert |
 | ROBOT | Lab run on the real robot over marked cells | `arena` frame correct at the start cell; hints and requests received and acted on; all tasks submitted (`dry_run`); NUC CPU and RAM recorded with both sections running | Procedure R1 below |
 | ROBOT (added) | Compute fallback live | Detection latency p95 < 0.5 s (target), median and p95 recorded; relay bandwidth and NUC CPU recorded; loss alert when the workstation launch stops | Procedure R2 below |
-| ROBOT (moved from P4) | Dual-homed network | Cloud queries continue through the hotspot when RI_network loses its uplink; scoring server and laptop reachable; switch-over time | Procedure R3 below (needs the shared network setup) |
 
 ## Procedures (HUMAN, ROBOT)
 
@@ -40,6 +39,3 @@ Before any of them: recalibrate the side-camera mounts once the cameras are fixe
 - Steps: NUC `ros2 launch lite3_perception perception.launch.py compute:=workstation dry_run:=true`; workstation `ros2 launch lite3_perception perception_workstation.launch.py`. Wait 60 s; read the `lidar_fusion:` and `qr_reader:` stats lines (latency) and the `image_relay:` line (MB/s); `top` on the NUC. Stop the workstation launch with Ctrl-C.
 - Pass: latency p95 < 0.5 s (target); `image_relay: detector runs the same commit` in the NUC log; the reporter's detection-loss alert within 4 s of the stop.
 - Record: three stats lines of each node, NUC CPU, the alert times.
-
-### R3 Dual-homed network
-Procedure to be written with the shared network setup (`docs/SPEC.md` section 3, TODO). Not started.

@@ -1898,3 +1898,16 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - A live run would get real replies for the (4, 2) queries (about US$0.3); not run.
   - How close the robot gets to a blocked cell depends on the props and mission_nav's path: to raise with Luke.
   - Walk A not replayed (no box reply file).
+
+## 2026-11-25 | P2-P8 | Walk A (23 Nov) SLAM failure: chain of events; correction
+- By: Claude (asked by Anton)
+- Changed: `docs/perception/notes/2026-11-25_walk_A_slam_failure.md` (the analysis); scripts in `docs/perception/logs/2026-11-23_session/imu_starvation_A/`. No code.
+- Why: to test the suggestion that an IMU dropout combined with fast motion broke SLAM, and to set out the sequence with timestamps.
+- Findings:
+  - Direct cause: IMU starvation. `/livox/imu` gave 26 samples in 88.5-92.0 s (about 700 due), with stamp gaps of 0.69 s (90.13) and 0.65 s (91.04). FAST-LIO's pose steps in the first scans after them (stamps 91.75-91.95 s: 0.30, 0.20, 0.22 m; seen in `/tf` at 92.4 s because the lidar arrived about 0.65 s late). Wobbles first appear at 89.85 s and 90.85 s. Degradation began at 76 s (one bad second) and from 79 s (93-187 Hz).
+  - Fast motion not supported: leg odometry shows the robot shuffling in place, at 0.32 m/s at most, from 85.5 to 93 s. Gyro at most 0.9 rad/s in the gaps, against 6.1 rad/s handled earlier at the full rate. The motion mattered only because the few IMU samples were mid-step readings (0.65 rad/s roll and about 0.4 g off rest at 91.04 s). The exact FAST-LIO mechanism is inferred: no replay is possible, because `/livox/lidar` (the custom message FAST-LIO reads) is not in the bag.
+  - Ruled out: lidar degeneracy (full frames, stable pose just before the step, first "No Effective Points!" at about 265 s); losses only in the recorder (FAST-LIO's output lagged by the same 1.1 s as the bag's lidar); one sensor failing (the Livox IMU, the robot's `/imu/data` and `/leg_odom`, and the USB front camera all have stamp gaps at the same instants).
+  - Root cause of the stall: not determinable from the recorded data. ROS runs in an LXC container on Proxmox, where `top` cannot show host contention or cgroup throttling. Hypotheses UNVERIFIED: container CPU throttling or host contention (the only one that also explains the USB camera gaps), network, DDS. The note lists the checks.
+- Correction to the entry "Walk A (23 Nov) SLAM failure: IMU starvation" (2026-11-24): "walk B's check: under 50 ms" holds for `/leg_odom`, `/leg_odom2` and `/joint_states` only. Walk B's `check_rates_B.txt` has `/livox/imu` at 17.6 Hz with a 272 ms gap, although walk B's bag is clean (about 191 Hz). The Python probe, subscribed to camera topics too, drops messages itself, so the 475 ms gaps in `check_rates_A.txt` are weak evidence of a fault before walk A. That entry's statement "the matching live check points to the NUC" no longer rests on the probe. It now rests on the simultaneous stamp gaps across independent sources in the bag.
+- Tests: none (data analysis).
+- Open: tell Luke (SLAM is mission_nav's). Check the container's `cpu.max` and `cpu.stat` and ask the course staff about host load. Run future rate checks with `/livox/imu` and `/leg_odom` only.
