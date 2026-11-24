@@ -1,11 +1,12 @@
 """
 P3 Q3 and Q5: QR stops from a walk_cells replay against truth.yaml.
 
-Q3 pass: every 10 cm and 15 cm code in view of a side camera at a centre
-stop (offset 0 or not given) decodes to its true text at least once by the
+Q3 pass: every 10 cm code in view of a side camera at a centre stop
+(offset 0 or not given) decodes to its true text at least once by the
 full-frame scan (the COCO model has no qr_code class, so the crop path is
 idle); off-centre and front-camera results are printed; no decode anywhere
-in the bag gives a text that is not in truth.yaml.
+in the bag gives a text that is not in truth.yaml. Only 10 cm codes are
+gated (Anton, 2026-11-24; the walks have no 15 cm code).
 
 Q5: the scan cost per camera from qr_reader's stats lines in the launch
 log, flagged above 25% of one core at the configured scan rates.
@@ -22,7 +23,7 @@ from lite3_perception.core.bag_eval import qr_stops
 import yaml
 
 SIDE = ('left', 'right')
-SIZES = (10.0, 15.0)
+SIZES = (10.0,)
 MAX_CORE_SHARE = 0.25
 STATS_RE = re.compile(r'(\w+): scan [\d.]+ Hz ([\d.]+) ms')
 
@@ -42,10 +43,10 @@ def test_bag_qr_stops():
     missed = [f'{s.code_id}@{s.camera} at {s.stop_t[0]:g} s'
               for s in gated if not s.found]
     sizes = {s.size_cm for s in gated}
-    assert gated, 'no side-camera centre sightings of 10 or 15 cm codes'
+    assert gated, 'no side-camera centre sightings of 10 cm codes'
     assert not wrong, f'decodes with texts not in truth.yaml: {dict(wrong)}'
     assert not missed, f'not decoded: {missed}'
-    assert set(SIZES) <= sizes, f'sizes covered {sorted(sizes)}; need both'
+    assert set(SIZES) <= sizes, f'sizes covered {sorted(sizes)}'
 
 
 def test_bag_qr_scan_cost():
