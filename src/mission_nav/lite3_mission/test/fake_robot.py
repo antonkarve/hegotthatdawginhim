@@ -11,8 +11,13 @@ It stands in for the Lite 3 and its drivers on an isolated ROS domain:
   its clock correction run;
 - publishes /mission_nav/scan (LaserScan in base_footprint), ray-cast from
   the arena, in place of the height slice;
-- refuses any motion whose footprint would touch an occupied pixel, counts
-  it on /sim/collisions, and publishes the true arena pose on /sim/pose.
+- refuses any motion in which the body (0.57 x 0.39 m) would touch an
+  occupied pixel, counts it on /sim/collisions, and publishes the true
+  arena pose on /sim/pose;
+- counts on /sim/leg_contacts the steps in which the robot moves with a
+  wall inside the zone its rear knees reach at full swing, 0.15 m behind
+  the body (owner, 2026-11-24). Such a contact does not stop the robot: on
+  24 Nov the legs touched walls and every goal was still reached.
 
 Optional robot models (environment variables, default off so existing runs
 are unchanged), fitted from the 2026-11-21 AI-mode walk (history
@@ -103,8 +108,8 @@ ODOM_HZ = 50.0
 BODY_HEIGHT_M = gz_world.BODY_HEIGHT_M
 # Body 0.57 x 0.39 m: feet for the ground pose (owner, 2026-11-20).
 HALF_LENGTH_M, HALF_WIDTH_M = 0.285, 0.195
-# Collision outline: the rear knees swing 0.15 m past the body (owner, 2026-11-24).
-FRONT_M, REAR_M = 0.285, 0.435
+# The rear knees swing up to 0.15 m past the body (owner, 2026-11-24).
+LEG_REAR_M = 0.435
 SCAN_MIN_M, SCAN_MAX_M = 0.45, 12.0
 SCAN_N = 720
 CMD_TIMEOUT_S = 0.5
@@ -163,6 +168,7 @@ class FakeRobot(Node):
             os.environ.get('FAKE_ROBOT_HEARTBEAT', '') == '1'
         self._heartbeat_t = -1e9
         self._collisions = 0
+        self._leg_contacts = 0
         self._vx = self._vy = self._wz = 0.0
         self._gait_ai = os.environ.get('FAKE_ROBOT_GAIT', '') == 'ai'
         self._odom_ai = os.environ.get('FAKE_ROBOT_ODOM', '') == 'ai'
@@ -229,6 +235,7 @@ class FakeRobot(Node):
         self._imu = self.create_publisher(Imu, '/imu/data', 10)
         self._scan = self.create_publisher(LaserScan, '/mission_nav/scan', 10)
         self._coll = self.create_publisher(Int32, '/sim/collisions', 10)
+        self._legs = self.create_publisher(Int32, '/sim/leg_contacts', 10)
         self._pose = self.create_publisher(Pose2D, '/sim/pose', 10)
         self.create_timer(1.0 / STEP_HZ, self._step)
         self.create_timer(1.0 / ODOM_HZ, self._publish_odom)
@@ -381,9 +388,11 @@ class FakeRobot(Node):
         self._nudge = [self._nudge[0] - ux * step, self._nudge[1] - uy * step]
         return ux * step / dt, uy * step / dt
 
-    def _footprint_hits(self, x: float, y: float, yaw: float) -> bool:
+    def _footprint_hits(self, x: float, y: float, yaw: float,
+                        rear_m: float = HALF_LENGTH_M) -> bool:
         s = np.linspace(-1.0, 1.0, 9)
-        u, v = np.meshgrid(np.linspace(-REAR_M, FRONT_M, 11), s * HALF_WIDTH_M)
+        u, v = np.meshgrid(np.linspace(-rear_m, HALF_LENGTH_M, 11),
+                           s * HALF_WIDTH_M)
         c, sn = math.cos(yaw), math.sin(yaw)
         px = x + c * u - sn * v
         py = y + sn * u + c * v
@@ -414,6 +423,9 @@ class FakeRobot(Node):
         else:
             self.x, self.y, self.yaw = nx, ny, nyaw
             self._vx, self._vy, self._wz = vx, vy, wz
+            if (vx or vy or wz) and self._footprint_hits(nx, ny, nyaw,
+                                                         LEG_REAR_M):
+                self._leg_contacts += 1
             if self._covered:
                 self._cover_turned += abs(wz) * dt
                 if 0.0 < self._cover_off_turn <= self._cover_turned:
@@ -430,6 +442,7 @@ class FakeRobot(Node):
              p.orientation.w) = _quat(*self._tilt, self.yaw)
             self._gz_pose.publish(p)
         self._coll.publish(Int32(data=self._collisions))
+        self._legs.publish(Int32(data=self._leg_contacts))
         self._pose.publish(Pose2D(x=self.x, y=self.y, theta=self.yaw))
 
     def _gait_response(self, cmd, dt):

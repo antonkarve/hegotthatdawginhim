@@ -90,7 +90,8 @@ class TestCompetitionRun(unittest.TestCase):
             rec.close()
         states = [s for _, s in rec.states]
         summary = (f'passed {sorted(rec.passed)}, collisions '
-                   f'{rec.collisions}, final {rec.final_cell}, states '
+                   f'{rec.collisions}, leg contact steps '
+                   f'{rec.leg_contacts}, final {rec.final_cell}, states '
                    f'{states}, codes {[(hex(c), cell) for c, cell in codes]}')
         print(f'{ARENA}: {summary}')
         print(f'{ARENA}: true pose at each state change {at_state}, '

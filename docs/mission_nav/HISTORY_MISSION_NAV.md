@@ -1337,3 +1337,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Measured for the covered-lidar check (runs 1 to 3, clouds cut to the 0.35-0.50 m slice once a second, 2 365 samples): share of beams within 45 degrees of straight ahead that have a return: median 84 to 88 %, 1st percentile 65 to 77 %, lowest 22 % (one sample, run 1), never under 20 %. Share of cloud points nearer than 0.3 m: 1 to 2 %, at most 9 %.
 - Tests: `test_pipe_geometry` 8 passed; flake8 and pep257 pass. The covered-lidar option has no test of its own yet (it is used by plan task 7).
 - Open: Luke's approval of P5-D1 to P5-D10 (`PLAN_P5_MISSION_NAV.md`); the plan's simulations wait for the turning question as well.
+
+## 2026-11-25 | P3 | Owner decisions on the turning question, the P5 plan and the interface test; footprint 0.585 m
+- By: Luke (decisions, 2026-11-25); carried out by Claude Code (agent), desktop.
+- **Decisions:** (1) "Extend the footprint to a reasonable amount that will not cause the navigation issues. Proceed with B only if the full suite passes, but be mindful of how it may apply in reality." (B: steer the middle of the outline, corner as arcs, back out of dead ends.) (2) P5-D1 to P5-D10 approved with changes to D3, D5 and D6, and a default exploration speed of 0.3 m/s to be planned (`PLAN_P5_MISSION_NAV.md`, status line and P5-D11). (3) **The `test_interfaces.py` change of `8d282a0` is approved** ("Approve the change"; AGENTS.md 4.4).
+- Changed: `nav2.yaml` footprint 0.72 -> 0.585 m long (rear edge 0.435 -> 0.30 m behind `base_footprint`), both costmaps; comments in `mission_nav.yaml`; spec 2.6, 5.3, 5.6. `test/fake_robot.py`: the simulated robot is stopped by its 0.57 m body again (as before `8beb586`) and counts on `/sim/leg_contacts` the steps in which it moves with a wall inside the reach of its rear knees (0.15 m behind the body); `SimRecord.leg_contacts`, printed by the simulation tests.
+- **For Luke's approval (AGENTS.md 4.4), a harness change to the simulation gate tests:** with the rigid 0.72 m outline of `8beb586` the simulated robot jammed against a wall wherever Nav2's footprint was shorter than 0.72 m (11 359 contact steps with a 0.60 m footprint), which is not what the robot did on 24 Nov (legs touched, every goal reached). "No collision" in the tests is again about the body; leg-zone contact is reported, not failed.
+- Why 0.585 m. Sweep with the simulated robot as above (`arena_c` 14 cells with two dead ends; `arena_a`; refusals are "detected collision ahead"; logs in `~/mn_sim_logs/20261125_footprint/`):
+
+  | Footprint length | `arena_c` | `arena_a` | Others |
+  |---|---|---|---|
+  | 0.57 m | all cells, 0 refusals | all, 0 | |
+  | **0.585 m** | all cells, 0 refusals, 0 failed goals | | `arena_v63`: all 15 cells, stairs crossed, stopped in the final cell, 0 refusals |
+  | 0.60 m | all cells, 79 refusals, the final-cell goal failed twice | all, 0 | `arena_v63`: 84 refusals, final-cell goal failed twice; lab 3D passes |
+  | 0.62 m | all cells, 80 refusals, 2 failed goals | all, 0 | |
+  | 0.645 m | all cells, 161 refusals, 4 failed goals | all, 22 refusals | |
+  | 0.67 m | all cells, 153 refusals, 4 failed goals | all, 28 refusals | |
+  | 0.695 m | 4 cells, 943 refusals | fails | |
+
+  Leg-zone contact per run: 0 to 345 steps of 0.02 s (at most 7 s), highest with the shortest footprints.
+- **Cause, measured** (diagnostic at a refused turn, 0.60 m footprint, corner cell of `arena_c`): the robot stood 1.6 cm from the cell's centre line with the real wall face 0.50 m away; the nearest lethal cells of Nav2's local costmap were 0.375 to 0.425 m away. The mapped wall is two 0.05 m pixels deep with stray pixels further in, 5 to 10 cm thicker than the real one, and the turn is checked against the map. The 0.57 m body's corners sweep 0.355 m with Nav2's 0.01 m padding, which just fits; 0.60 m sweeps 0.38 m and does not. So when turning on the spot there is almost nothing to give, whatever the legs need; the legs' reach is covered only by the map's own thickness.
+- Tests on the final settings, each alone: `test_p3_sim_explore_c` and `test_v63_sim_competition` pass at 0.585 m; `test_sim_gz_sensors` passes again (it failed in the suite because of the rigid 0.72 m outline); `test_sim_low_body`, `test_sim_start_off_map` pass; flake8, pep257 pass. Full suite: after the P5 work is in (next entries).
+- Open: Luke's approval of the simulated robot's contact model; B, and a planner that does not need to turn on the spot (Nav2's Smac Hybrid planner with reversing is installed on the desktop; whether it is on the robot is UNVERIFIED): to be tried in simulation; the back-up recovery still reverses 0.15 m without seeing behind (unchanged).
