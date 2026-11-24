@@ -151,10 +151,20 @@ class CellEvidence:
 
     scenes: Counter = field(default_factory=Counter)
     labels: Counter = field(default_factory=Counter)
+    views: Dict[str, list] = field(default_factory=lambda: defaultdict(list))
 
-    def leading(self, min_frames: int = 1) -> str:
-        """Top scene other than none with at least min_frames, else ''."""
-        top = [(n, s) for s, n in self.scenes.items() if s != NONE]
+    def leading(self, min_frames: int = 1, min_views: int = 1,
+                view_sep_m: float = 0.0) -> str:
+        """
+        Top scene other than none with at least min_frames, else ''.
+
+        With min_views > 1, only scenes seen from at least min_views
+        camera positions view_sep_m apart take part.
+        """
+        top = [(n, s) for s, n in self.scenes.items() if s != NONE and (
+            min_views <= 1
+            or distinct_views(self.views.get(s, []), view_sep_m)
+            >= min_views)]
         if not top:
             return ''
         n, s = max(top)
@@ -162,21 +172,32 @@ class CellEvidence:
         return s if n >= min_frames and len(tied) == 1 else ''
 
 
-def accumulate(frames: Iterable[Tuple[object, Cell, str, Sequence[str]]]
-               ) -> Dict[Cell, CellEvidence]:
+def distinct_views(points: Sequence[Sequence[float]], sep_m: float) -> int:
+    """Count points greedily kept at least sep_m from every kept point."""
+    kept: list = []
+    for p in points:
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) >= sep_m for q in kept):
+            kept.append(p)
+    return len(kept)
+
+
+def accumulate(frames: Iterable[tuple]) -> Dict[Cell, CellEvidence]:
     """
-    Evidence per cell from (frame key, cell, scene, labels) tuples.
+    Evidence per cell from (frame key, cell, scene, labels[, camera xy]).
 
     A frame counts each scene and label at most once per cell, so one
     picture with three kitchen props is one kitchen vote for that cell.
+    The optional camera position is kept per scene for leading().
     """
     seen = set()
     out: Dict[Cell, CellEvidence] = defaultdict(CellEvidence)
-    for key, cell, scene, labels in frames:
+    for key, cell, scene, labels, *pos in frames:
         ev = out[cell]
         if scene and (key, cell, 's', scene) not in seen:
             seen.add((key, cell, 's', scene))
             ev.scenes[scene] += 1
+            if pos:
+                ev.views[scene].append(tuple(pos[0][:2]))
         for lab in labels:
             if (key, cell, 'l', lab) not in seen:
                 seen.add((key, cell, 'l', lab))
