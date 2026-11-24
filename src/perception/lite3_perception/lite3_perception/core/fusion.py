@@ -60,6 +60,10 @@ class FusionParams:
     # range shows something above or behind the wall (a head over a panel,
     # spec 9.3). 0: off.
     survivor_max_bottom_height_m: float = 0.0
+    # Classes starting with this prefix (VLM scene boxes, the scene_boxes
+    # experiment) get the seen-through check too: the nearest cluster of
+    # a far prop's box is often a wall in front of it. '': off.
+    scene_class_prefix: str = ''
 
 
 @dataclass(frozen=True)
@@ -233,6 +237,11 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         if valid and blind is None and _seen_through(
                 box_points, t_arena_opt, camera_position, range_m, params):
             valid, reason = False, REJECT_SEEN_THROUGH
+    elif params.scene_class_prefix and \
+            det.class_name.startswith(params.scene_class_prefix) and \
+            _seen_through(box_points, t_arena_opt, camera_position, range_m,
+                          params):
+        valid, reason = False, REJECT_SEEN_THROUGH
 
     return Located(
         detection=det,

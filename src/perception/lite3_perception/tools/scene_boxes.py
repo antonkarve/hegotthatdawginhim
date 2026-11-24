@@ -358,24 +358,40 @@ def cmd_score(args) -> int:
     base = sb.accumulate(cell_frames)
 
     recs = load_records(os.path.join(args.out, 'located.jsonl'))
-    box_frames, unplaced = [], 0
+    box_frames, unplaced, rejected = [], 0, 0
     for r in recs:
         label, scene = sb.split_class(r.class_name)
         if not r.has_position:
             unplaced += 1
             continue
-        cell = point_target_cell(r.position, r.camera_position, PITCH,
-                                 rp['cell_margin_threshold_m'],
-                                 rp['cell_bias_m'])
+        if not r.valid and not args.keep_rejected:
+            rejected += 1
+            continue
+        if label == sb.PERSON or args.depth_bias < 0:
+            cell = point_target_cell(r.position, r.camera_position, PITCH,
+                                     rp['cell_margin_threshold_m'],
+                                     rp['cell_bias_m'])
+        else:
+            cell = sb.away_cell(r.position, r.camera_position, PITCH,
+                                args.depth_bias)
+        if args.max_range > 0 and r.range_m > args.max_range:
+            continue
+        if args.boundary_margin > 0 and label != sb.PERSON and min(
+                abs(v - round(v / PITCH) * PITCH) for v in r.position[:2]) \
+                > PITCH / 2 - args.boundary_margin:
+            continue
         lab = ['survivor'] if label == sb.PERSON else \
             ([] if label == sb.PROP else [label])
         box_frames.append(((r.camera, r.t), cell, scene, lab))
     boxes = sb.accumulate(box_frames)
 
+    say(f'placement: depth bias {args.depth_bias:g} m (negative: the '
+        f'survivor margin rule), max range {args.max_range:g} m (0: none), '
+        f'boundary margin {args.boundary_margin:g} m')
     say(f'{args.out}: {len(load_rows(args.out, "cell"))} frames, '
         f'{n_ok} cell answers counted (confidence >= '
         f'{rp["vlm_min_conf"]}); {len(recs)} boxes located, {unplaced} '
-        'without a position')
+        f'without a position, {rejected} rejected (seen through)')
     expect = {}
     for c, cell in truth.cells.items():
         want = set(cell.get('objects', [])) | set(cell.get('hazards', []))
@@ -418,7 +434,10 @@ def cmd_score(args) -> int:
             wrong += bool(lead) and lead != scene
             missing += not lead
         say(f'  {name}: {right} / {wrong} / {missing}')
-    with open(os.path.join(args.out, 'score.txt'), 'w') as f:
+    name = (f'score_bias{args.depth_bias:g}_range{args.max_range:g}'
+            f'_margin{args.boundary_margin:g}'
+            f'{"_keep" if args.keep_rejected else ""}.txt')
+    with open(os.path.join(args.out, name), 'w') as f:
         f.write('\n'.join(lines) + '\n')
     return 0
 
@@ -431,6 +450,16 @@ def main() -> int:
     ap.add_argument('--truth', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--period', type=float, default=1.0)
+    ap.add_argument('--depth-bias', type=float, default=-1.0,
+                    help='score: move scene items this far away from the '
+                    'camera before snapping (negative: survivor rule)')
+    ap.add_argument('--boundary-margin', type=float, default=0.0,
+                    help='score: ignore scene items placed this close to a '
+                    'cell boundary (m)')
+    ap.add_argument('--keep-rejected', action='store_true',
+                    help='score: count boxes lidar_fusion rejected')
+    ap.add_argument('--max-range', type=float, default=0.0,
+                    help='score: ignore boxes placed further than this (m)')
     ap.add_argument('--model', default='')
     ap.add_argument('--thinking-level', default='MINIMAL')
     ap.add_argument('--workers', type=int, default=8)

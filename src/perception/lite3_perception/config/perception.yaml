@@ -72,6 +72,7 @@ lidar_fusion:
     survivor_near_min_points: 30
     survivor_near_min_range_m: 0.45                   # closer: the lidar sees too little
     survivor_max_bottom_height_m: 0.45                # box bottom above this at its range: above the 0.55 m wall top (0: off; spec 9.3)
+    scene_class_prefix: 'vlm:'                        # VLM scene boxes (tools/scene_boxes.py experiment) also get the seen-through check; no detector class uses it
     survivor_top_edge_px: 8.0                         # box top this close to the image top: rejected, height unknown (0: off; spec 9.3)
     height_check_classes: [survivor]                  # spec 9.3
     floor_ray_classes: [uneven_terrain]               # position from the floor ray (spec 8.4)

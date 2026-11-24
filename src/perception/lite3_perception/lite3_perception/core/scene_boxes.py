@@ -10,10 +10,12 @@ experiment and compares it with the per-cell prompt (10.3).
 """
 
 import json
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from lite3_perception.core.cells import snap
 from lite3_perception.core.labels import from_box_2d
 
 Cell = Tuple[int, int]
@@ -126,6 +128,21 @@ def split_class(name: str) -> Optional[Tuple[str, str]]:
     if len(parts) != 3 or parts[0] != PREFIX:
         return None
     return parts[1], parts[2]
+
+
+def away_cell(point: Sequence[float], camera: Sequence[float], pitch: float,
+              depth_bias_m: float) -> Cell:
+    """
+    Cell of a scene item: moved depth_bias_m away from the camera, snapped.
+
+    The nearest lidar cluster in a prop's box is its near face or the wall
+    in front of it, often on the near boundary of the prop's cell (as for
+    the stairs, spec 8.3).
+    """
+    dx, dy = point[0] - camera[0], point[1] - camera[1]
+    d = math.hypot(dx, dy)
+    k = depth_bias_m / d if d > 0 else 0.0
+    return snap((point[0] + k * dx, point[1] + k * dy), pitch)
 
 
 @dataclass

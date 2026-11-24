@@ -282,3 +282,26 @@ def test_survivor_box_above_the_wall_top_is_rejected():
     (off,) = locate_frame([Detection('survivor', 0.6, head)], CAMERA, t,
                           apply(invert(t), wall), PARAMS)
     assert off.valid
+
+
+def test_scene_box_seen_past_a_near_wall_is_rejected():
+    """A far prop's box whose nearest cluster is a wall in front: rejected."""
+    t = camera_to_arena()
+    post = plane(0.6, (-0.02, 0.02), (0.0, 0.6), step=0.01)
+    prop = plane(3.0, (-0.25, 0.25), (0.0, 1.0))
+    box = box_around(np.array([[3.0, -0.25, 0.0], [3.0, 0.25, 1.0]]), t)
+    cloud = apply(invert(t), np.vstack([post, prop]))
+    params = dataclasses.replace(PARAMS, survivor_near_min_share=0.35,
+                                 scene_class_prefix='vlm:')
+    (seen,) = locate_frame([Detection('vlm:food:kitchen', 1.0, box)],
+                           CAMERA, t, cloud, params)
+    assert seen.has_position and not seen.valid
+    assert seen.reject_reason == REJECT_SEEN_THROUGH
+    (other,) = locate_frame([Detection('stairs', 1.0, box)], CAMERA, t,
+                            cloud, params)
+    assert other.valid
+    near = box_around(np.array([[WALL_X, -0.1, 0.05],
+                                [WALL_X, 0.1, 0.35]]), t)
+    (kept,) = locate_frame([Detection('vlm:food:kitchen', 1.0, near)],
+                           CAMERA, t, apply(invert(t), scene()), params)
+    assert kept.valid
