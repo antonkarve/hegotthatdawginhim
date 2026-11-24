@@ -32,10 +32,13 @@ READY_TIMEOUT_S=${MN_READY_TIMEOUT_S:-120}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
 
 [ -f "$WS/install/setup.bash" ] || { echo "run from the workspace root (no install/setup.bash in $WS)"; exit 2; }
+# The ROS setup files read variables that may be unset (AMENT_TRACE_SETUP_FILES).
+set +u
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
 # shellcheck disable=SC1091
 source "$WS/install/setup.bash"
+set -u
 mkdir -p "$LOGS"
 
 running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
