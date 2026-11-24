@@ -171,15 +171,32 @@ class Explorer:
     def _ordinary(self, idx: CellIndex) -> bool:
         return self.allowed(idx) and idx != self.final_cell
 
-    def _start_pixel(self, x: float, y: float) -> Optional[Tuple[int, int]]:
+    def _robot_pixel(self, x: float, y: float) -> Optional[Tuple[int, int]]:
+        """
+        Return the robot's map pixel, clamped onto the map edge.
+
+        At start-up the map holds only what is ahead of the robot, and a
+        small backward step leaves the robot just off the map (seen
+        2026-11-24); within robot_search_m it plans from the edge pixel.
+        """
         if self._grid is None:
             return None
-        r, c = self._grid.to_pixel(x, y)
+        g = self._grid
+        r, c = g.to_pixel(x, y)
         r, c = int(r), int(c)
-        if not self._grid.inside(r, c):
+        h, w = self._safe.shape
+        rc, cc = min(max(r, 0), h - 1), min(max(c, 0), w - 1)
+        if math.hypot(rc - r, cc - c) * g.resolution > \
+                self.params.robot_search_m:
+            return None
+        return rc, cc
+
+    def _start_pixel(self, x: float, y: float) -> Optional[Tuple[int, int]]:
+        rc = self._robot_pixel(x, y)
+        if rc is None:
             return None
         search = int(round(self.params.robot_search_m / self._grid.resolution))
-        return nearest_true(self._safe, (r, c), search)
+        return nearest_true(self._safe, rc, search)
 
     def can_plan(self, x: float, y: float) -> bool:
         """Return whether a map exists and the robot is near safe space."""
@@ -195,8 +212,7 @@ class Explorer:
         if start_rc is None:
             return None
         grid, p = self._grid, self.params
-        r, c = grid.to_pixel(x, y)
-        r, c = int(r), int(c)
+        r, c = self._robot_pixel(x, y)
         dist = wavefront(self._safe, start_rc)
         reachable = np.isfinite(dist)
         candidates = self._cell_candidates(grid, dist) + \

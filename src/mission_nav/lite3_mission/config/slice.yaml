@@ -6,8 +6,8 @@ pointcloud_to_laserscan:
   ros__parameters:
     target_frame: base_footprint    # level, z = 0 at floor height (odom_bridge)
     transform_tolerance: 0.1        # s
-    min_height: 0.20                # m above the feet: over terrain (up to 0.15 m) and raised tiles (up to 0.10 m), so the AI gait can be sent across them (owner, 2026-11-21); lower obstacles are not seen
-    max_height: 0.40                # m above the feet: under a 0.56 m wall top seen from a 0.15 m raised tile (owner, 2026-11-20; revisit with arena data)
+    min_height: 0.35                # m above the feet (owner, 2026-11-24; was 0.20): leg odometry z does not follow the body, so when the robot crouches or sits the floor shows up 0.20-0.25 m high (0.13-0.17 m while walking in the obstacle gait), runs of 2026-11-24; also over platform plus obstacle (0.28 m). Lower objects are not seen by the lidar
+    max_height: 0.45                # m above the feet (2026-11-24; was 0.40): a 0.35-0.40 m band keeps few side returns; 0.45 adds about 15 points of side beams (run 2 and 3 bags) and stays under the 0.56 m wall top
     angle_min: -3.14159
     angle_max: 3.14159
     angle_increment: 0.0087         # 0.5 deg

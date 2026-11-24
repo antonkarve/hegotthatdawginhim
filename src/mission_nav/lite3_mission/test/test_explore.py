@@ -10,7 +10,7 @@ from lite3_mission.core.cells import CellBook, CellParams, cell_of
 from lite3_mission.core.explore import (
     CELL, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, REACHED, STAIRS)
 from lite3_mission.core.grid import (
-    GridThresholds, Transform2D, safe_mask, wavefront)
+    Grid, GridThresholds, Transform2D, safe_mask, wavefront)
 from lite3_mission.core.walls import WallParams
 import numpy as np
 import pytest
@@ -140,6 +140,20 @@ def test_no_map_cannot_plan():
     ex.update_map(render(arena_a()), Transform2D())
     assert ex.can_plan(0.0, 0.0)
     assert not ex.can_plan(50.0, 50.0)          # off the map
+
+
+def test_plans_from_map_edge_when_just_off_map():
+    # Start-up map begins just ahead of the robot (2026-11-24 runs 1 and 3).
+    full = render(arena_a())
+    cut = int(math.ceil((0.04 - full.origin_x) / full.resolution))
+    grid = Grid(full.data[:, cut:].copy(), full.resolution,
+                full.origin_x + cut * full.resolution, full.origin_y)
+    assert grid.origin_x > 0.0
+    ex = Explorer(EP)
+    ex.update_map(grid, Transform2D())
+    assert ex.can_plan(0.0, 0.0)
+    assert ex.next_goal(0.0, 0.0) is not None
+    assert not ex.can_plan(grid.origin_x - 1.0, 0.0)   # too far off
 
 
 def test_failed_cell_goal_blocks_after_attempts():
