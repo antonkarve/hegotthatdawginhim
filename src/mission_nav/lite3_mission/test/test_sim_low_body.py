@@ -12,8 +12,7 @@ starts with its body 0.22 m low and stands up before the start; after a
 while it is stopped, lowered by 0.25 m, raised and started again. Checked:
 the map holds no wall away from the real walls, at start-up, after the
 pause and at the end. How far the robot gets, and whether it touches a
-wall, is the business of the exploration tests, not of this one (with the
-0.72 m footprint it gets nowhere at present, history 2026-11-24); the
+wall, is the business of the exploration tests, not of this one; the
 record of both is printed.
 """
 

@@ -181,6 +181,7 @@ class SimRecord:
         self.states: List[Tuple[float, int]] = []
         self.poses: List[Tuple[float, float]] = []
         self.collisions = 0
+        self.leg_contacts = 0       # steps with a wall in the rear knees' reach
         self.collision_poses: List[Tuple[float, float]] = []   # where each run of contact began
         self._collision_t = -1e9
         self.max_cmd = [0.0, 0.0, 0.0]
@@ -197,6 +198,7 @@ class SimRecord:
                               contract_qos.MISSION_STATE)
         n.create_subscription(Pose2D, '/sim/pose', self._pose, 10)
         n.create_subscription(Int32, '/sim/collisions', self._coll, 10)
+        n.create_subscription(Int32, '/sim/leg_contacts', self._legs, 10)
         n.create_subscription(Twist, '/cmd_vel/nav', self._cmd, 10)
         n.create_subscription(MarkerArray, '/mission_nav/exploration/markers',
                               self._markers, 10)
@@ -324,6 +326,9 @@ class SimRecord:
                     tuple(round(v, 2) for v in self.poses[-1]))
             self._collision_t = now
         self.collisions = max(self.collisions, msg.data)
+
+    def _legs(self, msg) -> None:
+        self.leg_contacts = max(self.leg_contacts, msg.data)
 
     def _cmd(self, msg) -> None:
         for i, v in enumerate((msg.linear.x, msg.linear.y, msg.angular.z)):

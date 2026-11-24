@@ -29,6 +29,7 @@ def run_and_check(test, arena_name: str, check_first_goal: bool,
     finally:
         rec.close()
     summary = (f'passed {sorted(rec.passed)}, collisions {rec.collisions}, '
+               f'leg contact steps {rec.leg_contacts}, '
                f'final {rec.final_cell}, max cmd {rec.max_cmd}')
     print(f'{arena_name}: {summary}')
     # G6
