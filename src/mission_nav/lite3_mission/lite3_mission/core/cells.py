@@ -111,14 +111,21 @@ def free_fraction(grid: Grid, free: np.ndarray, map_from_arena: Transform2D,
 
 
 def goal_point(grid: Grid, safe: np.ndarray, map_from_arena: Transform2D,
-               idx: CellIndex, params: CellParams) -> Optional[Point]:
-    """Return the safe arena point nearest the centre, or None."""
+               idx: CellIndex, params: CellParams,
+               target: Optional[Point] = None) -> Optional[Point]:
+    """
+    Return the safe arena point nearest the cell's centre, or None.
+
+    target: another arena point to be nearest to (a dead-end cell's goal is
+    set back from its centre, explore.py).
+    """
     ax, ay = inner_samples(idx, params, grid.resolution)
     mx, my = map_from_arena.apply(ax, ay)
     ok = grid.sample(safe, mx, my)
     if not ok.any():
         return None
-    cx, cy = cell_centre(idx, params.pitch)
+    cx, cy = target if target is not None else \
+        cell_centre(idx, params.pitch)
     d2 = np.where(ok, (ax - cx) ** 2 + (ay - cy) ** 2, np.inf)
     k = int(np.argmin(d2))
     return float(ax[k]), float(ay[k])
@@ -137,13 +144,21 @@ class CellBook:
 
     def update(self, grid: Grid, free: np.ndarray, safe: np.ndarray,
                map_from_arena: Transform2D,
-               indices: Iterable[CellIndex]) -> None:
-        """Recompute free fraction and goal point for the given positions."""
+               indices: Iterable[CellIndex],
+               targets: Optional[Dict[CellIndex, Point]] = None) -> None:
+        """
+        Recompute free fraction and goal point for the given positions.
+
+        targets: for some positions, the point their goal should be nearest
+        to instead of the centre.
+        """
+        targets = targets or {}
         for idx in indices:
             self.free_frac[idx] = free_fraction(
                 grid, free, map_from_arena, idx, self.params)
             self.goals[idx] = goal_point(
-                grid, safe, map_from_arena, idx, self.params)
+                grid, safe, map_from_arena, idx, self.params,
+                targets.get(idx))
 
     def is_cell(self, idx: CellIndex) -> bool:
         """Return whether the position has enough known free space."""

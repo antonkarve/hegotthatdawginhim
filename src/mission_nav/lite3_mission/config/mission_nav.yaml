@@ -71,7 +71,7 @@ exploration:
     cell_inner_margin_m: 0.1        # goal points stay this far inside the cell boundary
     cell_min_free_frac: 0.25        # known-free share of a position's inner square to count as a cell
     max_goal_attempts: 2            # failed goals before a cell is blocked
-    robot_clearance_m: 0.35         # goal points need this much free space around them: about the corner radius of the 0.585 x 0.39 m Nav2 footprint (0.358 m, 2026-11-25). A cell centre is at most 0.51 m from a side; Nav2 checks the footprint itself when moving
+    robot_clearance_m: 0.35         # goal points need this much free space around them: about the corner radius of the 0.57 x 0.39 m Nav2 footprint (0.345 m; back to the body's outline on 2026-11-25, owner). A cell centre is at most 0.51 m from a side; Nav2 checks the footprint itself when moving
     side_band_m: 0.15               # half-width of the band read across a cell side (SLAM walls seen up to 7.5 cm off the grid in simulation)
     side_end_margin_m: 0.1          # ignore the post ends of a side
     wall_min_frac: 0.4              # occupied share of a side for WALL
@@ -88,6 +88,7 @@ exploration:
     terrain_cells_topic: /mission_nav/terrain_cells   # from the stairs registry: no goals or paths in these cells; crossed by script
     curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
+    dead_end_setback_m: 0.15        # in a dead-end cell (one side open in the map, three walls) the goal lies this far short of the centre, towards the way out (owner, 2026-11-25: the robot must not go so far into a dead end that it cannot turn round). Nav2 arrives within 0.15 m (xy_goal_tolerance), so the robot stops no deeper than the centre, the one place with room to turn (0.51 m to each wall, 0.345 m corner radius, walls mapped 5 to 10 cm thick). Below cell_reach_m, so the start cell, often a dead end, still counts as passed where the robot stands. Also the end of a terrain crossing into a dead end. Not the final cell. 0: off
     stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
     stairs_walled_sides: false      # false: a stairs side with a wall on its line or on the opposite side (the way out) in the map is never offered. Without the ToF the crossing's wall check cannot see a wall nearer than 0.45 m, and a wall at the cell side is 0.46-0.48 m from the line-up point (history 2026-11-25). true: such sides are offered last (as before)
     stairs_refused_within_m: 0.25   # a stairs goal that fails with the robot this near its line-up goal was refused by the crossing (wall ahead, could not square up): that side is not offered again. Farther away the approach failed, and the side is tried again up to max_attempts. 0: off
@@ -170,11 +171,11 @@ stairs_registry:
     keepout_resolution_m: 0.05      # matches the costmaps
     hints_topic: /perception/hints
     stairs_cells_topic: /mission_nav/stairs_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, i1, j1, ...]
-    stairs_min_confidence: 0.5      # KIND_STAIRS hints below this are ignored
+    stairs_min_confidence: 0.6      # KIND_STAIRS hints below this are ignored (owner, 2026-11-25: "a cutoff of 0.6 for now", for all three kinds; was 0.5)
     terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
-    terrain_min_confidence: 0.5     # KIND_UNEVEN_TERRAIN hints below this are ignored
+    terrain_min_confidence: 0.6     # KIND_UNEVEN_TERRAIN hints below this are ignored
     curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
-    curtain_min_confidence: 0.5     # KIND_CURTAIN hints below this are ignored
+    curtain_min_confidence: 0.6     # KIND_CURTAIN hints below this are ignored
     curtain_far_is_terrain: true    # the cell behind a curtain is taken as a terrain cell once the robot has crossed that side during a push (owner, 2026-11-25: "when passing through it"); not when the curtain is reported, so that a false curtain hint does not close a cell
     mission_state_topic: /mission/state   # for the PUSHING_CURTAIN state
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
