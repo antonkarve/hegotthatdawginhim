@@ -180,6 +180,7 @@ stairs_registry:
     final_boundary_topic: /mission_nav/final_boundary   # std_msgs/Float64MultiArray, latched: [near i, near j, far i, far j, tape x, tape y] (arena) from the final boundary hint (docs/SPEC.md 7.3, 2026-11-25)
     final_boundary_min_confidence: 0.6   # final boundary hints below this are ignored (owner's cut-off, 2026-11-25)
     curtain_min_confidence: 0.6     # KIND_CURTAIN hints below this are ignored
+    curtain_latest_only: true       # one curtain in the course (owner, 2026-11-25): the newest curtain hint replaces the side kept so far, except during a push (the pushed side is kept). Run2 of 25 Nov: two curtain hints on adjacent sides of one cell, in alternating blocks. false: keep every side
     curtain_far_is_terrain: true    # the cell behind a curtain is taken as a terrain cell once the robot has crossed that side during a push (owner, 2026-11-25: "when passing through it"); not when the curtain is reported, so that a false curtain hint does not close a cell
     mission_state_topic: /mission/state   # for the PUSHING_CURTAIN state
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
