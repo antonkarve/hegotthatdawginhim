@@ -100,9 +100,9 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
    - give the stairs hint **only for the true stairs cell**; count the cells twice;
    - before the run reaches the stairs, check in RViz that the side the robot will line up at shows no wall;
    - **stop at once (`rr stop` or the remote) if the robot lines up facing a wall.**
-3. **After a refusal the robot may try another side.** If it refuses to climb (`wall ahead, not a step`, `no scan to confirm the step`, `could not turn to the stairs`, `could not square up`), it goes back to exploring and may line up again, at the same side or at another side of the stairs cell, walled or not. After any refusal: `rr stop`, and tell me the line.
+3. **After a refusal the robot may still line up again.** If it refuses to climb (`wall ahead, not a step`, `no scan to confirm the step`, `could not turn to the stairs`, `could not square up`), it goes back to exploring. It does not try that side again, and it never goes to a side where the map shows a wall on the stairs cell's near or far side; but it may go to another side that the map shows open. After any refusal: `rr stop`, and tell me the line.
 4. **Stop at once if the robot drifts towards an edge of the stairs or the platform, or pitches hard.** It rolled over at 69 degrees on 20 Nov; the software stops by itself only at 46 degrees (0.8 rad), and climbing was measured at 33 to 38 degrees.
-5. **Stop at once if the robot is down the stairs, level, and walks past the middle of the cell after the stairs.** The end of the stairs is judged from body pitch alone, with no check ahead. If that fails, the robot keeps walking at 0.1 m/s until the 30 s limit, which is about 1 m beyond that cell's centre.
+5. **Stop at once if the robot is down the stairs, level, and walks past the middle of the cell after the stairs.** The end of the stairs is judged from body pitch alone, with no check ahead. If the level floor is not recognised, the software stops by itself only 12 s (1.2 m commanded) after the body first tilted down, with `no level floor after the descent`; in simulation that is about 0.05 m before the robot's front reaches the far side of that cell. Do not wait for it. If the body never tilts down by 0.15 rad, only the 30 s limit stops it.
 6. **The AI gait is allowed only from the cell before the stairs to the cell after.** Note where it switches on and where it switches off (App, and the spotter's eye) on every attempt.
 
 ### C1. Place, start, mark the stairs
@@ -154,7 +154,7 @@ The robot keeps out of the stairs cell and explores everything else on its side 
 | 2. Line up | Turns to the crossing direction; sidesteps onto the centre line and shuffles forward or back along it (at most 0.08 m/s) until it stands on the line-up point, to 0.03 m; then squares up on the map heading, to 0.03 rad (1.7 degrees) | `stairs_start: crossing the stairs in (2, 1)`, state `ON_STAIRS`, `stairs crossing started` | Takes over 15 s: ends `could not turn to the stairs` or `could not square up`. **Now look: is it facing the stairs, and no wall? If not, `rr stop`** |
 | 3. Wall check | Stands still for about 0.3 s: three clear readings of the lidar slice, no wall within 0.63 m straight ahead | none if it passes | `stairs crossing ended: wall ahead, not a step`, or after 3 s `no scan to confirm the step`. No gait change happened. Then stop rule 3 |
 | 4. Gait switch | Stands 1.5 s; App changes to the AI gait (enter AI, then AI basic gait one second later); SLAM is paused; stands 2.5 s more | `set_gait 1: sent` | `stairs_gait refused: ...`, `stairs_gait: no reply`, `pause_slam refused: ...`: ends `PAUSED`, possibly already in AI. See C3 |
-| 5. Climb | Walks straight at 0.1 m/s holding its heading: three steps up, the platform, three steps down. It does **not** stop on the platform. The end is judged from pitch alone: tilted one way (up), then the other way (down), then level for 0.5 s | none while climbing | Aborts: `heading error N deg` (over 0.2 rad, 11 degrees), `pitch N deg` (over 0.8 rad), `timeout after 30 s`. See C3. Stop rules 4 and 5 |
+| 5. Climb | Walks straight at 0.1 m/s holding its heading: three steps up, the platform, three steps down. It does **not** stop on the platform. The end is judged from pitch alone: tilted one way (up), then the other way (down), then level for 0.5 s | none while climbing | Aborts: `heading error N deg` (over 0.2 rad, 11 degrees), `pitch N deg` (over 0.8 rad), `timeout after 30 s`, `no level floor after the descent` (12 s after it first tilted down). See C3. Stop rules 4 and 5 |
 | 6. Finish | Walks on 0.20 m, stands 1.5 s; App back to REG low speed (exit AI, then REG low); SLAM resumed; stands 2.5 s; then explores on from the cell after the stairs | `set_gait 0: sent`, `stairs crossing done: success`, `stairs_done: stairs in (2, 1) crossed`, state `EXPLORING` | `normal_gait refused: ...`, `normal_gait: no reply` (after 10 s), `resume_slam refused: ...`: ends `PAUSED`, possibly still in AI. C3 step 3 |
 
 In simulation the climb (stage 5) took about 18 s and the robot stopped 0.04 m short of the next cell's centre and 0.13 m to the side.
@@ -187,7 +187,7 @@ The robot stops where it is, **stays in the AI gait**, and the run ends `PAUSED`
 
    then drive it off the stairs with the remote, in the AI gait, to a flat cell. On 21 Nov the sticks drove the robot in the AI state; switching from auto to manual while in AI is UNVERIFIED. If the sticks do nothing, the spotter lifts the robot off or uses stand/sit.
 
-3. **Leave the AI state before `rr down` or `rr restart`.** The software remembers that the robot is in AI only while it runs; after a restart it would send REG low speed without leaving AI first. Robot standing still on the flat:
+3. **Leave the AI state.** Robot standing still on the flat:
 
    ```bash
    rr stop
@@ -195,6 +195,8 @@ The robot stops where it is, **stays in the AI gait**, and the run ends `PAUSED`
    ```
 
    Expect `success=True` and the App no longer showing AI (it is refused with `error='manual'` until `rr stop`). If the App still shows AI, tell me before doing anything else; the robot cannot be put in auto mode while in AI (motion host manual; UNVERIFIED on our robot).
+
+   If you forget this step: the software now remembers the AI state across `rr down`, `rr restart` and `rr up` (`rr status` shows `AI state: ON`, `rr down` warns), and the next `rr go` sends exit AI before REG low speed. It knows only what it commanded itself: if you leave AI with the App or the remote, or power-cycle the robot, it is not told. A power cycle clears the memory (it is kept in `/tmp` on the robot).
 
 4. The attempt is over. `rr recstop`, then start the next one from the start cell (C4). Do not resume this run with `rr go`: the map near the stairs was made with mapping paused and the robot moved by hand.
 
@@ -271,7 +273,9 @@ An attempt you stopped, or that aborted, counts as failed; record the reason. Th
 
 - Sidestepping and moving along the line in REG low speed: never tried on the robot.
 - SLAM heading accuracy at the line-up: the robot squares up on the map heading, to 0.03 rad; how true that heading is on the robot is UNVERIFIED.
-- The wall-check blind spot (stop rule 2): found, not fixed.
+- The wall-check blind spot (stop rule 2): the check itself is unchanged. Since 2026-11-25 exploration no longer offers a side the map shows as walled, nor a side where the crossing was refused; a wall the map has missed is still not seen from too near. Simulated and unit-tested only.
+- The descent limit (stop rule 5) and the AI-state memory (C3 step 3): unit-tested and simulated, never run on the robot. The 1.2 m is commanded distance; how far the AI gait really walks per metre commanded on the stairs is UNVERIFIED.
+- If the map shows a wall on every reachable side of the stairs cell (for example the steps mapped as a wall), the stairs are no longer tried at all and the run ends `exploration ended short`. Tell me if that happens: `stairs_walled_sides: true` in `mission_nav.yaml` brings back the old rule (walled sides last).
 - Whether the robot obeys our velocity commands in the AI state in auto mode: I found no record of it (spec 2.7 marks it UNVERIFIED). If the App shows AI and the robot does not walk at stage 5, it ends `timeout after 30 s`: tell me.
 - The AI codes sent by the stairs gait request, the 1 s pause between them and the cell rule (P4 G6) have not run on the robot.
 - Descent pitch over 0.15 rad on the real stairs; the AI gait's body sway against the 0.05 rad "level" limit.
