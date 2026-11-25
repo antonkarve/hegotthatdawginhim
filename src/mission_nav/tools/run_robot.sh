@@ -120,6 +120,8 @@ rec() {
     /joint_states /perception/hints /perception/attention /reports \
     /mission_nav/final_boundary /perception/task_submissions /perception/task_status \
     /perception/alerts /perception/scene_results /perception/qr \
+    /local_costmap/costmap /local_costmap/published_footprint /global_costmap/costmap \
+    /local_plan \
     > "$LOGS/rec_${name}.log" 2>&1 < /dev/null &
   echo $! > "$RECPID"
   echo "recording to $LOGS/${name}_* (pid $!)"

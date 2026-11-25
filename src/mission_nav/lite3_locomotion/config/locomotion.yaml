@@ -7,6 +7,10 @@ locomotion_manager:
     cmd_vel_topic: /cmd_vel/mux
     tof_topic: /mission_nav/tof
     imu_topic: /imu/data
+    imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py; owner 2026-11-25: the IMU outputs nonsense now and then): quaternion norm off 1 by more than this: dropped
+    imu_max_rate_rps: 6.0           # further from the last good orientation than this rate allows: dropped (a spike)
+    imu_max_gap_s: 0.5              # after a gap this long the next valid sample is taken as is
+    imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     odom_topic: /mission_nav/odom   # measured speed for the stop check (C4)
     mission_state_topic: /mission/state
     set_gait_service: /mission_nav/set_gait
@@ -130,10 +134,15 @@ stairs_behaviour:
     map_frame: map
     footprint_frame: base_footprint
     abort_max_pitch_rad: 0.8        # 46 deg. The robot pitched 33-38 deg climbing these stairs (part B, 2026-11-20) and rolled over at 69 deg; 0.6 (34 deg) would abort a normal climb
+    abort_pitch_hold_s: 0.2         # the pitch abort needs the limit exceeded this long without a break (one nonsense IMU sample must not stop a climb)
     tof_lineup_left_columns: [0, 1]   # TODO(mission_nav): set from the mount in P4
     tof_lineup_right_columns: [6, 7]  # TODO(mission_nav): set from the mount in P4
     tof_topic: /mission_nav/tof
     imu_topic: /imu/data
+    imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py; owner 2026-11-25: the IMU outputs nonsense now and then): quaternion norm off 1 by more than this: dropped
+    imu_max_rate_rps: 6.0           # further from the last good orientation than this rate allows: dropped (a spike)
+    imu_max_gap_s: 0.5              # after a gap this long the next valid sample is taken as is
+    imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     set_gait_service: /mission_nav/set_gait
     slam_pause_enabled: true
     slam_pause_service: /slam_toolbox/pause_new_measurements
@@ -195,6 +204,10 @@ curtain_behaviour:
     clear_lidar_action: /mission_nav/clear_lidar
     cmd_vel_topic: /cmd_vel/behaviour
     imu_topic: /imu/data
+    imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py; owner 2026-11-25: the IMU outputs nonsense now and then): quaternion norm off 1 by more than this: dropped
+    imu_max_rate_rps: 6.0           # further from the last good orientation than this rate allows: dropped (a spike)
+    imu_max_gap_s: 0.5              # after a gap this long the next valid sample is taken as is
+    imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     scan_topic: /mission_nav/scan
     lidar_covered_topic: /mission_nav/lidar_covered   # std_msgs/Bool, latched: the scan shows nothing ahead (P5-D9)
     set_gait_service: /mission_nav/set_gait
@@ -216,6 +229,7 @@ curtain_behaviour:
     terrain_timeout_s: 60.0
     terrain_stall_s: 5.0
     terrain_max_pitch_rad: 0.7      # 40 deg. Front legs up a ~20 cm platform pitched the body 30-32 deg nose up (run1, 2026-11-25); 0.5 aborted that normal step-up. Below the stairs abort (0.8)
+    terrain_pitch_hold_s: 0.2       # the pitch abort needs the limit exceeded this long without a break (IMU spikes)
     # Straight legs, both crossings
     heading_gain: 1.0               # rad/s per rad of heading error
     max_turn_rps: 0.3               # turning on the spot

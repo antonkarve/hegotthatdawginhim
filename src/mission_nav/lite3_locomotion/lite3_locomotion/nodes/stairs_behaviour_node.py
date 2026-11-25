@@ -23,6 +23,7 @@ from geometry_msgs.msg import Twist
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, INTEGER_ARRAY, STRING,
     declare_typed)
+from lite3_mission_nav_common.imu_guard import ImuGuard, imu_stamp_s
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import CrossStairs
 from lite3_mission_nav_interfaces.srv import SetGait
@@ -67,6 +68,10 @@ class StairsBehaviourNode(Node):
             'cmd_vel_topic': STRING,
             'tof_topic': STRING,
             'imu_topic': STRING,
+            'imu_norm_tol': DOUBLE,
+            'imu_max_rate_rps': DOUBLE,
+            'imu_max_gap_s': DOUBLE,
+            'imu_confirm_samples': INTEGER,
             'set_gait_service': STRING,
             'slam_pause_enabled': BOOL,
             'slam_pause_service': STRING,
@@ -78,6 +83,7 @@ class StairsBehaviourNode(Node):
             'exit_level_frames': INTEGER,
             'exit_max_pitch_rad': DOUBLE,
             'abort_max_pitch_rad': DOUBLE,
+            'abort_pitch_hold_s': DOUBLE,
             'tof_lineup_left_columns': INTEGER_ARRAY,
             'tof_lineup_right_columns': INTEGER_ARRAY,
             'lineup_tol_m': DOUBLE,
@@ -153,6 +159,7 @@ class StairsBehaviourNode(Node):
                 exit_level_frames=p['exit_level_frames'],
                 exit_max_pitch_rad=p['exit_max_pitch_rad'],
                 abort_max_pitch_rad=p['abort_max_pitch_rad'],
+                abort_pitch_hold_s=p['abort_pitch_hold_s'],
                 max_heading_error_rad=p['max_heading_error_rad'],
                 crossing_timeout_s=p['crossing_timeout_s'],
                 scan_min_range_m=p['scan_min_range_m'],
@@ -211,6 +218,9 @@ class StairsBehaviourNode(Node):
         self._tof: Optional[list] = None
         self._tof_t = -math.inf
         self._roll = self._pitch = self._yaw = 0.0
+        self._imu_guard = ImuGuard(
+            self._params['imu_norm_tol'], self._params['imu_max_rate_rps'],
+            self._params['imu_max_gap_s'], self._params['imu_confirm_samples'])
         self._machine: Optional[CrossingMachine] = None
         self._goal: Optional[ServerGoalHandle] = None
         self._done: Optional[Future] = None
@@ -282,7 +292,9 @@ class StairsBehaviourNode(Node):
         self._scan_t = self._now()
 
     def _on_imu(self, msg: Imu) -> None:
-        self._roll, self._pitch, self._yaw = _rpy(msg.orientation)
+        q = msg.orientation
+        if self._imu_guard.accept(imu_stamp_s(msg), (q.x, q.y, q.z, q.w)):
+            self._roll, self._pitch, self._yaw = _rpy(q)
 
     async def _execute(self, goal: ServerGoalHandle) -> CrossStairs.Result:
         if self._machine is not None:

@@ -16,6 +16,7 @@ from typing import List, Optional
 from geometry_msgs.msg import Twist
 from lite3_interfaces.msg import MissionState
 from lite3_mission_nav_common import contract_qos
+from lite3_mission_nav_common.imu_guard import ImuGuard, imu_stamp_s
 from lite3_mission_nav_common.pose_speed import PoseSpeed
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
@@ -60,6 +61,10 @@ class LocomotionManagerNode(Node):
             'cmd_vel_topic': STRING,
             'tof_topic': STRING,
             'imu_topic': STRING,
+            'imu_norm_tol': DOUBLE,
+            'imu_max_rate_rps': DOUBLE,
+            'imu_max_gap_s': DOUBLE,
+            'imu_confirm_samples': INTEGER,
             'odom_topic': STRING,
             'mission_state_topic': STRING,
             'set_gait_service': STRING,
@@ -195,6 +200,9 @@ class LocomotionManagerNode(Node):
             escape_speed_mps=p['unstick_escape_speed_mps'],
             escape_timeout_s=p['unstick_escape_timeout_s'],
             stop_clearance_m=p['unstick_stop_clearance_m'])
+        self._imu_guard = ImuGuard(
+            self._params['imu_norm_tol'], self._params['imu_max_rate_rps'],
+            self._params['imu_max_gap_s'], self._params['imu_confirm_samples'])
         self._stall = TurnStallDetector(self._unstick)
         self._progress = ProgressWatch(p['unstick_stall_s'],
                                        p['unstick_stall_move_m'],
@@ -269,6 +277,8 @@ class LocomotionManagerNode(Node):
 
     def _on_imu(self, msg: Imu) -> None:
         q = msg.orientation
+        if not self._imu_guard.accept(imu_stamp_s(msg), (q.x, q.y, q.z, q.w)):
+            return
         self._yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                                1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 

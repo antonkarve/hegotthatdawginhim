@@ -187,6 +187,7 @@ class CrossingMachine:
         self._exit = ExitDetector(p.stairs)
         self._pitch_exit: Optional[PitchExitDetector] = None
         self._descent_m = 0.0
+        self._pitch_over_t: Optional[float] = None
         self._rails_seen = False
         self._centred = 0
         self.rail_centred: Optional[bool] = None   # None: stage not reached
@@ -434,7 +435,18 @@ class CrossingMachine:
                 self._descent_m = 0.0
         elif self.stage == CLIMB:
             herr = _wrap(inp.yaw - self._heading_ref)
-            why = abort_reason(herr, inp.pitch, t - self._climb_t, p.stairs)
+            # The pitch abort needs the limit exceeded for abort_pitch_hold_s
+            # without a break: one nonsense IMU sample must not stop a climb.
+            if abs(inp.pitch) > p.stairs.abort_max_pitch_rad:
+                if self._pitch_over_t is None:
+                    self._pitch_over_t = t
+                held = t - self._pitch_over_t >= \
+                    p.stairs.abort_pitch_hold_s - 1e-6
+            else:
+                self._pitch_over_t = None
+                held = True
+            why = abort_reason(herr, inp.pitch if held else 0.0,
+                               t - self._climb_t, p.stairs)
             if why:
                 return self._abort(why, t)
             if p.tof_enabled:

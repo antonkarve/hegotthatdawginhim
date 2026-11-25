@@ -23,7 +23,8 @@ from typing import Optional
 
 from geometry_msgs.msg import Twist
 from lite3_mission_nav_common.ros_params import (
-    BOOL, DOUBLE, STRING, declare_typed)
+    BOOL, declare_typed, DOUBLE, INTEGER, STRING)
+from lite3_mission_nav_common.imu_guard import ImuGuard, imu_stamp_s
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import (
     ClearLidar, CrossTerrain, PushCurtain)
@@ -74,6 +75,10 @@ class CurtainBehaviourNode(Node):
             'clear_lidar_action': STRING,
             'cmd_vel_topic': STRING,
             'imu_topic': STRING,
+            'imu_norm_tol': DOUBLE,
+            'imu_max_rate_rps': DOUBLE,
+            'imu_max_gap_s': DOUBLE,
+            'imu_confirm_samples': INTEGER,
             'scan_topic': STRING,
             'lidar_covered_topic': STRING,
             'set_gait_service': STRING,
@@ -93,6 +98,7 @@ class CurtainBehaviourNode(Node):
             'terrain_timeout_s': DOUBLE,
             'terrain_stall_s': DOUBLE,
             'terrain_max_pitch_rad': DOUBLE,
+            'terrain_pitch_hold_s': DOUBLE,
             'heading_gain': DOUBLE,
             'max_turn_rps': DOUBLE,
             'go_max_turn_rps': DOUBLE,
@@ -140,6 +146,9 @@ class CurtainBehaviourNode(Node):
         # The IMU arrives at about 200 Hz: subscribed only while a crossing
         # runs, to spare the robot's computer (history 2026-11-24, NUC load).
         self._imu_sub = None
+        self._imu_guard = ImuGuard(
+            self._params['imu_norm_tol'], self._params['imu_max_rate_rps'],
+            self._params['imu_max_gap_s'], self._params['imu_confirm_samples'])
         self.create_subscription(LaserScan, p['scan_topic'], self._on_scan,
                                  qos_profile_sensor_data)
         self._gait = self.create_client(SetGait, p['set_gait_service'])
@@ -167,7 +176,9 @@ class CurtainBehaviourNode(Node):
     # Inputs
 
     def _on_imu(self, msg: Imu) -> None:
-        self._pitch = _yaw_pitch(msg.orientation)[1]
+        q = msg.orientation
+        if self._imu_guard.accept(imu_stamp_s(msg), (q.x, q.y, q.z, q.w)):
+            self._pitch = _yaw_pitch(q)[1]
 
     def _on_scan(self, msg: LaserScan) -> None:
         p = self._params
@@ -215,7 +226,7 @@ class CurtainBehaviourNode(Node):
             backoff_speed_mps=p['backoff_speed_mps'],
             stop_hold_s=p['stop_hold_s'], gait_settle_s=p['gait_settle_s'],
             request_timeout_s=p['request_timeout_s'], use_gait=use_gait,
-            return_gait=return_gait)
+            return_gait=return_gait, pitch_hold_s=p['terrain_pitch_hold_s'])
 
     # Goals
 

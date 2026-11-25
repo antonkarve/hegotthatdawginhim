@@ -20,6 +20,7 @@ from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Quaternion, TransformStamped
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, STRING, declare_typed)
+from lite3_mission_nav_common.imu_guard import ImuGuard, imu_stamp_s
 from lite3_mission_nav_common.spin import run
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -57,6 +58,10 @@ class OdomBridgeNode(Node):
         self._params = declare_typed(self, {
             'leg_odom_topic': STRING,
             'imu_topic': STRING,
+            'imu_norm_tol': DOUBLE,
+            'imu_max_rate_rps': DOUBLE,
+            'imu_max_gap_s': DOUBLE,
+            'imu_confirm_samples': INTEGER,
             'odom_topic': STRING,
             'odom_frame': STRING,
             'footprint_frame': STRING,
@@ -83,6 +88,9 @@ class OdomBridgeNode(Node):
         self._offset = OffsetEstimator(p['offset_window_s'],
                                        p['offset_reset_s'])
         self._imu = TiltBuffer(p['imu_buffer_s'])
+        self._imu_guard = ImuGuard(
+            p['imu_norm_tol'], p['imu_max_rate_rps'], p['imu_max_gap_s'],
+            p['imu_confirm_samples'])
         self._fallback = TiltFallback(p['imu_fallback_s'])
         self._last_stamp: Optional[float] = None
         self._jump: Optional[JumpFilter] = None
@@ -116,6 +124,9 @@ class OdomBridgeNode(Node):
 
     def _on_imu(self, msg: Imu) -> None:
         q = msg.orientation
+        if not self._imu_guard.accept(imu_stamp_s(msg),
+                                      (q.x, q.y, q.z, q.w)):
+            return
         roll, pitch, _ = rpy_from_quat((q.x, q.y, q.z, q.w))
         self._imu.add(_seconds(msg.header.stamp), roll, pitch)
 
