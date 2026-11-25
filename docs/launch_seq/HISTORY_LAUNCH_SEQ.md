@@ -16,3 +16,43 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Booklet v6.4 (p. 8, drone rules) differs from `docs/SPEC.md` on the drone: the drone is guided automatically and launches are triggered by the Marshal, not flown remotely by the team; the +10 repositioning bonus is missing from table G. Out of scope by the owner's decision; reported to the owner, shared spec not edited.
   - Mission_nav has no STATE_LAUNCH_ALIGN handling or `/launch_seq/cmd_vel` mux input yet (checked `main` and `origin/mission_nav/integration-run`, 2026-11-25). P2 depends on it.
   - The contract allows no search sweep; see spec section 10.
+
+## 2026-11-25 | P0 | Plan approved
+- By: WS ("approved")
+- Changed: `docs/launch_seq/plans/PLAN_P0_LAUNCH_SEQ.md` (status)
+- Why: owner approval required by `AGENTS.md` 4.1 before implementation.
+- Tests: none
+- Open: none
+
+## 2026-11-25 | P0 | Package, detector, aligner, node and P1 tools
+- By: Claude Code (agent)
+- Changed: new package `src/launch_seq/lite3_launch_seq/` (`core/balloon.py`, `core/aligner.py`, `core/heading.py`, `core/images.py`, `align_node.py`, `contract_qos.py`, `config/launch_seq.yaml`, `launch/launch_seq.launch.py`, `tools/balloon_tune.py`, `tools/bag_eval.py`, tests); spec sections 3, 4, 5, 6, 8 updated to match.
+- Why:
+  - Detector: added a rectangle-fill check (`max_rect_fill` 0.86). Circularity alone passed a 2:1 red rectangle (0.72) and squares (0.82-0.84); a disc fills 0.785 of its minimum-area rectangle, rectangles 0.88-0.99 (measured on synthetic images). Bounding-box aspect replaced by minimum-area-rectangle aspect, so rotated strips are caught.
+  - Heading: fixed config bias instead of a bias window at entry (spec 6 had a window): the robot turns as soon as the balloon is seen, so there is no still period to measure in.
+  - Yaw limit: `yaw_margin_deg` (5) stops outward turns just before the limit, so latency does not carry the robot past 60 deg; FAILED still latches at 60.
+  - Detection freshness is timed by receive time on the node's clock, not the camera stamp, so a camera clock offset cannot make detections look fresh or stale; `LaunchStatus.header.stamp` still carries the camera stamp (contract).
+  - No `cv_bridge`: images decoded with numpy and OpenCV (as in perception, own copy; no cross-section import).
+  - Detection runs in its own callback group on a multi-threaded executor, so a slow frame never delays the control timer.
+  - Fixed in the process: a yaw of exactly 60 deg read as 59.9999 deg after the radian round trip and did not trigger FAILED; the comparison has a 1e-6 deg tolerance.
+  - P0-A3 test placement keeps each balloon fully inside the frame: two corner cases with radius 70 were clipped by the image edge, which moves the true centroid; the 3 px criterion is unchanged.
+- Tests: see the gate entry below.
+- Open: red default thresholds are placeholders until P1; `balloon_tune.py` (GUI) not exercised here beyond lint; `min_w`, `gyro_bias_z` and `/imu/data` yaw rate while turning UNVERIFIED.
+
+## 2026-11-25 | P0 | GATE P0 PASSED
+- By: Claude Code (agent)
+- Commit tested: `371ca96` on `launch_seq/spec-p0`, rebased onto `origin/main` `e1bcc41`. No shared paths changed since `2dbc839`, so the build was incremental (the first build on this machine was from scratch).
+- Environment: `ROS_DOMAIN_ID=77`, `ROS_LOCALHOST_ONLY=1`.
+- Results (all AUTO; P0 has no HUMAN tests):
+  - P0-A1 `colcon build --symlink-install --packages-up-to lite3_launch_seq`: PASS.
+  - P0-A2 flake8, pep257: PASS.
+  - P0-A3 15 synthetic balloons (3 radii x 5 positions): PASS, all within 3 px.
+  - P0-A4 no balloon, red rectangle, red square, red strip, blue balloon: PASS, no detection.
+  - P0-A5 aligner, 18 tests (contract limits, latching, re-entry, parameter caps, message constants, simulated closed loop from -30/+8/+30 deg with 0.1 s camera lag aligned within 15 s): PASS.
+  - P0-A6 node launch test (IDLE latched and transient local; cmd at least 10 Hz and status at least 1 Hz in LAUNCH_ALIGN; only `angular.z`, at most 0.3, clockwise for a target on the right; IDLE within 0.5 s and no commands after leaving): PASS.
+  - P0-A7 detector median 0.84 ms per 640 x 480 frame (target 10 ms): PASS.
+  - P0-A8 larger of two wins; track holds against a similar newcomer: PASS.
+  - P0-A9 flickering detection stays ALIGNING: PASS.
+  - Tools: bag round trip and metric computation (2 tests): PASS.
+  - Total `colcon test-result`: 50 tests, 0 failures, 0 skipped.
+- Open: not merged; waiting for the owner. P2 depends on mission_nav producing STATE_LAUNCH_ALIGN and passing `/launch_seq/cmd_vel` through its mux: on `main` (`e1bcc41`) `ContractState` knows the value but mission control does not produce it yet (mission_nav history, 2026-11-25).

@@ -39,13 +39,14 @@ src/launch_seq/
         balloon.py                  detector: BGR image -> Detection or None
         aligner.py                  state machine and yaw controller
         heading.py                  yaw since entry from gyro integration
+        images.py                   image buffer decoding (no cv_bridge)
       align_node.py                 thin ROS wrapper
       contract_qos.py               QoS fixed by docs/SPEC.md 7.1
     config/launch_seq.yaml          every threshold, rate and topic name
     launch/launch_seq.launch.py
-    tools/
-      balloon_tune.py               offline HSV tuning on images or a bag
-      bag_eval.py                   detector metrics against labels
+    tools/                          plain scripts, run from the package folder
+      balloon_tune.py               offline HSV tuning on images, a folder or a bag
+      bag_eval.py                   detector metrics against labels, overlay video
       models.yaml                   empty unless a trained model is ever used
     models/.gitkeep
     test/                           pytest (core), launch_testing (node), lint
@@ -59,7 +60,7 @@ Classical OpenCV, no trained model. A trained model (OpenVINO, `models/*_openvin
 1. Optional downscale (`detect_width_px`) and blur.
 2. HSV threshold: one or two hue ranges (two for red, which wraps at 0/180), plus minimum saturation and value.
 3. Morphological open, then close.
-4. External contours. Each is a candidate if its area is between `min_area_px` and `max_area_frac` of the image, its circularity `4 pi A / P^2` is at least `min_circularity`, its solidity (area / convex hull area) is at least `min_solidity`, and its bounding-box aspect ratio is within `max_aspect`.
+4. External contours. Each is a candidate if its area is between `min_area_px` and `max_area_frac` of the image, its circularity `4 pi A / P^2` is at least `min_circularity`, its solidity (area / convex hull area) is at least `min_solidity`, and the aspect ratio of its minimum-area rectangle is within `max_aspect`, and it fills at most `max_rect_fill` of that rectangle (a disc fills pi/4 = 0.785; rectangles such as signs, boxes and tape fill about 0.9-1.0, measured on synthetic images, 2026-11-25).
 5. Score each candidate by `area^0.5 * circularity * solidity`, times `track_bonus` if its centroid is within `track_gate_px` of the previous frame's detection. Keep the best.
 6. Return the centroid (image moments, full-resolution pixels), equivalent radius, and a confidence in 0-1 from circularity and solidity.
 
@@ -81,7 +82,7 @@ States map one to one to `LaunchStatus`:
 | ALIGNED | abs(`error_px`) at most `tolerance_px` continuously for `hold_s` | Zero, then stop publishing after `zero_burst_s` |
 | FAILED | `max_align_s` (30 s) spent in SEARCHING or ALIGNING, or abs(yaw since entry) at least `max_yaw_deg` (60 deg), or a fault | Zero, then stop publishing after `zero_burst_s` |
 
-Control: `angular.z = clamp(-kp * error_px / (image_width / 2), max_w)`. `error_px` positive means the target is right of centre, so the robot turns clockwise (negative `angular.z`, REP 103). Below `tolerance_px` the command is zero. A nonzero command smaller than `min_w` is raised to `min_w`, because the robot may not turn at very low rates (UNVERIFIED). A command that would push abs(yaw) past `max_yaw_deg` is zero.
+Control: `angular.z = clamp(-kp * error_px / (image_width / 2), max_w)`. `error_px` positive means the target is right of centre, so the robot turns clockwise (negative `angular.z`, REP 103). Below `tolerance_px` the command is zero. A nonzero command smaller than `min_w` is raised to `min_w`, because the robot may not turn at very low rates (UNVERIFIED). Within `yaw_margin_deg` of the yaw limit, a command that turns further out is zero; turning back in is allowed.
 
 ALIGNED and FAILED are latched until the mission state leaves LAUNCH_ALIGN. Re-entry resets everything, including the heading at entry (`docs/SPEC.md` 7.3, alignment done).
 
@@ -89,7 +90,7 @@ Contract limits enforced here (`docs/SPEC.md` 7.3): only `angular.z` nonzero; ab
 
 ## 6. Heading (`core/heading.py`)
 
-Yaw since entry, from integrating `angular_velocity.z` of `/imu/data` (`sensor_msgs/Imu`, frame `base_link`, about 26 Hz, `docs/SPEC.md` section 3), with the gyro bias estimated as the mean over the first `bias_window_s` after entry while the commanded rate is zero. Drift over 30 s is small against a 60 deg limit. Whether `/imu/data` reports the yaw rate while the robot turns is UNVERIFIED (the only bag was hand-carried). Alternative if it does not: yaw of TF `odom -> base_link`.
+Yaw since entry, from trapezoidal integration of `angular_velocity.z` of `/imu/data` (`sensor_msgs/Imu`, frame `base_link`, about 26 Hz, `docs/SPEC.md` section 3), minus a fixed bias `gyro_bias_z` from config (measured on the robot in P2). A bias estimated at entry was rejected: the robot starts turning as soon as it sees the balloon, so there is no still window. A bias of 0.1 deg/s gives 3 deg over 30 s, small against the 60 deg limit. Gaps longer than `gyro_max_dt_s` are not integrated; a silent IMU is an input fault (section 7). Whether `/imu/data` reports the yaw rate while the robot turns is UNVERIFIED (the only bag was hand-carried). Alternative if it does not: yaw of TF `odom -> base_link`.
 
 ## 7. Node (`align_node.py`)
 
@@ -119,8 +120,10 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | `max_align_s` | 30 (contract) |
 | `max_yaw_deg` | 60 (contract) |
 | `zero_burst_s` | 0.5 |
+| `yaw_margin_deg` | 5 (no outward turn this close to the yaw limit) |
+| `gyro_bias_z`, `gyro_max_dt_s` | 0.0, 0.2 |
 | `input_timeout_s` | 0.5 |
-| HSV ranges, `min_area_px`, `max_area_frac`, `min_circularity`, `min_solidity`, `max_aspect`, `track_gate_px`, `track_bonus` | Set in P1 from recordings |
+| HSV ranges, `min_area_px`, `max_area_frac`, `min_circularity`, `min_solidity`, `max_aspect`, `max_rect_fill`, `track_gate_px`, `track_bonus` | Red defaults in config; set in P1 from recordings |
 
 ## 9. Phases and gates
 

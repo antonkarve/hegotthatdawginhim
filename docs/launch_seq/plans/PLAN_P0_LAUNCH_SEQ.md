@@ -1,6 +1,6 @@
 # Plan P0: launch_seq package, detector, aligner, node
 
-Status: awaiting owner approval.
+Status: approved by WS 2026-11-25; gate passed on `371ca96` (see `HISTORY_LAUNCH_SEQ.md`); not merged.
 
 ## Goal and scope
 
