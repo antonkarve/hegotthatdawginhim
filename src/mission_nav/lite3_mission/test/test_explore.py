@@ -1243,3 +1243,20 @@ def test_final_goal_failed_by_a_stale_pose_is_retried_not_given_up():
         assert g.kind == FINAL
         ex.report(g, FAILED, (1.02, 0.0), gf.STALE_POSE, now=t)
     assert ex.next_goal(1.02, 0.0, now=60.0) is None
+
+
+def test_operator_retry_gives_written_off_cells_their_attempts_back():
+    ex = _corridor_explorer(replace(RETRY, retry_max=0))
+    for t in (0.0, 1.0):
+        g = ex.next_goal(0.0, 0.0, now=t)
+        ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
+    g = ex.next_goal(0.0, 0.0, now=2.0)             # the one more go
+    ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=2.0)
+    assert ex.next_goal(0.0, 0.0, now=3.0).kind == FINAL
+    assert ex.retry_written_off() == [(1, 0)]
+    for t in (4.0, 5.0):                            # full attempts again
+        g = ex.next_goal(0.0, 0.0, now=t)
+        assert (g.kind, g.cell) == (CELL, (1, 0))
+        ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
+    g = ex.next_goal(0.0, 0.0, now=6.0)             # and the one more go
+    assert (g.kind, g.cell) == (CELL, (1, 0))

@@ -29,6 +29,7 @@ from rcl_interfaces.msg import Log
 from rclpy.node import Node
 from rclpy.time import Time
 from std_msgs.msg import ColorRGBA, Float64MultiArray, Int32MultiArray
+from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -124,6 +125,7 @@ class ExplorationNode(Node):
             'map_fresh_s': DOUBLE,
             'nav2_log_topic': STRING,
             'clear_costmap_services': STRING_ARRAY,
+            'retry_written_off_service': STRING,
             'start_cell_prior_walls': BOOL,
             'start_cell_prior_sides': STRING_ARRAY,
             'final_boundary_stop_m': DOUBLE,
@@ -225,6 +227,8 @@ class ExplorationNode(Node):
         self._waiting_logged = False
         self._log_sub = self.create_subscription(
             Log, p['nav2_log_topic'], self._on_log, LOG_QUEUE_DEPTH)
+        self._retry_srv = self.create_service(
+            Trigger, p['retry_written_off_service'], self._on_retry_written_off)
         self._clear_clients = [
             self.create_client(ClearEntireCostmap, name)
             for name in p['clear_costmap_services']]
@@ -516,6 +520,18 @@ class ExplorationNode(Node):
             left = self._unreached(pose, response, skip=goal.cell)
             if left:
                 self.get_logger().warn(f'heading to the final cell; {left}')
+        return response
+
+    def _on_retry_written_off(self, request: Trigger.Request,
+                              response: Trigger.Response) -> Trigger.Response:
+        """Give the written-off cells another round (operator's go)."""
+        cells = self._explorer.retry_written_off()
+        self._last_rechecked = frozenset()
+        response.success = True
+        response.message = f'written-off cells cleared: {cells}'
+        self.get_logger().warn(
+            f'operator retry: written-off cells {cells} and the final cell '
+            'get their attempts back')
         return response
 
     def _log_rechecked(self) -> None:

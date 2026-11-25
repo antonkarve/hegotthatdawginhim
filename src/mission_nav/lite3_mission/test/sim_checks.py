@@ -26,13 +26,14 @@ def opening_heading(spec, final_cell):
 
 def run_and_check(test, arena_name: str, check_first_goal: bool,
                   required=None, final_cell=None, keepout=(),
-                  on_record=None) -> SimRecord:
+                  on_record=None, limit_s: float = RUN_LIMIT_S) -> SimRecord:
     """
     Start exploration, record the run and check G5/G6/G8.
 
     For a known lab layout, required (cells to pass) and final_cell replace
     the arena's own, and the robot must never enter a keepout cell.
-    on_record(rec) is called before the start (extra subscriptions).
+    on_record(rec) is called before the start (extra subscriptions); limit_s
+    replaces the run length for runs with injected faults.
     """
     spec = getattr(arenas, arena_name)()
     rec = SimRecord()
@@ -40,7 +41,7 @@ def run_and_check(test, arena_name: str, check_first_goal: bool,
         on_record(rec)
     try:
         t0 = rec.start()
-        t_end = rec.run_until_paused(RUN_LIMIT_S)
+        t_end = rec.run_until_paused(limit_s)
         rec.spin(2.0)                      # last markers
     finally:
         rec.close()
@@ -49,7 +50,7 @@ def run_and_check(test, arena_name: str, check_first_goal: bool,
                f'final {rec.final_cell}, max cmd {rec.max_cmd}')
     print(f'{arena_name}: {summary}')
     # G6
-    test.assertIsNotNone(t_end, f'not finished in {RUN_LIMIT_S} s; {summary}')
+    test.assertIsNotNone(t_end, f'not finished in {limit_s} s; {summary}')
     print(f'{arena_name}: exploration took {t_end - t0:.0f} s')
     if required is None:
         required = arenas.required_cells(spec, CP, CLEARANCE_M,
