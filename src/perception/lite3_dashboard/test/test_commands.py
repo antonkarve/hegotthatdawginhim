@@ -9,6 +9,9 @@ from lite3_dashboard.core.commands import (
 from lite3_dashboard.core.ssh import LocalTarget, SshTarget
 
 ENV = HostEnv('~/hegotthatdawginhim', 9)
+LAPTOP = HostEnv('/home/me/hegotthatdawginhim', 9)
+CONTEXT = {'robot': 'user@192.168.1.79', 'date': '20261126',
+           'rviz': '/opt/share/arena.rviz'}
 
 
 def test_table_loads(cfg):
@@ -28,11 +31,14 @@ def test_table_loads(cfg):
 def test_every_command_resolves(cfg):
     for c in load_commands(cfg['commands']):
         steps = resolve(c, ENV, {p.name: ('3' if p.kind == 'int' else 'run1')
-                                 for p in c.params})
+                                 for p in c.params}, LAPTOP, CONTEXT)
         assert steps
         for s in steps:
-            assert s.script.startswith('cd "$HOME"/hegotthatdawginhim && '
-                                       'export ROS_DOMAIN_ID=9 && ')
+            if s.local:
+                assert s.script.startswith('cd /home/me/hegotthatdawginhim && ')
+            else:
+                assert s.script.startswith('cd "$HOME"/hegotthatdawginhim && '
+                                           'export ROS_DOMAIN_ID=9 && ')
             # Each script is valid shell.
             shlex.split(s.script)
 
@@ -111,3 +117,25 @@ def test_ssh_argv_quotes_script_once():
 
 def test_local_argv():
     assert LocalTarget().argv('echo hi') == ['bash', '-c', 'echo hi']
+
+
+def test_laptop_commands(cfg):
+    ids = by_id(load_commands(cfg['commands']))
+    deploy = resolve(ids['deploy'], ENV, {}, LAPTOP, CONTEXT)
+    assert len(deploy) == 1 and deploy[0].local
+    assert deploy[0].label == ('(laptop) ROBOT=user@192.168.1.79 bash '
+                               'src/mission_nav/tools/deploy_robot.sh')
+    logs = resolve(ids['copy_logs'], ENV, {}, LAPTOP, CONTEXT)[0]
+    assert logs.local and 'user@192.168.1.79:~/mn_logs/' in logs.label
+    assert '~/robot_logs/20261126/mn_logs/' in logs.label
+    shlex.split(logs.script)
+    rviz = resolve(ids['rviz'], ENV, {}, LAPTOP, CONTEXT)[0]
+    assert 'rviz2 -d /opt/share/arena.rviz' in rviz.label
+    # Without a laptop workspace or a context value: refused, not guessed.
+    with pytest.raises(CommandError):
+        resolve(ids['deploy'], ENV, {}, None, CONTEXT)
+    with pytest.raises(CommandError):
+        resolve(ids['deploy'], ENV, {}, LAPTOP, {})
+    # Context values are quoted like operator input.
+    evil = resolve(ids['deploy'], ENV, {}, LAPTOP, {'robot': 'a; reboot'})[0]
+    assert "ROBOT='a; reboot'" in evil.label

@@ -17,9 +17,11 @@ from python_qt_binding.QtWidgets import (
 from ..core import probe
 from ..core.arena import ArenaSnapshot, ArenaState
 from ..core.commands import Command, HostEnv, resolve
+from ..core.media import CameraFeed, ScenesAndQr, TopicStats
 from ..core.model import format_age, ModelSnapshot, run_clock, RunModel
 from ..core.preconditions import decide, Snapshot, STATE_NAMES
 from .map_view import MapView
+from .media_panels import CameraPanel, HealthTab, QrTab, ScenesTab
 from .runner import ArgvFn, Probe, StepRun
 
 GREEN, AMBER, RED, BLUE, GREY = '#2e7d32', '#ef8f00', '#c62828', '#1565c0', '#616161'
@@ -65,7 +67,13 @@ class MainWindow(QMainWindow):
     def __init__(self, cfg: Mapping, commands: List[Command], env: HostEnv,
                  argv_fn: ArgvFn, model: RunModel, target_name: str,
                  clock: Callable[[], float] = time.time,
-                 arena: Optional[ArenaState] = None) -> None:
+                 arena: Optional[ArenaState] = None,
+                 feed: Optional[CameraFeed] = None,
+                 scenes: Optional[ScenesAndQr] = None,
+                 stats: Optional[TopicStats] = None,
+                 local_env: Optional[HostEnv] = None,
+                 context: Optional[Mapping[str, str]] = None,
+                 local_argv_fn: Optional[ArgvFn] = None) -> None:
         """Build the window; timers start at once."""
         super().__init__()
         self.setWindowTitle(f'Lite 3 dashboard - {target_name}')
@@ -76,6 +84,12 @@ class MainWindow(QMainWindow):
         self._argv_fn = argv_fn
         self._model = model
         self._arena = arena or ArenaState()
+        self._feed = feed or CameraFeed()
+        self._scenes = scenes or ScenesAndQr()
+        self._stats = stats or TopicStats()
+        self._local_env = local_env
+        self._context = dict(context or {})
+        self._local_argv_fn = local_argv_fn
         self._clock = clock
         self._selected_cell = None
         self._cell_text = ''
@@ -96,7 +110,14 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_status_bar())
         middle = QSplitter(Qt.Horizontal)
         middle.addWidget(self._build_map())
-        middle.addWidget(self._build_tabs())
+        right = QSplitter(Qt.Vertical)
+        right.addWidget(self._build_tabs())
+        cam_cfg = cfg.get('camera', {})
+        self._camera = CameraPanel(self._feed, cam_cfg.get('names', ['front', 'left', 'right']),
+                                   float(cam_cfg.get('stale_after_s', 3.0)))
+        right.addWidget(self._camera)
+        right.setSizes([380, 300])
+        middle.addWidget(right)
         middle.setSizes([900, 700])
         split = QSplitter(Qt.Vertical)
         split.addWidget(middle)
@@ -218,6 +239,12 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._alerts)
         self._alerts_shown = -1
         tabs.addTab(alerts, 'Alerts / log')
+        self._scenes_tab = ScenesTab(self._scenes)
+        tabs.addTab(self._scenes_tab, 'Scenes')
+        self._qr_tab = QrTab(self._scenes)
+        tabs.addTab(self._qr_tab, 'QR')
+        self._health_tab = HealthTab(self._stats)
+        tabs.addTab(self._health_tab, 'Health')
         return tabs
 
     @staticmethod
@@ -366,7 +393,9 @@ class MainWindow(QMainWindow):
         c = next(x for x in self._commands if x.id == cid)
         values = {n: e.text() for n, e in self._param_edits.get(cid, {}).items()}
         try:
-            steps = resolve(c, self._env, values)
+            context = {**self._context,
+                       'date': datetime.datetime.now().strftime('%Y%m%d')}
+            steps = resolve(c, self._env, values, self._local_env, context)
         except ValueError as e:
             QMessageBox.warning(self, c.label, str(e))
             return
@@ -404,6 +433,7 @@ class MainWindow(QMainWindow):
 
     def _start(self, c: Command, steps) -> None:
         run = StepRun(steps, self._argv_fn, c.timeout_s, fresh=(c.tier == 'stop'),
+                      local_argv_fn=self._local_argv_fn,
                       parent=self)
         self._running[run.run_id] = run
         if c.tier != 'stop':
@@ -454,6 +484,12 @@ class MainWindow(QMainWindow):
         self._map.set_data(a, m)
         self._refresh_hints(now, a)
         self._refresh_cell(now, m)
+        self._camera.refresh(now)
+        # Only the visible tab: the others refresh when shown.
+        current = self._tabs.currentWidget()
+        for tab in (self._scenes_tab, self._qr_tab, self._health_tab):
+            if tab is current:
+                tab.refresh(now)
 
     def _refresh_status(self, now: float, m: ModelSnapshot) -> None:
         f, s = self._f, self._slow

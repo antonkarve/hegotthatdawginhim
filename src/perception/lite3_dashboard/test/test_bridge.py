@@ -18,13 +18,15 @@ from geometry_msgs.msg import PoseStamped, TransformStamped  # noqa: E402
 from lite3_interfaces.msg import (AttentionRequest, Hint, LaunchStatus,  # noqa: E402
                                   MissionState, Report)
 from lite3_perception_interfaces.msg import (LocatedDetection,  # noqa: E402
-                                             LocatedDetectionArray, SceneResult)
+                                             LocatedDetectionArray, QrDecode,
+                                             SceneRequest, SceneResult)
 from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from lite3_perception_interfaces.msg import TaskStatus  # noqa: E402
 from rcl_interfaces.msg import Log  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from rosidl_runtime_py.set_message import set_message_fields  # noqa: E402
+from sensor_msgs.msg import CompressedImage  # noqa: E402
 from std_msgs.msg import (Float64MultiArray, Header, Int32MultiArray,  # noqa: E402
                           String)
 from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster  # noqa: E402
@@ -33,6 +35,7 @@ import pytest  # noqa: E402
 import yaml  # noqa: E402
 
 from lite3_dashboard.core.arena import ArenaState  # noqa: E402
+from lite3_dashboard.core.media import CameraFeed, ScenesAndQr, TopicStats  # noqa: E402
 from lite3_dashboard.core.model import RunModel  # noqa: E402
 from lite3_dashboard.ros_bridge import RosThread  # noqa: E402
 
@@ -215,6 +218,65 @@ def test_bridge_fills_arena(cfg):
         assert s.cell_texts == {(2, 0): 'kitchen [food]'}
         detail = '\n'.join(arena.cell_detail((2, 0), [], time.time()))
         assert 'course: kitchen' in detail and 'front qr_code 0.60' in detail
+        pubs = ros.node.get_publisher_names_and_types_by_node('lite3_dashboard', '/')
+        assert [name for name, _ in pubs] == ['/parameter_events']
+    finally:
+        ros.stop()
+        pub.destroy_node()
+
+
+def test_bridge_stage3(cfg):
+    """Camera subscription only while selected; scenes, QR and statistics."""
+    rclpy.init()
+    feed, scenes, stats = CameraFeed(), ScenesAndQr(stray_qr=['J']), TopicStats()
+    pub = rclpy.create_node('fake_detector')
+    cams = {c: pub.create_publisher(CompressedImage,
+                                    f'/perception/debug/{c}/image/compressed', 1)
+            for c in ('front', 'left')}
+    p_req = pub.create_publisher(SceneRequest, '/perception/scene_requests', 10)
+    p_res = pub.create_publisher(SceneResult, '/perception/scene_results', 10)
+    p_qr = pub.create_publisher(QrDecode, '/perception/qr', 10)
+    ros = RosThread(RunModel(), cfg['topics'], 30, ArenaState(1.02), cfg['frames'], 0.1,
+                    feed=feed, scenes=scenes, stats=stats,
+                    camera_topic=cfg['camera']['topic'])
+    ros.start()
+    try:
+        for p in (p_req, p_res, p_qr):
+            assert _wait(lambda p=p: p.get_subscription_count() >= 1), p.topic_name
+        # Off: no camera subscription at all, so the detector builds nothing.
+        time.sleep(1.0)
+        assert all(c.get_subscription_count() == 0 for c in cams.values())
+        feed.select('front')
+        assert _wait(lambda: cams['front'].get_subscription_count() == 1)
+        assert cams['left'].get_subscription_count() == 0
+        img = CompressedImage(format='jpeg', data=b'\xff\xd8' + b'0' * 1000)
+        img.header.stamp.sec = 77
+        assert _wait(lambda: (cams['front'].publish(img), feed.latest())[1] is not None)
+        assert feed.latest().camera == 'front' and feed.latest().stamp_s == 77.0
+        feed.select('left')
+        assert _wait(lambda: cams['front'].get_subscription_count() == 0
+                     and cams['left'].get_subscription_count() == 1)
+        feed.select(None)
+        assert _wait(lambda: all(c.get_subscription_count() == 0 for c in cams.values()))
+
+        req = SceneRequest(request_id=3, cell_x=2, cell_y=0, cameras=['front', 'left'])
+        req.image.data = b'mosaic'
+        p_req.publish(req)
+        assert _wait(lambda: scenes.queries())
+        p_res.publish(SceneResult(request_id=3, backend='course', cell_x=2, cell_y=0,
+                                  success=True, scene_type='kitchen'))
+        assert _wait(lambda: scenes.queries()[0].results)
+        q = scenes.queries()[0]
+        assert q.cell == (2, 0) and q.jpeg == b'mosaic'
+        assert q.results[0]['scene_type'] == 'kitchen'
+        p_qr.publish(QrDecode(camera='left', text='J'))
+        assert _wait(lambda: scenes.qr_log())
+        assert scenes.qr_log()[0].stray
+        rows = {r.topic: r for r in stats.rows(time.time())}
+        assert rows['/perception/debug/front/image/compressed'].count >= 1
+        assert rows['/perception/debug/front/image/compressed'].kb_s > 0
+        assert rows['/perception/scene_requests'].count == 1
+        assert rows['/mission/state'].count == 0
         pubs = ros.node.get_publisher_names_and_types_by_node('lite3_dashboard', '/')
         assert [name for name, _ in pubs] == ['/parameter_events']
     finally:

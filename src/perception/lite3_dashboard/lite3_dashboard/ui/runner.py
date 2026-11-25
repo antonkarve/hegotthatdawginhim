@@ -20,12 +20,14 @@ class StepRun(QObject):
     _ids = itertools.count(1)
 
     def __init__(self, steps: Sequence[Step], argv_fn: ArgvFn, timeout_s: float,
-                 fresh: bool = False, parent: Optional[QObject] = None) -> None:
+                 fresh: bool = False, parent: Optional[QObject] = None,
+                 local_argv_fn: Optional[ArgvFn] = None) -> None:
         """Prepare a run; start() begins the first step."""
         super().__init__(parent)
         self.run_id = next(self._ids)
         self._steps = list(steps)
         self._argv_fn = argv_fn
+        self._local_argv_fn = local_argv_fn or (lambda script, _f: ['bash', '-c', script])
         self._timeout_ms = int(timeout_s * 1000)
         self._fresh = fresh
         self._index = -1
@@ -49,7 +51,8 @@ class StepRun(QObject):
             return
         step = self._steps[self._index]
         self.output.emit(self.run_id, f'$ {step.label}\n')
-        argv = self._argv_fn(step.script, self._fresh)
+        fn = self._local_argv_fn if step.local else self._argv_fn
+        argv = fn(step.script, self._fresh)
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
         proc.readyReadStandardOutput.connect(self._on_read)

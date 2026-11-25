@@ -1,6 +1,6 @@
 """Operator command table: tiers, parameters and the remote scripts they run."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import re
 import shlex
 from typing import Dict, List, Mapping, Optional, Sequence
@@ -25,6 +25,8 @@ _WORD = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _INT = re.compile(r'^-?[0-9]{1,3}$')
 _ALIAS = re.compile(r'^[A-Za-z0-9_]{1,64}$')
 _PLACEHOLDER = re.compile(r'\{([a-z_]+)\}')
+# Placeholders filled from the configuration, not typed by the operator.
+CONTEXT_NAMES = ('robot', 'date', 'rviz')
 
 
 class CommandError(ValueError):
@@ -95,7 +97,7 @@ class Step:
 
     label: str
     script: str
-    extra: Dict[str, str] = field(default_factory=dict)
+    local: bool = False     # run on the laptop, not on the robot
 
 
 def load_commands(entries: Sequence[Mapping]) -> List[Command]:
@@ -133,28 +135,45 @@ def _check_step(cid: str, step: Mapping, param_names: set) -> tuple:
     if len(step) != 1:
         raise CommandError(f'{cid}: a step has exactly one kind, got {sorted(step)}')
     kind, text = next(iter(step.items()))
-    if kind not in ('rr', 'bringup', 'alias', 'shell'):
+    if kind not in ('rr', 'bringup', 'alias', 'shell', 'local'):
         raise CommandError(f'{cid}: unknown step kind {kind}')
     text = str(text).strip()
     if kind == 'alias' and not _ALIAS.match(text):
         raise CommandError(f'{cid}: bad alias name {text!r}')
     for name in _PLACEHOLDER.findall(text):
-        if name not in param_names:
+        if name not in param_names and name not in CONTEXT_NAMES:
             raise CommandError(f'{cid}: placeholder {{{name}}} has no param')
     return (kind, text)
 
 
 def resolve(cmd: Command, env: HostEnv,
-            values: Optional[Mapping[str, str]] = None) -> List[Step]:
-    """Return the steps of a command as shell scripts for the remote bash."""
+            values: Optional[Mapping[str, str]] = None,
+            local_env: Optional[HostEnv] = None,
+            context: Optional[Mapping[str, str]] = None) -> List[Step]:
+    """
+    Return the steps of a command as shell scripts.
+
+    Robot steps run in env (the robot workspace); 'local' steps in local_env
+    (the laptop workspace). context fills {robot}, {date} and {rviz}.
+    """
     values = values or {}
-    checked = {}
+    checked = {k: shlex.quote(str(v)) for k, v in (context or {}).items()
+               if k in CONTEXT_NAMES}
     for p in cmd.params:
         raw = values.get(p.name, p.default)
         checked[p.name] = shlex.quote(p.validate(str(raw)))
     steps = []
     for kind, text in cmd.steps:
+        missing = [n for n in _PLACEHOLDER.findall(text) if n not in checked]
+        if missing:
+            raise CommandError(f'{cmd.id}: no value for {", ".join(missing)}')
         body = _PLACEHOLDER.sub(lambda m: checked[m.group(1)], text)
+        if kind == 'local':
+            if local_env is None:
+                raise CommandError(f'{cmd.id}: no laptop workspace configured')
+            steps.append(Step(label=f'(laptop) {body}', script=local_env.prefix() + body,
+                              local=True))
+            continue
         if kind == 'rr':
             line = f'{RR} {body}'
         elif kind == 'bringup':

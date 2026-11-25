@@ -322,3 +322,19 @@ Built 2026-11-25. Layout as section 2: status bar; map (left) and tabs Tasks, Hi
 2. Watch the whole bag. Expected: the map grows; the robot and its trail follow the walk; stairs, terrain, slots, curtain and final-tape hints appear at the cells and times in the walk B truth and history entries; task badges and cell scene labels appear as the replay resolves them; clicking a scene cell lists its VLM results and detections.
 3. Compare with RViz (fixed frame `arena`, `/map`, `/reports/markers`, `/perception/debug/cell_map`) at three moments: positions agree to the grid line.
 4. Pass: map, pose, hints and tasks agree with RViz and the truth; no error in T3. Record: the bag name, dashboard commit, screenshots at the three moments, any disagreement.
+
+## 13. Stage 3: cameras, scenes, QR, health, laptop commands
+
+Built 2026-11-25.
+
+- **Camera view** (under the tabs): off by default; one of front, left, right. Source is only the detector's debug image (`/perception/debug/<camera>/image/compressed`), annotated and downscaled, which the detector builds only while subscribed and at most `debug_image_rate_hz` (1 Hz) per camera (perception spec 6.1, history 2026-11-25). This replaces section 2.4's fallback to the camera topics: a subscriber cannot throttle a publisher, and `/cam_*/image_raw/compressed` would start full-rate encoding on the NUC. The dashboard holds a subscription only while a camera is selected (best effort, keep last 1) and shows frames per second, KB/s and the frame age.
+- **Scenes tab**: the last 10 scene queries (`/perception/scene_requests`: cell, views, the mosaic sent) with each backend's answer (`/perception/scene_results`: scene, objects, hazards, person, QR, confidence, latency, evidence, or the error). The mosaics are a few per minute, up to 1024 x 768 JPEG.
+- **QR tab**: decoded texts with camera and time; `qr.stray_texts` (`J`) flagged as not mission codes.
+- **Health tab**: every subscribed topic with message count, rate over 10 s, time since the last message and, for images and maps, KB/s; the dashboard's total received KB/s. Heavy robot topics are not subscribed; `bringup.sh status` gives their rates.
+- **Laptop commands** (step kind `local`, run in `laptop.workspace`): deploy (`deploy_robot.sh`, Bring-up tier), copy robot logs (`rsync` to `~/robot_logs/<date>/mn_logs/`), open RViz with `config/arena.rviz` (fixed frame `arena`, map, TF, exploration, report and cell-map markers, plan). `{robot}`, `{date}` and `{rviz}` come from the configuration and are quoted like operator input.
+
+**Added to D-H2** (owner, robot standing still, both stacks up, after deploying the commit with the debug-image change):
+
+9. With the camera view off, `rr cpu`; then the front camera on for 60 s, `rr cpu` again; then left, then right. Pass: the view updates about once a second with boxes drawn, the Health tab shows under about 100 KB/s for the camera, and NUC CPU differs by no more than a few percent between off and on. Record the four `rr cpu` outputs and the KB/s.
+10. Scenes tab: with perception querying (walk the robot by remote between two cells), each new query shows its mosaic and both backends' answers within their latency. QR tab: hold a code in front of a camera; its text appears.
+11. Press "open RViz (arena preset)": RViz opens on the arena frame with the map and markers. Press "copy robot logs": the files arrive under `~/robot_logs/<date>/mn_logs/`.

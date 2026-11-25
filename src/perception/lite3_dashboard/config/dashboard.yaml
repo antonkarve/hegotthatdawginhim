@@ -62,6 +62,30 @@ topics:
   cell_map: /perception/debug/cell_map
   scene_results: /perception/scene_results
   located: /perception/located
+  # Stage 3.
+  scene_requests: /perception/scene_requests
+  qr: /perception/qr
+
+# Camera view (stage 3): the detector's debug images, annotated, downscaled,
+# built only while subscribed and at most debug_image_rate_hz (1 Hz) per
+# camera (perception spec 6.1). Never the camera topics themselves: a
+# subscriber cannot throttle a publisher, and /cam_*/image_raw/compressed would
+# start full-rate JPEG encoding on the NUC.
+camera:
+  names: [front, left, right]
+  topic: /perception/debug/{camera}/image/compressed
+  stale_after_s: 3.0
+
+scenes:
+  keep_queries: 10
+qr:
+  keep: 200
+  # Texts that are not mission codes (walk A's one-letter code "J" is a stray
+  # code on the course walls, never an M04 answer).
+  stray_texts: ['J']
+
+laptop:
+  workspace: ~/hegotthatdawginhim
 
 frames:
   arena: arena
@@ -239,6 +263,27 @@ commands:
     tier: live
     steps: [{bringup: "up -- dry_run:=false"}]
     timeout_s: 240
+
+  # Laptop side: these run on the laptop, in laptop.workspace.
+  - id: deploy
+    label: deploy main to the robot (laptop)
+    tier: stack
+    steps: [{local: "ROBOT={robot} bash src/mission_nav/tools/deploy_robot.sh"}]
+    timeout_s: 1200
+  - id: copy_logs
+    label: copy robot logs to the laptop
+    tier: read
+    steps:
+      - local: >-
+          mkdir -p ~/robot_logs/{date}/mn_logs &&
+          rsync -a --info=progress2 -e 'ssh -o BatchMode=yes -o ConnectTimeout=5'
+          {robot}:~/mn_logs/ ~/robot_logs/{date}/mn_logs/
+    timeout_s: 1800
+  - id: rviz
+    label: open RViz (arena preset)
+    tier: read
+    steps: [{local: "setsid nohup rviz2 -d {rviz} > /dev/null 2>&1 < /dev/null & echo started rviz2"}]
+    timeout_s: 15
 
   - id: practice_stairs
     label: rr stairs <i> <j>

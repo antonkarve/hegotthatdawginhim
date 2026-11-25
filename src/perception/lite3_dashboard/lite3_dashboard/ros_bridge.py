@@ -11,8 +11,8 @@ from typing import Mapping, Optional
 
 from lite3_interfaces.msg import (AttentionRequest, Hint, LaunchStatus, MissionState,
                                   Report)
-from lite3_perception_interfaces.msg import (LocatedDetectionArray, SceneResult,
-                                             TaskStatus)
+from lite3_perception_interfaces.msg import (LocatedDetectionArray, QrDecode,
+                                             SceneRequest, SceneResult, TaskStatus)
 from nav_msgs.msg import OccupancyGrid, Path
 from rcl_interfaces.msg import Log
 import rclpy
@@ -21,6 +21,7 @@ from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
+from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import Bool, Float64MultiArray, Header, Int32MultiArray, String
 from tf2_ros import TransformException
 from tf2_ros.buffer import Buffer
@@ -29,6 +30,7 @@ from visualization_msgs.msg import MarkerArray
 
 from .core.arena import (ArenaState, AttentionInfo, attention_expiry, cell_of,
                          HintInfo, Marker2D, yaw_from_quat)
+from .core.media import CameraFeed, ScenesAndQr, TopicStats
 from .core.model import LaunchInfo, LOG_LEVELS, RunModel
 
 
@@ -65,6 +67,18 @@ def _marker2d(m) -> Marker2D:
         text=m.text)
 
 
+# Size in bytes of the messages that matter for the link (images, maps).
+SIZE_OF = {
+    CompressedImage: lambda m: len(m.data),
+    OccupancyGrid: lambda m: len(m.data),
+    SceneRequest: lambda m: len(m.image.data),
+}
+
+# The camera view: newest frame only; a slow link drops frames, never queues.
+LATEST_ONLY = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                         reliability=ReliabilityPolicy.BEST_EFFORT,
+                         durability=DurabilityPolicy.VOLATILE)
+
 BEST_EFFORT = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=5,
                          reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.VOLATILE)
@@ -76,14 +90,21 @@ class DashboardNode(Node):
     def __init__(self, model: RunModel, topics: Mapping[str, str],
                  rosout_min_level: int = 30, arena: Optional[ArenaState] = None,
                  frames: Optional[Mapping[str, str]] = None,
-                 tf_period_s: float = 0.2) -> None:
+                 tf_period_s: float = 0.2, feed: Optional[CameraFeed] = None,
+                 scenes: Optional[ScenesAndQr] = None,
+                 stats: Optional[TopicStats] = None,
+                 camera_topic: str = '/perception/debug/{camera}/image/compressed'
+                 ) -> None:
         """Subscribe to the configured topics (contract QoS, docs/SPEC.md 7.1)."""
         super().__init__('lite3_dashboard', enable_rosout=False,
                          start_parameter_services=False)
         self._m = model
         self._a = arena
+        self._stats = stats or TopicStats()
+        self._feed = feed
+        self._scenes = scenes
         self._min_level = int(rosout_min_level)
-        sub = self.create_subscription
+        sub = self._sub
         sub(MissionState, topics['mission_state'], self._on_state, _qos(1, True))
         sub(Header, topics['mission_start'], self._on_start, _qos(1, True))
         sub(LaunchStatus, topics['launch_status'], self._on_launch, _qos(1, True))
@@ -93,6 +114,55 @@ class DashboardNode(Node):
         sub(Log, topics['rosout'], self._on_rosout, _qos(100, False))
         if arena is not None:
             self._init_arena(topics, frames or {}, tf_period_s)
+        if scenes is not None:
+            sub(SceneRequest, topics['scene_requests'], self._on_scene_request,
+                _qos(10, False))
+            sub(QrDecode, topics['qr'], self._on_qr, _qos(10, False))
+            if arena is None:
+                sub(SceneResult, topics['scene_results'], self._on_scene_result,
+                    _qos(10, False))
+        if feed is not None:
+            self._camera_topic = camera_topic
+            self._camera_sub = None
+            self._camera_name: Optional[str] = None
+            self.create_timer(0.2, self._reconcile_camera)
+
+    def _sub(self, msg_type, topic: str, callback, qos):
+        """Subscribe, counting messages (and bytes, for images and maps)."""
+        size = SIZE_OF.get(msg_type)
+        stats = self._stats
+        stats.register(topic)
+
+        def wrapped(msg) -> None:
+            stats.on_message(topic, time.time(), size(msg) if size else None)
+            callback(msg)
+        return self.create_subscription(msg_type, topic, wrapped, qos)
+
+    # ----- stage 3: camera, scenes, QR
+
+    def _reconcile_camera(self) -> None:
+        """Hold exactly one camera subscription: the selected one, or none."""
+        want = self._feed.camera
+        if want == self._camera_name:
+            return
+        if self._camera_sub is not None:
+            self.destroy_subscription(self._camera_sub)
+            self._camera_sub = None
+        self._camera_name = want
+        if want:
+            topic = self._camera_topic.format(camera=want)
+            self._camera_sub = self._sub(
+                CompressedImage, topic,
+                lambda m, cam=want: self._feed.on_frame(
+                    cam, bytes(m.data), _stamp_s(m.header), time.time()),
+                LATEST_ONLY)
+
+    def _on_scene_request(self, msg: SceneRequest) -> None:
+        self._scenes.on_request(msg.request_id, (msg.cell_x, msg.cell_y),
+                                list(msg.cameras), bytes(msg.image.data), time.time())
+
+    def _on_qr(self, msg: QrDecode) -> None:
+        self._scenes.on_qr(msg.camera, msg.text, time.time())
 
     # ----- arena (stage 2)
 
@@ -103,7 +173,7 @@ class DashboardNode(Node):
         # The listener only subscribes to /tf and /tf_static.
         self._tf = Buffer(cache_time=Duration(seconds=10.0))
         self._tf_listener = TransformListener(self._tf, self, spin_thread=False)
-        sub = self.create_subscription
+        sub = self._sub
         sub(OccupancyGrid, topics['map'], self._on_map, _qos(1, True))
         sub(Path, topics['plan'], self._on_path, BEST_EFFORT)
         sub(Hint, topics['hints'], self._on_hint, _qos(10, False))
@@ -183,13 +253,17 @@ class DashboardNode(Node):
                            [m.action for m in msg.markers], cell_texts=True)
 
     def _on_scene_result(self, msg: SceneResult) -> None:
-        self._a.on_scene_result((msg.cell_x, msg.cell_y), {
+        result = {
             'backend': msg.backend, 'success': msg.success, 'error': msg.error,
             'scene_type': msg.scene_type, 'objects': list(msg.object_labels),
             'hazards': list(msg.hazard_labels), 'person': msg.printed_person_visible,
             'qr': msg.qr_visible, 'confidence': msg.confidence,
             'latency_s': msg.latency_s, 'request_id': msg.request_id,
-            'received_at': time.time()})
+            'evidence': msg.evidence, 'received_at': time.time()}
+        if self._a is not None:
+            self._a.on_scene_result((msg.cell_x, msg.cell_y), result)
+        if self._scenes is not None:
+            self._scenes.on_result(msg.request_id, result)
 
     def _on_located(self, msg: LocatedDetectionArray) -> None:
         pitch = self._a.pitch
@@ -239,12 +313,12 @@ class RosThread:
     def __init__(self, model: RunModel, topics: Mapping[str, str],
                  rosout_min_level: int = 30, arena: Optional[ArenaState] = None,
                  frames: Optional[Mapping[str, str]] = None,
-                 tf_period_s: float = 0.2) -> None:
+                 tf_period_s: float = 0.2, **stage3) -> None:
         """Initialise rclpy and create the node; call start() to spin."""
         if not rclpy.ok():
             rclpy.init()
         self.node = DashboardNode(model, topics, rosout_min_level, arena, frames,
-                                  tf_period_s)
+                                  tf_period_s, **stage3)
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self.node)
         self._thread = threading.Thread(target=self._spin, daemon=True)

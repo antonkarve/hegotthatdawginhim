@@ -104,3 +104,39 @@ def test_probe_callback(app):
     assert p.busy
     loop.exec_()
     assert got == [(True, 'nav=1\n')] and not p.busy
+
+
+def test_local_steps_use_the_local_runner(app, ws, tmp_path):
+    """'local' steps run with the laptop argv, robot steps with the robot argv."""
+    table = [{'id': 's', 'label': 's', 'tier': 'stop', 'steps': [{'rr': 'stop'}],
+              'timeout_s': 5},
+             {'id': 'x', 'label': 'x', 'tier': 'read',
+              'steps': [{'rr': 'status'}, {'local': 'echo laptop {robot}'}],
+              'timeout_s': 10}]
+    cmd = load_commands(table)[1]
+    steps = resolve(cmd, ws, {}, ws, {'robot': 'user@1.2.3.4'})
+    seen = []
+
+    def robot_argv(script, fresh):
+        seen.append('robot')
+        return ['bash', '-c', script]
+
+    def laptop_argv(script, fresh):
+        seen.append('laptop')
+        return ['bash', '-c', script]
+
+    out, result = [], []
+    run = StepRun(steps, robot_argv, 10, local_argv_fn=laptop_argv)
+    run.output.connect(lambda _rid, text: out.append(text))
+    loop = QEventLoop()
+
+    def done(_rid, ok, summary):
+        result.append(ok)
+        loop.quit()
+
+    run.finished.connect(done)
+    QTimer.singleShot(20000, loop.quit)
+    run.start()
+    loop.exec_()
+    assert result == [True] and seen == ['robot', 'laptop']
+    assert 'laptop user@1.2.3.4' in ''.join(out)

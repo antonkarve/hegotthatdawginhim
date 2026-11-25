@@ -84,3 +84,57 @@ def test_map_click_shows_cell(cfg, tmp_path):
     # Paint with everything present (no exception).
     view.grab()
     win.close()
+
+
+def test_camera_scenes_qr_health(cfg, tmp_path):
+    import cv2
+    import numpy as np
+    from python_qt_binding.QtWidgets import QRadioButton
+
+    from lite3_dashboard.core.media import CameraFeed, ScenesAndQr, TopicStats
+
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    feed, scenes, stats = CameraFeed(), ScenesAndQr(stray_qr=['J']), TopicStats()
+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
+                     LocalTarget().argv, RunModel(), 'test', clock=lambda: 2000.0,
+                     feed=feed, scenes=scenes, stats=stats)
+    win.show()
+    ok, jpeg = cv2.imencode('.jpg', np.full((48, 64, 3), 120, np.uint8))
+    assert ok
+    # Camera off by default: nothing requested.
+    assert feed.camera is None
+    front = next(b for b in win._camera.findChildren(QRadioButton) if b.text() == 'front')
+    front.setChecked(True)
+    assert feed.camera == 'front'
+    feed.on_frame('front', jpeg.tobytes(), 1.0, 1999.5)
+    win._refresh()
+    app.processEvents()
+    assert win._camera.image.pixmap() is not None
+    assert not win._camera.image.pixmap().isNull()
+    assert 'front: ' in win._camera.info.text() and 'KB/s' in win._camera.info.text()
+    # Scenes tab.
+    scenes.on_request(4, (2, -1), ['front', 'left'], jpeg.tobytes(), 1990.0)
+    scenes.on_result(4, {'backend': 'course', 'success': True, 'scene_type': 'clinic',
+                         'confidence': 0.8, 'latency_s': 3.1})
+    win._tabs.setCurrentWidget(win._scenes_tab)
+    win._refresh()
+    app.processEvents()
+    assert win._scenes_tab.list.count() == 1
+    assert 'course: clinic' in win._scenes_tab.answers.toPlainText()
+    assert not win._scenes_tab.mosaic.pixmap().isNull()
+    # QR tab flags the stray code.
+    scenes.on_qr('left', 'J', 1995.0)
+    win._tabs.setCurrentWidget(win._qr_tab)
+    win._refresh()
+    assert win._qr_tab.table.item(0, 3).text().startswith('stray')
+    # Health tab.
+    stats.on_message('/perception/debug/front/image/compressed', 1999.0, 2048)
+    win._tabs.setCurrentWidget(win._health_tab)
+    win._refresh()
+    assert win._health_tab.table.rowCount() == 1
+    off = next(b for b in win._camera.findChildren(QRadioButton) if b.text() == 'off')
+    off.setChecked(True)
+    assert feed.camera is None
+    win.close()
