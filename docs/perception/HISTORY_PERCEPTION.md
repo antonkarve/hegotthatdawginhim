@@ -2013,3 +2013,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - T4/T5 still need bags F1 (open final cell, as in competition) and F2.
   - Review of 243 images (Anton).
   - Contract proposal to Luke, now with the map offset: mission_nav should stop relative to the measured tape, not only the cell centre.
+
+## 2026-11-25 | P8b | Slots review applied
+- By: Claude (review by Anton)
+- Changed: `tools/relabel_terrain.py` (merge reads the review `sheets.csv` directly; blank rows keep the automatic label); `bags/p8_dataset/labels_p8b/` regenerated (not in git; previous copy in the session scratchpad, previous review list in `p8b_review_round1.txt`).
+- Why: Anton reviewed all 243 images on the 21 sheets. Blank rows mean the labels were correct. 52 box corrections: 24 drop, 4 slots, 24 uneven_terrain.
+- Tests: merge output: slots 261 (117 agreed, 129 reviewed, 15 added by Gemini), uneven_terrain 536, dropped 22.
+- Open: two `drop` rows point at survivor boxes (walk A 20 Nov left_0043.25 box 0; walk B 23 Nov right_0155.96 box 1). Both look like real survivors, and the merge only changes terrain boxes, so they were not applied; waiting for Anton. 8 boxes marked missing (3 slots, 5 uneven_terrain) still to draw by hand.
