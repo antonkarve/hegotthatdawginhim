@@ -2060,3 +2060,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: a wrapper, not a change to `run_robot.sh` (mission_nav's file).
 - Tests: `bash -n`; `bringup.sh check` on the dev machine (domain 83, localhost): runs end to end; the expected failures are the robot-only ones (no `/dev/camera*`, no stacks). `up` not run here, since it starts navigation with robot output enabled. UNVERIFIED on the robot.
 - Open: run on the NUC at the integration test.
+
+## 2026-11-25 | P7 | bringup.sh merged to main
+- By: Claude; Anton told Claude to merge (2026-11-25), for the integration test.
+- Changed: `main` fast-forwarded `ff124c7` -> `bdea6f0` (branch `perception/p8b-slots-tape`, kept for P8b); only `tools/bringup.sh` and its history entry.
+- Why: mission_nav's `deploy_robot.sh` deploys `main` to the NUC.
+- Tests: none re-run (a new shell script; `bash -n` and `check` mode as in the previous entry). `main` had not moved.
+- Open: none.
