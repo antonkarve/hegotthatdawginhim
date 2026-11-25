@@ -27,6 +27,7 @@ class StairsParams:
     exit_level_frames: int = 5
     exit_max_pitch_rad: float = 0.05
     abort_max_pitch_rad: float = 0.6
+    abort_pitch_hold_s: float = 0.0   # pitch over the limit this long aborts
     max_heading_error_rad: float = 0.2
     crossing_timeout_s: float = 30.0
     exit_near_m: float = 0.65         # exit: only zones this near are judged

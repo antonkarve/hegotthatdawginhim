@@ -421,3 +421,26 @@ def test_without_rail_centring_the_stages_are_as_before():
         r.tick(rail=0.16)
     assert r.m.stage in (CONFIRM, SWITCH)
     assert r.m.rail_centred is None
+
+
+# Pitch abort held over abort_pitch_hold_s (IMU spikes, owner 2026-11-25).
+
+PH = replace(P, stairs=replace(P.stairs, abort_pitch_hold_s=0.2))
+
+
+def test_one_pitch_spike_does_not_abort_the_climb():
+    r = Run(PH)
+    to_climb(r)
+    out = r.tick(pitch=1.2)                 # one nonsense sample, 69 deg
+    assert not out.finished and r.m.stage == CLIMB
+    out = r.tick(pitch=UP)
+    assert not out.finished and r.m.stage == CLIMB
+
+
+def test_held_pitch_still_aborts_the_climb():
+    r = Run(PH)
+    to_climb(r)
+    outs = [r.tick(pitch=1.0) for _ in range(4)]
+    # over the limit from the first tick; held 0.2 s on the third
+    assert not outs[0].finished and not outs[1].finished
+    assert outs[2].finished and 'pitch' in outs[2].error

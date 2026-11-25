@@ -114,6 +114,10 @@ odom_bridge:
   ros__parameters:
     leg_odom_topic: /leg_odom2      # nav_msgs/Odometry, robot clock, empty frame ids (spec 2.11)
     imu_topic: /imu/data            # sensor_msgs/Imu in base_link, robot clock
+    imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py; owner 2026-11-25: the IMU outputs nonsense now and then): quaternion norm off 1 by more than this: dropped
+    imu_max_rate_rps: 6.0           # further from the last good orientation than this rate allows: dropped (a spike)
+    imu_max_gap_s: 0.5              # after a gap this long the next valid sample is taken as is
+    imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     odom_topic: /mission_nav/odom
     odom_frame: odom
     footprint_frame: base_footprint

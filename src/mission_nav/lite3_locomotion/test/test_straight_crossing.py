@@ -222,3 +222,34 @@ def test_curtain_push_into_a_terrain_cell_stays_in_the_terrain_gait():
     assert [n for _, n in sim.requests] == [REQ_CROSSING_GAIT]
     assert sim.x == pytest.approx(1.02, abs=0.03)
     assert sim.m.engaged
+
+
+def _to_go(params):
+    machine = StraightCrossing(params, [(0.0, 0.0), (2.04, 0.0)], 0.0)
+    t = 0.0
+    while machine.stage != GO:
+        t += DT
+        machine.step(Inputs(t, 0.0, 0.0, 0.0, 0.0,
+                            {REQ_CROSSING_GAIT: (True, '')}))
+    return machine, t
+
+
+def test_pitch_spike_shorter_than_the_hold_is_ignored():
+    # One nonsense IMU sample (owner, 2026-11-25) must not abort a crossing.
+    from dataclasses import replace
+    machine, t = _to_go(replace(P, pitch_hold_s=0.2))
+    out = machine.step(Inputs(t + DT, 0.1, 0.0, 0.0, 0.9))
+    assert out.error == '' and machine.stage == GO
+    out = machine.step(Inputs(t + 2 * DT, 0.11, 0.0, 0.0, 0.0))
+    assert out.error == '' and machine.stage == GO
+
+
+def test_sustained_pitch_aborts_after_the_hold():
+    from dataclasses import replace
+    machine, t = _to_go(replace(P, pitch_hold_s=0.2))
+    errors = []
+    for k in range(1, 5):
+        errors.append(machine.step(
+            Inputs(t + k * DT, 0.1, 0.0, 0.0, 0.7)).error)
+    # over the limit from k = 1; held 0.2 s at k = 3
+    assert errors[:2] == ['', ''] and errors[2] == 'pitch'

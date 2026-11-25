@@ -75,6 +75,8 @@ class StraightParams:
     return_gait: bool = True           # and the normal gait at the end; False
     #                                    leaves the robot in the crossing gait
     #                                    (it has stopped inside a terrain cell)
+    pitch_hold_s: float = 0.0          # pitch over max_pitch_rad this long
+    #                                    without a break aborts (IMU spikes)
 
 
 @dataclass
@@ -133,6 +135,7 @@ class StraightCrossing:
         self._stage_t = t0
         self._done_m = 0.0              # length of the legs walked
         self._progress_m = 0.0
+        self._pitch_over_t: Optional[float] = None
         self._best = -math.inf          # stall check on the current leg
         self._best_t = t0
         self._back_from: Optional[float] = None
@@ -252,7 +255,12 @@ class StraightCrossing:
             if abs(herr) > p.max_heading_error_rad:
                 return self._abort('heading error', t)
             if abs(inp.pitch) > p.max_pitch_rad:
-                return self._abort('pitch', t)
+                if self._pitch_over_t is None:
+                    self._pitch_over_t = t
+                if t - self._pitch_over_t >= p.pitch_hold_s - 1e-6:
+                    return self._abort('pitch', t)
+            else:
+                self._pitch_over_t = None
             self._progress_m = self._done_m + max(0.0, min(along, length))
             out.progress_m = self._progress_m
             if along >= length - p.arrive_tol_m:
