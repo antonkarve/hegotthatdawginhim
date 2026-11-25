@@ -22,8 +22,8 @@ Failed goals (overnight plan D2, 2026-11-26): only a failure the caller
 classifies as "no path" (core/goal_failures.py) counts towards writing a
 cell, or the final cell, off. Others (stale pose, collision refusal, no
 progress, unknown) are retried after a back-off, up to retry_max times,
-before they count too;
-while only goals in back-off are left, the answer is WAIT. Before
+before they count too; while only goals in back-off are left, the answer
+is WAIT. Before
 exploration moves on to the scripted crossings, the final cell or the end,
 every written-off cell the current map can reach is tried once more.
 
