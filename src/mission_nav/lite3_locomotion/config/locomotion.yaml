@@ -70,6 +70,32 @@ locomotion_manager:
     tof_stop_distance_m: 0.15       # TODO(mission_nav): tune in P4
     tof_max_age_s: 0.2
     tof_rows: [6, 7]                # TODO(mission_nav): set from the mount in P4
+    # Stuck turns (owner, 2026-11-25; core/unstick.py): while Nav2 drives
+    # (EXPLORING, APPROACHING, FINISHING), a turn on the spot that makes no
+    # progress, or repeated turns on the spot with no translation, is
+    # replaced by a short step forward or sideways into free space (lidar
+    # scan), then the normal commands resume. Run2 of 25 Nov: repeated
+    # turns beside a wall swept the rear into it.
+    scan_topic: /mission_nav/scan   # LaserScan in footprint_frame
+    scan_max_age_s: 0.5             # older scans: no step, or the step stops
+    unstick_enabled: true
+    unstick_cooldown_s: 8.0         # after a step (or a trigger with no room): no new trigger this long
+    unstick_turn_min_rps: 0.05      # |wz| above this with no translation: a turn on the spot
+    unstick_translate_max_mps: 0.02 # |vx|, |vy| at or below this: no translation
+    unstick_blocked_window_s: 3.0   # blocked turn: over this window
+    unstick_blocked_min_turn_rad: 0.5   # at least this much turn commanded (1.25 s at 0.4 rad/s)
+    unstick_blocked_max_ratio: 0.3  # and less than this share of it achieved (IMU yaw)
+    unstick_repeat_window_s: 20.0   # repeated turns: within this window
+    unstick_repeat_turns: 3         # at least this many separate turns (a face-target spin and the turn back are two)
+    unstick_turn_gap_s: 0.5         # a pause this long ends a turn
+    unstick_body_length_m: 0.57     # body rectangle, as Nav2's footprint
+    unstick_body_width_m: 0.39
+    unstick_margin_m: 0.05          # kept clear on every side during a step
+    unstick_escape_distance_m: 0.2
+    unstick_escape_min_m: 0.08      # less room than this in every direction: no step
+    unstick_escape_speed_mps: 0.1   # sideways in REG low speed: UNVERIFIED on the robot
+    unstick_escape_timeout_s: 4.0
+    unstick_stop_clearance_m: 0.02  # free travel below this: the step stops
 
 stairs_behaviour:
   ros__parameters:
