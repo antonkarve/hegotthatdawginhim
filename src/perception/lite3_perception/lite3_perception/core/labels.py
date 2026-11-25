@@ -7,7 +7,7 @@ to 0-1000 of the image; YOLO label files hold one line per box:
 """
 
 from dataclasses import dataclass
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 SCALE = 1000.0
 
@@ -154,6 +154,30 @@ def evaluate(truth: dict, preds: dict, classes: Sequence[str],
             cls, n_truth, ap,
             tp_t / n_truth if n_truth else float('nan'),
             tp_t / len(above) if above else float('nan')))
+    return out
+
+
+def confusion(truth: dict, preds: dict, cls: str, score_threshold: float,
+              iou_threshold: float = 0.5) -> Dict[str, int]:
+    """
+    What each truth box of cls was predicted as.
+
+    For every truth box of cls, the prediction of any class at or above
+    score_threshold that overlaps it most (at least iou_threshold) names
+    it; 'missed' if there is none. Returns {class or 'missed': count}.
+    """
+    out: Dict[str, int] = {}
+    for image, gts in truth.items():
+        ps = [p for p, s in preds.get(image, []) if s >= score_threshold]
+        for g in gts:
+            if g.cls != cls:
+                continue
+            best, name = iou_threshold, 'missed'
+            for p in ps:
+                o = iou(p, g)
+                if o >= best:
+                    best, name = o, p.cls
+            out[name] = out.get(name, 0) + 1
     return out
 
 

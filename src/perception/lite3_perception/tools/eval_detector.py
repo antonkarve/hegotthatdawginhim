@@ -28,12 +28,14 @@ import yaml
 
 from lite3_perception.core.detection import (
     ClassMap, load_yaml, postprocess, preprocess)
-from lite3_perception.core.labels import evaluate, from_yolo_lines, Label
+from lite3_perception.core.labels import (
+    confusion, evaluate, from_yolo_lines, Label)
 from lite3_perception.core.openvino_model import (
     load_model_info, OpenVinoDetector)
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
+CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain',
+           'slots']
 
 
 def label_for(image: str) -> str:
@@ -58,6 +60,13 @@ def main() -> int:
                     help='leave out labels and predictions of CLASS smaller '
                     'than AREA (fraction of the image), e.g. stairs:0.02 '
                     '(the stairs labels drop smaller boxes)')
+    ap.add_argument('--merge', nargs='*', default=[], metavar='FROM:INTO',
+                    help='score FROM labels and predictions as INTO, e.g. '
+                    'slots:uneven_terrain to compare with a model without '
+                    'slots')
+    ap.add_argument('--confusion', nargs='*', default=[], metavar='CLASS',
+                    help='report what each truth box of CLASS was predicted '
+                    'as at the score threshold')
     ap.add_argument('--out', default='')
     args = ap.parse_args()
 
@@ -92,8 +101,14 @@ def main() -> int:
         return lab.w * lab.h >= small.get(lab.cls, 0.0)
     truth = {k: [g for g in v if keep(g)] for k, v in truth.items()}
     preds = {k: [(p, s) for p, s in v if keep(p)] for k, v in preds.items()}
+    into = dict(x.split(':') for x in args.merge)
+
+    def merged(lab: Label) -> Label:
+        return Label(into.get(lab.cls, lab.cls), lab.cx, lab.cy, lab.w, lab.h)
+    truth = {k: [merged(g) for g in v] for k, v in truth.items()}
+    preds = {k: [(merged(p), s) for p, s in v] for k, v in preds.items()}
     metrics = evaluate(truth, preds, CLASSES, args.score, args.iou)
-    mapped = set(cmap._mapping.values())
+    mapped = {into.get(c, c) for c in cmap._mapping.values()}
     print(f'{os.path.basename(model_dir)} on {len(truth)} images '
           f'(score {args.score}, IoU {args.iou}'
           f'{", ignoring " + " ".join(args.ignore_small) if small else ""}):')
@@ -113,12 +128,17 @@ def main() -> int:
                        else round(m.recall, 4),
                        'precision': None if math.isnan(m.precision)
                        else round(m.precision, 4)}
+    confusions = {}
+    for cls in args.confusion:
+        confusions[cls] = confusion(truth, preds, cls, args.score, args.iou)
+        print(f'  {cls} truth boxes predicted as: {confusions[cls]}')
     if args.out:
         with open(args.out, 'w') as f:
             yaml.safe_dump({'model': os.path.basename(model_dir),
                             'images': len(truth), 'score': args.score,
-                            'iou': args.iou,
-                            'classes': rows}, f, sort_keys=False)
+                            'iou': args.iou, 'merge': args.merge,
+                            'classes': rows, 'confusion': confusions}, f,
+                           sort_keys=False)
     return 0
 
 

@@ -1,7 +1,8 @@
 """Tests for core/labels.py."""
 
 from lite3_perception.core.labels import (
-    from_box_2d, from_yolo_lines, iou, Label, terrain_relabel, to_yolo_lines)
+    confusion, from_box_2d, from_yolo_lines, iou, Label, terrain_relabel,
+    to_yolo_lines)
 import pytest
 
 CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
@@ -76,3 +77,17 @@ def test_evaluate_ap_recall_precision():
 ])
 def test_terrain_relabel(geom, ask, expected):
     assert terrain_relabel(geom, ask) == expected
+
+
+def test_confusion_names_each_truth_box_by_its_best_prediction():
+    s1 = Label('slots', 0.3, 0.5, 0.2, 0.2)
+    s2 = Label('slots', 0.7, 0.5, 0.2, 0.2)
+    s3 = Label('slots', 0.5, 0.2, 0.1, 0.1)
+    truth = {'a': [s1, s2, s3, Label('stairs', 0.5, 0.8, 0.2, 0.2)]}
+    preds = {'a': [(Label('slots', 0.3, 0.5, 0.2, 0.2), 0.9),
+                   (Label('uneven_terrain', 0.31, 0.5, 0.2, 0.2), 0.5),
+                   (Label('uneven_terrain', 0.7, 0.5, 0.2, 0.2), 0.6),
+                   (Label('slots', 0.5, 0.2, 0.1, 0.1), 0.2)]}  # low score
+    assert confusion(truth, preds, 'slots', 0.35) == {
+        'slots': 1, 'uneven_terrain': 1, 'missed': 1}
+    assert confusion(truth, preds, 'slots', 0.1)['slots'] == 2
