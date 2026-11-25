@@ -126,6 +126,7 @@ class StairsBehaviourNode(Node):
             'heading_lineup_tol_rad': DOUBLE,
             'notof_wall_max_m': DOUBLE,
             'notof_descent_max_m': DOUBLE,
+            'notof_lineup_back_m': DOUBLE,
         })
         if p['control_period_s'] <= 0.0:
             raise ValueError('control_period_s must be positive')
@@ -177,7 +178,8 @@ class StairsBehaviourNode(Node):
             tof_enabled=p['tof_enabled'],
             heading_lineup_tol_rad=p['heading_lineup_tol_rad'],
             notof_wall_max_m=p['notof_wall_max_m'],
-            notof_descent_max_m=p['notof_descent_max_m'])
+            notof_descent_max_m=p['notof_descent_max_m'],
+            notof_lineup_back_m=p['notof_lineup_back_m'])
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._heading: Optional[float] = None   # crossing direction, map
