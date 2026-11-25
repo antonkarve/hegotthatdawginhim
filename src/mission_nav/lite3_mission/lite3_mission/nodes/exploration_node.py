@@ -80,6 +80,8 @@ class ExplorationNode(Node):
             'stairs_lineup_distance_m': DOUBLE,
             'stairs_lineup_search_m': DOUBLE,
             'stairs_side_band_m': DOUBLE,
+            'stairs_walled_sides': BOOL,
+            'stairs_refused_within_m': DOUBLE,
             'terrain_cells_topic': STRING,
             'curtain_sides_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
@@ -145,6 +147,8 @@ class ExplorationNode(Node):
                 lineup_distance_m=p['stairs_lineup_distance_m'],
                 lineup_search_m=p['stairs_lineup_search_m'],
                 stairs_side_band_m=p['stairs_side_band_m'],
+                stairs_walled_sides=p['stairs_walled_sides'],
+                stairs_refused_within_m=p['stairs_refused_within_m'],
                 turn_penalty_m=p['terrain_turn_penalty_m']),
             final_cell_override=override,
             allowed_cells=allowed)
@@ -291,7 +295,7 @@ class ExplorationNode(Node):
                 request.last_outcome != NextGoal.Request.OUTCOME_NONE:
             outcome = REACHED if request.last_outcome == \
                 NextGoal.Request.OUTCOME_REACHED else FAILED
-            self._explorer.report(self._last_goal, outcome)
+            self._explorer.report(self._last_goal, outcome, self._pose())
             self._goal_ended_s = self._now()
             if outcome == FAILED:
                 self.get_logger().warn(

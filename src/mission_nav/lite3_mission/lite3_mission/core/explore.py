@@ -73,6 +73,10 @@ class ExploreParams:
     lineup_distance_m: float = 0.51  # stairs line-up, before the cell side
     lineup_search_m: float = 0.15   # safe pixel this near the line-up point
     stairs_side_band_m: float = 0.08    # band read across a stairs cell side
+    stairs_walled_sides: bool = True    # offer sides the map reads as a wall
+    stairs_refused_within_m: float = 0.0    # a crossing failed this near the
+    #                                 line-up goal was refused there: that
+    #                                 side is given up at once (0: off)
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
 
 
@@ -279,7 +283,11 @@ class Explorer:
         lies lineup_distance_m before the side, on the line through the two
         cell centres; the goal yaw is the crossing direction. A side from
         which the approach or the crossing failed max_attempts times is
-        left out.
+        left out, and so is one where the crossing was refused at the
+        line-up point (report). With stairs_walled_sides false, a side
+        with a wall on its line or on the opposite side is never offered:
+        without the ToF the crossing's own wall check cannot see a wall
+        nearer than the scan's minimum range (history 2026-11-25).
 
         Stairs are crossed one way only: none is offered once the start
         cell can no longer be reached from the robot, which means it is
@@ -319,6 +327,8 @@ class Explorer:
                     side_state(padded, free, occ, self.map_from_arena,
                                side_between(a, b), narrow) == WALL
                     for a, b in ((near, cell), (cell, far)))
+                if walled and not p.stairs_walled_sides:
+                    continue
                 cost = float(dist[rc]) * grid.resolution
                 if best is None or (walled, cost) < best[0]:
                     gx, gy = grid.to_world(rc[0], rc[1])
@@ -535,8 +545,15 @@ class Explorer:
                 out.append((idx, NO_PATH))
         return out
 
-    def report(self, goal: Goal, outcome: str) -> None:
-        """Record the outcome of a goal sent earlier."""
+    def report(self, goal: Goal, outcome: str,
+               pose: Optional[Point] = None) -> None:
+        """
+        Record the outcome of a goal sent earlier.
+
+        pose: the robot's map position now, if known. A stairs goal that
+        failed with the robot at its line-up point was refused by the
+        crossing itself, not lost on the way there.
+        """
         if goal.kind in (TERRAIN, CURTAIN):
             if outcome != REACHED:
                 self._door_failures[goal.door] = \
@@ -556,8 +573,16 @@ class Explorer:
                 a = goal.yaw - self.map_from_arena.yaw
                 key = (goal.cell, (int(round(math.cos(a))),
                                    int(round(math.sin(a)))))
-                self._stairs_failures[key] = \
-                    self._stairs_failures.get(key, 0) + 1
+                p = self.params
+                near = pose is not None and math.hypot(
+                    pose[0] - goal.x, pose[1] - goal.y) \
+                    <= p.stairs_refused_within_m
+                if near and p.stairs_refused_within_m > 0.0:
+                    # Refused at the line-up point: not from this side.
+                    self._stairs_failures[key] = p.cells.max_attempts
+                else:
+                    self._stairs_failures[key] = \
+                        self._stairs_failures.get(key, 0) + 1
             return
         if goal.kind == FINAL:
             # The final cell may have been passed earlier, before it was

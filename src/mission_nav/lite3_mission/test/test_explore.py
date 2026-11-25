@@ -609,3 +609,80 @@ def test_a_wall_without_a_curtain_hint_is_never_pushed():
     ex, goals, _, done = _explore_doors(
         _curtain_arena(('v', 3, 0)), final_cell_override=(3, 0))
     assert done and all(g.kind != CURTAIN for g in goals)
+
+
+# Stairs sides without the ToF: no walled side, no second try after a refusal.
+
+def _v63_before_stairs(params):
+    """Return an explorer standing in (4, 0) with only the stairs left."""
+    spec = arena_v63()
+    ex = Explorer(params, stairs_cells=frozenset({V63_STAIRS}))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    ex.book.passed.discard((4, 2))
+    ex.book.passed.discard((5, 2))
+    return ex
+
+
+def test_walled_stairs_sides_are_never_offered_when_switched_off():
+    # As test_failed_stairs_sides_are_given_up_one_by_one, but the side
+    # behind the wall from (3, 1) is not offered after the open one.
+    ex = _v63_before_stairs(replace(EPB, stairs_walled_sides=False))
+    pos = (4 * 1.02, 0.0)
+    seen = []
+    for _ in range(12):
+        g = ex.next_goal(*pos)
+        if g is None:
+            break
+        assert g.kind == STAIRS
+        seen.append(round(g.yaw, 2))
+        ex.report(g, FAILED)
+    else:
+        raise AssertionError('stairs offered without end')
+    assert seen == [1.57] * CP.max_attempts
+
+
+def test_no_stairs_goal_when_every_reachable_side_is_walled():
+    # Stairs cell (2, 0) of arena_v63: both reachable sides have a wall on
+    # their line or on the way out (see the walled-sides test above).
+    spec = arena_v63()
+    ex = Explorer(replace(EPB, stairs_walled_sides=False),
+                  stairs_cells=frozenset({(2, 0)}))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    ex._final_done = True
+    assert ex.next_goal(0.0, 0.0) is None
+
+
+def test_stairs_side_refused_at_the_lineup_point_is_given_up_at_once():
+    ex = _v63_before_stairs(replace(EPB, stairs_refused_within_m=0.25))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    assert g.kind == STAIRS and round(g.yaw, 2) == 1.57
+    # The robot stands 0.1 m from the line-up goal: the crossing refused.
+    ex.report(g, FAILED, (g.x + 0.1, g.y))
+    g2 = ex.next_goal(*pos)
+    assert g2 is None or round(g2.yaw, 2) != 1.57
+
+
+def test_stairs_approach_failed_far_away_is_tried_again():
+    ex = _v63_before_stairs(replace(EPB, stairs_refused_within_m=0.25))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    assert g.kind == STAIRS
+    # Nav2 gave up 0.6 m short: the approach failed, not the crossing.
+    ex.report(g, FAILED, (g.x - 0.6, g.y))
+    g2 = ex.next_goal(*pos)
+    assert g2 is not None and g2.kind == STAIRS
+    assert round(g2.yaw, 2) == round(g.yaw, 2)
+
+
+def test_stairs_refusal_rule_off_by_default():
+    ex = _v63_before_stairs(EPB)
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    ex.report(g, FAILED, (g.x, g.y))
+    g2 = ex.next_goal(*pos)
+    assert g2 is not None and round(g2.yaw, 2) == round(g.yaw, 2)
