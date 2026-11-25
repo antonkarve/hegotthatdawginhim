@@ -42,7 +42,7 @@ import numpy as np
 
 from lite3_mission.core.cells import (
     cell_centre, CellBook, CellIndex, CellParams, cell_of, side_between,
-    side_segment)
+    side_segment, SideKey)
 from lite3_mission.core.frontiers import assign_goals, find_frontiers
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
@@ -89,6 +89,9 @@ class ExploreParams:
     #                                 line-up goal was refused there: that
     #                                 side is given up at once (0: off)
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
+    final_boundary_stop_m: float = 0.51  # with the final boundary (tape) known,
+    #                                      the final goal is this far short of
+    #                                      the tape, inside the final cell
     dead_end_setback_m: float = 0.0     # in a dead-end cell the robot stops
     #                                     this far short of the centre, towards
     #                                     the way out (0: at the centre)
@@ -115,6 +118,9 @@ class Explorer:
     params: ExploreParams
     start: CellIndex = (0, 0)
     final_cell_override: Optional[CellIndex] = None
+    # Perception's final boundary hint: (final cell, cell beyond the opening,
+    # measured tape midpoint), arena frame (docs/SPEC.md 7.3, 2026-11-25).
+    final_boundary: Optional[Tuple[CellIndex, CellIndex, Point]] = None
     allowed_cells: Optional[FrozenSet[CellIndex]] = None   # None: any cell
     book: CellBook = None
     model: Optional[WallModel] = None
@@ -160,7 +166,7 @@ class Explorer:
         states = read_sides(grid, th, map_from_arena, p.walls, self.start)
         self.model = analyse(states, observed, p.walls, self.start,
                              set(self.book.passed))
-        virtual = self._virtual_walls(grid, self.model.exclusions())
+        virtual = self._virtual_walls(grid, self._exclusions())
         if self.allowed_cells is not None:
             virtual |= self._outside_allowed(grid)
         if self.stairs_cells or self.terrain_cells:
@@ -170,9 +176,48 @@ class Explorer:
         self._passable = free & ~virtual
         self._safe = free & ~virtual & ~dilate(
             occ, p.clearance_m / grid.resolution)
+        targets = {c: t for c in window
+                   for t in [self._dead_end_point(c)] if t is not None}
+        if self.final_boundary is not None and \
+                self.final_cell_override is None:
+            targets[self.final_boundary[0]] = self._final_target()
         self.book.update(grid, free, self._safe, map_from_arena, window,
-                         {c: t for c in window
-                          for t in [self._dead_end_point(c)] if t is not None})
+                         targets)
+
+    def _exclusions(self) -> List[SideKey]:
+        """
+        Return the sides exploration treats as walls.
+
+        The wall model's (suspected openings, and the final cell's other
+        sides when the arena shape gave its doorway), plus the final
+        boundary: the robot never crosses the tape (docs/SPEC.md 7.3). With
+        a final boundary for another cell than the wall model's final cell,
+        that cell's doorway walls are dropped, since they would close it.
+        """
+        model = self.model
+        if self.final_boundary is None:
+            return model.exclusions()
+        near, far, _ = self.final_boundary
+        out = list(model.exclusions()) if model.final_cell == near else \
+            list(model.suspected)
+        side = side_between(near, far)
+        if side not in out:
+            out.append(side)
+        return out
+
+    def _final_target(self) -> Point:
+        """
+        Return where the run ends with the final boundary known (arena).
+
+        final_boundary_stop_m short of the measured tape midpoint, back
+        towards the final cell's inside. The tape position shares the
+        robot's own pose error, so this holds where the cell grid has
+        drifted (docs/SPEC.md 7.3).
+        """
+        near, far, (tx, ty) = self.final_boundary
+        dx, dy = near[0] - far[0], near[1] - far[1]
+        d = self.params.final_boundary_stop_m
+        return tx + d * dx, ty + d * dy
 
     def _dead_end_point(self, cell: CellIndex) -> Optional[Point]:
         """
@@ -226,6 +271,8 @@ class Explorer:
         """
         if self.final_cell_override is not None:
             return self.final_cell_override
+        if self.final_boundary is not None:
+            return self.final_boundary[0]
         return self.detected_final_cell
 
     def final_heading(self) -> Optional[float]:
@@ -240,6 +287,12 @@ class Explorer:
         cell's sides are not mapped yet).
         """
         cell, model = self.final_cell, self.model
+        if self.final_boundary is not None and \
+                cell == self.final_boundary[0]:
+            far = self.final_boundary[1]
+            yaw = math.atan2(far[1] - cell[1], far[0] - cell[0]) + \
+                self.map_from_arena.yaw
+            return math.atan2(math.sin(yaw), math.cos(yaw))
         if cell is None or model is None:
             return None
         found = []
@@ -777,7 +830,11 @@ class Explorer:
                 # it: another follows, unless it would be no nearer.
                 p = self.params
                 ax, ay = self.map_from_arena.inverse().apply(goal.x, goal.y)
-                cx, cy = cell_centre(goal.cell, p.cells.pitch)
+                cx, cy = self._final_target() if (
+                    self.final_boundary is not None
+                    and goal.cell == self.final_boundary[0]
+                    and self.final_cell_override is None) else \
+                    cell_centre(goal.cell, p.cells.pitch)
                 off = math.hypot(float(ax) - cx, float(ay) - cy)
                 nearer = self._final_off is None or \
                     off < self._final_off - 1e-6

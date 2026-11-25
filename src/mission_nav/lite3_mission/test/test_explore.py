@@ -455,6 +455,62 @@ def test_final_goal_anywhere_in_the_cell_ends_the_run_when_switched_off():
     assert ex.next_goal(short.x, short.y) is None
 
 
+# Final boundary hint: the red tape across the final cell's opening
+# (docs/SPEC.md 7.3, 2026-11-25). arena_pipe: (0, 0) .. (3, 0), open beyond
+# (3, 0), so the tape lies on x = 3.57 between (3, 0) and (4, 0).
+
+TAPE = ((3, 0), (4, 0), (3.57, 0.0))
+
+
+def _pipe_with_tape(tape=TAPE, tf=Transform2D()):
+    ex = Explorer(EP, final_boundary=tape)
+    ex.update_map(render(arena_pipe(), arena_in_world=tf), tf)
+    return ex
+
+
+def test_final_boundary_names_the_final_cell_and_its_goal():
+    ex = _pipe_with_tape()
+    assert ex.final_cell == (3, 0)
+    # 0.51 m short of the tape: the middle of the final cell.
+    assert ex.book.goals[(3, 0)] == pytest.approx((3.06, 0.0), abs=0.03)
+    # Facing the tape.
+    assert ex.final_heading() == pytest.approx(0.0)
+
+
+def test_final_goal_follows_the_measured_tape_not_the_grid():
+    # The tape measured 0.1 m beyond the grid's boundary (map drift).
+    ex = _pipe_with_tape(((3, 0), (4, 0), (3.67, 0.0)))
+    assert ex.book.goals[(3, 0)] == pytest.approx((3.16, 0.0), abs=0.03)
+
+
+def test_final_boundary_is_never_crossed():
+    ex = _pipe_with_tape()
+    for c in [(0, 0), (1, 0), (2, 0)]:
+        ex.book.passed.add(c)
+    seen = set()
+    for _ in range(MAX_STEPS):
+        g = ex.next_goal(2.04, 0.0)
+        if g is None:
+            break
+        seen.add(g.cell)
+        assert g.x < 3.57 - 0.3, g
+        ex.report(g, REACHED)
+    assert (3, 0) in seen and (4, 0) not in seen
+
+
+def test_final_boundary_with_the_arena_turned_in_the_map():
+    tf = Transform2D(1.5, -0.8, math.pi / 2)
+    ex = _pipe_with_tape(tf=tf)
+    assert ex.book.goals[(3, 0)] == pytest.approx((3.06, 0.0), abs=0.04)
+    assert ex.final_heading() == pytest.approx(math.pi / 2)
+
+
+def test_lab_final_cell_setting_wins_over_the_tape():
+    ex = Explorer(EP, final_boundary=TAPE, final_cell_override=(2, 0))
+    ex.update_map(render(arena_pipe()), Transform2D())
+    assert ex.final_cell == (2, 0)
+
+
 # Dead ends (owner, 2026-11-25): never so deep that turning is not possible.
 
 SETBACK = replace(EP, dead_end_setback_m=0.15)

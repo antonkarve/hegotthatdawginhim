@@ -18,7 +18,7 @@ from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import NextGoal
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
-from std_msgs.msg import ColorRGBA, Int32MultiArray
+from std_msgs.msg import ColorRGBA, Float64MultiArray, Int32MultiArray
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -85,8 +85,10 @@ class ExplorationNode(Node):
             'final_centre_tol_m': DOUBLE,
             'terrain_cells_topic': STRING,
             'curtain_sides_topic': STRING,
+            'final_boundary_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
             'dead_end_setback_m': DOUBLE,
+            'final_boundary_stop_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
             'arena_block_max_unknown_sides': INTEGER,
@@ -153,7 +155,8 @@ class ExplorationNode(Node):
                 stairs_refused_within_m=p['stairs_refused_within_m'],
                 final_centre_tol_m=p['final_centre_tol_m'],
                 turn_penalty_m=p['terrain_turn_penalty_m'],
-                dead_end_setback_m=p['dead_end_setback_m']),
+                dead_end_setback_m=p['dead_end_setback_m'],
+                final_boundary_stop_m=p['final_boundary_stop_m']),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch
@@ -175,6 +178,9 @@ class ExplorationNode(Node):
         self._terrain_sub = self.create_subscription(
             Int32MultiArray, p['terrain_cells_topic'], self._on_terrain,
             contract_qos.LATCHED)
+        self._final_sub = self.create_subscription(
+            Float64MultiArray, p['final_boundary_topic'],
+            self._on_final_boundary, contract_qos.LATCHED)
         self._curtain_sub = self.create_subscription(
             Int32MultiArray, p['curtain_sides_topic'], self._on_curtains,
             contract_qos.LATCHED)
@@ -267,6 +273,22 @@ class ExplorationNode(Node):
             self.get_logger().info(
                 f'terrain cells {sorted(cells)}: closed to goals and paths, '
                 'crossed by the terrain behaviour')
+
+    def _on_final_boundary(self, msg: Float64MultiArray) -> None:
+        d = list(msg.data)
+        if len(d) != 6:
+            return
+        tape = ((int(d[0]), int(d[1])), (int(d[2]), int(d[3])),
+                (float(d[4]), float(d[5])))
+        if tape != self._explorer.final_boundary:
+            new_side = self._explorer.final_boundary is None or \
+                self._explorer.final_boundary[:2] != tape[:2]
+            self._explorer.final_boundary = tape
+            self._map_dirty = True
+            if new_side:
+                self.get_logger().info(
+                    f'final cell {tape[0]} from the tape across its opening '
+                    f'towards {tape[1]}')
 
     def _on_curtains(self, msg: Int32MultiArray) -> None:
         flat = list(msg.data)

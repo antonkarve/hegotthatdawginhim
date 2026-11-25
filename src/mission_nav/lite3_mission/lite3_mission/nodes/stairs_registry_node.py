@@ -19,7 +19,7 @@ from lite3_mission_nav_common.spin import run
 from lite3_interfaces.msg import Hint, MissionState
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
-from std_msgs.msg import Int32MultiArray
+from std_msgs.msg import Float64MultiArray, Int32MultiArray
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import MarkerArray
 
@@ -52,6 +52,8 @@ class StairsRegistryNode(Node):
             'curtain_min_confidence': DOUBLE,
             'curtain_far_is_terrain': BOOL,
             'mission_state_topic': STRING,
+            'final_boundary_topic': STRING,
+            'final_boundary_min_confidence': DOUBLE,
             'lab_keepout_set': BOOL,
             'lab_keepout_cells': INTEGER_ARRAY,
             'arena_check_period_s': DOUBLE,
@@ -80,6 +82,12 @@ class StairsRegistryNode(Node):
             Int32MultiArray, p['terrain_cells_topic'], contract_qos.LATCHED)
         self._curtain_pub = self.create_publisher(
             Int32MultiArray, p['curtain_sides_topic'], contract_qos.LATCHED)
+        self._final_pub = self.create_publisher(
+            Float64MultiArray, p['final_boundary_topic'],
+            contract_qos.LATCHED)
+        # Final boundary (tape): (side, near, far, x, y, confidence) of the
+        # most confident side seen, with the newest position for that side.
+        self._final = None
         self._markers_pub.publish(MarkerArray())
         # An empty mask at once, so the KeepoutFilter has one and stays quiet.
         self._publish(build_mask([], 1.0, 0.0, Transform2D(),
@@ -103,7 +111,11 @@ class StairsRegistryNode(Node):
         p = self._params
         cell = (msg.near_cell_x, msg.near_cell_y)
         far = (msg.far_cell_x, msg.far_cell_y)
-        if msg.kind == Hint.KIND_UNEVEN_TERRAIN:
+        if msg.kind == Hint.KIND_FINAL_BOUNDARY:
+            self._on_final_boundary(msg, cell, far)
+            return
+        # Slots are crossed as terrain (docs/SPEC.md 7.3, 2026-11-25).
+        if msg.kind in (Hint.KIND_UNEVEN_TERRAIN, Hint.KIND_SLOTS):
             if msg.confidence >= p['terrain_min_confidence'] and \
                     far == cell and cell not in self._terrain and \
                     cell not in self._cells:
@@ -142,6 +154,36 @@ class StairsRegistryNode(Node):
             f'stairs in cell {cell} (hint {msg.hint_id}, confidence '
             f'{msg.confidence:.2f})')
         self._publish_cells()
+
+    def _on_final_boundary(self, msg: Hint, near, far) -> None:
+        """
+        Keep the final boundary: the red tape across the final cell's opening.
+
+        Stored whatever its age, since the tape does not move (docs/SPEC.md
+        7.3). The side with the highest confidence seen wins; its position
+        follows the newest hint for it (nearer views measure it better).
+        """
+        p = self._params
+        if msg.confidence < p['final_boundary_min_confidence'] or \
+                abs(far[0] - near[0]) + abs(far[1] - near[1]) != 1:
+            return
+        side = (near, far)
+        old = self._final
+        if old is not None and old[0] != side and msg.confidence <= old[5]:
+            return
+        conf = msg.confidence if old is None or old[0] != side else \
+            max(msg.confidence, old[5])
+        self._final = (side, near, far, msg.position.x, msg.position.y, conf)
+        if old is None or old[0] != side:
+            self.get_logger().info(
+                f'final boundary: final cell {near}, opening towards {far}, '
+                f'tape at ({msg.position.x:.2f}, {msg.position.y:.2f}) '
+                f'(hint {msg.hint_id}, confidence {msg.confidence:.2f})')
+        out = Float64MultiArray()
+        out.data = [float(near[0]), float(near[1]), float(far[0]),
+                    float(far[1]), float(msg.position.x),
+                    float(msg.position.y)]
+        self._final_pub.publish(out)
 
     def _on_state(self, msg: MissionState) -> None:
         self._pushing = msg.state == MissionState.STATE_PUSHING_CURTAIN

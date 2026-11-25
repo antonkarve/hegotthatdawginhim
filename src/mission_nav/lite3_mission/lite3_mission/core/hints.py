@@ -4,14 +4,19 @@ Storing perception's hints (docs/SPEC.md 7.2 Hint, 7.3 hint rows).
 ROS-free. Hints are merged by hint_id, keeping the newest camera-frame stamp.
 A curtain hint is fresh while it is under curtain_max_age_s old by its stamp
 (the camera frame time). Stairs hints are kept as candidates whatever their
-age, since stairs do not move. P3 only stores and logs; acting on hints is P4
-(stairs) and P5 (curtain, terrain).
+age, since stairs do not move. Slots hints are terrain hints with their own
+kind; a final boundary hint (the red tape across the final cell's opening)
+names the final cell (near) and the cell beyond its opening (far), with the
+measured tape midpoint as position (docs/SPEC.md 7.3, 2026-11-25).
 """
 
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
 KIND_UNKNOWN, KIND_CURTAIN, KIND_STAIRS, KIND_UNEVEN_TERRAIN = 0, 1, 2, 3
+KIND_SLOTS, KIND_FINAL_BOUNDARY = 4, 5
+ONE_CELL_KINDS = (KIND_STAIRS, KIND_UNEVEN_TERRAIN, KIND_SLOTS)
+SIDE_KINDS = (KIND_CURTAIN, KIND_FINAL_BOUNDARY)
 
 
 @dataclass(frozen=True)
@@ -30,10 +35,11 @@ class Hint:
 def valid(h: Hint) -> str:
     """Return '' if the hint's cells fit its kind, else the reason."""
     dx, dy = abs(h.far[0] - h.near[0]), abs(h.far[1] - h.near[1])
-    if h.kind == KIND_CURTAIN:
+    if h.kind in SIDE_KINDS:
         if dx + dy != 1:
-            return 'curtain cells not adjacent'
-    elif h.kind in (KIND_STAIRS, KIND_UNEVEN_TERRAIN):
+            return ('curtain' if h.kind == KIND_CURTAIN else
+                    'final boundary') + ' cells not adjacent'
+    elif h.kind in ONE_CELL_KINDS:
         if dx or dy:
             return 'near and far differ for a one-cell feature'
     else:
@@ -72,9 +78,9 @@ class HintStore:
         return [h for h in self._by_id.values() if h.kind == KIND_STAIRS]
 
     def terrain_cells(self) -> List[Tuple[int, int]]:
-        """Cells reported as uneven terrain."""
+        """Cells reported as uneven terrain or slots."""
         return sorted({h.near for h in self._by_id.values()
-                       if h.kind == KIND_UNEVEN_TERRAIN})
+                       if h.kind in (KIND_UNEVEN_TERRAIN, KIND_SLOTS)})
 
     def __len__(self) -> int:
         """Return the number of stored features."""

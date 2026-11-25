@@ -87,7 +87,9 @@ exploration:
     stairs_lineup_search_m: 0.15    # a safe pixel this near the line-up point is accepted
     terrain_cells_topic: /mission_nav/terrain_cells   # from the stairs registry: no goals or paths in these cells; crossed by script
     curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
+    final_boundary_topic: /mission_nav/final_boundary   # from the stairs registry: the final cell, the cell beyond its opening and the measured tape midpoint; the final goal is final_boundary_stop_m short of the tape and the tape side is never crossed
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
+    final_boundary_stop_m: 0.51     # with the tape known, the final goal lies this far short of the measured tape midpoint, back into the final cell: half a cell, its middle (front 0.225 m from the tape with the 0.57 m body facing it)
     dead_end_setback_m: 0.15        # in a dead-end cell (one side open in the map, three walls) the goal lies this far short of the centre, towards the way out (owner, 2026-11-25: the robot must not go so far into a dead end that it cannot turn round). Nav2 arrives within 0.15 m (xy_goal_tolerance), so the robot stops no deeper than the centre, the one place with room to turn (0.51 m to each wall, 0.345 m corner radius, walls mapped 5 to 10 cm thick). Below cell_reach_m, so the start cell, often a dead end, still counts as passed where the robot stands. Also the end of a terrain crossing into a dead end. Not the final cell. 0: off
     stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
     stairs_walled_sides: false      # false: a stairs side with a wall on its line or on the opposite side (the way out) in the map is never offered. Without the ToF the crossing's wall check cannot see a wall nearer than 0.45 m, and a wall at the cell side is 0.46-0.48 m from the line-up point (history 2026-11-25). true: such sides are offered last (as before)
@@ -175,6 +177,8 @@ stairs_registry:
     terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
     terrain_min_confidence: 0.6     # KIND_UNEVEN_TERRAIN hints below this are ignored
     curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
+    final_boundary_topic: /mission_nav/final_boundary   # std_msgs/Float64MultiArray, latched: [near i, near j, far i, far j, tape x, tape y] (arena) from the final boundary hint (docs/SPEC.md 7.3, 2026-11-25)
+    final_boundary_min_confidence: 0.6   # final boundary hints below this are ignored (owner's cut-off, 2026-11-25)
     curtain_min_confidence: 0.6     # KIND_CURTAIN hints below this are ignored
     curtain_far_is_terrain: true    # the cell behind a curtain is taken as a terrain cell once the robot has crossed that side during a push (owner, 2026-11-25: "when passing through it"); not when the curtain is reported, so that a false curtain hint does not close a cell
     mission_state_topic: /mission/state   # for the PUSHING_CURTAIN state
