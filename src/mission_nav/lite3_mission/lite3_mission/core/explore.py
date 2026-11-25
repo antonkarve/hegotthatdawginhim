@@ -41,7 +41,8 @@ from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 import numpy as np
 
 from lite3_mission.core.cells import (
-    CellBook, CellIndex, CellParams, cell_of, side_between, side_segment)
+    cell_centre, CellBook, CellIndex, CellParams, cell_of, side_between,
+    side_segment)
 from lite3_mission.core.frontiers import assign_goals, find_frontiers
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
@@ -80,6 +81,10 @@ class ExploreParams:
     lineup_search_m: float = 0.15   # safe pixel this near the line-up point
     stairs_side_band_m: float = 0.08    # band read across a stairs cell side
     stairs_walled_sides: bool = True    # offer sides the map reads as a wall
+    final_centre_tol_m: float = 0.0     # a final goal reached farther than this
+    #                                     from the middle of the final cell
+    #                                     is followed by a nearer one (0: any
+    #                                     point in the cell ends the run)
     stairs_refused_within_m: float = 0.0    # a crossing failed this near the
     #                                 line-up goal was refused there: that
     #                                 side is given up at once (0: off)
@@ -119,6 +124,8 @@ class Explorer:
     _stairs_done: Set[CellIndex] = field(default_factory=set)
     _stairs_failures: Dict[Tuple, int] = field(default_factory=dict)
     _final_done: bool = False
+    _final_off: Optional[float] = None      # last final goal reached: m from
+    #                                         the middle of the cell
     _final_failures: int = 0
     terrain_cells: FrozenSet[CellIndex] = frozenset()
     curtain_sides: FrozenSet[Tuple[CellIndex, CellIndex]] = frozenset()
@@ -715,9 +722,22 @@ class Explorer:
             # The final cell may have been passed earlier, before it was
             # known to be the final cell; the run still ends in it.
             if outcome == REACHED:
-                self._final_done = True
                 if self.book.is_cell(goal.cell):
                     self.book.passed.add(goal.cell)
+                # The run ends in the middle of the cell, with all legs
+                # inside (owner, 2026-11-25). A goal set while the cell was
+                # hardly mapped (straight after the stairs) lies just inside
+                # it: another follows, unless it would be no nearer.
+                p = self.params
+                ax, ay = self.map_from_arena.inverse().apply(goal.x, goal.y)
+                cx, cy = cell_centre(goal.cell, p.cells.pitch)
+                off = math.hypot(float(ax) - cx, float(ay) - cy)
+                nearer = self._final_off is None or \
+                    off < self._final_off - 1e-6
+                if 0.0 < p.final_centre_tol_m < off and nearer:
+                    self._final_off = off
+                else:
+                    self._final_done = True
             else:
                 self._final_failures += 1
             return

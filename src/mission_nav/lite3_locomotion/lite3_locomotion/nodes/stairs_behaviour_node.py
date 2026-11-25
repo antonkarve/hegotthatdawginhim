@@ -37,7 +37,8 @@ from sensor_msgs.msg import Image, Imu, LaserScan
 from slam_toolbox.srv import Pause
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from lite3_locomotion.core.stairs import corridor_ahead, StairsParams
+from lite3_locomotion.core.stairs import (
+    corridor_ahead, rail_offset, RailWindow, StairsParams)
 from lite3_locomotion.core.stairs_crossing import (
     CrossingMachine, CrossingParams, Inputs, REQ_NORMAL_GAIT, REQ_PAUSE_SLAM,
     REQ_RESUME_SLAM, REQ_STAIRS_GAIT)
@@ -127,6 +128,17 @@ class StairsBehaviourNode(Node):
             'notof_wall_max_m': DOUBLE,
             'notof_descent_max_m': DOUBLE,
             'notof_lineup_back_m': DOUBLE,
+            'rail_centre_enabled': BOOL,
+            'rail_tol_m': DOUBLE,
+            'rail_max_offset_m': DOUBLE,
+            'rail_forward_min_m': DOUBLE,
+            'rail_forward_max_m': DOUBLE,
+            'rail_side_min_m': DOUBLE,
+            'rail_side_max_m': DOUBLE,
+            'rail_min_hits': INTEGER,
+            'rail_side_percentile': DOUBLE,
+            'rail_width_min_m': DOUBLE,
+            'rail_width_max_m': DOUBLE,
         })
         if p['control_period_s'] <= 0.0:
             raise ValueError('control_period_s must be positive')
@@ -179,7 +191,17 @@ class StairsBehaviourNode(Node):
             heading_lineup_tol_rad=p['heading_lineup_tol_rad'],
             notof_wall_max_m=p['notof_wall_max_m'],
             notof_descent_max_m=p['notof_descent_max_m'],
-            notof_lineup_back_m=p['notof_lineup_back_m'])
+            notof_lineup_back_m=p['notof_lineup_back_m'],
+            rail_centre=p['rail_centre_enabled'],
+            rail_tol_m=p['rail_tol_m'],
+            rail_max_offset_m=p['rail_max_offset_m'])
+        self._rail_window = RailWindow(
+            p['rail_forward_min_m'], p['rail_forward_max_m'],
+            p['rail_side_min_m'], p['rail_side_max_m'], p['rail_min_hits'],
+            p['rail_side_percentile'], p['rail_width_min_m'],
+            p['rail_width_max_m'])
+        self._rail_offset: Optional[float] = None
+        self._rail_logged = False
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._heading: Optional[float] = None   # crossing direction, map
@@ -256,6 +278,7 @@ class StairsBehaviourNode(Node):
         xy = np.stack([r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])], axis=1)
         self._scan_ahead = corridor_ahead(
             xy, self._params['scan_corridor_half_width_m'])
+        self._rail_offset = rail_offset(xy, self._rail_window)
         self._scan_t = self._now()
 
     def _on_imu(self, msg: Imu) -> None:
@@ -273,6 +296,7 @@ class StairsBehaviourNode(Node):
             if goal.request.lineup_pose.header.frame_id else None
         lp = goal.request.lineup_pose.pose.position
         self._line_xy = (lp.x, lp.y)
+        self._rail_logged = False
         self._machine = CrossingMachine(self._cparams, self._now())
         self.get_logger().info('stairs crossing started')
         return await self._done
@@ -308,11 +332,17 @@ class StairsBehaviourNode(Node):
         replies, self._replies = self._replies, {}
         out = m.step(Inputs(t, self._tof, pts, t - self._tof_t, self._yaw,
                             self._pitch, replies, self._scan_ahead,
-                            t - self._scan_t, *self._heading_and_offset()))
+                            t - self._scan_t, *self._heading_and_offset(),
+                            self._rail_offset))
         tw = Twist()
         tw.linear.x, tw.linear.y, tw.angular.z = out.vx, out.vy, out.wz
         self._cmd_pub.publish(tw)
         self._goal.publish_feedback(CrossStairs.Feedback(stage=out.stage))
+        if m.rail_centred is not None and not self._rail_logged:
+            self._rail_logged = True
+            self.get_logger().info(
+                'centred between the sides of the stairs' if m.rail_centred
+                else 'no stairs sides in the scan: position from the map')
         for req in out.requests:
             self._start_request(req)
         if out.finished:

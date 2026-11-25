@@ -99,6 +99,51 @@ def corridor_ahead(xy: np.ndarray, half_width_m: float) -> np.ndarray:
     return xy[m, 0]
 
 
+@dataclass(frozen=True)
+class RailWindow:
+    """Where the two sides of the stairs are looked for in the scan."""
+
+    forward_min_m: float            # ahead of the robot, from the line-up
+    forward_max_m: float            # point: past the cell side, short of
+    #                                 the first riser the slice shows
+    side_min_m: float               # to each side of straight ahead
+    side_max_m: float
+    min_hits: int                   # returns needed on each side
+    side_percentile: float          # of the distances to the side: a side
+    #                                 is its outer returns, not a riser's
+    width_min_m: float              # between the two sides: anything else
+    width_max_m: float              # is not a pair of rails
+
+
+def rail_offset(xy: np.ndarray, w: RailWindow) -> Optional[float]:
+    """
+    Return how far left of the middle between the stairs' sides the robot is.
+
+    The competition stairs have a rail over a wall panel along each side
+    (owner's photos, 2026-11-25), closer together than the cell is wide and
+    in the lidar slice from the floor. xy: scan points in the robot's level
+    frame (x forward, y left). Each side is the side_percentile of the
+    sideways distances of its returns in the window: a riser that shows in
+    the slice lies between the sides and must not pull them in. None if a
+    side has fewer than min_hits returns or the two are not width_min_m to
+    width_max_m apart: no rails, or something else.
+    """
+    if len(xy) == 0:
+        return None
+    m = (xy[:, 0] >= w.forward_min_m) & (xy[:, 0] <= w.forward_max_m) & \
+        (np.abs(xy[:, 1]) >= w.side_min_m) & (np.abs(xy[:, 1]) <= w.side_max_m)
+    left, right = xy[m & (xy[:, 1] > 0.0), 1], xy[m & (xy[:, 1] < 0.0), 1]
+    if len(left) < w.min_hits or len(right) < w.min_hits:
+        return None
+    y_left = float(np.percentile(left, w.side_percentile))
+    y_right = -float(np.percentile(-right, w.side_percentile))
+    if not w.width_min_m <= y_left - y_right <= w.width_max_m:
+        return None
+    # The middle is at (y_left + y_right) / 2 in the robot's frame; the
+    # robot is that far to its other side.
+    return -(y_left + y_right) / 2.0
+
+
 WALL, STEP, UNSURE = 'wall', 'step', 'unsure'
 
 

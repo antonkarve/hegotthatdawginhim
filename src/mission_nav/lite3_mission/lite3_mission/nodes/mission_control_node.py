@@ -715,6 +715,13 @@ class MissionControlNode(Node):
         if res is None or res.kind == NextGoal.Response.KIND_WAIT:
             return                          # asked again by the loop
         self._final_face_until = None
+        if res.kind == NextGoal.Response.KIND_FINAL:
+            # The goal reached was short of the middle of the cell (set
+            # while the cell was hardly mapped): exploration gives a nearer
+            # one. All legs must be inside (owner, 2026-11-25).
+            self.get_logger().info('final cell: on to its middle')
+            self._send_goal(res.goal, FINAL)
+            return
         if res.kind == NextGoal.Response.KIND_NONE and \
                 math.isfinite(res.heading):
             self._face_yaw = float(res.heading)

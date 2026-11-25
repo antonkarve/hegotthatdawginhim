@@ -16,7 +16,8 @@ import os
 
 import arenas
 import gz_world
-from lite3_locomotion.core.stairs import corridor_ahead, lidar_wall_ahead
+from lite3_locomotion.core.stairs import (
+    corridor_ahead, lidar_wall_ahead, rail_offset, RailWindow)
 import numpy as np
 import pytest
 import world3d
@@ -57,9 +58,9 @@ def world():
                                world3d.V63_FLOORS)
 
 
-def _ahead(world, yaw, forward=0.0, body_drop=0.0, side=0.0):
+def _scan_xy(world, yaw, forward=0.0, body_drop=0.0, side=0.0):
     """
-    Return the corridor returns from the line-up point, facing yaw.
+    Return the slice's points from the line-up point, facing yaw.
 
     forward and side (to the left of yaw) move the robot off that point.
     """
@@ -80,10 +81,22 @@ def _ahead(world, yaw, forward=0.0, body_drop=0.0, side=0.0):
     keep = (pts[:, 2] >= SLICE['min_height']) & \
         (pts[:, 2] <= SLICE['max_height']) & (rng >= SLICE['range_min'])
     bins = np.round(np.arctan2(pts[keep, 1], pts[keep, 0]) / BIN)
-    xy = np.array([(rng[keep][bins == b].min() * math.cos(b * BIN),
-                    rng[keep][bins == b].min() * math.sin(b * BIN))
-                   for b in np.unique(bins)]).reshape(-1, 2)
-    return corridor_ahead(xy, STAIRS['scan_corridor_half_width_m'])
+    return np.array([(rng[keep][bins == b].min() * math.cos(b * BIN),
+                      rng[keep][bins == b].min() * math.sin(b * BIN))
+                     for b in np.unique(bins)]).reshape(-1, 2)
+
+
+def _ahead(world, yaw, forward=0.0, body_drop=0.0, side=0.0):
+    """Return the corridor returns of _scan_xy."""
+    return corridor_ahead(_scan_xy(world, yaw, forward, body_drop, side),
+                          STAIRS['scan_corridor_half_width_m'])
+
+
+RAILS = RailWindow(
+    STAIRS['rail_forward_min_m'], STAIRS['rail_forward_max_m'],
+    STAIRS['rail_side_min_m'], STAIRS['rail_side_max_m'],
+    STAIRS['rail_min_hits'], STAIRS['rail_side_percentile'],
+    STAIRS['rail_width_min_m'], STAIRS['rail_width_max_m'])
 
 
 def _wall(ahead):
@@ -117,6 +130,27 @@ def test_the_rails_are_not_taken_for_a_wall(world, side, turned):
     # nearer rail (three times the squaring tolerance): still outside the
     # corridor judged.
     assert not _wall(_ahead(world, TO_STAIRS + turned, side=side))
+
+
+@pytest.mark.parametrize('side', [-0.16, -0.05, 0.0, 0.05, 0.16])
+@pytest.mark.parametrize('body_drop', [0.0, 0.12])
+def test_the_offset_between_the_rails_is_measured(world, side, body_drop):
+    # What the centring before the stairs sidesteps by. The stairs cell's
+    # middle is the crossing line here; the height grid has 0.05 m pixels.
+    # With the body 0.12 m lower than reported the second riser is in the
+    # slice between the rails and must not change the answer.
+    # The robot stands notof_lineup_back_m behind the line-up point.
+    off = rail_offset(_scan_xy(world, TO_STAIRS, body_drop=body_drop,
+                               forward=-STAIRS['notof_lineup_back_m'],
+                               side=side), RAILS)
+    assert off == pytest.approx(side, abs=0.04)
+
+
+def test_no_rails_towards_a_wall(world):
+    # Nothing lies beyond a wall at the cell side. (A cell walled on both
+    # sides does read as a pair of sides, 1.02 m apart: the stairs' own
+    # wall panels are meant to count where there are no rails.)
+    assert rail_offset(_scan_xy(world, TO_WALL), RAILS) is None
 
 
 def test_a_rail_straight_ahead_is_refused(world):
