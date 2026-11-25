@@ -160,7 +160,7 @@ def evaluate(truth: dict, preds: dict, classes: Sequence[str],
 def confusion(truth: dict, preds: dict, cls: str, score_threshold: float,
               iou_threshold: float = 0.5) -> Dict[str, int]:
     """
-    What each truth box of cls was predicted as.
+    Count what each truth box of cls was predicted as.
 
     For every truth box of cls, the prediction of any class at or above
     score_threshold that overlaps it most (at least iou_threshold) names
