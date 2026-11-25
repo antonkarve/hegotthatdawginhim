@@ -8,10 +8,16 @@ until the robot has turned 1.5 rad in total. A stand-in for perception
 publishes the curtain hint with a current stamp, as perception does while
 the curtain is in view.
 
-Checked: the curtain is pushed through once (PUSHING_CURTAIN); the covered
-lidar is reported and cleared by turning; the map gains no wall away from
-the real walls and the curtain; no collision; the run ends stopped in the
-final cell (3, 0).
+The cell behind the curtain, (2, 0), is taken as a terrain cell (owner,
+2026-11-25): the push is walked in the high-step gait and ends in that
+cell, and the robot leaves it by a terrain crossing.
+
+Checked: the curtain is pushed through once (PUSHING_CURTAIN) in the
+high-step gait asked for in the cell before; the covered lidar is reported
+and cleared by turning; the robot leaves the terrain cell by one crossing
+(ON_TERRAIN) and has the ordinary gait back in the cell after; the map
+gains no wall away from the real walls and the curtain; no collision; the
+run ends stopped in the final cell (3, 0).
 """
 
 import unittest
@@ -24,11 +30,14 @@ from lite3_mission_nav_common import contract_qos
 import pytest
 from sim_helpers import cell_of, sim_description, SimRecord
 from std_msgs.msg import Bool
+from transfer_interfaces.msg import MotionSimpleCMD
 
 ARENA = 'arena_curtain'
 NEAR, FAR, FINAL = (1, 0), (2, 0), (3, 0)
 LIMIT_S = 360.0
 WALL_TOLERANCE_M = 0.2
+REG_LOW, HIGH_STEP = 0x21010300, 0x21010407
+HEARTBEAT = 0x21040001
 
 
 @pytest.mark.rostest
@@ -55,6 +64,14 @@ class TestCurtain(unittest.TestCase):
             truth.data[r, c] = arenas.OCC
         rec = SimRecord()
         covered, reported = [], []
+        codes = []                  # (code, robot cell when it was sent)
+
+        def on_code(msg):
+            if msg.cmd_code != HEARTBEAT and rec.poses:
+                codes.append((msg.cmd_code, cell_of(*rec.poses[-1])))
+
+        rec.node.create_subscription(MotionSimpleCMD, '/sim/simple_cmd',
+                                     on_code, 50)
         rec.node.create_subscription(
             Bool, '/sim/lidar_covered', lambda m: covered.append(m.data), 10)
         rec.node.create_subscription(
@@ -87,7 +104,8 @@ class TestCurtain(unittest.TestCase):
                    f'{rec.leg_contacts}, curtain passes '
                    f'{rec.curtain_passes}, lidar covered {True in covered}, '
                    f'reported {True in reported}, false wall pixels '
-                   f'{false_walls}, states {states}')
+                   f'{false_walls}, states {states}, codes '
+                   f'{[(hex(c), cell) for c, cell in codes]}')
         print(f'{ARENA}: {summary}')
         self.assertIsNotNone(t_end, f'not finished in {LIMIT_S} s; '
                              + summary)
@@ -97,6 +115,14 @@ class TestCurtain(unittest.TestCase):
         self.assertEqual(states.count(MissionState.STATE_PUSHING_CURTAIN), 1,
                          summary)
         self.assertEqual(rec.curtain_passes, 1, summary)
+        self.assertEqual(states.count(MissionState.STATE_ON_TERRAIN), 1,
+                         summary)
+        # Ordinary gait at the start; high step for the push, asked for in
+        # the cell before the curtain, and again leaving the terrain cell;
+        # the ordinary gait back in the cell after it.
+        self.assertEqual(codes, [(REG_LOW, (0, 0)), (HIGH_STEP, NEAR),
+                                 (HIGH_STEP, FAR), (REG_LOW, FINAL)],
+                         summary)
         # Covered after the pass, seen by the node, clear again at the end.
         self.assertIn(True, covered, summary)
         self.assertIn(True, reported, summary)

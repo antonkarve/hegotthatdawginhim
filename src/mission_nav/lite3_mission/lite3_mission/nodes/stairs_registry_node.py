@@ -50,6 +50,7 @@ class StairsRegistryNode(Node):
             'terrain_min_confidence': DOUBLE,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
+            'curtain_far_is_terrain': BOOL,
             'lab_keepout_set': BOOL,
             'lab_keepout_cells': INTEGER_ARRAY,
             'arena_check_period_s': DOUBLE,
@@ -123,6 +124,14 @@ class StairsRegistryNode(Node):
                 self.get_logger().info(
                     f'curtain between cells {side[0]} and {side[1]} (hint '
                     f'{msg.hint_id}, confidence {msg.confidence:.2f})')
+                # The cell beyond a curtain, as first seen, is taken as a
+                # terrain cell (owner, 2026-11-25).
+                if p['curtain_far_is_terrain'] and far not in self._terrain \
+                        and far not in self._cells \
+                        and self._robot_cell() != far:
+                    self._terrain.append(far)
+                    self.get_logger().info(
+                        f'cell {far} behind the curtain taken as terrain')
                 self._publish_cells()
             return
         if msg.kind != Hint.KIND_STAIRS or \

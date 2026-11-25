@@ -209,3 +209,16 @@ def test_bad_routes_are_refused():
         StraightCrossing(P, [(0.0, 0.0)], 0.0)
     with pytest.raises(ValueError):
         StraightCrossing(P, [(0.0, 0.0), (0.0, 0.0)], 0.0)
+
+
+def test_curtain_push_into_a_terrain_cell_stays_in_the_terrain_gait():
+    # A terrain cell is assumed behind every curtain (owner, 2026-11-25):
+    # terrain gait before the push, and no normal gait at its end.
+    p = StraightParams(**{**P.__dict__, 'return_gait': False})
+    sim = Sim(StraightCrossing(p, [(0.0, 0.0), (1.02, 0.0)], 0.0))
+    out = sim.run()
+    assert out.success
+    assert sim.stages() == [SWITCH, GO, DONE]
+    assert [n for _, n in sim.requests] == [REQ_CROSSING_GAIT]
+    assert sim.x == pytest.approx(1.02, abs=0.03)
+    assert sim.m.engaged

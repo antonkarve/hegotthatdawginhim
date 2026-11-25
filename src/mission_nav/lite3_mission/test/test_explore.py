@@ -720,3 +720,70 @@ def test_final_heading_unknown_until_the_sides_are_mapped():
     ex = Explorer(EP, final_cell_override=(1, 1))
     ex.update_map(render(arena_c()), Transform2D())
     assert ex.final_heading() is None           # no opening on that cell
+
+
+# A terrain cell behind the curtain (owner, 2026-11-25).
+
+def test_inside_a_terrain_cell_the_next_goal_is_the_way_out():
+    # Corridor (0, 0)..(3, 0): curtain between (1, 0) and (2, 0), the cell
+    # behind it, (2, 0), taken as terrain. After the push the robot stands
+    # in (2, 0): straight on, out to (3, 0).
+    ex, goals, pos, done = _explore_doors(
+        _curtain_arena(('v', 3, 0)), final_cell_override=(3, 0),
+        curtain_sides=frozenset({CURTAIN_SIDE}),
+        terrain_cells=frozenset({(2, 0)}))
+    assert done
+    kinds = [g.kind for g in goals]
+    assert kinds.count(CURTAIN) == 1 and kinds.count(TERRAIN) == 1
+    push = goals[kinds.index(CURTAIN)]
+    out = goals[kinds.index(TERRAIN)]
+    assert kinds.index(TERRAIN) == kinds.index(CURTAIN) + 1
+    assert _cells_of(push.route) == [(1, 0), (2, 0)]
+    assert _cells_of(out.route) == [(2, 0), (3, 0)]
+    assert (out.x, out.y) == pytest.approx((2.04, 0.0))
+    assert out.yaw == pytest.approx(0.0)
+    assert goals[-1].kind == FINAL and goals[-1].cell == (3, 0)
+    assert {(0, 0), (1, 0), (2, 0), (3, 0)} <= ex.book.passed
+
+
+def test_way_out_of_a_terrain_cell_turns_when_straight_on_is_a_wall():
+    # Behind the curtain the terrain cell (2, 0) has a wall ahead and is
+    # open to the north.
+    spec = ArenaSpec(
+        cells=frozenset({(0, 0), (1, 0), (2, 0), (2, 1), (2, 2)}),
+        opening=('h', 2, 2), interior_walls={('v', 1, 0)})
+    ex, goals, pos, done = _explore_doors(
+        spec, final_cell_override=(2, 2),
+        curtain_sides=frozenset({CURTAIN_SIDE}),
+        terrain_cells=frozenset({(2, 0)}))
+    assert done
+    out = [g for g in goals if g.kind == TERRAIN]
+    assert len(out) == 1
+    assert _cells_of(out[0].route) == [(2, 0), (2, 1)]
+    assert out[0].yaw == pytest.approx(math.pi / 2)
+    assert goals[-1].kind == FINAL
+
+
+def test_dead_end_terrain_cell_is_left_back_through_the_curtain():
+    # Nothing open behind the curtain but the curtain itself.
+    spec = ArenaSpec(cells=frozenset({(0, 0), (0, 1), (1, 0), (2, 0)}),
+                     opening=('h', 0, 1), interior_walls={('v', 1, 0)})
+    ex, goals, pos, done = _explore_doors(
+        spec, final_cell_override=(0, 1),
+        curtain_sides=frozenset({CURTAIN_SIDE}),
+        terrain_cells=frozenset({(2, 0)}))
+    assert done
+    out = [g for g in goals if g.kind == TERRAIN]
+    assert len(out) == 1
+    assert _cells_of(out[0].route) == [(2, 0), (1, 0)]
+    assert out[0].yaw == pytest.approx(math.pi)
+    assert goals[-1].kind == FINAL and goals[-1].cell == (0, 1)
+    assert [g.kind for g in goals].count(CURTAIN) == 1
+
+
+def test_can_plan_inside_a_terrain_cell():
+    ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}))
+    ex.update_map(render(arena_pipe()), Transform2D())
+    assert ex.can_plan(1.02, 0.0)
+    g = ex.next_goal(1.02, 0.0)
+    assert g.kind == TERRAIN and _cells_of(g.route)[0] == (1, 0)

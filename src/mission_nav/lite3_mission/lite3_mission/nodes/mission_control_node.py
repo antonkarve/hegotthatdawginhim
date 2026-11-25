@@ -97,6 +97,7 @@ class MissionControlNode(Node):
             'clear_lidar_action': STRING,
             'lidar_covered_topic': STRING,
             'curtain_wait_s': DOUBLE,
+            'door_at_m': DOUBLE,
             'start_gait_enabled': BOOL,
             'start_gait_settle_s': DOUBLE,
             'set_gait_service': STRING,
@@ -549,6 +550,14 @@ class MissionControlNode(Node):
             terrain = res.kind == NextGoal.Response.KIND_TERRAIN
             self._door = (TERRAIN if terrain else CURTAIN,
                           (res.cell_x, res.cell_y), list(res.route))
+            if terrain and self._at(res.goal):
+                # The robot stands at the start of the route, inside the
+                # terrain cell (after a curtain push): Nav2 cannot plan
+                # there, and there is nowhere to drive to.
+                self.get_logger().info(
+                    f'leaving the terrain cell {self._door[1]}')
+                self._door_step(TERRAIN_APPROACH, True, '')
+                return
             self.get_logger().info(
                 f'lining up to cross the terrain cell {self._door[1]}'
                 if terrain else
@@ -761,6 +770,15 @@ class MissionControlNode(Node):
         self._send_action(self._cross_stairs, goal, STAIRS_CROSS)
 
     # Terrain cells and curtains: line up (Nav2), then their behaviour.
+
+    def _at(self, pose: PoseStamped) -> bool:
+        """Return whether the robot stands within door_at_m of a map pose."""
+        p = self._params
+        robot = lookup_2d(self._tf_buffer, p['map_frame'],
+                          p['footprint_frame'])
+        return robot is not None and math.hypot(
+            pose.pose.position.x - robot.x,
+            pose.pose.position.y - robot.y) <= p['door_at_m']
 
     def _door_failed(self, why: str) -> None:
         self._door = None
