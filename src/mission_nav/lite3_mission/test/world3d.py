@@ -12,6 +12,10 @@ stairs in (0, 2), three steps up from the +i side (0.15 m, then 0.12 m
 each) and three down on the -i (open) side; terrain in (1, 0) (slotted)
 and (1, 1) (blocks) up to 0.15 m. Step depths and the terrain patterns are
 UNVERIFIED approximations.
+
+Not everything in the arena is wall height (owner's photos, 2026-11-25): the
+rails of the competition stairs, the curtain, some props and the wooden
+sides of the pipe cell stand higher than the walls.
 """
 
 import math
@@ -63,8 +67,23 @@ def stairs_plus_y(lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
     return stairs_minus_x(-ly, lx)
 
 
+# Stair rails (owner's photos, 2026-11-25): an aluminium A-frame stands along
+# each side of the competition stairs, above the wall panels there, about
+# twice the height of a wall. Solid here; the real frames are open lattices
+# above the panel. Height and clear width between the frames are read off
+# the photos: UNVERIFIED.
+RAIL_TOP_M = 1.10
+RAIL_CLEAR_HALF_M = 0.40
+
+
+def stairs_plus_y_railed(lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
+    """Return stairs_plus_y with a rail along each side."""
+    return np.where(np.abs(lx) > RAIL_CLEAR_HALF_M, RAIL_TOP_M,
+                    stairs_plus_y(lx, ly))
+
+
 # arenas.arena_v63: stairs in (4, 1), between (4, 0) and (4, 2).
-V63_FLOORS: Dict[Cell, HeightFn] = {(4, 1): stairs_plus_y}
+V63_FLOORS: Dict[Cell, HeightFn] = {(4, 1): stairs_plus_y_railed}
 
 
 # Rotating-pipe obstacle (owner, 2026-11-24, from photos): a raised wooden
