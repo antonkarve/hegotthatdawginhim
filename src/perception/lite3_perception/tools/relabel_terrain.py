@@ -585,8 +585,15 @@ def cmd_merge(args) -> int:
     overrides = {}
     if args.overrides and os.path.isfile(args.overrides):
         with open(args.overrides) as f:
+            # Rows left blank keep the automatic answer; a non-numeric box
+            # (e.g. 'missing') is a note for a box to add by hand.
             for r in csv.DictReader(f):
-                overrides[(r['file'], int(r['box']))] = r['class']
+                box, cls = (r.get('box') or '').strip(), \
+                    (r.get('class') or '').strip()
+                if box.isdigit() and cls:
+                    overrides[(r['file'], int(box))] = cls
+                elif box or cls:
+                    print(f'note: {r["file"]} {box} {cls}')
     added = defaultdict(list)
     bpath = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
     if os.path.isfile(bpath):
