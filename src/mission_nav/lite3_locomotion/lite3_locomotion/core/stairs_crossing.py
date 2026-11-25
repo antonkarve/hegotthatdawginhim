@@ -46,6 +46,15 @@ be off by its tolerance) and ends on body pitch alone
 exit_clear_m with no front check. Nothing looks ahead after the descent, so
 CLIMB is aborted when notof_descent_max_m has been commanded since the body
 first tilted down without the level exit being seen.
+
+CENTRE (no ToF, rail_centre true) comes between LINEUP and CONFIRM: the
+robot sidesteps to the middle between the two sides of the stairs as the
+lidar slice shows them (stairs.rail_offset), holding the crossing direction.
+The line-up point comes from the cell grid, which the map can be 0.1 m or
+more off; the rails are about 0.8 m apart (owner's photos, 2026-11-25) and a
+robot that far off the middle leaves the stairs too near a wall to turn. No
+two sides in the scan within data_timeout_s, or an offset over
+rail_max_offset_m: not rails, the map position stands and CONFIRM follows.
 """
 
 from dataclasses import dataclass, field
@@ -59,6 +68,7 @@ from lite3_locomotion.core.stairs import (
     lineup_error, PitchExitDetector, rise_distance, StairsParams, STEP,
     stepped_profile, tof_verdict, WALL)
 
+CENTRE = 'centre'
 TURN, LINEUP, CONFIRM, SWITCH, CLIMB, CLEAR, RETURN, DONE, ABORTED = (
     'turn', 'lineup', 'confirm', 'switch', 'climb', 'clear', 'return',
     'done', 'aborted')
@@ -108,6 +118,10 @@ class CrossingParams:
     notof_descent_max_m: float = 0.0   # no ToF: abort when this far has been
     #                                    commanded since the descent began
     #                                    with no level floor (0: no limit)
+    rail_centre: bool = False          # no ToF: centre between the stairs'
+    #                                    sides seen in the scan before CONFIRM
+    rail_tol_m: float = 0.03           # centred within this
+    rail_max_offset_m: float = 0.25    # a larger offset is not believed
 
 
 @dataclass
@@ -126,6 +140,8 @@ class Inputs:
     heading_error: Optional[float] = None     # crossing direction - yaw
     cross_track: Optional[float] = None       # m left of the crossing line
     along_track: Optional[float] = None       # m past the line-up point
+    rail_offset: Optional[float] = None       # m left of the middle between
+    #                                           the stairs' sides (scan)
 
 
 @dataclass
@@ -171,6 +187,9 @@ class CrossingMachine:
         self._exit = ExitDetector(p.stairs)
         self._pitch_exit: Optional[PitchExitDetector] = None
         self._descent_m = 0.0
+        self._rails_seen = False
+        self._centred = 0
+        self.rail_centred: Optional[bool] = None   # None: stage not reached
 
     def _go(self, stage: str, t: float) -> None:
         self.stage = stage
@@ -242,9 +261,10 @@ class CrossingMachine:
         """Square up on the map heading (no ToF); sets out.wz."""
         p = self.p
         err = inp.heading_error
+        after = CENTRE if p.rail_centre else CONFIRM
         if err is None:
             # No crossing direction given: nothing to square up to.
-            self._go(CONFIRM, t)
+            self._go(after, t)
             return
         err = _wrap(err)
         if t - self._stage_t > p.lineup_timeout_s:
@@ -253,11 +273,43 @@ class CrossingMachine:
         if abs(err) < p.heading_lineup_tol_rad:
             self._squared += 1
             if self._squared >= p.lineup_settle_ticks:
-                self._go(CONFIRM, t)
+                self._go(after, t)
         else:
             self._squared = 0
             out.wz = max(-p.max_turn_rps,
                          min(p.max_turn_rps, p.heading_gain * err))
+
+    def _centre(self, inp: Inputs, out: Output, t: float) -> None:
+        """Sidestep to the middle between the stairs' sides; sets out."""
+        p = self.p
+        off = inp.rail_offset if inp.scan_age_s <= p.data_timeout_s else None
+        if off is not None and abs(off) > p.rail_max_offset_m:
+            off = None
+        if off is None and not self._rails_seen:
+            # No two sides where rails would be: the map position stands.
+            if t - self._stage_t > p.data_timeout_s:
+                self.rail_centred = False
+                self._go(CONFIRM, t)
+            return
+        if t - self._stage_t > p.lineup_timeout_s:
+            self._abort('could not centre between the rails', t)
+            return
+        self._rails_seen = True
+        if inp.heading_error is not None:
+            out.wz = max(-p.max_turn_rps, min(
+                p.max_turn_rps, p.heading_gain * _wrap(inp.heading_error)))
+        if off is None:
+            self._centred = 0
+        elif abs(off) < p.rail_tol_m:
+            self._centred += 1
+            if self._centred >= p.lineup_settle_ticks:
+                self.rail_centred = True
+                self._go(CONFIRM, t)
+        else:
+            self._centred = 0
+            # Left of the middle (positive) is corrected by moving right.
+            out.vy = max(-p.align_speed_mps,
+                         min(p.align_speed_mps, -p.align_gain * off))
 
     def step(self, inp: Inputs) -> Output:
         """Advance one control tick."""
@@ -306,6 +358,10 @@ class CrossingMachine:
 
         if self.stage == LINEUP and not p.tof_enabled:
             self._lineup_heading(inp, out, t)
+            if self.stage == ABORTED:
+                return Output(stage=ABORTED, finished=True, error=self.error)
+        elif self.stage == CENTRE:
+            self._centre(inp, out, t)
             if self.stage == ABORTED:
                 return Output(stage=ABORTED, finished=True, error=self.error)
         elif self.stage == CONFIRM and not p.tof_enabled:

@@ -384,6 +384,30 @@ class TestFlow(unittest.TestCase):
                                           NextGoal.Request.OUTCOME_REACHED])
         s.idle_kind = R.KIND_WAIT
 
+    def test_7_goes_on_to_the_middle_of_the_final_cell(self):
+        """A second final goal after the first: driven to, then the turn."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.outcomes.clear()
+        s.spins.clear()
+        s.idle_kind, s.none_heading = R.KIND_NONE, math.pi / 2
+        s.script = [R.KIND_FINAL, R.KIND_FINAL]
+        goals, states = len(s.nav_goals), len(s.states)
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(lambda: len(s.spins) >= 1),
+                        'no turn to face the opening')
+        self.assertEqual(len(s.nav_goals), goals + 2)
+        self.assertTrue(s.wait(lambda: s.locks[-1]), 'lock not set')
+        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
+                                          NextGoal.Request.OUTCOME_REACHED,
+                                          NextGoal.Request.OUTCOME_REACHED])
+        # FINISHING throughout: the first arrival is not the end.
+        self.assertEqual(s.states[states:],
+                         [S.STATE_EXPLORING, S.STATE_FINISHING])
+        s.idle_kind = R.KIND_WAIT
+
 
 @launch_testing.post_shutdown_test()
 class TestShutdown(unittest.TestCase):

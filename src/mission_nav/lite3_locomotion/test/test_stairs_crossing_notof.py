@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 
-from lite3_locomotion.core.stairs import PitchExitDetector, StairsParams
+from lite3_locomotion.core.stairs import (
+    PitchExitDetector, rail_offset, RailWindow, StairsParams)
 from lite3_locomotion.core.stairs_crossing import (
-    ABORTED, CLEAR, CLIMB, CONFIRM, CrossingMachine, CrossingParams, DONE,
-    Inputs, LINEUP, REQ_NORMAL_GAIT, REQ_PAUSE_SLAM, REQ_RESUME_SLAM,
+    ABORTED, CENTRE, CLEAR, CLIMB, CONFIRM, CrossingMachine, CrossingParams,
+    DONE, Inputs, LINEUP, REQ_NORMAL_GAIT, REQ_PAUSE_SLAM, REQ_RESUME_SLAM,
     REQ_STAIRS_GAIT, RETURN, SWITCH, TURN)
 import numpy as np
 import pytest
@@ -31,11 +32,11 @@ class Run:
         self.requests = []
 
     def tick(self, pitch=0.0, yaw=0.0, replies=None, scan=CLEAR_SCAN,
-             scan_age=0.0, herr=0.0, off=0.0, along=0.0):
+             scan_age=0.0, herr=0.0, off=0.0, along=0.0, rail=None):
         self.t += DT
         out = self.m.step(Inputs(self.t, None, None, float('inf'), yaw,
                                  pitch, replies or {}, scan, scan_age, herr,
-                                 off, along))
+                                 off, along, rail))
         self.requests += out.requests
         return out
 
@@ -303,3 +304,120 @@ def test_wall_on_the_cell_side_is_seen_across_the_lineup_tolerance():
             assert scan_min < seen_at < limit
     # On the point itself the nearest case falls into the blind zone.
     assert 0.46 - P.align_tol_m < scan_min
+
+
+# Centring between the sides of the stairs (rails, owner's photos 2026-11-25)
+
+WINDOW = RailWindow(forward_min_m=0.60, forward_max_m=0.90, side_min_m=0.20,
+                    side_max_m=0.65, min_hits=5, side_percentile=75.0,
+                    width_min_m=0.60, width_max_m=1.05)
+RAILS = replace(P, rail_centre=True)
+
+
+def _rails(offset, half=0.40, riser=None):
+    """Scan points of two rails seen from offset m left of their middle."""
+    x = np.linspace(0.5, 1.5, 41)
+    pts = [np.column_stack([x, np.full_like(x, half - offset)]),
+           np.column_stack([x, np.full_like(x, -half - offset)])]
+    if riser is not None:
+        y = np.linspace(-half - offset, half - offset, 41)
+        pts.append(np.column_stack([np.full_like(y, riser), y]))
+    return np.vstack(pts)
+
+
+@pytest.mark.parametrize('offset', [-0.16, 0.0, 0.05, 0.16])
+def test_rail_offset_is_the_distance_left_of_the_middle(offset):
+    assert rail_offset(_rails(offset), WINDOW) == pytest.approx(offset)
+
+
+def test_rail_offset_ignores_a_riser_between_the_rails():
+    # Body lower than reported: the second riser (0.71 m) is in the slice.
+    assert rail_offset(_rails(0.12, riser=0.71), WINDOW) == pytest.approx(
+        0.12, abs=0.02)
+
+
+def test_rail_offset_needs_both_sides_and_a_plausible_width():
+    both = _rails(0.0)
+    assert rail_offset(both[both[:, 1] > 0], WINDOW) is None    # one side
+    assert rail_offset(np.empty((0, 2)), WINDOW) is None
+    assert rail_offset(_rails(0.0, half=0.25), WINDOW) is None  # 0.5 m apart
+    assert rail_offset(_rails(0.0, half=0.60), WINDOW) is None  # 1.2 m apart
+
+
+def _to_centre(r):
+    for _ in range(P.lineup_settle_ticks + 1):
+        r.tick()
+        if r.m.stage == CENTRE:
+            return
+    raise AssertionError(f'stage {r.m.stage}')
+
+
+def test_centre_sidesteps_to_the_middle_then_confirms():
+    r = Run(RAILS)
+    _to_centre(r)
+    offset = 0.16                       # left of the middle
+    for _ in range(100):
+        out = r.tick(rail=offset, herr=0.02)
+        if r.m.stage != CENTRE:
+            break
+        assert out.vx == 0.0
+        assert out.wz > 0.0             # the crossing direction is held
+        assert out.vy <= 0.0            # moving right
+        offset += out.vy * DT
+    assert r.m.stage == CONFIRM
+    assert abs(offset) < RAILS.rail_tol_m
+    assert r.m.rail_centred is True
+    for _ in range(P.confirm_ticks + 1):
+        r.tick(rail=offset)
+    assert r.m.stage == SWITCH
+
+
+def test_centre_is_skipped_when_no_rails_are_seen():
+    r = Run(RAILS)
+    _to_centre(r)
+    for _ in range(int(P.data_timeout_s / DT) + 2):
+        out = r.tick(rail=None)
+        assert (out.vx, out.vy) == (0.0, 0.0)
+    assert r.m.stage == CONFIRM
+    assert r.m.rail_centred is False
+
+
+def test_centre_does_not_believe_a_large_offset():
+    r = Run(RAILS)
+    _to_centre(r)
+    for _ in range(int(P.data_timeout_s / DT) + 2):
+        out = r.tick(rail=0.4)
+        assert out.vy == 0.0
+    assert r.m.stage == CONFIRM
+    assert r.m.rail_centred is False
+
+
+def test_centre_gives_up_when_the_offset_does_not_shrink():
+    r = Run(RAILS)
+    _to_centre(r)
+    for _ in range(int(P.lineup_timeout_s / DT) + 3):
+        out = r.tick(rail=0.1)
+        if out.finished:
+            break
+    assert r.m.stage == ABORTED
+    assert r.m.error == 'could not centre between the rails'
+    assert not r.m.engaged
+    assert (out.vx, out.vy, out.wz) == (0.0, 0.0, 0.0)
+
+
+def test_centre_stands_still_while_the_rails_drop_out():
+    r = Run(RAILS)
+    _to_centre(r)
+    assert r.tick(rail=0.1).vy < 0.0
+    out = r.tick(rail=None)
+    assert out.vy == 0.0 and r.m.stage == CENTRE
+    out = r.tick(rail=0.1, scan_age=5.0)        # stale scan
+    assert out.vy == 0.0 and r.m.stage == CENTRE
+
+
+def test_without_rail_centring_the_stages_are_as_before():
+    r = Run()
+    for _ in range(P.lineup_settle_ticks + 1):
+        r.tick(rail=0.16)
+    assert r.m.stage in (CONFIRM, SWITCH)
+    assert r.m.rail_centred is None

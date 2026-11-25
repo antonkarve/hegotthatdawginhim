@@ -139,6 +139,17 @@ stairs_behaviour:
     notof_lineup_back_m: 0.05       # no ToF: the robot stands this far behind the line-up point for the wall check and the climb (owner, 2026-11-25). On the point itself a wall on the cell side reads 0.46-0.48 m, 1 to 3 cm from the scan's minimum range (0.45), and was missed when the robot stood a few centimetres too near; from here it reads 0.51-0.53 m. The rear legs reach 0.435 m behind base_footprint, so about 0.025 m is left to a wall 0.51 m behind the cell centre
     notof_wall_max_m: 0.68          # no ToF: slice returns nearer than this are a wall: stairs_lineup_distance_m (0.51, mission_nav.yaml) + notof_lineup_back_m (0.05) + min_tread_m (0.12). Assumes the first riser at the cell side (UNVERIFIED). Simulated stairs from here: third riser at 0.94 m; second riser at 0.74 m with the body 0.12 m low
     notof_descent_max_m: 1.2        # no ToF: nothing looks ahead after the descent. If the body has tilted down and this much has been commanded since (12 s at climb_speed_mps) with no level exit, stop and abort (AI kept, PAUSED). Simulated descent to the exit: 0.81 m (tilt down from 1.01 m, exit at 1.82 m past the line-up point); at 1.2 m the robot's front (0.285 m ahead) is about 0.05 m short of the far side of the cell after the stairs (2.55 m). UNVERIFIED on the robot: the AI gait may cover less than commanded
+    rail_centre_enabled: true       # no ToF: after squaring up, sidestep to the middle between the two sides of the stairs seen in the lidar slice, then check for a wall. The competition stairs have a rail over a wall panel along each side, about 0.8 m apart (owner's photos, 2026-11-25; UNVERIFIED dimensions). The line-up point comes from the cell grid, 0.16 m off the true middle in simulation (history 2026-11-25). No two sides in the scan: the map position stands. false: as before
+    rail_tol_m: 0.03                # centred within this, for lineup_settle_ticks
+    rail_max_offset_m: 0.25         # a larger offset is not believed (not rails): the map position stands
+    rail_forward_min_m: 0.60        # the sides are looked for this far ahead of where the robot stands (notof_lineup_back_m behind the line-up point): past the cell side (0.56 m)
+    rail_forward_max_m: 0.90        # and short of the third riser (0.94 m), which is in the slice
+    rail_side_min_m: 0.20           # and this far to each side of straight ahead
+    rail_side_max_m: 0.65
+    rail_min_hits: 5                # returns needed on each side
+    rail_side_percentile: 75.0      # a side is this percentile of its returns' sideways distances: the outer ones, since a riser showing in the slice (body lower than reported) lies between the sides
+    rail_width_min_m: 0.60          # the two sides must be this far apart, else not rails
+    rail_width_max_m: 1.05
 
 curtain_behaviour:
   ros__parameters:

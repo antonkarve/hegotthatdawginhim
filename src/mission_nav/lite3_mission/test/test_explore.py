@@ -416,6 +416,45 @@ def test_no_stairs_goal_from_the_far_side():
     assert ex.next_goal(5 * 1.02, 2 * 1.02) is None
 
 
+def _final_short_of_the_middle(tol):
+    # As after the stairs: every cell passed, the first final goal set
+    # while the final cell was hardly mapped, 0.3 m short of its middle.
+    spec = arena_v63()
+    ex = Explorer(replace(EPB, final_centre_tol_m=tol),
+                  stairs_cells=frozenset({V63_STAIRS}))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    g = ex.next_goal(4 * 1.02, 2 * 1.02)
+    assert g is not None and g.kind == FINAL and g.cell == (5, 2)
+    return ex, replace(g, x=g.x - 0.3)
+
+
+def test_final_goal_short_of_the_middle_is_followed_by_another():
+    ex, short = _final_short_of_the_middle(0.08)
+    ex.report(short, REACHED)
+    g = ex.next_goal(short.x, short.y)
+    assert g is not None and g.kind == FINAL
+    assert (g.x, g.y) == pytest.approx((5 * 1.02, 2 * 1.02), abs=0.06)
+    ex.report(g, REACHED)
+    assert ex.next_goal(g.x, g.y) is None
+
+
+def test_final_goal_no_nearer_the_middle_ends_the_run():
+    # The middle cannot be reached (the nearest safe point stays where it
+    # is): the second arrival ends the run.
+    ex, short = _final_short_of_the_middle(0.08)
+    ex.report(short, REACHED)
+    ex.report(short, REACHED)
+    assert ex.next_goal(short.x, short.y) is None
+
+
+def test_final_goal_anywhere_in_the_cell_ends_the_run_when_switched_off():
+    ex, short = _final_short_of_the_middle(0.0)
+    ex.report(short, REACHED)
+    assert ex.next_goal(short.x, short.y) is None
+
+
 # Terrain cells and curtains (PLAN_P5_MISSION_NAV.md, P5-D3 to D5, D8).
 
 def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, **explorer_args):
