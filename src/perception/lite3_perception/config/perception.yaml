@@ -290,6 +290,7 @@ reporter:
     blind_view_requests: true                         # SECOND_VIEW for the side of a queried cell a lost camera would have seen (10.7)
     blind_view_cameras: [left, right]                 # lost = no detections for detections_timeout_s (or none since start)
     blind_view_priority: 1
+    blind_view_until_scene: true                      # no request, and the live one cancelled, once the cell's scene is known (a box scene or a VLM answer naming one); run2 2026-11-25 spent 22 s on side views of a cell already seen as a clinic
     # Tasks (11)
     item_min_score: 1.0
     survivor_tasks_distinct_cells: true

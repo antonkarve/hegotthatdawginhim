@@ -217,6 +217,26 @@ class CellMap:
         state = self.cells.get(tuple(cell))
         return None if state is None else state.resolved
 
+    def scene_known(self, cell: Cell) -> Optional[str]:
+        """
+        Return a scene the cell probably has, or None.
+
+        Looser than leading(): the resolved scene, else the assigned box
+        scene, else the top scene named by any counted VLM answer ('none'
+        does not count). Enough to stop asking for more views of the cell
+        (10.7), not to submit it.
+        """
+        cell = tuple(cell)
+        scene = self.resolved(cell) or self._assigned.get(cell)
+        if scene:
+            return scene
+        state = self.cells.get(cell)
+        if state is None:
+            return None
+        named = [(s, n) for s, n in state.scenes.most_common()
+                 if s != NONE_SCENE and n > 0]
+        return named[0][0] if named else None
+
     def leading(self, cell: Cell) -> Optional[str]:
         """Return the resolved scene, else the leading one without the query count."""
         if self.source == 'boxes':

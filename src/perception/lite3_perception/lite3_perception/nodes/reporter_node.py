@@ -167,7 +167,7 @@ class ReporterNode(Node):
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
             'provisional_submissions', 'publish_fake_report',
-            'blind_view_requests')})
+            'blind_view_requests', 'blind_view_until_scene')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs['blind_view_cameras'] = STRING_ARRAY
         specs['stairs_hint_cameras'] = STRING_ARRAY
@@ -632,6 +632,7 @@ class ReporterNode(Node):
                     f'{c} {s} {self._cmap.boxes[c].scenes[s]}'
                     + ('' if self._cmap.resolved(c) else ' (leading)')
                     for c, s in sorted(after.items())))
+                self._drop_blind_views()
             self._decide()
             self._publish_cell_map()
 
@@ -727,6 +728,7 @@ class ReporterNode(Node):
                 cancel = self._requests.satisfied('second_view', cell)
                 if cancel is not None:
                     self._publish_request(cancel)
+            self._drop_blind_views()
             self._decide()
             self._publish_cell_map()
 
@@ -946,6 +948,11 @@ class ReporterNode(Node):
                 self.get_logger().info(
                     f'cell {cell}: {cam} side seen, request '
                     f'{cancel.request_id} satisfied')
+        if self._params['blind_view_until_scene']:
+            with self._lock:
+                known = self._cmap.scene_known(cell)
+            if known:
+                return
         for cam in self._params['blind_view_cameras']:
             if not self._lost.get(cam) or cam in included or \
                     (cam, cell) in self._blind_done:
@@ -965,6 +972,26 @@ class ReporterNode(Node):
                 self.get_logger().info(
                     f'cell {cell}: {cam} camera lost, request '
                     f'{req.request_id} for point {point}')
+
+    def _drop_blind_views(self) -> None:
+        """Cancel live lost-camera requests of cells whose scene is known."""
+        if not self._params['blind_view_until_scene']:
+            return
+        for kind, cell in list(self._requests.live):
+            if not kind.startswith('blind_view:'):
+                continue
+            with self._lock:
+                scene = self._cmap.scene_known(cell)
+            if not scene:
+                continue
+            cancel = self._requests.satisfied(kind, cell)
+            if cancel is None:
+                continue
+            self._blind_done.add((kind.split(':', 1)[1], cell))
+            self._publish_request(cancel)
+            self.get_logger().info(
+                f'cell {cell}: scene {scene} known, request '
+                f'{cancel.request_id} ({kind}) cancelled')
 
     def _covered(self, req, cam: str, included: List[str],
                  stamp: float) -> bool:

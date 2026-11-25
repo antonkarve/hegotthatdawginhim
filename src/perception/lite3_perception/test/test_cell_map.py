@@ -166,3 +166,36 @@ def test_cells_mode_keeps_box_scenes_out():
         m.add_box((2, 2), ('front', i), 'market', ['food'], (0.0, 0.0))
     assert m.resolved((2, 2)) is None and m.assignment() == {}
     assert m.item_score((2, 2), 'food') == 2.5
+
+
+def test_scene_known_from_a_box_scene_before_confirmation():
+    """10.7: a leading box scene is enough to stop asking for views."""
+    m = _boxes()
+    assert m.scene_known((3, 1)) is None
+    m.add_box((3, 1), ('front', 0), 'clinic', [], (0.0, 0.0))
+    assert m.scene_known((3, 1)) is None             # below box_min_frames
+    m.add_box((3, 1), ('front', 1), 'clinic', [], (0.0, 0.0))
+    assert m.resolved((3, 1)) is None
+    assert m.scene_known((3, 1)) == 'clinic'
+
+
+def test_scene_known_from_one_query_naming_a_scene():
+    """Box mode ignores query scenes for resolution, not for scene_known."""
+    m = _boxes()
+    m.add_vlm((1, 1), 'cloud', 1, vote('none'))
+    assert m.scene_known((1, 1)) is None             # 'none' names nothing
+    assert not m.add_vlm((1, 1), 'cloud', 2, vote('clinic', conf=0.3))
+    assert m.scene_known((1, 1)) is None             # below vlm_min_conf
+    m.add_vlm((1, 1), 'cloud', 3, vote('clinic'))
+    assert m.leading((1, 1)) is None
+    assert m.scene_known((1, 1)) == 'clinic'
+
+
+def test_scene_known_is_the_resolved_scene_in_cells_mode():
+    m = cmap(scene_min_requests=2)
+    m.add_vlm((0, 1), 'course', 1, vote('market'))
+    assert m.resolved((0, 1)) is None
+    assert m.scene_known((0, 1)) == 'market'
+    m.add_vlm((0, 1), 'course', 2, vote('kitchen'))
+    m.add_vlm((0, 1), 'cloud', 2, vote('kitchen'))
+    assert m.scene_known((0, 1)) == 'kitchen'        # the top named scene

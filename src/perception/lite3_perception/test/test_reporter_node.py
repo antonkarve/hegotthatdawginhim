@@ -517,6 +517,59 @@ def test_lost_camera_view_not_covered_keeps_the_request(make):
                if (q.cell_x, q.cell_y) == (1, 0)) == 2
 
 
+def _lost_right(make, **changes):
+    r = make(detections_startup_s=1.0, blind_view_cameras=['right'],
+             **changes)
+    r.optical_frames()
+    r.silent = {'right'}
+    r.unresolved = {(1, 0)}             # query answers do not count
+    assert wait(lambda: any('no detections from right' in a
+                            for a in r.alerts), 4.0)
+    return r
+
+
+def _clinic(r, request_id):
+    r.results.publish(SceneResult(
+        request_id=request_id, backend='cloud', cell_x=1, cell_y=0,
+        success=True, scene_type='clinic', object_labels=[],
+        hazard_labels=[], printed_person_visible=False, confidence=0.9))
+
+
+def test_known_scene_cancels_the_lost_camera_request(make):
+    """run2 2026-11-25: a scene named after the request cancels it."""
+    r = _lost_right(make, scene_min_requests=2)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((a.cell_x, a.cell_y) == (1, 0)
+                            for a in _blind(r)), 4.0)
+    req = next(a for a in _blind(r) if (a.cell_x, a.cell_y) == (1, 0))
+    _clinic(r, 900)
+    assert wait(lambda: any(a.cancel and a.request_id == req.request_id
+                            for a in r.att), 4.0)
+    with r.reporter._lock:
+        assert r.reporter._cmap.resolved((1, 0)) is None   # known, not resolved
+
+
+def test_no_lost_camera_request_for_a_cell_with_a_known_scene(make):
+    r = _lost_right(make, scene_min_requests=2)        # known, not resolved
+    _clinic(r, 900)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((q.cell_x, q.cell_y) == (1, 0)
+                            for q in r.requests))      # still queried
+    time.sleep(0.5)
+    assert not any((a.cell_x, a.cell_y) == (1, 0) for a in _blind(r))
+
+
+def test_lost_camera_request_kept_with_blind_view_until_scene_off(make):
+    r = _lost_right(make, blind_view_until_scene=False)
+    _clinic(r, 900)
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.8, 0.0)])
+    assert wait(lambda: any((a.cell_x, a.cell_y) == (1, 0)
+                            for a in _blind(r)), 4.0)
+    _clinic(r, 901)
+    time.sleep(0.5)
+    assert not any(a.cancel for a in _blind(r))
+
+
 def test_no_blind_request_while_cameras_send(make):
     r = make(blind_view_cameras=['right'])
     r.optical_frames()
