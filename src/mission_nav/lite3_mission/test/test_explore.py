@@ -1000,7 +1000,7 @@ START_SIDES = {'back': ('v', -1, 0), 'left': ('h', 0, 0),
 
 
 def _front_view(truth, fov_deg=140.0):
-    """What a scan covering the front fov_deg sees from the start pose."""
+    """Return what a scan covering the front fov_deg sees from the start."""
     known = reveal(truth, np.zeros(truth.shape, dtype=bool), 0.0, 0.0)
     rows, cols = np.mgrid[0:truth.shape[0], 0:truth.shape[1]]
     px, py = truth.to_world(rows, cols)
