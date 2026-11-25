@@ -95,6 +95,7 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
 import math
 import os
 import sys
+from typing import Optional
 
 from geometry_msgs.msg import Pose, Pose2D, Twist
 from nav_msgs.msg import Odometry
@@ -120,6 +121,11 @@ import world3d  # noqa: E402
 
 ROBOT_CLOCK_BEHIND_S = 1794393761.66      # as in the lab_walk bag
 STEP_HZ = 50.0
+# Each step integrates the time actually elapsed since the last one, up to
+# this long: with the 3D world the step loop can fall to about 9 Hz on a
+# laptop (2026-11-25), and a fixed 1/STEP_HZ step then moved the robot at
+# under a fifth of the commanded speed.
+MAX_STEP_S = 0.25
 SCAN_HZ = 10.0
 ODOM_HZ = 50.0
 BODY_HEIGHT_M = gz_world.BODY_HEIGHT_M
@@ -198,6 +204,7 @@ class FakeRobot(Node):
         self.x, self.y, self.yaw = x0, y0, yaw0
         self._cmd = Twist()
         self._cmd_t = -1e9
+        self._step_t: Optional[float] = None
         # FAKE_ROBOT_HEARTBEAT=1: velocity is obeyed only while heartbeat
         # codes arrive on /sim/simple_cmd, as on the robot.
         self._need_heartbeat = \
@@ -529,7 +536,10 @@ class FakeRobot(Node):
                                        outside=True).any())
 
     def _step(self) -> None:
-        dt = 1.0 / STEP_HZ
+        now = self._now()
+        dt = 1.0 / STEP_HZ if self._step_t is None else \
+            min(MAX_STEP_S, max(1e-3, now - self._step_t))
+        self._step_t = now
         if self._now() - self._cmd_t > CMD_TIMEOUT_S or (
                 self._need_heartbeat and
                 self._now() - self._heartbeat_t > HEARTBEAT_TIMEOUT_S):
