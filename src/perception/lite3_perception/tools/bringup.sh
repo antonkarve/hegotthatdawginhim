@@ -10,13 +10,19 @@
 # the start cell. Nothing here starts the run: after "up", the operator sets
 # auto mode and types "rr go" (guide, Part 7).
 #
-#   bringup.sh up [--no-side-cameras] [nav args] [-- perception args]
+#   bringup.sh up [--no-side-cameras] [--workstation] [nav args] [-- perception args]
 #       e.g. bringup.sh up                  (perception in dry run)
 #            bringup.sh up -- dry_run:=false   (scores for real)
 #            bringup.sh up --no-side-cameras   (front camera only: missing
 #                side cameras are a warning, their drivers are not started,
 #                their frames are; perception's lost-camera fallback, spec
 #                6.1 and 10.7, takes over)
+#            bringup.sh up --workstation   (detector on the workstation,
+#                spec 6.8: start "bringup.sh workstation" there first; this
+#                checks it is reachable and on the same commit, then starts
+#                perception with compute:=workstation)
+#   bringup.sh workstation [launch args]   on the workstation, same commit:
+#                the detector for "up --workstation", in the foreground
 #   bringup.sh down       stop perception, then navigation
 #   bringup.sh status     both stacks, then perception's output rates
 #   bringup.sh check      the perception checks only (stacks already up)
@@ -28,6 +34,7 @@ KEYFILE=${LITE3_VLM_KEYFILE:-$HOME/.config/lite3/cloud_vlm.env}
 # --no-side-cameras uses them, so "rr perception status|down" still work.
 LOGS=${MN_LOGS:-$HOME/mn_logs}
 NO_SIDE=0
+WORKSTATION=0
 VLM_URL=${LITE3_VLM_URL:-http://192.168.10.141:8000}
 SCORING_URL=${LITE3_SCORING_URL:-http://192.168.10.141:8001}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
@@ -98,6 +105,41 @@ outputs() {
   ros2 topic info /perception/hints 2>/dev/null | grep -q "Subscription count: [1-9]" \
     && ok "/perception/hints has a subscriber (mission_nav)" \
     || bad "/perception/hints has no subscriber: navigation is not listening"
+  # compute:=workstation runs image_relay here instead of the detector.
+  if ros2 node list 2>/dev/null | grep -qx "/image_relay"; then
+    r=$(timeout 8 ros2 topic hz /perception/detections/front 2>/dev/null | grep -m1 "average rate" | awk '{print $3}')
+    [ -n "$r" ] && ok "workstation detector: /perception/detections/front at $r Hz" \
+      || bad "no detections from the workstation detector: is \"bringup.sh workstation\" still running there, on RI_network?"
+  fi
+}
+
+# The detector of compute:=workstation (spec 6.8) must be up before
+# perception starts here, on this machine's commit (image_relay checks it
+# again at start-up and alerts on a mismatch).
+workstation_detector() {
+  echo "== workstation detector (up to 20 s)"
+  local mine theirs i
+  mine=$(git -C "$WS" rev-parse --short HEAD 2>/dev/null)
+  for i in 1 2 3 4; do
+    theirs=$(timeout 5 ros2 param get /detector build_commit 2>/dev/null | awk '{print $NF}')
+    [ -n "$theirs" ] && break
+  done
+  if [ -z "$theirs" ]; then
+    bad "no /detector on the network: on the workstation run \"bash src/perception/lite3_perception/tools/bringup.sh workstation\" (ROS_DOMAIN_ID 9, RI_network)"
+  elif [ "$theirs" != "$mine" ]; then
+    bad "workstation detector on commit $theirs, this machine on $mine: check out and build the same commit there"
+  else
+    ok "workstation detector up, commit $theirs"
+  fi
+}
+
+# On the workstation: the detector alone, in the foreground (Ctrl-C stops it).
+workstation() {
+  echo "== workstation detector, commit $(git -C "$WS" rev-parse --short HEAD 2>/dev/null)"
+  [ "$ROS_DOMAIN_ID" = 9 ] && ok "ROS_DOMAIN_ID 9" || warn "ROS_DOMAIN_ID is $ROS_DOMAIN_ID, not 9: the robot will not see this detector"
+  [ "${ROS_LOCALHOST_ONLY:-0}" = 1 ] && warn "ROS_LOCALHOST_ONLY=1: the robot will not see this detector"
+  echo "then on the robot: bringup.sh up --workstation (with --no-side-cameras if needed)"
+  exec ros2 launch lite3_perception perception_workstation.launch.py "$@"
 }
 
 # Perception without the side-camera drivers, as run_robot.sh's
@@ -123,10 +165,17 @@ perception_front_only() {
 
 up() {
   local nav=() per=()
-  if [ "${1:-}" = "--no-side-cameras" ]; then NO_SIDE=1; shift; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --no-side-cameras) NO_SIDE=1; shift ;;
+      --workstation) WORKSTATION=1; shift ;;
+      *) break ;;
+    esac
+  done
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do nav+=("$1"); shift; done
   [ "${1:-}" = "--" ] && shift
   per=("$@")
+  [ "$WORKSTATION" = 1 ] && per=(compute:=workstation "${per[@]}")
   preflight
   if [ "$FAILS" -gt 0 ]; then echo "STOP: $FAILS preflight check(s) failed; nothing started"; return 1; fi
   # The key must be in the environment of rr, which starts perception.
@@ -135,6 +184,10 @@ up() {
     . "$KEYFILE"
   fi
   servers
+  if [ "$WORKSTATION" = 1 ]; then
+    workstation_detector
+    if [ "$FAILS" -gt 0 ]; then echo "STOP: workstation detector not ready; nothing started"; return 1; fi
+  fi
   echo "== navigation (rr up): robot standing still on the start cell"
   $RR up "${nav[@]}" || { echo "STOP: navigation not ready; perception not started"; return 1; }
   if [ "$NO_SIDE" = 1 ]; then
@@ -152,6 +205,7 @@ up() {
     echo "ALL UP. Next (guide Part 7, by the operator): auto mode, rr rec <name>, rr go"
   fi
   [ "$NO_SIDE" = 1 ] && echo "NOTE: front camera only; expect fewer scenes and survivors resolved"
+  [ "$WORKSTATION" = 1 ] && echo "NOTE: detector on the workstation; keep \"bringup.sh workstation\" running there for the whole run"
   [ "$FAILS" -eq 0 ]
 }
 
@@ -160,5 +214,6 @@ case "${1:-}" in
   down) $RR perception down; $RR down ;;
   status) $RR status; $RR perception status; outputs ;;
   check) preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
-  *) sed -n '2,23p' "$0"; exit 2 ;;
+  workstation) shift; workstation "$@" ;;
+  *) sed -n '2,28p' "$0"; exit 2 ;;
 esac

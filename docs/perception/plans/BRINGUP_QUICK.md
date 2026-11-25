@@ -60,6 +60,21 @@ bash src/perception/lite3_perception/tools/bringup.sh up --no-side-cameras
 
 The front camera takes over the side cameras' detector time. Expect fewer scenes and survivors resolved.
 
+**Detector on the workstation** (the default for competition runs; it frees about 1.2 cores on the NUC). First, on the workstation, on RI_network and the same commit as the robot:
+
+```bash
+cd ~/hegotthatdawginhim && export ROS_DOMAIN_ID=9 && unset ROS_LOCALHOST_ONLY && source /opt/ros/humble/setup.bash && source install/setup.bash
+bash src/perception/lite3_perception/tools/bringup.sh workstation      # foreground; keep it running for the whole run
+```
+
+Then on the robot (add `--no-side-cameras` if needed):
+
+```bash
+bash src/perception/lite3_perception/tools/bringup.sh up --workstation
+```
+
+It stops before starting anything if `/detector` is not on the network or runs another commit.
+
 ## 5. Run
 
 ```bash
@@ -99,4 +114,6 @@ rsync -a user@$R:~/mn_logs/ ~/robot_logs/$(date +%Y%m%d)/mn_logs/
 | `an old workspace is sourced` | Fix `~/.bashrc` (step 2), open a new terminal |
 | `Hint lacks KIND_FINAL_BOUNDARY` | Clean build (step 1) |
 | Commands do nothing in auto mode; `incompatible QoS` in a log | Something published before `rr up`: `bringup.sh down`, power-cycle, start again |
+| `no /detector on the network` or `workstation detector on commit ...` | Start `bringup.sh workstation` on the workstation (same `main` commit, `ROS_DOMAIN_ID=9`, on RI_network); or run without `--workstation` |
+| `no detections from the workstation detector` | The workstation detector stopped or Wi-Fi dropped: restart it there; `bringup.sh status` |
 | `/perception/located silent` | `rr perception status`; send `~/mn_logs/perception_*.log` to Anton |

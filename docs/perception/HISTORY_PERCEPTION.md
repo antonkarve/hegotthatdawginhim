@@ -2189,3 +2189,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner asked to merge after the agent-run D-H1 replay; the owner's D-H1 judgement and D-H2 are still open
 - Tests: as above
 - Open: D-H1 judgement, D-H2 on the robot
+
+## 2026-11-26 | P7 | Side views dropped once a scene is known; detector on the workstation via bringup.sh
+- By: Claude (Anton agreed both recommendations of the run1/run2 bag review, 2026-11-26, and asked for them to be implemented)
+- Changed:
+  - Side views (spec 10.7): `core/cell_map.py` `CellMap.scene_known()` (the resolved scene, else the assigned box scene, else the top non-none scene of any counted VLM answer); `reporter_node.py` sends no lost-camera SECOND_VIEW for a cell whose scene is known, and cancels a live one when a scene result or a box assignment makes it known; `perception.yaml` `blind_view_until_scene: true`.
+  - Workstation detector (spec 6.8): `tools/bringup.sh` `up --workstation` (adds `compute:=workstation`; stops before starting anything unless `/detector` answers with this machine's commit; after start-up checks `/perception/detections/front` has a rate whenever image_relay runs) and `bringup.sh workstation` (the detector in the foreground on the workstation, warning on a domain other than 9 or `ROS_LOCALHOST_ONLY=1`); `plans/BRINGUP_QUICK.md`; spec 6.8, 10.7.
+- Why:
+  - run2 (2026-11-25, `run2_101055`, front camera only): the reporter asked for left and right views of (-1, 0) at 559.8 s; the cloud VLM named it a clinic at 561.6 s and the box scene was assigned at 563.2 s, yet the robot spent 22 s on two detours, the first spinning its rear into a wall (Luke). Owner chose "once a scene is known" over "once resolved": with `scene_source: boxes` a cell resolves only at 15 box votes, so a rule on resolution would not have changed run2. Rejected: no side views at all in front-only mode (side walls of queried cells would go unseen).
+  - run2 CPU: load average 18 with both stacks, the detector about 120% of a core; Nav2's controller missed 10 Hz 90 times. Owner decision: competition runs use the workstation detector. A flag, not the default, so a run without the workstation still works.
+- Tests:
+  - `pytest test/test_cell_map.py test/test_hints.py test/test_reporter_node.py` (domain 83, localhost): 64 passed, 3 new cell-map and 3 new reporter tests (cancel on a known scene; no request for a cell with a known scene, still queried; behaviour unchanged with `blind_view_until_scene: false`). flake8 clean.
+  - `bash -n tools/bringup.sh`; `bringup.sh workstation` on the dev machine (domain 83, localhost only): warnings for both, detector started, `ros2 param get /detector build_commit` = HEAD (`3a69899`), the comparison `up --workstation` makes. `up --workstation` itself not run here (it starts navigation).
+- Open:
+  - HUMAN on the robot: `up --workstation` with the detector on the workstation over RI_network; record the NUC's load (`rr cpu`), detection latency (lidar_fusion stats) and relay rate. Relay bandwidth and latency over Wi-Fi were UNVERIFIED since P2 (2026-11-20) and still are.
+  - A Wi-Fi drop mid-run stops all front detections (QR crops, hints, survivor votes) until it returns; there is no fallback to the onboard detector during a run.
+  - Not changed: the final M03 answer reusing M05's survivor, and the course server's HTTP 429 "group_busy" in run2 (both from the same bag review).
