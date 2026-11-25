@@ -6,6 +6,11 @@
 #
 #   deploy_robot.sh              main
 #   BRANCH=<branch> deploy_robot.sh
+#   DASHBOARD=0 deploy_robot.sh  without step 6
+#
+# Step 6 (owner, 2026-11-26): after ALL PASS, the operator dashboard
+# (perception's lite3_dashboard) is opened on the laptop, connected to the
+# robot at the address deployed to, unless one is already running.
 #
 # The robot pulls from GitHub when it can (it has internet on RI_network);
 # otherwise the laptop sends a git bundle of the branch over ssh (a few MB),
@@ -57,6 +62,40 @@ $SSH "$ROBOT" "set -e; source /opt/ros/humble/setup.bash; cd ~/$ROBOT_WS; \
   colcon build --symlink-install --packages-up-to $PACKAGES 2>&1 | tail -3"
 echo "4/5 built on the robot"
 
-$SSH "$ROBOT" "bash -ic 'cd ~/$ROBOT_WS && source install/setup.bash && \
-  python3 src/mission_nav/tools/session_checks.py --out ~/session_\$(date +%Y%m%d)/checks' 2>&1 | tail -25"
+CHECKS=$($SSH "$ROBOT" "bash -ic 'cd ~/$ROBOT_WS && source install/setup.bash && \
+  python3 src/mission_nav/tools/session_checks.py --out ~/session_\$(date +%Y%m%d)/checks' 2>&1 | tail -25")
+echo "$CHECKS"
 echo "5/5 checks done: expect ALL PASS above"
+echo "$CHECKS" | grep -q "Result: ALL PASS" || { echo "6/6 dashboard not opened: the checks did not pass"; exit 1; }
+
+# 6. The operator dashboard on this laptop, connected to the robot.
+if [ "${DASHBOARD:-1}" = 0 ]; then
+  echo "6/6 dashboard skipped (DASHBOARD=0)"; exit 0; fi
+if pgrep -f "lite3_dashboard/dashboard" > /dev/null; then
+  echo "6/6 dashboard already running"; exit 0; fi
+set +u
+# shellcheck disable=SC1091
+source /opt/ros/humble/setup.bash; source install/setup.bash
+set -u
+if ! ros2 pkg prefix lite3_dashboard > /dev/null 2>&1; then
+  echo "6/6 dashboard not built on this laptop:"
+  echo "  colcon build --symlink-install --packages-up-to lite3_dashboard"
+  exit 0
+fi
+if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  echo "6/6 no display: start it by hand (ros2 run lite3_dashboard dashboard)"; exit 0; fi
+USER_PART=${ROBOT%@*}; ADDR=${ROBOT#*@}
+CFG=$(mktemp --suffix=.yaml)
+python3 - "$(ros2 pkg prefix lite3_dashboard)/share/lite3_dashboard/config/dashboard.yaml" \
+  "$CFG" "$USER_PART" "$ADDR" <<'PY'
+import sys, yaml
+src, dst, user, addr = sys.argv[1:5]
+cfg = yaml.safe_load(open(src))
+cfg['hosts']['nuc']['user'], cfg['hosts']['nuc']['address'] = user, addr
+yaml.safe_dump(cfg, open(dst, 'w'), sort_keys=False)
+PY
+LOG=$HOME/robot_logs/$(date +%Y%m%d)
+mkdir -p "$LOG"
+ROS_DOMAIN_ID=9 ROS_LOCALHOST_ONLY=0 setsid nohup ros2 run lite3_dashboard dashboard \
+  --config "$CFG" > "$LOG/dashboard_launch_$(date +%H%M%S).log" 2>&1 < /dev/null &
+echo "6/6 dashboard opened, connected to $ROBOT (log $LOG/dashboard_launch_*.log)"

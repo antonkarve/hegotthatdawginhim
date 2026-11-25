@@ -155,6 +155,10 @@ Expect PASS for: ROS_DISTRO, ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY, the topics `/liv
 
 If the robot is already at the commit (someone deployed it), the script only rebuilds what changed and runs the checks: a few seconds.
 
+**Step 6, the dashboard (since 26 Nov):** after `ALL PASS` the script opens perception's operator dashboard on the laptop, connected to the robot at the address it deployed to (`6/6 dashboard opened, connected to user@...`). It replaces the three terminals of Part 4 for watching and for the `rr` and `bringup.sh` commands: status, arena map with hints, tasks, alerts, camera previews, and buttons that run the same commands over ssh, with **Stop** always visible. It publishes nothing on ROS itself. `DASHBOARD=0` skips the step; if one is already open it is left as it is; if the laptop has not built it, the script prints the build line. Keep one terminal open as the fallback (Part 4). The dashboard's own description is perception's `plans/PLAN_DASHBOARD_PERCEPTION.md`.
+
+UNVERIFIED on this laptop: WSL here uses NAT networking (`172.27.x`), so the dashboard's ROS views (map, state, hints) may stay empty while its ssh commands work; WSL's mirrored networking is the likely fix (a Windows setting).
+
 ---
 
 ## Part 4. Robot terminals
