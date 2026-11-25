@@ -4,8 +4,14 @@ Exploration node (SPEC_MISSION_NAV.md 5.2; PLAN_P3_MISSION_NAV.md task 6).
 Keeps the explorer (core/explore.py) up to date from /map, the arena frame
 and the robot pose, and answers /mission_nav/next_goal for mission control.
 It never sends goals to Nav2 itself (P3-D2).
+
+A failed goal is classified (core/goal_failures.py; overnight plan D2) from
+the Nav2 warnings on /rosout while it ran, the age of the robot pose
+transform and the age of the map; failures that do not count against the
+cell are retried later, after the costmaps are cleared.
 """
 
+from collections import deque
 import time
 from typing import Optional, Tuple
 
@@ -17,24 +23,32 @@ from lite3_mission_nav_common.ros_params import (
     declare_typed)
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import NextGoal
+from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import OccupancyGrid
+from rcl_interfaces.msg import Log
 from rclpy.node import Node
+from rclpy.time import Time
 from std_msgs.msg import ColorRGBA, Float64MultiArray, Int32MultiArray
-from tf2_ros import Buffer, TransformListener
+from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from lite3_mission.core.cells import (
     CellParams, cell_centre, load_cell_pitch, side_segment)
 from lite3_mission.core.explore import (
     CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal,
-    REACHED, STAIRS, TERRAIN)
+    REACHED, STAIRS, TERRAIN, WAIT)
 from lite3_mission.core.frames import quat_from_rpy
+from lite3_mission.core.goal_failures import (
+    classify, counts_against_cell, FailureEvidence)
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.keepout import cell_pairs
 from lite3_mission.core.walls import WallParams
 from lite3_mission.nodes.tf_util import lookup_2d
 
 MARKER_QUEUE_DEPTH = 1
+LOG_QUEUE_DEPTH = 200
+NAV2_LINES_KEPT = 400               # recent Nav2 warnings kept for a goal
+LOG_WARN = 30                       # rcl_interfaces/Log WARN (a bytes constant in rclpy)
 # Start cell sides as arena directions from the start (+X ahead, +Y left).
 PRIOR_SIDE_DIRECTIONS = {'back': (-1, 0), 'left': (0, 1), 'right': (0, -1)}
 GREEN = ColorRGBA(r=0.1, g=0.8, b=0.1, a=0.5)
@@ -103,6 +117,13 @@ class ExplorationNode(Node):
             'final_boundary_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
             'dead_end_setback_m': DOUBLE,
+            'retry_backoff_s': DOUBLE,
+            'retry_backoff_max_s': DOUBLE,
+            'retry_max': INTEGER,
+            'tf_stale_s': DOUBLE,
+            'map_fresh_s': DOUBLE,
+            'nav2_log_topic': STRING,
+            'clear_costmap_services': STRING_ARRAY,
             'start_cell_prior_walls': BOOL,
             'start_cell_prior_sides': STRING_ARRAY,
             'final_boundary_stop_m': DOUBLE,
@@ -174,6 +195,9 @@ class ExplorationNode(Node):
                 turn_penalty_m=p['terrain_turn_penalty_m'],
                 dead_end_setback_m=p['dead_end_setback_m'],
                 final_boundary_stop_m=p['final_boundary_stop_m'],
+                retry_backoff_s=p['retry_backoff_s'],
+                retry_backoff_max_s=p['retry_backoff_max_s'],
+                retry_max=p['retry_max'],
                 start_prior_sides=prior_sides(
                     p['start_cell_prior_walls'],
                     p['start_cell_prior_sides'])),
@@ -192,6 +216,18 @@ class ExplorationNode(Node):
         self._last_door = None
         self._last_opening = None
         self._last_priors = None
+        self._last_rechecked = frozenset()
+        # Failure evidence for the goal out now (overnight plan D2).
+        self._goal_served_s = 0.0
+        self._max_tf_age_s = 0.0
+        self._tf_ok_s: Optional[float] = None
+        self._nav2_lines = deque(maxlen=NAV2_LINES_KEPT)    # (time, text)
+        self._waiting_logged = False
+        self._log_sub = self.create_subscription(
+            Log, p['nav2_log_topic'], self._on_log, LOG_QUEUE_DEPTH)
+        self._clear_clients = [
+            self.create_client(ClearEntireCostmap, name)
+            for name in p['clear_costmap_services']]
 
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs,
@@ -333,7 +369,66 @@ class ExplorationNode(Node):
             self._explorer.curtain_sides = sides
             self.get_logger().info(f'curtains at {sorted(sides)}')
 
+    def _on_log(self, msg: Log) -> None:
+        # Our own warnings quote earlier failures: never evidence.
+        if msg.level >= LOG_WARN and msg.name != self.get_name():
+            self._nav2_lines.append((self._now(), f'[{msg.name}] {msg.msg}'))
+
+    def _track_tf_age(self) -> None:
+        """Keep the oldest robot pose seen while a goal is out."""
+        p = self._params
+        now = self._now()
+        try:
+            t = self._tf_buffer.lookup_transform(
+                p['map_frame'], p['footprint_frame'], Time())
+            age = now - Time.from_msg(t.header.stamp).nanoseconds * 1e-9
+            self._tf_ok_s = now
+        except TransformException:
+            age = float('inf') if self._tf_ok_s is None else \
+                now - self._tf_ok_s
+        if self._last_goal is not None:
+            self._max_tf_age_s = max(self._max_tf_age_s, age)
+
+    def _clear_costmaps(self) -> None:
+        """Ask Nav2 to clear its costmaps; never waits for the answer."""
+        for client in self._clear_clients:
+            if client.service_is_ready():
+                client.call_async(ClearEntireCostmap.Request())
+            else:
+                self.get_logger().debug(
+                    f'{client.srv_name} not available: costmap not cleared')
+
+    def _report_failure(self, goal: Goal, pose) -> None:
+        """Classify a failed goal and record it (overnight plan D2)."""
+        p = self._params
+        now = self._now()
+        lines = tuple(text for t, text in self._nav2_lines
+                      if t >= self._goal_served_s)
+        reason, evidence = classify(
+            FailureEvidence(lines, self._max_tf_age_s,
+                            now - self._map_received_s),
+            p['tf_stale_s'], p['map_fresh_s'])
+        before = self._explorer.retries(goal.cell)
+        self._explorer.report(goal, FAILED, pose, reason, now)
+        what = f'{goal.kind} goal in cell {goal.cell} failed: {reason} ' \
+            f'({evidence[:160]})'
+        if goal.kind not in (CELL, FRONTIER):
+            self.get_logger().warn(what)
+        elif counts_against_cell(reason) or p['retry_backoff_s'] <= 0.0:
+            self.get_logger().warn(f'{what}; counts against the cell')
+        elif goal.kind == CELL and self._explorer.retries(goal.cell) == \
+                before:
+            self.get_logger().warn(
+                f'{what}; retried {before} times already: counts against '
+                'the cell')
+        else:
+            self._clear_costmaps()
+            self.get_logger().warn(
+                f'{what}; not the cell\'s fault: costmaps cleared, tried '
+                'again later')
+
     def _on_pose_timer(self) -> None:
+        self._track_tf_age()
         if not self._map_ready:
             return
         pose = self._pose()
@@ -350,14 +445,12 @@ class ExplorationNode(Node):
                       response: NextGoal.Response) -> NextGoal.Response:
         if self._last_goal is not None and \
                 request.last_outcome != NextGoal.Request.OUTCOME_NONE:
-            outcome = REACHED if request.last_outcome == \
-                NextGoal.Request.OUTCOME_REACHED else FAILED
-            self._explorer.report(self._last_goal, outcome, self._pose())
+            if request.last_outcome == NextGoal.Request.OUTCOME_REACHED:
+                self._explorer.report(self._last_goal, REACHED,
+                                      self._pose())
+            else:
+                self._report_failure(self._last_goal, self._pose())
             self._goal_ended_s = self._now()
-            if outcome == FAILED:
-                self.get_logger().warn(
-                    f'{self._last_goal.kind} goal in cell '
-                    f'{self._last_goal.cell} failed')
         self._last_goal = None
         self._update_map()
         pose = self._pose()
@@ -365,7 +458,17 @@ class ExplorationNode(Node):
                 not self._explorer.can_plan(*pose):
             response.kind = NextGoal.Response.KIND_WAIT
             return response
-        goal = self._explorer.next_goal(*pose)
+        goal = self._explorer.next_goal(*pose, now=self._now())
+        self._log_rechecked()
+        if goal is not None and goal.kind == WAIT:
+            response.kind = NextGoal.Response.KIND_WAIT
+            if not self._waiting_logged:
+                self._waiting_logged = True
+                self.get_logger().info(
+                    'only goals that failed for another reason than the '
+                    'cell are left: waiting for their back-off')
+            return response
+        self._waiting_logged = False
         if goal is None and self._map_used_s <= self._goal_ended_s:
             response.kind = NextGoal.Response.KIND_WAIT    # await a newer map
             return response
@@ -384,6 +487,8 @@ class ExplorationNode(Node):
                 self.get_logger().info(f'exploration complete: {counts}')
             return response
         self._last_goal = goal
+        self._goal_served_s = self._now()
+        self._max_tf_age_s = 0.0
         response.kind = KINDS[goal.kind]
         response.goal = self._pose_msg(goal.x, goal.y, goal.yaw)
         response.cell_x, response.cell_y = goal.cell
@@ -412,6 +517,15 @@ class ExplorationNode(Node):
             if left:
                 self.get_logger().warn(f'heading to the final cell; {left}')
         return response
+
+    def _log_rechecked(self) -> None:
+        done = self._explorer.rechecked()
+        new = done - self._last_rechecked
+        if new:
+            self.get_logger().warn(
+                f'written-off cells {sorted(new)} tried once more: the map '
+                'reaches them')
+        self._last_rechecked = done
 
     def _unreached(self, pose: Tuple[float, float],
                    response: NextGoal.Response, skip=None) -> str:

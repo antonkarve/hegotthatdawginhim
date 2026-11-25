@@ -25,15 +25,19 @@ def opening_heading(spec, final_cell):
 
 
 def run_and_check(test, arena_name: str, check_first_goal: bool,
-                  required=None, final_cell=None, keepout=()) -> None:
+                  required=None, final_cell=None, keepout=(),
+                  on_record=None) -> SimRecord:
     """
     Start exploration, record the run and check G5/G6/G8.
 
     For a known lab layout, required (cells to pass) and final_cell replace
     the arena's own, and the robot must never enter a keepout cell.
+    on_record(rec) is called before the start (extra subscriptions).
     """
     spec = getattr(arenas, arena_name)()
     rec = SimRecord()
+    if on_record is not None:
+        on_record(rec)
     try:
         t0 = rec.start()
         t_end = rec.run_until_paused(RUN_LIMIT_S)
@@ -77,3 +81,4 @@ def run_and_check(test, arena_name: str, check_first_goal: bool,
         test.assertAlmostEqual(tf.translation.z, 0.0)
         test.assertAlmostEqual(tf.rotation.x, 0.0)
         test.assertAlmostEqual(tf.rotation.y, 0.0)
+    return rec
