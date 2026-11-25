@@ -1,6 +1,6 @@
 # Plan: operator dashboard (perception tooling)
 
-Branch `perception/dashboard`, from `origin/main` at `2dbc839`. Status: **draft, waiting for owner approval** (AGENTS.md 4.1). Nothing is implemented yet.
+Branch `perception/dashboard`, from `origin/main` at `2dbc839`. Status: **approved by Anton, 2026-11-25** (all of section 8 as recommended; workstation ssh deferred, section 3.7). Nothing is implemented yet.
 
 ## 1. Goal and scope
 
@@ -45,7 +45,7 @@ One window, about 1920 x 1080, laid out as a status bar, a centre map, and tabs 
 
 | Element | Source | Notes |
 |---|---|---|
-| Link: address in use (cable `192.168.1.79` or Wi-Fi `192.168.10.79`), ssh round-trip, ROS "last message" age | ssh `true` every 5 s over the shared connection; age of the newest message on any subscribed topic | Turns red on loss. Red link means the remote is the only stop (guide, "Stopping the robot") and is shown in those words |
+| Link to the NUC (`192.168.1.79`, the same on the Ethernet cable and on the robot's Wi-Fi hotspot; Anton, 2026-11-25), ssh round-trip, ROS "last message" age | ssh `true` every 5 s over the shared connection; age of the newest message on any subscribed topic | Turns red on loss. Red link means the remote is the only stop (guide, "Stopping the robot") and is shown in those words |
 | Mission state, big and coloured | `/mission/state` (`MissionState`) | PAUSED and MANUAL in amber, LAUNCH_ALIGN in blue |
 | Run timer | `/mission/start` (`std_msgs/Header`, latched; mission_nav spec, "Mission start") | Counts from the stamp; shows the 6 min budget |
 | AI state | ssh `cat /tmp/mn_ai_state` (`run_robot.sh`) | "As last commanded by rr", not measured; see 3.4 |
@@ -148,7 +148,11 @@ They replay the sequences the guides prescribe, step by step, stopping at the fi
 - Deploy: `ROBOT=user@$R bash src/mission_nav/tools/deploy_robot.sh`, output streamed, `ALL PASS` highlighted.
 - Copy logs: `rsync -a user@$R:~/mn_logs/ ~/robot_logs/<date>/mn_logs/`, with progress.
 - Open RViz with the guide's settings (fixed frame `arena`, `/map` transient local, the two marker topics, TF) from a saved `.rviz` file in the package.
-- Pick the address: cable or Wi-Fi, as in the guide's Part 2 (ping both, use the one that answers).
+- No address choice: the NUC is always `192.168.1.79` (cable or hotspot).
+
+### 3.7 Workstation (deferred)
+
+The workstation (`192.168.10.109`, on RI_network) runs the detector when perception offloads compute (`compute:=workstation`, perception spec 6.8). Reaching both from one laptop needs two Wi-Fi links (NUC hotspot and RI_network). In the dashboard this would be small: a `host` field per command in the YAML, a second ssh master connection, a second link field, and workstation commands (`perception_workstation.launch.py` up/down, its log, `top`). The cost is outside the code: Windows routing for two Wi-Fi adapters into WSL, and DDS discovering over both interfaces, neither tested. Decision (Anton, 2026-11-25): not supported now; the workstation is operated from a separate laptop. The command table keeps a `host` field (only `nuc` defined), so adding it later is a configuration change.
 
 ## 4. How it is built
 

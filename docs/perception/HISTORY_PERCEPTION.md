@@ -2121,3 +2121,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Kept from P8b (all work with P8): the tape finder and final-boundary hints, `KIND_SLOTS`/`KIND_FINAL_BOUNDARY`, one terrain hint per cell. With P8 the slots path never fires.
 - Tests: `eval_detector.py` as above. P8b phase tasks 8-10 (slots model) closed without deploying; the tape gates (T4, T5 on bags F1, F2) remain.
 - Open: bags F1/F2 for the tape.
+
+## 2026-11-25 | tooling | Operator dashboard plan approved
+- By: Claude (agent), approved by Anton
+- Changed: `docs/perception/plans/PLAN_DASHBOARD_PERCEPTION.md` (branch `perception/dashboard`)
+- Why: one laptop window for both stacks' topics and the ssh operator commands, replacing scattered terminals, RViz and rqt. Read-only on ROS (commands only through ssh) to avoid the domain bridge's first-publisher QoS trap. Owner approved all open questions as recommended: own plan outside P0-P9 with acceptance tests D-A1..D-A5, D-H1..D-H3; new package `src/perception/lite3_dashboard/`; ssh key login; `rr go` button with typed confirmation; stage 1 first. NUC address is always 192.168.1.79 (cable or robot hotspot). Workstation ssh (192.168.10.109, RI_network) deferred: two-Wi-Fi routing and DDS over two interfaces untested; done from a separate laptop.
+- Tests: none
+- Open: `lite3_eai` / `lite3_xai` definitions UNVERIFIED; `bash -ic` alias execution over ssh UNVERIFIED
