@@ -69,6 +69,9 @@ BEHAVIOUR_PURPOSES = (STAIRS_CROSS, TERRAIN_CROSS, CURTAIN_PUSH, CLEAR_LIDAR)
 NAV_PURPOSES = (EXPLORE, FINAL, STAIRS_APPROACH, TERRAIN_APPROACH,
                 CURTAIN_APPROACH)
 TERRAIN, CURTAIN = 'terrain', 'curtain'
+# Stairs refusals that say nothing about the side approached: not reported
+# to exploration as a failure of that side.
+STAIRS_SENSOR_ERRORS = ('no ToF data', 'no scan to confirm the step')
 DETOUR_PURPOSES = (DETOUR, FACE)
 
 
@@ -748,7 +751,8 @@ class MissionControlNode(Node):
                 # up): without the ToF the robot is not sent on to another
                 # side by itself (owner, 2026-11-25).
                 self._last_outcome = failed
-                self._stairs_refused = not self._stairs_engaged
+                self._stairs_refused = not self._stairs_engaged and \
+                    error not in STAIRS_SENSOR_ERRORS
                 self._event(Event.FAULT,
                             f'stairs crossing in {cell} failed: {error}')
             return
