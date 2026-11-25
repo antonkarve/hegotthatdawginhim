@@ -4,15 +4,20 @@ Goals failed by a stale robot pose are retried (overnight plan D2).
 run7 (2026-11-26): odom -> base_footprint arrived 7 to 14 s late, Nav2
 failed every goal ("extrapolation into the future", "Controller patience
 exceeded") and exploration wrote the cells off although they were open.
-Here the fake robot's leg odometry stops for 150 s, 20 s after the
+Here the fake robot's leg odometry stops for 130 s, 20 s after the
 robot first moves (FAKE_ROBOT_ODOM_GAP), so the pose transform
 goes stale in the middle of exploration: longer than Nav2's own recovery
 (the behaviour tree's retries and recoveries keep a goal alive for about
 2 minutes: 15, 45 and 100 s gaps were ridden out, 2026-11-26).
 
+The goal out when the odometry stops fails after about 116 s; for the rest
+of the gap exploration gives no goal (WAIT: no new goal on a stale pose),
+which stays below mission control's 30 s limit with this gap.
+
 Checked: at least one goal failed for a stale pose and was put off rather
-than counted against its cell, and the run still covers every cell, ends in
-the final cell, with no collision (the usual exploration checks).
+than counted against its cell, exploration held new goals while the pose was
+stale, and the run still covers every cell, ends in the final cell, with no
+collision (the usual exploration checks).
 """
 
 import unittest
@@ -25,7 +30,7 @@ from sim_checks import run_and_check
 from sim_helpers import RUN_LIMIT_S, sim_description
 
 ARENA = 'arena_c'
-ODOM_GAP = '20 150'                 # after 20 s of motion, for 150 s
+ODOM_GAP = '20 130'                 # after 20 s of motion, for 130 s
 LOG_WARN = 30                       # rcl_interfaces/Log WARN
 
 
@@ -56,6 +61,8 @@ class TestStalePose(unittest.TestCase):
             print(f'{ARENA}: {m}')
         self.assertTrue(any('stale pose' in m and 'tried again later' in m
                             for m in failed), failed)
+        self.assertTrue(any('no new goal until it is fresh' in m
+                            for m in lines), lines)
 
 
 @launch_testing.post_shutdown_test()
