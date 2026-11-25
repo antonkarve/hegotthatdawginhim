@@ -537,13 +537,15 @@ class Explorer:
 
         Each is (entry direction, exit direction, line-up pixel). The entry
         is from a neighbouring cell whose centre can be reached, through a
-        side that is not a wall; the exit is straight on if that side is
-        not a wall, otherwise to the left or right (a cell that can be
-        crossed straight is never turned in: the pipe lies across such a
-        cell, P5-D3). The sides are read with the ordinary band, so a wall
-        the map has up to side_band_m off the grid line still counts: with
-        the narrow stairs band a terrain cell reported beyond the outer
-        wall was walked into (integrated simulation, 2026-11-25).
+        side that is not a wall; the exit is any other side that is not a
+        wall: straight on, or left or right with a turn at the centre.
+        Turning on a terrain cell is allowed since the pipe and the slots
+        left the course (owner, 2026-11-25; until then a cell that could be
+        crossed straight was never turned in). The sides are read with the
+        ordinary band, so a wall the map has up to side_band_m off the grid
+        line still counts: with the narrow stairs band a terrain cell
+        reported beyond the outer wall was walked into (integrated
+        simulation, 2026-11-25).
         """
         p = self.params
         padded, free, occ = edge_padded(grid, p.thresholds)
@@ -560,10 +562,8 @@ class Explorer:
             rc = self._centre_pixel(grid, near)
             if rc is None or not np.isfinite(dist[rc]) or walled(near, cell):
                 continue
-            ahead = (cell[0] + d[0], cell[1] + d[1])
-            exits = [d] if not walled(cell, ahead) else \
-                [e for e in DIRECTIONS if e != d and e != (-d[0], -d[1])
-                 and not walled(cell, (cell[0] + e[0], cell[1] + e[1]))]
+            exits = [e for e in DIRECTIONS if e != (-d[0], -d[1])
+                     and not walled(cell, (cell[0] + e[0], cell[1] + e[1]))]
             for e in exits:
                 far = (cell[0] + e[0], cell[1] + e[1])
                 if far in self.stairs_cells or far in self.terrain_cells:
@@ -623,23 +623,30 @@ class Explorer:
         left to do beyond its exit. The goal is the line-up point (the
         centre of the cell before) facing the entry; route gives the points
         to walk: the line-up point, the terrain cell's centre if the exit
-        is to the side, and the centre of the cell after.
+        is to the side, and the centre of the cell after. A turn costs
+        turn_penalty_m; an exit with nothing left beyond it twice that, so
+        a side exit with work beyond it wins over straight on into a cell
+        with none.
         """
         p = self.params
         best = None
         for cell in sorted(self.terrain_cells):
+            left = {}
             for d, e, rc in self._terrain_routes(grid, dist, cell):
                 far = (cell[0] + e[0], cell[1] + e[1])
+                if far not in left:
+                    left[far] = self._left_beyond(grid, far,
+                                                  frozenset({cell}))
                 # Crossed already, or walked through before it was known
                 # as terrain: not again for its own sake. (A flat cell
                 # reported as terrain led the robot into a dead end and
                 # held it there, integrated simulation 2026-11-25.)
                 if (cell in self._terrain_done or cell in self.book.passed) \
-                        and not self._left_beyond(grid, far,
-                                                  frozenset({cell})):
+                        and not left[far]:
                     continue
                 cost = float(dist[rc]) * grid.resolution + \
-                    (p.turn_penalty_m if e != d else 0.0)
+                    (p.turn_penalty_m if e != d else 0.0) + \
+                    (0.0 if left[far] else 2.0 * p.turn_penalty_m)
                 if best is not None and cost >= best.cost_m:
                     continue
                 gx, gy = grid.to_world(rc[0], rc[1])

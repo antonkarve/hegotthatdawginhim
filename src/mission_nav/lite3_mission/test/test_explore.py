@@ -676,16 +676,32 @@ def test_terrain_cell_beyond_the_outer_wall_is_not_walked_into(shift):
         ex.report(g, REACHED)
 
 
-def test_terrain_crossed_straight_is_never_turned_in():
-    # A terrain cell open ahead and to the side: only the straight route.
-    spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (1, 1)}),
-                     opening=('v', 2, 0))
+TEE = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (1, 1)}),
+                opening=('v', 2, 0))
+
+
+def test_terrain_open_ahead_and_to_the_side_goes_straight_first():
+    # Work beyond both exits: straight on, the cheaper route.
     ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}))
-    ex.update_map(render(spec), Transform2D())
+    ex.update_map(render(TEE), Transform2D())
     ex.observe_pose(0.0, 0.0)
     g = ex.next_goal(0.0, 0.0)
     assert g.kind == TERRAIN
     assert _cells_of(g.route) == [(0, 0), (2, 0)]
+
+
+def test_terrain_turns_to_the_side_with_work_left():
+    # Turning on a terrain cell is allowed since the pipe left the course
+    # (owner, 2026-11-25). Straight on, (2, 0) is done; the final cell is
+    # to the side: the route turns at the centre of the terrain cell.
+    ex = Explorer(EP, terrain_cells=frozenset({(1, 0)}),
+                  final_cell_override=(1, 1))
+    ex.update_map(render(TEE), Transform2D())
+    ex.observe_pose(2 * PITCH, 0.0)
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == TERRAIN
+    assert _cells_of(g.route) == [(0, 0), (1, 0), (1, 1)]
 
 
 def test_terrain_is_crossed_back_when_work_is_left_on_the_near_side():
