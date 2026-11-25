@@ -3,8 +3,8 @@
 import math
 
 from lite3_locomotion.core.unstick import (
-    BLOCKED, choose_escape, EscapeMove, FORWARD, free_travel, LEFT, REPEATED,
-    RIGHT, TurnStallDetector, UnstickParams)
+    BLOCKED, choose_escape, EscapeMove, FORWARD, free_travel, LEFT,
+    ProgressWatch, REPEATED, RIGHT, TurnStallDetector, UnstickParams)
 
 P = UnstickParams(
     turn_min_rps=0.05, translate_max_mps=0.02,
@@ -182,3 +182,26 @@ def test_escape_move_without_odometry_uses_time():
     assert m.step(1.0, None, None) == (0.1, 0.0, 0.0)
     assert m.step(2.1, None, None) == (0.0, 0.0, 0.0)
     assert m.result == 'done'
+
+
+def test_progress_watch():
+    w = ProgressWatch(20.0, 0.1, 0.3)
+    assert not w.update(0.0, (0.0, 0.0), 0.0)
+    assert not w.update(19.0, (0.05, 0.0), 0.2)
+    assert w.update(20.0, (0.05, 0.0), 0.2)
+    # moving resets it
+    assert not w.update(21.0, (0.2, 0.0), 0.2)
+    assert not w.update(40.0, (0.25, 0.0), 0.2)
+    assert w.update(41.0, (0.25, 0.0), 0.2)
+    # turning resets it
+    assert not w.update(42.0, (0.25, 0.0), 0.6)
+    assert not w.update(61.0, (0.25, 0.0), 0.6)
+    w.reset()
+    assert not w.update(100.0, (0.25, 0.0), 0.6)
+    assert not w.update(119.0, (0.25, 0.0), 0.6)
+
+
+def test_progress_watch_heading_wraps():
+    w = ProgressWatch(20.0, 0.1, 0.3)
+    w.update(0.0, (0.0, 0.0), math.pi - 0.05)
+    assert w.update(20.0, (0.0, 0.0), -math.pi + 0.05)
