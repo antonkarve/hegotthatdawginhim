@@ -1938,3 +1938,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Bags F1 and F2 (tape) and possibly S1 (slots) needed in the practice arena on 26 Nov.
   - Proposed gate thresholds need Anton's approval.
   - Tape colour, other red on the floor, and detection range are UNVERIFIED.
+
+## 2026-11-25 | P8b | Plan approved
+- By: Anton (approval), logged by Claude
+- Changed: none
+- Why: Anton approved `PLAN_P8b_PERCEPTION.md` with its proposed gate thresholds (B2 slots recall >= 0.6 and at most 20% confused; B3 old classes within 0.05 AP50; T4 position within 0.15 m and first hint at >= 1.0 m; T6 tape step under 5 ms). Work starts on the tape finder (task 2) and the slots relabelling (task 6).
+- Tests: none
+- Open: contract proposal to Luke; bags F1 and F2 on 26 Nov.
