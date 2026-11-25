@@ -2020,3 +2020,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton reviewed all 243 images on the 21 sheets. Blank rows mean the labels were correct. 52 box corrections: 24 drop, 4 slots, 24 uneven_terrain.
 - Tests: merge output: slots 261 (117 agreed, 129 reviewed, 15 added by Gemini), uneven_terrain 536, dropped 22.
 - Open: two `drop` rows point at survivor boxes (walk A 20 Nov left_0043.25 box 0; walk B 23 Nov right_0155.96 box 1). Both look like real survivors, and the merge only changes terrain boxes, so they were not applied; waiting for Anton. 8 boxes marked missing (3 slots, 5 uneven_terrain) still to draw by hand.
+
+## 2026-11-25 | P8b | Slots labels final
+- By: Claude (decisions by Anton)
+- Changed: `tools/relabel_terrain.py` (`boxes --missing` boxes the review rows marked missing with a prompt per class; merge adds them with their class, skipping any that overlap an existing box by IoU 0.3 or more); `bags/p8_dataset/labels_p8b/` regenerated; `p8b_missing_boxes.jsonl` (not in git).
+- Why: Anton corrected the two survivor-box drop rows to the terrain boxes (walk A 20 Nov left_0043.25 box 1; walk B 23 Nov right_0155.96 box 0). Gemini boxed the 8 missing rows (US$0.012; ledger US$5.70). Accepted on Claude's recommendation: 6 terrain boxes and 1 slots box. On walk B front_0026.44, g2 was removed (it sat inside g0). The two slots rows where Gemini found nothing (walk A 20 Nov front_0038.99, walk B 23 Nov front_0129.43) were left without a slots box; Claude could not see slots in either.
+- Tests: final labels_p8b/, 2131 label files: survivor 768, qr_code 421, curtain 233, stairs 274, uneven_terrain 540, slots 262; 24 terrain boxes dropped. Every merge row marked review=True was reviewed by Anton.
+- Open: none for labels. Next: train P8b (task 8).
