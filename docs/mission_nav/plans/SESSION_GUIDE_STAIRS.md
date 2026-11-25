@@ -4,7 +4,7 @@ For Luke. Work through the parts in order. You run every step that moves the rob
 
 - **Branch:** `mission_nav/mission-start`, head `89093bb` or later. The commit is printed by the deploy step; write it down.
 - **Goal:** three stairs crossings on the real robot with no ToF sensor, the stairs marked by hand (`rr stairs <i> <j>`; practice only, not allowed in competition).
-- **You need:** the remote, a spotter, a tape measure, the practice arena with the stairs, RViz on the laptop.
+- **You need:** the remote, a spotter, a tape measure, the practice arena with the stairs, RViz on the laptop, and either the Ethernet cable with its USB adapter or the USB Wi-Fi adapter (Part A step 3).
 - **Nothing in this guide has run on the robot.** The crossing was tested on the desktop only, in simulation and against stand-ins (history 2026-11-25). Numbers below are from the config and those tests; `UNVERIFIED` marks what the robot has still to show.
 - **Not in this session** unless you say so: terrain, pipe, curtain and covered-lidar tests (G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`).
 
@@ -44,22 +44,70 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
 
    Expect `stagger: ''`. If it shows a value: `unset LITE3_START_STAGGER_S`, and remove it from `~/.bashrc` if it is there.
 
-3. Power-cycle the robot, wait one minute, cable as on 24 Nov, then:
+3. Power-cycle the robot and wait one minute. Then connect the laptop one of two ways. Either way you end with the robot's address in `R`, which every laptop command below uses. **Set `R` again in each new laptop terminal.**
+
+   **Way 1: Ethernet cable** (used on 24 Nov; steadier, use it if you can). Cable from the robot's switch to the USB Ethernet adapter, Windows name `Ethernet 3`, fixed address `192.168.1.200/24`, VirtualBox Host-Only adapter disabled. In WSL:
 
    ```bash
-   ping -c 2 192.168.1.79
+   R=192.168.1.79
+   ping -c 2 $R
+   ```
+
+   If it fails: check the cable and that `Ethernet 3` still has `192.168.1.200` (`ipconfig` in PowerShell). If Windows renamed the adapter (different USB port), set the address again on the new name in an **administrator PowerShell**:
+
+   ```powershell
+   Disable-NetAdapter -Name "VirtualBox Host-Only Network" -Confirm:$false
+   Set-NetIPInterface -InterfaceAlias "<adapter name>" -AddressFamily IPv4 -Dhcp Disabled
+   New-NetIPAddress -InterfaceAlias "<adapter name>" -IPAddress 192.168.1.200 -PrefixLength 24
+   ```
+
+   **Way 2: Wi-Fi with the USB network adapter** (as on 20 and 21 Nov; not re-checked since). The laptop's built-in `Wi-Fi` joins `RI_network` (it gets a `192.168.20.x` address) and reaches the robot through the lab router; the USB adapter `Wi-Fi 2` (ASUS USB-BE92) stays on `SUTD_Wifi` for internet. The robot's address on this side is different. In WSL:
+
+   ```bash
+   R=192.168.10.79
+   ping -c 2 $R
+   ```
+
+   If it fails, in PowerShell:
+
+   ```powershell
+   netsh wlan show interfaces
+   ```
+
+   - `Wi-Fi` is not on `RI_network` (Windows moves it to `SUTD_Wifi` when the lab router drops):
+
+     ```powershell
+     netsh wlan connect name="RI_network" interface="Wi-Fi"
+     netsh wlan set profileparameter name="SUTD_Wifi" interface="Wi-Fi" connectionmode=manual
+     ```
+
+   - `Wi-Fi` is on `RI_network`, `ping 192.168.20.1` answers, but the robot does not: Windows has forgotten the route to the robot's subnet. In an **administrator PowerShell**:
+
+     ```powershell
+     New-NetRoute -DestinationPrefix 192.168.10.0/24 -InterfaceAlias "Wi-Fi" -NextHop 192.168.20.1 -RouteMetric 1
+     ```
+
+   - `RI_network` is not in the list (`netsh wlan show networks interface="Wi-Fi"`): the lab router is down. Wait, or use the cable.
+
+   On Wi-Fi, expect drops (three on 21 Nov). A drop does not stop the robot: the software runs on the robot, and `rr` commands are short. But while the link is down you cannot type `rr stop`, so **the remote is the only stop**; the spotter must know this. After a drop, reconnect, set up the terminal again and type `rr status`. Other teams share `RI_network`: every robot terminal must show `ROS_DOMAIN_ID` 9 (`echo $ROS_DOMAIN_ID`), and RViz on the laptop needs `export ROS_DOMAIN_ID=9` too.
+
+   Do not mix the two ways in one session: with both connected, check which address answers and use that one for every terminal.
+
+4. Deploy (one command; it retries the copy by itself on a slow link):
+
+   ```bash
    cd ~/hegotthatdawginhim
-   ROBOT=user@192.168.1.79 bash src/mission_nav/tools/deploy_robot.sh
+   ROBOT=user@$R bash src/mission_nav/tools/deploy_robot.sh
    ```
 
    Expect four lines `1/4` to `4/4`, and `ALL PASS` above the last one. Note the commit shown after `1/4 archive`.
 
    The build takes longer than on 24 Nov: the internal interfaces changed (`CrossTerrain.action`, `ClearLidar.action`, new fields in `NextGoal.srv`) and are rebuilt on the robot.
 
-4. Open two robot terminals. In each (paste the ssh line alone and wait for the prompt `user@group9`):
+5. Open two robot terminals. In each (paste the ssh line alone and wait for the prompt `user@group9`):
 
    ```bash
-   ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=12 user@192.168.1.79
+   ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=12 user@$R
    ```
 
    ```bash
@@ -71,14 +119,14 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
 
    Expect `stagger: ''` and `stack NOT running`.
 
-5. **If the build, or the first `rr up`, complains about a message type** (for example `CrossTerrain`, `ClearLidar`, `NextGoal`, "type support", "has no attribute"): in a robot terminal, with the stack down,
+6. **If the build, or the first `rr up`, complains about a message type** (for example `CrossTerrain`, `ClearLidar`, `NextGoal`, "type support", "has no attribute"): in a robot terminal, with the stack down,
 
    ```bash
    rr down
    cd ~/mn_ws_p3 && rm -rf build install log
    ```
 
-   then run the deploy line of step 3 again from the laptop, and `source install/setup.bash` again in both robot terminals.
+   then run the deploy line of step 4 again from the laptop, and `source install/setup.bash` again in both robot terminals.
 
 ## Part A2. Auto-mode command test (flat floor, 5 minutes)
 
@@ -105,7 +153,7 @@ The script takes the robot through **manual, auto, manual**. At each step it wai
 |---|---|
 | `AUTO MODE WORKED` | Go on to Part C |
 | `AUTO MODE DID NOT WORK` | **Stop here** and send me the table. The stairs run cannot work |
-| The script stops with an error about a message type or the launch | Part A step 5, then run it again with a new `--out` folder (it refuses a folder that already has files) |
+| The script stops with an error about a message type or the launch | Part A step 6, then run it again with a new `--out` folder (it refuses a folder that already has files) |
 
 Not tested here: velocity commands in the AI state. That first happens on the stairs (Part F).
 
@@ -129,7 +177,7 @@ Not tested here: velocity commands in the AI state. That first happens on the st
    - give the stairs hint **only for the true stairs cell**; count the cells twice;
    - before the run reaches the stairs, check in RViz that the side the robot will line up at shows no wall;
    - **stop at once (`rr stop` or the remote) if the robot lines up facing a wall.**
-3. **After a refusal the robot may still line up again.** If it refuses to climb (`wall ahead, not a step`, `no scan to confirm the step`, `could not turn to the stairs`, `could not square up`), it goes back to exploring. It does not try that side again, and it never goes to a side where the map shows a wall on the stairs cell's near or far side; but it may go to another side that the map shows open. After any refusal: `rr stop`, and tell me the line.
+3. **A refusal ends the run `PAUSED`.** If the robot refuses to climb (`wall ahead, not a step`, `no scan to confirm the step`, `could not turn to the stairs`, `could not square up`), it stops where it is, in REG low speed, and waits for you; it no longer goes on to another side by itself. Tell me the line before `rr go`. After `rr go` it gives that side up and tries only another side that the map shows open, if there is one.
 4. **Stop at once if the robot drifts towards an edge of the stairs or the platform, or pitches hard.** It rolled over at 69 degrees on 20 Nov; the software stops by itself only at 46 degrees (0.8 rad), and climbing was measured at 33 to 38 degrees.
 5. **Stop at once if the robot is down the stairs, level, and walks past the middle of the cell after the stairs.** The end of the stairs is judged from body pitch alone, with no check ahead. If the level floor is not recognised, the software stops by itself only 12 s (1.2 m commanded) after the body first tilted down, with `no level floor after the descent`; in simulation that is about 0.05 m before the robot's front reaches the far side of that cell. Do not wait for it. If the body never tilts down by 0.15 rad, only the 30 s limit stops it.
 6. **The AI gait is allowed only from the cell before the stairs to the cell after.** Note where it switches on and where it switches off (App, and the spotter's eye) on every attempt.
@@ -180,8 +228,8 @@ The robot keeps out of the stairs cell and explores everything else on its side 
 | Stage | What you see | Log line (`rr status`) | If not |
 |---|---|---|---|
 | 1. Approach | Nav2 walks it to the centre of the cell before the stairs | `next goal: line up ... m away to cross the stairs in cell (2, 1)`, `lining up for the stairs in cell (2, 1)` | `stairs stairs_approach failed for cell (2, 1)` (Nav2 could not get there; it may try again), or it never goes: `rr status`, tell me |
-| 2. Line up | Turns to the crossing direction; sidesteps onto the centre line and shuffles forward or back along it (at most 0.08 m/s) until it stands on the line-up point, to 0.03 m; then squares up on the map heading, to 0.03 rad (1.7 degrees) | `stairs_start: crossing the stairs in (2, 1)`, state `ON_STAIRS`, `stairs crossing started` | Takes over 15 s: ends `could not turn to the stairs` or `could not square up`. **Now look: is it facing the stairs, and no wall? If not, `rr stop`** |
-| 3. Wall check | Stands still for about 0.3 s: three clear readings of the lidar slice, no wall within 0.63 m straight ahead | none if it passes | `stairs crossing ended: wall ahead, not a step`, or after 3 s `no scan to confirm the step`. No gait change happened. Then stop rule 3 |
+| 2. Line up | Turns to the crossing direction; sidesteps onto the centre line and shuffles forward or back along it (at most 0.08 m/s) until it stands **0.05 m behind** the line-up point (the cell centre), to 0.03 m: expect a small step back; then squares up on the map heading, to 0.03 rad (1.7 degrees) | `stairs_start: crossing the stairs in (2, 1)`, state `ON_STAIRS`, `stairs crossing started` | Takes over 15 s: ends `could not turn to the stairs` or `could not square up`, `PAUSED`. **Now look: is it facing the stairs, and no wall? If not, `rr stop`** |
+| 3. Wall check | Stands still for about 0.3 s: three clear readings of the lidar slice, no wall within 0.68 m straight ahead | none if it passes | `stairs crossing ended: wall ahead, not a step`, or after 3 s `no scan to confirm the step`. No gait change happened; the run ends `PAUSED` with `fault: stairs crossing in (2, 1) failed: ...`. Stop rule 3 |
 | 4. Gait switch | Stands 1.5 s; App changes to the AI gait (enter AI, then AI basic gait one second later); SLAM is paused; stands 2.5 s more | `set_gait 1: sent` | `stairs_gait refused: ...`, `stairs_gait: no reply`, `pause_slam refused: ...`: ends `PAUSED`, possibly already in AI. See C3 |
 | 5. Climb | Walks straight at 0.1 m/s holding its heading: three steps up, the platform, three steps down. It does **not** stop on the platform. The end is judged from pitch alone: tilted one way (up), then the other way (down), then level for 0.5 s | none while climbing | Aborts: `heading error N deg` (over 0.2 rad, 11 degrees), `pitch N deg` (over 0.8 rad), `timeout after 30 s`, `no level floor after the descent` (12 s after it first tilted down). See C3. Stop rules 4 and 5 |
 | 6. Finish | Walks on 0.20 m, stands 1.5 s; App back to REG low speed (exit AI, then REG low); SLAM resumed; stands 2.5 s; then explores on from the cell after the stairs | `set_gait 0: sent`, `stairs crossing done: success`, `stairs_done: stairs in (2, 1) crossed`, state `EXPLORING` | `normal_gait refused: ...`, `normal_gait: no reply` (after 10 s), `resume_slam refused: ...`: ends `PAUSED`, possibly still in AI. C3 step 3 |
@@ -248,7 +296,8 @@ These are things the desktop could only check in simulation. Tape measure, befor
 
 | Measure | Why | Value |
 |---|---|---|
-| Distance from the centre of the cell before the stairs to the first riser | The software assumes the first riser is at the stairs cell's side: 0.51 m. UNVERIFIED | |
+| Distance from the centre of the cell before the stairs to the first riser | The software assumes the first riser is at the stairs cell's side: 0.51 m from the centre, 0.56 m from where the robot stands for the check. UNVERIFIED | |
+| Free space behind the robot when it has stepped back 0.05 m in the cell before the stairs | The rear legs reach 0.435 m behind the robot's centre; about 0.025 m is left to a wall behind. UNVERIFIED | |
 | Height of each step | 15 cm bottom, 12 cm the others (you, 21 Nov): confirm | |
 | Tread depth | UNVERIFIED | |
 | Platform length (along the crossing) and width | UNVERIFIED; robot body 0.57 m | |
@@ -277,14 +326,14 @@ Bring back (laptop, WSL; run again until it finishes):
 
 ```bash
 mkdir -p ~/bags/robot_session_stairs
-rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_stairs/
-rsync -avP user@192.168.1.79:session_auto_stairs ~/bags/robot_session_stairs/
+rsync -avP user@$R:~/mn_logs/ ~/bags/robot_session_stairs/
+rsync -avP user@$R:session_auto_stairs ~/bags/robot_session_stairs/
 ```
 
 That holds a bag for every attempt, the `rr cpu` file and the launch logs. If the link is slow, logs first:
 
 ```bash
-rsync -avP --include='*.log' --include='*.txt' --exclude='*/' --exclude='*.db3*' user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_stairs/
+rsync -avP --include='*.log' --include='*.txt' --exclude='*/' --exclude='*.db3*' user@$R:~/mn_logs/ ~/bags/robot_session_stairs/
 ```
 
 ## Part E. Pass criteria for the session
@@ -303,7 +352,7 @@ An attempt you stopped, or that aborted, counts as failed; record the reason. Th
 
 - Sidestepping and moving along the line in REG low speed: never tried on the robot.
 - SLAM heading accuracy at the line-up: the robot squares up on the map heading, to 0.03 rad; how true that heading is on the robot is UNVERIFIED.
-- The wall-check blind spot (stop rule 2): the check itself is unchanged. Since 2026-11-25 exploration no longer offers a side the map shows as walled, nor a side where the crossing was refused; a wall the map has missed is still not seen from too near. Simulated and unit-tested only.
+- The wall-check blind spot (stop rule 2): since 2026-11-25 the robot stands 0.05 m behind the line-up point, so a wall on the cell side reads 0.51 to 0.53 m instead of 0.46 to 0.48 m, clear of the 0.45 m blind zone by about 3 cm at the worst line-up error; exploration no longer offers a side the map shows as walled; and any refusal ends `PAUSED`. All unit-tested only: the stop rule stays. SLAM's own position error at the line-up is UNVERIFIED and could still use up the margin.
 - The descent limit (stop rule 5) and the AI-state memory (C3 step 3): unit-tested and simulated, never run on the robot. The 1.2 m is commanded distance; how far the AI gait really walks per metre commanded on the stairs is UNVERIFIED.
 - If the map shows a wall on every reachable side of the stairs cell (for example the steps mapped as a wall), the stairs are no longer tried at all and the run ends `exploration ended short`. Tell me if that happens: `stairs_walled_sides: true` in `mission_nav.yaml` brings back the old rule (walled sides last).
 - Whether the robot obeys our velocity commands in the AI state in auto mode: I found no record of it (spec 2.7 marks it UNVERIFIED). If the App shows AI and the robot does not walk at stage 5, it ends `timeout after 30 s`: tell me.
@@ -318,7 +367,7 @@ An attempt you stopped, or that aborted, counts as failed; record the reason. Th
 
 ## What to tell me afterwards
 
-1. The commit from the deploy step, whether Part A step 5 was needed, and the Part A2 table.
+1. The commit from the deploy step, whether Part A step 6 was needed, and the Part A2 table.
 2. The Part D measurements and the table.
 3. Every stop, refusal or abort line, in the order they happened.
 4. Anything that looked wrong, in your own words.
