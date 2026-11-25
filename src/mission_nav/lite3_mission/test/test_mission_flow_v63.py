@@ -16,7 +16,10 @@ set and the goal cancelled; start resumes exploring without a second
 mission start message.
 Scenario 3: a crossing that fails after the gait switch ends in PAUSED.
 Scenario 4: a crossing refused before the gait switch (a wall, not a step)
-goes back to EXPLORING, reported as failed, and the next goal is asked for.
+ends in PAUSED too, with no further goal asked for; when the run is started
+again the refusal is reported as failed with the next request. (Changed
+2026-11-25 with the owner's approval: until then the robot explored on and
+exploration could send it to another side of the stairs.)
 Scenario 5: the same refusal for want of a scan ends in PAUSED: no other
 side of the stairs would do better.
 Scenario 6: in the final cell exploration says which way the opening is;
@@ -316,24 +319,31 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(s.states[-1], S.STATE_PAUSED)
         self.assertEqual(len(s.outcomes), 1, 'asked for a goal after a fault')
 
-    def test_4_refused_crossing_carries_on(self):
-        """Refused before the gait switch: explore on, outcome failed."""
+    def test_4_refused_crossing_pauses(self):
+        """Refused before the gait switch: PAUSED; reported at the restart."""
         s = self.s
         self.assertTrue(s.call(s.stop).success)
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
         s.cross_ok, s.cross_engaged = False, False
+        s.cross_error = 'wall ahead, not a step'
         s.outcomes.clear()
         s.hold_nav.clear()
         s.script = [R.KIND_STAIRS, R.KIND_CELL]
-        n = len(s.nav_goals)
         self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        n = len(s.crossings)
         s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        self.assertTrue(s.wait(lambda: s.locks[-1]))
+        time.sleep(1.0)
+        self.assertEqual(s.states[-1], S.STATE_PAUSED)
+        self.assertEqual(len(s.outcomes), 1, 'asked for a goal after a refusal')
+        self.assertEqual(len(s.crossings), n, 'another crossing was started')
+        # Started again by the operator: the refusal reaches exploration.
+        self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
         self.assertEqual(s.outcomes[1], NextGoal.Request.OUTCOME_FAILED)
-        self.assertTrue(s.wait(lambda: len(s.nav_goals) >= n + 2))
-        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
-        self.assertFalse(s.locks[-1])
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_EXPLORING))
 
     def test_5_no_scan_pauses(self):
         """Refused for want of a scan: PAUSED, no other side tried."""

@@ -34,8 +34,9 @@ SLAM pause and resume). Stages:
 
 Without the ToF (tof_enabled false; no sensor for the challenge, history
 2026-11-25) the stages are the same with these changes: TURN also moves
-along the crossing line onto the line-up point (along_track), so the first
-riser is at a known distance; LINEUP squares up on the map heading to
+along the crossing line to notof_lineup_back_m behind the line-up point
+(along_track), so the first riser is at a known distance and a wall on the
+cell side is beyond the scan's minimum range; LINEUP squares up on the map heading to
 heading_lineup_tol_rad instead of the ToF columns; CONFIRM has no back-off
 and needs confirm_ticks ticks in a row with no wall in the lidar slice
 nearer than notof_wall_max_m (stairs.lidar_wall_ahead); CLIMB holds the
@@ -100,6 +101,10 @@ class CrossingParams:
     tof_enabled: bool = True           # False: lidar and IMU pitch only
     heading_lineup_tol_rad: float = 0.03   # no ToF: square up to this
     notof_wall_max_m: float = 0.63     # no ToF: slice returns nearer = wall
+    notof_lineup_back_m: float = 0.0   # no ToF: stand this far behind the
+    #                                    line-up point, so that a wall on the
+    #                                    cell side is beyond the scan's
+    #                                    minimum range
     notof_descent_max_m: float = 0.0   # no ToF: abort when this far has been
     #                                    commanded since the descent began
     #                                    with no level floor (0: no limit)
@@ -269,7 +274,10 @@ class CrossingMachine:
             off = inp.cross_track
             # Without the ToF the robot also moves onto the line-up point
             # along the line, so the first riser is at a known distance.
-            along = None if p.tof_enabled else inp.along_track
+            # It stands notof_lineup_back_m behind the point: a wall on the
+            # cell side would otherwise be at the scan's minimum range.
+            along = None if p.tof_enabled or inp.along_track is None \
+                else inp.along_track + p.notof_lineup_back_m
             turned = err is None or abs(_wrap(err)) < p.turn_tol_rad
             if turned and (off is None or abs(off) < p.align_tol_m) and (
                     along is None or abs(along) < p.align_tol_m):

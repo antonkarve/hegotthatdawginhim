@@ -69,8 +69,6 @@ BEHAVIOUR_PURPOSES = (STAIRS_CROSS, TERRAIN_CROSS, CURTAIN_PUSH, CLEAR_LIDAR)
 NAV_PURPOSES = (EXPLORE, FINAL, STAIRS_APPROACH, TERRAIN_APPROACH,
                 CURTAIN_APPROACH)
 TERRAIN, CURTAIN = 'terrain', 'curtain'
-# Stairs behaviour errors that do not depend on the side approached.
-STAIRS_SENSOR_ERRORS = ('no ToF data', 'no scan to confirm the step')
 DETOUR_PURPOSES = (DETOUR, FACE)
 
 
@@ -223,6 +221,7 @@ class MissionControlNode(Node):
         # Stairs being approached or crossed: (cell, line-up pose, heading).
         self._stairs = None
         self._stairs_engaged = False
+        self._stairs_refused = False    # refused before the gait switch
         # Terrain cell or curtain being approached or crossed:
         # (TERRAIN or CURTAIN, cell, route as poses).
         self._door = None
@@ -278,7 +277,11 @@ class MissionControlNode(Node):
         elif not self._next_goal.service_is_ready():
             response.message = 'exploration next_goal not available'
         else:
-            self._last_outcome = NextGoal.Request.OUTCOME_NONE
+            # A refusal at the stairs is still reported when the run goes
+            # on, so that exploration gives that side up.
+            self._last_outcome = NextGoal.Request.OUTCOME_FAILED \
+                if self._stairs_refused else NextGoal.Request.OUTCOME_NONE
+            self._stairs_refused = False
             self._wait_since_s = None
             self._event(Event.START, 'start service')
             self._announce_start()
@@ -738,20 +741,16 @@ class MissionControlNode(Node):
             if succeeded:
                 self._last_outcome = NextGoal.Request.OUTCOME_REACHED
                 self._event(Event.STAIRS_DONE, f'stairs in {cell} crossed')
-            elif self._stairs_engaged or error in STAIRS_SENSOR_ERRORS:
-                # Stop for the operator: the robot may be in the AI state
-                # or stand on the steps, or a sensor the crossing needs is
-                # missing (no other side of the stairs would do better).
+            else:
+                # Stop for the operator, whether the crossing aborted on the
+                # steps (the robot may be in the AI state) or was refused
+                # before the gait switch (a wall, no scan, could not square
+                # up): without the ToF the robot is not sent on to another
+                # side by itself (owner, 2026-11-25).
                 self._last_outcome = failed
+                self._stairs_refused = not self._stairs_engaged
                 self._event(Event.FAULT,
                             f'stairs crossing in {cell} failed: {error}')
-            else:
-                # Refused before the gait switch (e.g. a wall, not a step):
-                # nothing has changed, so exploration may try another side.
-                self._last_outcome = failed
-                self._event(Event.STAIRS_DONE,
-                            f'stairs in {cell} not crossed from here: '
-                            f'{error}')
             return
         if not succeeded:
             self._stairs = None

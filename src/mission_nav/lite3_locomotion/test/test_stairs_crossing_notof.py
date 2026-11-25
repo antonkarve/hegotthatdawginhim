@@ -266,3 +266,40 @@ def test_climb_holds_the_crossing_direction_not_the_squared_heading():
     # On the crossing direction (IMU yaw 0.12): no turn.
     out = r.tick(yaw=0.12, herr=0.0)
     assert out.wz == pytest.approx(0.0, abs=1e-9)
+
+
+# Standing back for the wall check (the scan's blind zone).
+
+PB = replace(P, notof_lineup_back_m=0.05)
+
+
+def test_turn_stands_back_behind_the_lineup_point():
+    r = Run(PB)
+    out = r.tick(along=0.0)             # on the point: 5 cm too far forward
+    assert r.m.stage == TURN
+    assert out.vx < 0.0 and out.vy == 0.0 and out.wz == 0.0
+    out = r.tick(along=-0.10)           # too far back: forward again
+    assert r.m.stage == TURN and out.vx > 0.0
+    r.tick(along=-0.05)
+    assert r.m.stage == LINEUP
+
+
+def test_stand_back_is_not_used_with_the_tof():
+    r = Run(replace(PB, tof_enabled=True))
+    r.tick(along=0.30)
+    assert r.m.stage == LINEUP          # along-track is ignored with the ToF
+
+
+def test_wall_on_the_cell_side_is_seen_across_the_lineup_tolerance():
+    # The wall face lies 0.46-0.48 m from the line-up point (history
+    # 2026-11-25) and the scan drops returns under 0.45 m. From 0.05 m back,
+    # within the 0.03 m tolerance either way, it stays in view and under
+    # the wall limit of 0.68 m.
+    scan_min = P.stairs.scan_min_range_m
+    limit = 0.68
+    for wall in (0.46, 0.48):
+        for err in (-P.align_tol_m, 0.0, P.align_tol_m):
+            seen_at = wall + PB.notof_lineup_back_m - err
+            assert scan_min < seen_at < limit
+    # On the point itself the nearest case falls into the blind zone.
+    assert 0.46 - P.align_tol_m < scan_min
