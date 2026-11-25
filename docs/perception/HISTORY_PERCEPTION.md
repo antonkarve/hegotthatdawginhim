@@ -2224,3 +2224,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `main` fast-forwarded `794fb00` -> this commit (branch `perception/workstation-guide`): `0d4ccd7` (guide, three dashboard commands, test), this entry
 - Tests: as in the previous entry; `main` had not moved, so the AUTO tests were not re-run
 - Open: as in the previous entry
+
+## 2026-11-26 | tooling | Lab alias definitions verified (lite3_eai, lite3_xai)
+- By: Claude (agent); Anton pasted the four `lite3_*` aliases from the robot's `~/.bashrc`
+- Changed: `plans/PLAN_DASHBOARD_PERCEPTION.md` section 3.4 (table of the four aliases) and section 7 (no longer UNVERIFIED)
+- Why: the dashboard's Robot mode buttons run these aliases. Verified: each is `ros2 topic pub /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: <code>, type: 0}" --once`, with `lite3_auto` `0x21010C03`, `lite3_manual` `0x21010C02`, `lite3_eai` `0x21010528` (enter AI), `lite3_xai` `0x2101052B` (exit AI). The AI codes match mission_nav spec 2.7, so the presumption in the plan was right. No code change: the dashboard runs the aliases by name.
+- Tests: none (documentation)
+- Open: running the aliases through `bash -ic` over ssh is still UNVERIFIED (dashboard D-H2 step 2)

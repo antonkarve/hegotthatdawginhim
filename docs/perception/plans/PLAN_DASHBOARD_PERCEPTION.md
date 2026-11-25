@@ -132,7 +132,16 @@ They replay the sequences the guides prescribe, step by step, stopping at the fi
 
 ### 3.4 The lab aliases
 
-- `lite3_auto` and `lite3_manual` publish `0x21010C03` and `0x21010C02` on `/simple_cmd` with `ros2 topic pub` (mission_nav history; FINDINGS_20261124). `lite3_eai` and `lite3_xai` are presumably enter AI `0x21010528` and exit AI `0x2101052B` (mission_nav spec 2.7), but their definitions are **UNVERIFIED**: they are in the robot's `~/.bashrc`, not in this repository.
+- The four aliases are in the robot's `~/.bashrc`, not in this repository. Each publishes one `MotionSimpleCMD` on `/simple_cmd` with `type: 0` and `--once` (verified 2026-11-26, the owner pasted the robot's `~/.bashrc`; the codes match mission_nav spec 2.7):
+
+  | Alias | `cmd_code` | Meaning |
+  |---|---|---|
+  | `lite3_auto` | `0x21010C03` | autonomous mode |
+  | `lite3_manual` | `0x21010C02` | manual mode |
+  | `lite3_eai` | `0x21010528` | enter AI state |
+  | `lite3_xai` | `0x2101052B` | exit AI state |
+
+  Each line has the form `ros2 topic pub /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 0x21010528, type: 0}" --once`.
 - Aliases are not expanded in a non-interactive ssh command, and a stock `~/.bashrc` returns early in one. The dashboard therefore runs them with `bash -ic '<alias>'`, and on connecting runs `bash -ic 'alias'` once to show the definitions in the console, so the operator sees exactly what will be sent.
 - The aliases bypass `run_robot.sh`, so its AI state file (`/tmp/mn_ai_state`) does not change when `lite3_eai` or `lite3_xai` is used. The dashboard says so next to the AI indicator. A fix belongs to mission_nav (section 9).
 
@@ -247,7 +256,7 @@ Then D-H2 and D-H3 with the owner. A history entry after each stage.
 
 | Fact | How | Status |
 |---|---|---|
-| Definitions of `lite3_auto`, `lite3_manual`, `lite3_eai`, `lite3_xai` | `bash -ic 'alias'` on the robot (or the owner pastes them) | `lite3_eai` / `lite3_xai` UNVERIFIED |
+| Definitions of `lite3_auto`, `lite3_manual`, `lite3_eai`, `lite3_xai` | `bash -ic 'alias'` on the robot (or the owner pastes them) | Verified 2026-11-26 (owner pasted the robot's `~/.bashrc`; section 3.4) |
 | `bash -ic '<alias>'` over ssh runs the alias correctly (and its `--once` publish matches the bridge, mission_nav history on `-w`) | Owner runs `ssh user@$R "bash -ic 'alias lite3_auto'"` | UNVERIFIED |
 | Robot ssh login method (password or key) | Owner | UNVERIFIED |
 | `/mission/start`, `/mission_nav/exploration/markers`, Nav2 plan topic: names and types live | `ros2 topic list -t` on the robot with the stack up | names from the mission_nav guide and spec; live check UNVERIFIED |
