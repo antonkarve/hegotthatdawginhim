@@ -20,12 +20,13 @@ not yet crossed and the crossing direction.
 
 Failed goals (overnight plan D2, 2026-11-26): only a failure the caller
 classifies as "no path" (core/goal_failures.py) counts towards writing a
-cell, the final cell or a stairs side off. Others (stale pose, collision refusal, no
-progress, unknown) are retried after a back-off, up to retry_max times,
-before they count too; while only goals in back-off are left, the answer
-is WAIT. Before
-exploration moves on to the scripted crossings, the final cell or the end,
-every written-off cell the current map can reach is tried once more.
+cell, the final cell or a stairs side off. Others (stale pose, no progress,
+unknown; collision refusals only with retry_collision) are retried after a
+back-off, up to retry_max times, before they count too; while only goals in
+back-off are left, the answer is WAIT. Frontier failures always count.
+Before exploration moves on to the scripted crossings, the final cell or
+the end, every written-off cell the current map can reach is tried once
+more.
 
 Terrain cells (perception's hints, through the stairs registry) are closed
 to Nav2 as well and crossed by a scripted behaviour: when no ordinary goal
@@ -53,7 +54,7 @@ from lite3_mission.core.cells import (
     cell_centre, CellBook, CellIndex, CellParams, cell_of, side_between,
     side_segment, SideKey)
 from lite3_mission.core.frontiers import assign_goals, find_frontiers
-from lite3_mission.core.goal_failures import counts_against_cell
+from lite3_mission.core.goal_failures import COLLISION, counts_against_cell
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
 from lite3_mission.core.walls import (
@@ -113,6 +114,8 @@ class ExploreParams:
     #                                     mission control's next_goal_wait_s)
     retry_max: int = 0              # such failures retried this often, then
     #                                 they count like any other
+    retry_collision: bool = False   # retry collision refusals too (off: they
+    #                                 count, as before)
     start_prior_sides: Tuple[Tuple[int, int], ...] = ()     # prior walls of
     #                                     the start cell, as arena directions
     #                                     from it ((-1, 0) back, (0, 1) left,
@@ -962,10 +965,18 @@ class Explorer:
 
     # Retries (overnight plan D2)
 
-    def _retryable(self, reason: Optional[str]) -> bool:
-        """Return whether a failure is retried later instead of counted."""
-        return self.params.retry_backoff_s > 0.0 and \
-            not counts_against_cell(reason)
+    def retryable(self, reason: Optional[str]) -> bool:
+        """
+        Return whether a failure is retried later instead of counted.
+
+        Collision refusals only with retry_collision: retried, a cell in a
+        tight corner was approached again and again until the robot was
+        wedged on a wall end (competition simulation, 2026-11-26: ten
+        approaches of (0, 1) and (0, 2), 518 collision steps).
+        """
+        p = self.params
+        return p.retry_backoff_s > 0.0 and not counts_against_cell(reason) \
+            and (p.retry_collision or reason != COLLISION)
 
     def _backoff(self, now: Optional[float], n: int) -> float:
         """Return when the n-th retry may start (-inf without a clock)."""
@@ -979,7 +990,7 @@ class Explorer:
                      now: Optional[float]) -> bool:
         """Put a failed cell in back-off; False if the failure counts."""
         n = self._retries.get(idx, 0) + 1
-        if not self._retryable(reason) or n > self.params.retry_max:
+        if not self.retryable(reason) or n > self.params.retry_max:
             return False
         self._retries[idx] = n
         self._not_before[idx] = self._backoff(now, n)

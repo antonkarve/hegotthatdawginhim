@@ -40,7 +40,7 @@ from lite3_mission.core.explore import (
     REACHED, STAIRS, TERRAIN, WAIT)
 from lite3_mission.core.frames import quat_from_rpy
 from lite3_mission.core.goal_failures import (
-    classify, counts_against_cell, FailureEvidence)
+    classify, FailureEvidence)
 from lite3_mission.core.grid import Grid, GridThresholds, Transform2D
 from lite3_mission.core.keepout import cell_pairs
 from lite3_mission.core.walls import WallParams
@@ -121,6 +121,7 @@ class ExplorationNode(Node):
             'retry_backoff_s': DOUBLE,
             'retry_backoff_max_s': DOUBLE,
             'retry_max': INTEGER,
+            'retry_collision': BOOL,
             'tf_stale_s': DOUBLE,
             'map_fresh_s': DOUBLE,
             'nav2_log_topic': STRING,
@@ -201,6 +202,7 @@ class ExplorationNode(Node):
                 retry_backoff_s=p['retry_backoff_s'],
                 retry_backoff_max_s=p['retry_backoff_max_s'],
                 retry_max=p['retry_max'],
+                retry_collision=p['retry_collision'],
                 start_prior_sides=prior_sides(
                     p['start_cell_prior_walls'],
                     p['start_cell_prior_sides'])),
@@ -226,6 +228,7 @@ class ExplorationNode(Node):
         self._tf_ok_s: Optional[float] = None
         self._nav2_lines = deque(maxlen=NAV2_LINES_KEPT)    # (time, text)
         self._waiting_logged = False
+        self._stale_logged = False
         self._wait_until = -1e9
         self._log_sub = self.create_subscription(
             Log, p['nav2_log_topic'], self._on_log, LOG_QUEUE_DEPTH)
@@ -380,18 +383,22 @@ class ExplorationNode(Node):
         if msg.level >= LOG_WARN and msg.name != self.get_name():
             self._nav2_lines.append((self._now(), f'[{msg.name}] {msg.msg}'))
 
-    def _track_tf_age(self) -> None:
-        """Keep the oldest robot pose seen while a goal is out."""
+    def _tf_age(self) -> float:
+        """Return the age of the newest robot pose (inf: none yet)."""
         p = self._params
         now = self._now()
         try:
             t = self._tf_buffer.lookup_transform(
                 p['map_frame'], p['footprint_frame'], Time())
-            age = now - Time.from_msg(t.header.stamp).nanoseconds * 1e-9
             self._tf_ok_s = now
+            return now - Time.from_msg(t.header.stamp).nanoseconds * 1e-9
         except TransformException:
-            age = float('inf') if self._tf_ok_s is None else \
+            return float('inf') if self._tf_ok_s is None else \
                 now - self._tf_ok_s
+
+    def _track_tf_age(self) -> None:
+        """Keep the oldest robot pose seen while a goal is out."""
+        age = self._tf_age()
         if self._last_goal is not None:
             self._max_tf_age_s = max(self._max_tf_age_s, age)
 
@@ -420,7 +427,7 @@ class ExplorationNode(Node):
             f'({evidence[:160]})'
         if goal.kind not in (CELL, FRONTIER):
             self.get_logger().warn(what)
-        elif counts_against_cell(reason) or p['retry_backoff_s'] <= 0.0:
+        elif goal.kind == FRONTIER or not self._explorer.retryable(reason):
             self.get_logger().warn(f'{what}; counts against the cell')
         elif goal.kind == CELL and self._explorer.retries(goal.cell) == \
                 before:
@@ -463,6 +470,22 @@ class ExplorationNode(Node):
             # period; the full goal search runs at most every wait_recheck_s.
             response.kind = NextGoal.Response.KIND_WAIT
             return response
+        age = self._tf_age()
+        if self._map_ready and age > self._params['tf_stale_s']:
+            # Never start a goal on a stale pose: Nav2 would drive on the
+            # old pose (simulation, 2026-11-26: with the pose frozen the
+            # controller kept the robot moving for two minutes). Mission
+            # control pauses if this lasts next_goal_wait_s.
+            response.kind = NextGoal.Response.KIND_WAIT
+            if not self._stale_logged:
+                self._stale_logged = True
+                self.get_logger().warn(
+                    f'robot pose {age:.1f} s old: no new goal until it is '
+                    'fresh again')
+            return response
+        if self._stale_logged:
+            self._stale_logged = False
+            self.get_logger().info('robot pose fresh again')
         self._update_map()
         pose = self._pose()
         if not self._map_ready or pose is None or \

@@ -95,7 +95,8 @@ exploration:
     retry_backoff_s: 5.0            # first back-off; doubles each retry. 0: every failure counts (as before)
     retry_backoff_max_s: 20.0       # longest back-off: below mission control's next_goal_wait_s (30 s), since only WAIT is answered while every goal left is backing off
     retry_max: 3
-    tf_stale_s: 0.5                 # robot pose (map -> base_footprint) older than this during a goal: a stale pose (run4 0.01 s, run7 7-14 s)
+    retry_collision: false          # collision refusals count, as before: retried, a cell in a tight corner was approached about ten times until the robot was wedged on a wall end (competition simulation, 2026-11-26, 518 collision steps). true: retried like the others (the plan's first design)
+    tf_stale_s: 0.5                 # robot pose (map -> base_footprint) older than this during a goal: a stale pose (run4 0.01 s, run7 7-14 s); and no new goal is given while the pose is older than this (WAIT; mission control pauses after next_goal_wait_s)
     map_fresh_s: 5.0                # a "no path" counts only with a map at most this old (slam_toolbox: every 1.0 s)
     nav2_log_topic: /rosout
     clear_costmap_services: [/global_costmap/clear_entirely_global_costmap, /local_costmap/clear_entirely_local_costmap]

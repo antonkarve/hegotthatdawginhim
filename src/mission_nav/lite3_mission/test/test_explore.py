@@ -1125,7 +1125,7 @@ def test_first_goal_is_ahead_not_the_blind_spot_behind_the_robot():
 # Failed goals (overnight plan D2): only "no path" counts against a cell.
 
 RETRY = replace(EP, retry_backoff_s=5.0, retry_backoff_max_s=20.0,
-                retry_max=3)
+                retry_max=3, retry_collision=True)
 CORRIDOR = ArenaSpec(cells=rect(3, 1, 0, 0), opening=('v', 2, 0))
 
 
@@ -1267,6 +1267,7 @@ def test_operator_retry_gives_written_off_cells_their_attempts_back():
 
 def test_stairs_approach_failed_on_the_way_is_retried_not_given_up():
     ex = _v63_before_stairs(replace(EPB, retry_backoff_s=5.0, retry_max=1,
+                                    retry_collision=True,
                                     stairs_refused_within_m=0.25))
     pos = (4 * 1.02, 0.0)
     g = ex.next_goal(*pos, now=0.0)
@@ -1284,3 +1285,14 @@ def test_stairs_approach_failed_on_the_way_is_retried_not_given_up():
     ex.report(g, FAILED, (g.x + 0.1, g.y), gf.COLLISION, now=7.0)
     g = ex.next_goal(*pos, now=60.0)
     assert g is None or round(g.yaw, 2) != 1.57
+
+
+def test_collision_refusals_count_unless_switched_on():
+    ex = _corridor_explorer(replace(RETRY, retry_collision=False))
+    assert not ex.retryable(gf.COLLISION)
+    assert ex.retryable(gf.STALE_POSE) and ex.retryable(gf.STUCK)
+    for t in (0.0, 1.0):
+        g = ex.next_goal(0.0, 0.0, now=t)
+        assert g.cell == (1, 0)
+        ex.report(g, FAILED, (0.0, 0.0), gf.COLLISION, now=t)
+    assert (1, 0) in ex.book.blocked and ex.retries((1, 0)) == 0
