@@ -69,6 +69,11 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   the standing height, while /leg_odom2 keeps reporting the standing
   height (2026-11-24: leg odometry z holds one value per mode, so a robot
   that has crouched or sat sees the floor 0.20-0.25 m up in base_footprint).
+- FAKE_ROBOT_ODOM_GAP="<after_s> <for_s>": no /leg_odom2 for for_s
+  seconds, starting after_s seconds after the first motion command, so the
+  robot pose transform goes stale while the robot still obeys commands
+  (overnight plan D2; run7, 2026-11-26: odom -> base_footprint 7 to 14 s
+  old, every Nav2 goal failed although the cells were open).
 - geometry_msgs/Pose2D on /sim/nudge: the robot shuffles by (x, y) metres
   in its own frame at 0.1 m/s without being commanded, as the real robot
   did by about 4 cm at the mode and gait changes before the start
@@ -233,6 +238,10 @@ class FakeRobot(Node):
         self._set_body_drop(float(os.environ.get('FAKE_ROBOT_BODY_DROP',
                                                  '0')))
         self._nudge = [0.0, 0.0]               # shuffle still to do, robot frame
+        gap = os.environ.get('FAKE_ROBOT_ODOM_GAP', '').split()
+        self._odom_gap = (float(gap[0]), float(gap[1])) if gap else None
+        self._first_move_t: Optional[float] = None
+        self._gap_logged = False
         self._covered = False
         self._cover_turned = 0.0               # turned since it was covered
         self._cover_off_turn = float(
@@ -438,6 +447,22 @@ class FakeRobot(Node):
     def _on_cmd(self, msg: Twist) -> None:
         self._cmd = msg
         self._cmd_t = self._now()
+        if self._first_move_t is None and (
+                abs(msg.linear.x) > 1e-3 or abs(msg.linear.y) > 1e-3
+                or abs(msg.angular.z) > 1e-3):
+            self._first_move_t = self._cmd_t
+
+    def _in_odom_gap(self) -> bool:
+        if self._odom_gap is None or self._first_move_t is None:
+            return False
+        since = self._now() - self._first_move_t - self._odom_gap[0]
+        if 0.0 <= since < self._odom_gap[1]:
+            if not self._gap_logged:
+                self._gap_logged = True
+                self.get_logger().warn(
+                    f'leg odometry stopped for {self._odom_gap[1]:.0f} s')
+            return True
+        return False
 
     def _on_code(self, msg: MotionSimpleCMD) -> None:
         if msg.cmd_code == HEARTBEAT_CODE:
@@ -635,7 +660,8 @@ class FakeRobot(Node):
         o.pose.pose.orientation.z, o.pose.pose.orientation.w = qz, qw
         o.twist.twist.linear.x, o.twist.twist.linear.y = self._vx, self._vy
         o.twist.twist.angular.z = self._wz
-        self._odom.publish(o)
+        if not self._in_odom_gap():
+            self._odom.publish(o)
         imu = Imu()
         imu.header.stamp.sec, imu.header.stamp.nanosec = sec, nsec
         imu.header.frame_id = 'base_link'

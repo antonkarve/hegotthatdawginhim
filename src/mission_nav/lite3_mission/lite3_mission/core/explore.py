@@ -18,6 +18,15 @@ Nav2 goals and paths. When neither an ordinary goal nor the final cell can
 be reached, a STAIRS goal gives the line-up point in the cell before stairs
 not yet crossed and the crossing direction.
 
+Failed goals (overnight plan D2, 2026-11-26): only a failure the caller
+classifies as "no path" (core/goal_failures.py) counts towards writing a
+cell, or the final cell, off. Others (stale pose, collision refusal, no
+progress, unknown) are retried after a back-off, up to retry_max times,
+before they count too;
+while only goals in back-off are left, the answer is WAIT. Before
+exploration moves on to the scripted crossings, the final cell or the end,
+every written-off cell the current map can reach is tried once more.
+
 Terrain cells (perception's hints, through the stairs registry) are closed
 to Nav2 as well and crossed by a scripted behaviour: when no ordinary goal
 is left on the robot's side, a TERRAIN goal gives the line-up point and the
@@ -44,6 +53,7 @@ from lite3_mission.core.cells import (
     cell_centre, CellBook, CellIndex, CellParams, cell_of, side_between,
     side_segment, SideKey)
 from lite3_mission.core.frontiers import assign_goals, find_frontiers
+from lite3_mission.core.goal_failures import counts_against_cell
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
 from lite3_mission.core.walls import (
@@ -53,6 +63,7 @@ from lite3_mission.core.walls import (
 Point = Tuple[float, float]
 CELL, FRONTIER, FINAL, STAIRS = 'cell', 'frontier', 'final', 'stairs'
 TERRAIN, CURTAIN = 'terrain', 'curtain'
+WAIT = 'wait'                   # goals left, all in back-off: ask again
 DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 REACHED, FAILED = 'reached', 'failed'
 # Why a cell that was seen has not been reached (Explorer.unreached).
@@ -95,6 +106,13 @@ class ExploreParams:
     dead_end_setback_m: float = 0.0     # in a dead-end cell the robot stops
     #                                     this far short of the centre, towards
     #                                     the way out (0: at the centre)
+    retry_backoff_s: float = 0.0    # first back-off after a failure that does
+    #                                 not count against its cell; doubles
+    #                                 each time (0: every failure counts)
+    retry_backoff_max_s: float = 20.0   # longest back-off (stay below
+    #                                     mission control's next_goal_wait_s)
+    retry_max: int = 0              # such failures retried this often, then
+    #                                 they count like any other
     start_prior_sides: Tuple[Tuple[int, int], ...] = ()     # prior walls of
     #                                     the start cell, as arena directions
     #                                     from it ((-1, 0) back, (0, 1) left,
@@ -148,6 +166,9 @@ class Explorer:
     _curtains_done: Set[Tuple] = field(default_factory=set)
     _door_failures: Dict[Tuple, int] = field(default_factory=dict)
     _terrain_way_in: Dict[CellIndex, CellIndex] = field(default_factory=dict)
+    _retries: Dict[CellIndex, int] = field(default_factory=dict)
+    _not_before: Dict[CellIndex, float] = field(default_factory=dict)
+    _rechecked: Set[CellIndex] = field(default_factory=set)
     _priors: FrozenSet[SideKey] = frozenset()   # prior walls now in force
     _priors_opened: Set[SideKey] = field(default_factory=set)
 
@@ -424,11 +445,13 @@ class Explorer:
             return True
         return self._start_pixel(x, y) is not None
 
-    def next_goal(self, x: float, y: float) -> Optional[Goal]:
+    def next_goal(self, x: float, y: float,
+                  now: Optional[float] = None) -> Optional[Goal]:
         """
         Return the next goal from map position (x, y), or None if done.
 
         Call can_plan first: None also comes back when no plan is possible.
+        now: the time in seconds, for retry back-offs (None: none applies).
         """
         if self._grid is not None:
             here = self._robot_cell(x, y)
@@ -441,12 +464,16 @@ class Explorer:
         r, c = self._robot_pixel(x, y)
         dist = wavefront(self._safe, start_rc)
         reachable = np.isfinite(dist)
-        candidates = self._cell_candidates(grid, dist) + \
-            self._frontier_candidates(grid, dist, reachable, (r, c))
+        candidates = self._cell_candidates(grid, dist, now) + \
+            self._frontier_candidates(grid, dist, reachable, (r, c), now)
+        if not candidates and self._backing_off(grid, dist, now):
+            return Goal(WAIT, x, y, 0.0, self._robot_cell(x, y), 0.0)
+        if not candidates and self._recheck_written_off(grid, dist):
+            candidates = self._cell_candidates(grid, dist, now)
         if not candidates:
             return self._terrain_goal(grid, dist) or \
                 self._curtain_goal(grid, dist) or \
-                self._final_goal(grid, dist, x, y) or \
+                self._final_goal(grid, dist, x, y, now) or \
                 self._stairs_goal(grid, dist)
         kind, gx, gy, cost = min(candidates, key=lambda k: k[3])
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
@@ -454,12 +481,12 @@ class Explorer:
                     cell_of(float(ax), float(ay), p.cells.pitch), cost)
 
     def _final_goal(self, grid: Grid, dist: np.ndarray, x: float,
-                    y: float) -> Optional[Goal]:
+                    y: float, now: Optional[float] = None) -> Optional[Goal]:
         """Return the goal in the final cell if it is known and reachable."""
         idx = self.final_cell
         if idx is None or not self.allowed(idx) or self._final_done or \
                 self._final_failures >= self.params.cells.max_attempts or \
-                self.book.goals.get(idx) is None:
+                self.book.goals.get(idx) is None or self._waiting(idx, now):
             return None
         gx, gy = self.map_from_arena.apply(*self.book.goals[idx])
         r, c = grid.to_pixel(gx, gy)
@@ -831,13 +858,16 @@ class Explorer:
         return out
 
     def report(self, goal: Goal, outcome: str,
-               pose: Optional[Point] = None) -> None:
+               pose: Optional[Point] = None, reason: Optional[str] = None,
+               now: Optional[float] = None) -> None:
         """
         Record the outcome of a goal sent earlier.
 
         pose: the robot's map position now, if known. A stairs goal that
         failed with the robot at its line-up point was refused by the
-        crossing itself, not lost on the way there.
+        crossing itself, not lost on the way there. reason: why a cell or
+        frontier goal failed (core/goal_failures.py; None: counts as
+        before); now: the time in seconds, for the back-off.
         """
         if goal.kind in (TERRAIN, CURTAIN):
             if outcome != REACHED:
@@ -899,11 +929,13 @@ class Explorer:
                     self._final_off = off
                 else:
                     self._final_done = True
-            else:
+            elif not self._retry_later(goal.cell, reason, now):
                 self._final_failures += 1
             return
         if goal.kind == CELL:
             if outcome == FAILED:
+                if self._retry_later(goal.cell, reason, now):
+                    return
                 self.book.record_failure(goal.cell)
             elif self.book.is_cell(goal.cell):
                 # Nav2 reached a safe point inside the cell. The book's goal
@@ -911,22 +943,120 @@ class Explorer:
                 # not left to observe_pose alone.
                 self.book.passed.add(goal.cell)
             return
+        # Frontier marks: [x, y, failures counted, retries, not before].
+        p = self.params
+        retry = outcome == FAILED and self._retryable(reason)
+        wait = self._backoff(now, 1)
         for mark in self._frontier_marks:
             if math.hypot(mark[0] - goal.x, mark[1] - goal.y) <= \
-                    self.params.frontier_memory_m:
-                mark[2] += 1
+                    p.frontier_memory_m:
                 if outcome == REACHED:
-                    mark[2] = self.params.frontier_max_attempts
+                    mark[2] = p.frontier_max_attempts
+                elif retry and mark[3] < p.retry_max:
+                    mark[3] += 1
+                    mark[4] = self._backoff(now, mark[3])
+                else:
+                    mark[2] += 1
                 return
-        count = self.params.frontier_max_attempts if outcome == REACHED else 1
-        self._frontier_marks.append([goal.x, goal.y, count])
+        if outcome == REACHED:
+            self._frontier_marks.append(
+                [goal.x, goal.y, p.frontier_max_attempts, 0, -math.inf])
+        elif retry and p.retry_max > 0:
+            self._frontier_marks.append([goal.x, goal.y, 0, 1, wait])
+        else:
+            self._frontier_marks.append([goal.x, goal.y, 1, 0, -math.inf])
+
+    # Retries (overnight plan D2)
+
+    def _retryable(self, reason: Optional[str]) -> bool:
+        """Return whether a failure is retried later instead of counted."""
+        return self.params.retry_backoff_s > 0.0 and \
+            not counts_against_cell(reason)
+
+    def _backoff(self, now: Optional[float], n: int) -> float:
+        """Return when the n-th retry may start (-inf without a clock)."""
+        if now is None:
+            return -math.inf
+        p = self.params
+        return now + min(p.retry_backoff_max_s,
+                         p.retry_backoff_s * 2.0 ** (n - 1))
+
+    def _retry_later(self, idx: CellIndex, reason: Optional[str],
+                     now: Optional[float]) -> bool:
+        """Put a failed cell in back-off; False if the failure counts."""
+        n = self._retries.get(idx, 0) + 1
+        if not self._retryable(reason) or n > self.params.retry_max:
+            return False
+        self._retries[idx] = n
+        self._not_before[idx] = self._backoff(now, n)
+        return True
+
+    def retries(self, idx: CellIndex) -> int:
+        """Return how often a cell's failed goal has been put off so far."""
+        return self._retries.get(idx, 0)
+
+    def _waiting(self, idx: CellIndex, now: Optional[float]) -> bool:
+        return now is not None and self._not_before.get(idx, -math.inf) > now
+
+    def _backing_off(self, grid: Grid, dist: np.ndarray,
+                     now: Optional[float]) -> bool:
+        """Return whether a reachable cell or frontier is in back-off."""
+        if now is None:
+            return False
+        for idx in self.book.uncovered():
+            if self._ordinary(idx) and self._waiting(idx, now):
+                gx, gy = self.map_from_arena.apply(*self.book.goals[idx])
+                r, c = grid.to_pixel(gx, gy)
+                if grid.inside(r, c) and np.isfinite(dist[r, c]):
+                    return True
+        final = self.final_cell
+        if final is not None and not self._final_done and \
+                self._final_failures < self.params.cells.max_attempts and \
+                self._waiting(final, now):
+            return True
+        return any(m[2] < self.params.frontier_max_attempts and m[4] > now
+                   for m in self._frontier_marks)
+
+    def _recheck_written_off(self, grid: Grid, dist: np.ndarray
+                             ) -> List[CellIndex]:
+        """
+        Give every written-off cell the current map can reach one more go.
+
+        Once per cell, when nothing else ordinary is left: the cell may
+        have failed while the pose was wrong or a person stood in the way
+        (run4 and run7, 2026-11-26, ended short with such cells). Nav2
+        plans first, so a cell with no path fails at once; a failure of
+        any kind writes it off again.
+        """
+        out = []
+        for idx in sorted(self.book.blocked - self._rechecked):
+            goal = self.book.goals.get(idx)
+            if goal is None or not self._ordinary(idx) or \
+                    idx in self.book.passed:
+                continue
+            gx, gy = self.map_from_arena.apply(*goal)
+            r, c = grid.to_pixel(gx, gy)
+            if not grid.inside(r, c) or not np.isfinite(dist[r, c]):
+                continue
+            self._rechecked.add(idx)
+            self.book.blocked.discard(idx)
+            self.book.attempts[idx] = self.params.cells.max_attempts - 1
+            self._retries[idx] = self.params.retry_max
+            self._not_before.pop(idx, None)
+            out.append(idx)
+        return out
+
+    def rechecked(self) -> FrozenSet[CellIndex]:
+        """Return the written-off cells given their one more go."""
+        return frozenset(self._rechecked)
 
     # Internals
 
-    def _cell_candidates(self, grid: Grid, dist: np.ndarray) -> List:
+    def _cell_candidates(self, grid: Grid, dist: np.ndarray,
+                         now: Optional[float] = None) -> List:
         out = []
         for idx in self.book.uncovered():
-            if not self._ordinary(idx):
+            if not self._ordinary(idx) or self._waiting(idx, now):
                 continue
             gx, gy = self.map_from_arena.apply(*self.book.goals[idx])
             r, c = grid.to_pixel(gx, gy)
@@ -937,7 +1067,8 @@ class Explorer:
 
     def _frontier_candidates(self, grid: Grid, dist: np.ndarray,
                              reachable: np.ndarray,
-                             robot_rc: Tuple[int, int]) -> List:
+                             robot_rc: Tuple[int, int],
+                             now: Optional[float] = None) -> List:
         p = self.params
         frontiers = find_frontiers(grid, p.thresholds, p.min_frontier_size_m)
         if not frontiers:
@@ -950,7 +1081,7 @@ class Explorer:
         assign_goals(frontiers, grid, reachable, p.frontier_search_m)
         out = []
         for f in frontiers:
-            if f.goal is None or self._dropped(f.goal):
+            if f.goal is None or self._dropped(f.goal, now):
                 continue
             if not connected[f.pixels[:, 0], f.pixels[:, 1]].any():
                 continue
@@ -969,9 +1100,11 @@ class Explorer:
                         + p.frontier_penalty_m))
         return out
 
-    def _dropped(self, goal: Point) -> bool:
+    def _dropped(self, goal: Point, now: Optional[float] = None) -> bool:
+        """Return whether a frontier goal is dropped or in back-off."""
         p = self.params
-        return any(m[2] >= p.frontier_max_attempts
+        return any((m[2] >= p.frontier_max_attempts
+                    or (now is not None and m[4] > now))
                    and math.hypot(m[0] - goal[0], m[1] - goal[1])
                    <= p.frontier_memory_m for m in self._frontier_marks)
 

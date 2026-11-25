@@ -7,9 +7,11 @@ from arenas import (
     arena_a, arena_b, arena_b_pocket, arena_c, arena_pipe, arena_v63,
     ArenaSpec, hide, rect, render, reveal)
 from lite3_mission.core.cells import CellBook, CellParams, cell_of
+from lite3_mission.core import goal_failures as gf
 from lite3_mission.core.explore import (
-    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER,
-    GOAL_FAILED, NO_PATH, NO_ROOM, NOT_CROSSED, REACHED, STAIRS, TERRAIN)
+    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal,
+    GOAL_FAILED, NO_PATH, NO_ROOM, NOT_CROSSED, REACHED, STAIRS, TERRAIN,
+    WAIT)
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, safe_mask, wavefront)
 from lite3_mission.core.walls import WallParams
@@ -1112,3 +1114,132 @@ def test_first_goal_is_ahead_not_the_blind_spot_behind_the_robot():
         ex.observe_pose(0.0, 0.0)
         g = ex.next_goal(0.0, 0.0)
         assert (g.kind, _arena_cell(g)) == (kind, cell), g
+
+
+# Failed goals (overnight plan D2): only "no path" counts against a cell.
+
+RETRY = replace(EP, retry_backoff_s=5.0, retry_backoff_max_s=20.0,
+                retry_max=3)
+CORRIDOR = ArenaSpec(cells=rect(3, 1, 0, 0), opening=('v', 2, 0))
+
+
+def _corridor_explorer(params=RETRY):
+    """Start of a 3-cell corridor, every cell mapped, the start passed."""
+    ex = Explorer(params, final_cell_override=(2, 0))
+    ex.update_map(render(CORRIDOR), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    return ex
+
+
+def test_stale_pose_failures_are_put_off_not_counted():
+    ex = _corridor_explorer()
+    g = ex.next_goal(0.0, 0.0, now=0.0)
+    assert (g.kind, g.cell) == (CELL, (1, 0))
+    ex.report(g, FAILED, (0.0, 0.0), gf.STALE_POSE, now=0.0)
+    assert (1, 0) not in ex.book.blocked and ex.retries((1, 0)) == 1
+    # Nothing else ordinary is left: wait for the back-off (5 s).
+    assert ex.next_goal(0.0, 0.0, now=4.0).kind == WAIT
+    g = ex.next_goal(0.0, 0.0, now=5.5)
+    assert (g.kind, g.cell) == (CELL, (1, 0))
+    # Back-off doubles: 10 s, then 20 s (the cap).
+    ex.report(g, FAILED, (0.0, 0.0), gf.STUCK, now=5.5)
+    assert ex.next_goal(0.0, 0.0, now=15.0).kind == WAIT
+    g = ex.next_goal(0.0, 0.0, now=15.6)
+    ex.report(g, FAILED, (0.0, 0.0), gf.COLLISION, now=15.6)
+    assert ex.next_goal(0.0, 0.0, now=35.5).kind == WAIT
+    g = ex.next_goal(0.0, 0.0, now=35.7)
+    assert g.cell == (1, 0) and ex.retries((1, 0)) == 3
+    # Retried retry_max times: from now on failures count (max_attempts 2).
+    ex.report(g, FAILED, (0.0, 0.0), gf.UNKNOWN, now=36.0)
+    assert (1, 0) not in ex.book.blocked
+    g = ex.next_goal(0.0, 0.0, now=36.0)
+    assert g.cell == (1, 0)
+    ex.report(g, FAILED, (0.0, 0.0), gf.UNKNOWN, now=37.0)
+    assert (1, 0) in ex.book.blocked
+
+
+def test_no_path_counts_at_once():
+    ex = _corridor_explorer()
+    for t in (0.0, 1.0):
+        g = ex.next_goal(0.0, 0.0, now=t)
+        assert g.cell == (1, 0)
+        ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
+    assert (1, 0) in ex.book.blocked and ex.retries((1, 0)) == 0
+
+
+def test_other_goals_go_first_during_a_back_off():
+    ex = Explorer(RETRY)
+    ex.update_map(render(arena_c()), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0, now=0.0)
+    ex.report(g, FAILED, (0.0, 0.0), gf.STALE_POSE, now=0.0)
+    h = ex.next_goal(0.0, 0.0, now=1.0)
+    assert h.kind == CELL and h.cell != g.cell
+
+
+def test_without_a_clock_or_with_retries_off_failures_count_as_before():
+    for params, now in ((RETRY, None), (EP, 0.0)):
+        ex = _corridor_explorer(params)
+        for _ in range(2):
+            g = ex.next_goal(0.0, 0.0, now=now)
+            assert g.kind == CELL and g.cell == (1, 0), params
+            ex.report(g, FAILED, (0.0, 0.0),
+                      None if params is EP else gf.STALE_POSE, now=now)
+        if params is EP:
+            assert (1, 0) in ex.book.blocked
+
+
+def test_written_off_cells_the_map_reaches_are_tried_once_more():
+    ex = _corridor_explorer(replace(RETRY, retry_max=0))
+    for t in (0.0, 1.0):
+        g = ex.next_goal(0.0, 0.0, now=t)
+        ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
+    assert (1, 0) in ex.book.blocked
+    # Nothing else ordinary is left: the cell is offered once more.
+    g = ex.next_goal(0.0, 0.0, now=2.0)
+    assert (g.kind, g.cell) == (CELL, (1, 0))
+    assert ex.rechecked() == {(1, 0)} and (1, 0) not in ex.book.blocked
+    # It fails again: written off for good; the final goal comes next,
+    # and the cell is reported as not reached.
+    ex.report(g, FAILED, (0.0, 0.0), gf.STALE_POSE, now=2.0)
+    assert (1, 0) in ex.book.blocked
+    g = ex.next_goal(0.0, 0.0, now=60.0)
+    assert g.kind == FINAL
+    assert ((1, 0), GOAL_FAILED) in ex.unreached(0.0, 0.0)
+
+
+def test_a_cell_tried_once_more_and_reached_is_passed():
+    ex = _corridor_explorer(replace(RETRY, retry_max=0))
+    for t in (0.0, 1.0):
+        g = ex.next_goal(0.0, 0.0, now=t)
+        ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
+    g = ex.next_goal(0.0, 0.0, now=2.0)
+    ex.report(g, REACHED, (g.x, g.y), now=3.0)
+    assert (1, 0) in ex.book.passed and (1, 0) not in ex.book.blocked
+
+
+def test_frontier_failed_by_a_stale_pose_is_put_off_not_dropped():
+    ex = Explorer(RETRY)
+    g = Goal(FRONTIER, 1.0, 2.0, 0.0, (1, 2), 1.0)
+    for t in (0.0, 10.0, 30.0):
+        ex.report(g, FAILED, None, gf.STALE_POSE, now=t)
+        assert not ex._dropped((1.0, 2.0), now=1e9)
+    assert ex._dropped((1.0, 2.0), now=31.0)        # in back-off
+    for t in (60.0, 70.0):
+        ex.report(g, FAILED, None, gf.NO_PATH, now=t)
+    assert ex._dropped((1.0, 2.0), now=1e9)
+
+
+def test_final_goal_failed_by_a_stale_pose_is_retried_not_given_up():
+    ex = _corridor_explorer(replace(RETRY, retry_max=1))
+    ex.observe_pose(1.02, 0.0)                  # (1, 0) passed: final next
+    g = ex.next_goal(1.02, 0.0, now=0.0)
+    assert g.kind == FINAL
+    ex.report(g, FAILED, (1.02, 0.0), gf.COLLISION, now=0.0)
+    assert ex.next_goal(1.02, 0.0, now=1.0).kind == WAIT
+    # Retried retry_max times: the next two failures count (max_attempts 2).
+    for t in (6.0, 7.0):
+        g = ex.next_goal(1.02, 0.0, now=t)
+        assert g.kind == FINAL
+        ex.report(g, FAILED, (1.02, 0.0), gf.STALE_POSE, now=t)
+    assert ex.next_goal(1.02, 0.0, now=60.0) is None
