@@ -6,6 +6,8 @@ Status: **started without plan approval** under Luke's overnight instruction of 
 
 **Approved by Luke, 2026-11-23** ("C1 and C2: Proceed but mark that further testing with actual ToF sensor is required"): decisions P4-D1 to P4-D9 stand. **Further testing with the real ToF sensor is required** before any of the ToF-dependent parts count as proven: the frame format and status codes on the real ESP32 and VL53L7CX (D2, D3), the zone order and mount (D4), the rise, line-up and exit thresholds, and the lidar step-or-wall check on the real stairs (D9). Everything so far is tested against stand-ins and the simulated geometry only. These are covered by HUMAN gates G3, G4, G6 and G7.
 
+**No ToF sensor, 2026-11-25 (Luke):** the breakout is faulty and will not be replaced; "the ToF sensor will no longer be a part of the project"; "Remove the ToF related parts from the tests and requirements." Decisions P4-D1 to D4 and D9, D10, D12 concern a sensor that is not there; P4-D14 is the crossing in use. Gates G2, G3 and G4 and the ToF parts of the others are dropped (spec 2.13 and section 7).
+
 ## Goal and scope
 
 From `SPEC_MISSION_NAV.md` section 7, P4 ("ToF and stairs"), with sections 2.7 (stairs), 5.9 (stairs_behaviour) and 5.11 (tof_node).

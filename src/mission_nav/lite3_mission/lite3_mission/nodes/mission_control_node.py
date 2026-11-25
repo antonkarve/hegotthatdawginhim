@@ -55,6 +55,7 @@ from lite3_mission.nodes.tf_util import lookup_2d
 PAUSE_QOS_DEPTH = 1
 EXPLORE, DETOUR, FACE = 'explore', 'detour', 'face'
 FINAL = 'final'
+FINAL_FACE = 'final_face'       # the turn to face the final cell's opening
 STAIRS_APPROACH, STAIRS_CROSS = 'stairs_approach', 'stairs_cross'
 STAIRS_PURPOSES = (STAIRS_APPROACH, STAIRS_CROSS)
 TERRAIN_APPROACH, TERRAIN_CROSS = 'terrain_approach', 'terrain_cross'
@@ -69,7 +70,7 @@ NAV_PURPOSES = (EXPLORE, FINAL, STAIRS_APPROACH, TERRAIN_APPROACH,
                 CURTAIN_APPROACH)
 TERRAIN, CURTAIN = 'terrain', 'curtain'
 # Stairs behaviour errors that do not depend on the side approached.
-STAIRS_SENSOR_ERRORS = ('no ToF data',)
+STAIRS_SENSOR_ERRORS = ('no ToF data', 'no scan to confirm the step')
 DETOUR_PURPOSES = (DETOUR, FACE)
 
 
@@ -126,6 +127,7 @@ class MissionControlNode(Node):
             'spin_action': STRING,
             'face_tolerance_rad': DOUBLE,
             'face_time_allowance_s': DOUBLE,
+            'final_face_wait_s': DOUBLE,
             'curtain_hint_max_age_s': DOUBLE,
         })
         if p['pause_publish_rate_hz'] <= 0.0 or p['loop_period_s'] <= 0.0:
@@ -204,6 +206,9 @@ class MissionControlNode(Node):
         # APPROACH detour to a point ends with a turn on the spot to face it.
         self._spin = ActionClient(self, Spin, p['spin_action'])
         self._face_yaw: Optional[float] = None     # map-frame yaw to face
+        # In the final cell, until this time: asking exploration which way
+        # the opening is, to face it before the lock is set.
+        self._final_face_until: Optional[float] = None
         self._next_goal = self.create_client(
             NextGoal, p['next_goal_service'])
         self._nav2_manage = self.create_client(
@@ -319,6 +324,7 @@ class MissionControlNode(Node):
                  response: Trigger.Response) -> Trigger.Response:
         self._door = None
         self._curtain_wait_until = None
+        self._final_face_until = None
         self._cancel_goal()
         self._attention.end_active(self._now())
         self._event(Event.STOP, 'stop service')
@@ -334,6 +340,7 @@ class MissionControlNode(Node):
         self._stairs = None
         self._door = None
         self._curtain_wait_until = None
+        self._final_face_until = None
         self._event(Event.MANUAL, 'manual service')
         response.success = True
         response.message = 'manual: output off; call start to resume'
@@ -368,6 +375,14 @@ class MissionControlNode(Node):
             return
         if self._curtain_wait_until is not None:
             self._curtain_wait(now)
+            return
+        if self._final_face_until is not None:
+            # Standing in the final cell: ask until exploration has a map
+            # newer than the arrival, then turn; not for ever.
+            if now > self._final_face_until:
+                self._finish_in_final('opening not known: not turned')
+            elif not self._pending_next_goal:
+                self._request_next_goal()
             return
         if self._lidar_covered and self._sm.state in (
                 ContractState.EXPLORING, ContractState.FINISHING):
@@ -491,6 +506,10 @@ class MissionControlNode(Node):
             return                          # timed out and dropped
         self._next_goal_future = None
         self._pending_next_goal = False
+        if self._final_face_until is not None and \
+                self._goal_purpose is None:
+            self._on_final_heading(future.result())
+            return
         if self._sm.state != ContractState.EXPLORING or \
                 self._goal_purpose is not None:
             return
@@ -617,7 +636,7 @@ class MissionControlNode(Node):
         is always cancelled.
         """
         handle, seq = self._goal_handle, self._seq
-        was_spin = self._goal_purpose == FACE
+        was_spin = self._goal_purpose in (FACE, FINAL_FACE)
         self._goal_done(purpose, succeeded=False)
         if was_spin:
             if handle is not None:
@@ -642,14 +661,18 @@ class MissionControlNode(Node):
             self._last_outcome = outcome
         elif purpose == FINAL:
             self._last_outcome = outcome
-            if succeeded and self._sm.mark_finished():
-                self._publish_pause()
-                self.get_logger().info('final cell reached: stopped')
-                # No goal follows: this call only tells exploration that
-                # the final cell was reached (its reply is ignored).
+            if succeeded and self._sm.state == ContractState.FINISHING:
+                # In the final cell. This call tells exploration so; its
+                # reply says which way the opening is, and the robot turns
+                # to face it before the lock is set (owner, 2026-11-25).
+                self._final_face_until = \
+                    self._now() + self._params['final_face_wait_s']
                 self._request_next_goal()
             elif not succeeded:
                 self._event(Event.FINAL_FAILED, 'final cell goal failed')
+        elif purpose == FINAL_FACE:
+            self._finish_in_final('facing the opening' if succeeded
+                                  else 'the turn to the opening failed')
         elif purpose in STAIRS_PURPOSES:
             self._stairs_step(purpose, succeeded, error)
         elif purpose in DOOR_PURPOSES:
@@ -671,6 +694,27 @@ class MissionControlNode(Node):
                 f'{self._attention.remaining_s():.0f} s')
             self._event(Event.DETOUR_ENDED)
             self._try_queued()
+
+    def _on_final_heading(self, res) -> None:
+        """Take exploration's reply in the final cell; turn or finish."""
+        if res is None or res.kind == NextGoal.Response.KIND_WAIT:
+            return                          # asked again by the loop
+        self._final_face_until = None
+        if res.kind == NextGoal.Response.KIND_NONE and \
+                math.isfinite(res.heading):
+            self._face_yaw = float(res.heading)
+            if self._start_face(FINAL_FACE):
+                return
+            self._finish_in_final('facing the opening')
+            return
+        self._finish_in_final('opening not known: not turned')
+
+    def _finish_in_final(self, note: str) -> None:
+        """Set the lock in the final cell; the state stays FINISHING."""
+        self._final_face_until = None
+        if self._sm.mark_finished():
+            self._publish_pause()
+            self.get_logger().info(f'final cell reached: stopped ({note})')
 
     # Stairs: drive to the line-up point (Nav2), then the stairs behaviour.
 
@@ -838,8 +882,8 @@ class MissionControlNode(Node):
         self.get_logger().warn('lidar covered: turning until it is clear')
         self._send_action(self._clear_lidar, ClearLidar.Goal(), CLEAR_LIDAR)
 
-    def _start_face(self) -> bool:
-        """Turn to face a detour's target point; False if not needed."""
+    def _start_face(self, purpose: str = FACE) -> bool:
+        """Turn on the spot to the yaw to face; False if not needed."""
         p = self._params
         if self._face_yaw is None:
             return False
@@ -852,16 +896,16 @@ class MissionControlNode(Node):
         if turn is None or abs(turn) <= p['face_tolerance_rad']:
             return False
         if not self._spin.server_is_ready():
-            self.get_logger().warn('spin server not ready; detour ends '
-                                   'without facing the target')
+            self.get_logger().warn('spin server not ready: not turned to '
+                                   'face the target')
             return False
         goal = Spin.Goal()
         goal.target_yaw = float(turn)
         goal.time_allowance.sec = int(p['face_time_allowance_s'])
         self.get_logger().info(
-            f'detour reached; turning {math.degrees(turn):.0f} deg to face '
-            'the target')
-        self._send_action(self._spin, goal, FACE)
+            f'turning {math.degrees(turn):.0f} deg to face the '
+            f'{"opening of the final cell" if purpose == FINAL_FACE else "target"}')
+        self._send_action(self._spin, goal, purpose)
         return True
 
     # Attention requests

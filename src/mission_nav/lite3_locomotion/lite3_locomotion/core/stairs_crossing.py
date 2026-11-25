@@ -38,11 +38,13 @@ along the crossing line onto the line-up point (along_track), so the first
 riser is at a known distance; LINEUP squares up on the map heading to
 heading_lineup_tol_rad instead of the ToF columns; CONFIRM has no back-off
 and needs confirm_ticks ticks in a row with no wall in the lidar slice
-nearer than notof_wall_max_m (stairs.lidar_wall_ahead); CLIMB ends on body
-pitch alone (stairs.PitchExitDetector: up, then down, then level); CLEAR
-walks exit_clear_m with no front check. Nothing looks ahead after the
-descent, so CLIMB is aborted when notof_descent_max_m has been commanded
-since the body first tilted down without the level exit being seen.
+nearer than notof_wall_max_m (stairs.lidar_wall_ahead); CLIMB holds the
+crossing direction itself (not the heading left by the squaring, which may
+be off by its tolerance) and ends on body pitch alone
+(stairs.PitchExitDetector: up, then down, then level); CLEAR walks
+exit_clear_m with no front check. Nothing looks ahead after the descent, so
+CLIMB is aborted when notof_descent_max_m has been commanded since the body
+first tilted down without the level exit being seen.
 """
 
 from dataclasses import dataclass, field
@@ -358,6 +360,11 @@ class CrossingMachine:
                     self._settled(t):
                 self._go(CLIMB, t)
                 self._heading_ref = inp.yaw
+                if not p.tof_enabled and inp.heading_error is not None:
+                    # The yaw that points along the crossing direction: the
+                    # squaring leaves up to heading_lineup_tol_rad, which
+                    # held over the crossing is several centimetres sideways.
+                    self._heading_ref = inp.yaw + _wrap(inp.heading_error)
                 self._climb_t = t
                 self._pitch_exit = PitchExitDetector(p.stairs, inp.pitch)
                 self._descent_m = 0.0

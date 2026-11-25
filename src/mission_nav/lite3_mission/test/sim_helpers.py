@@ -196,6 +196,7 @@ class SimRecord:
         self.node = rclpy.create_node('p3_sim_probe')
         self.states: List[Tuple[float, int]] = []
         self.poses: List[Tuple[float, float]] = []
+        self.yaw = 0.0              # true heading, arena frame
         self.collisions = 0
         self.leg_contacts = 0       # steps with a wall in the rear knees' reach
         self.pipe_faults = 0        # steps over the pipe that break a rule
@@ -341,6 +342,7 @@ class SimRecord:
 
     def _pose(self, msg) -> None:
         self.poses.append((msg.x, msg.y))
+        self.yaw = msg.theta
 
     def _coll(self, msg) -> None:
         if msg.data > self.collisions:

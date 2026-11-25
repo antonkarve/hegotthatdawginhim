@@ -40,7 +40,7 @@ from lite3_mission.core.frontiers import assign_goals, find_frontiers
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, dilate, nearest_true, wavefront)
 from lite3_mission.core.walls import (
-    analyse, edge_padded, read_sides, side_state, WALL, WallModel,
+    analyse, edge_padded, OPEN, read_sides, side_state, WALL, WallModel,
     WallParams, window_positions)
 
 Point = Tuple[float, float]
@@ -176,6 +176,35 @@ class Explorer:
         if self.final_cell_override is not None:
             return self.final_cell_override
         return self.detected_final_cell
+
+    def final_heading(self) -> Optional[float]:
+        """
+        Return the map heading that faces the final cell's opening, or None.
+
+        The robot ends the run standing in the final cell facing its
+        missing wall (owner, 2026-11-25). The opening is the side of the
+        final cell that is the confirmed opening, a suspected opening, or,
+        when the arena block gave the doorway, a side other than the doorway
+        that reads open. None unless exactly one side qualifies (e.g. the
+        cell's sides are not mapped yet).
+        """
+        cell, model = self.final_cell, self.model
+        if cell is None or model is None:
+            return None
+        found = []
+        for d in DIRECTIONS:
+            side = side_between(cell, (cell[0] + d[0], cell[1] + d[1]))
+            if side == model.door:
+                continue
+            if side == model.opening or side in model.suspected or (
+                    model.door is not None
+                    and model.states.get(side) == OPEN):
+                found.append(d)
+        if len(found) != 1:
+            return None
+        d = found[0]
+        yaw = math.atan2(d[1], d[0]) + self.map_from_arena.yaw
+        return math.atan2(math.sin(yaw), math.cos(yaw))
 
     def allowed(self, idx: CellIndex) -> bool:
         """

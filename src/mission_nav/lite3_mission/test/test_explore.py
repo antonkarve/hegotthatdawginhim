@@ -686,3 +686,37 @@ def test_stairs_refusal_rule_off_by_default():
     ex.report(g, FAILED, (g.x, g.y))
     g2 = ex.next_goal(*pos)
     assert g2 is not None and round(g2.yaw, 2) == round(g.yaw, 2)
+
+
+# The robot ends facing the final cell's opening (owner, 2026-11-25).
+
+def test_final_heading_faces_the_detected_opening():
+    ex, _, _, done = _explore(arena_a())        # opening east of (3, 1)
+    assert done
+    assert ex.final_heading() == pytest.approx(0.0)
+    ex, _, _, done = _explore(arena_c())        # opening south of (1, 0)
+    assert done
+    assert ex.final_heading() == pytest.approx(-math.pi / 2)
+    tf = Transform2D(1.5, -0.8, 0.5)            # arena turned in the map
+    ex, _, _, done = _explore(arena_a(), tf)
+    assert done
+    assert ex.final_heading() == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize('opening, yaw', [
+    (('v', 5, 2), 0.0), (('h', 5, 2), math.pi / 2),
+    (('h', 5, 1), -math.pi / 2)])
+def test_final_heading_from_the_arena_shape(opening, yaw):
+    # The doorway comes from the 3 x 5 block; the missing wall is whichever
+    # other side of the final cell reads open once the robot is in it.
+    ex, goals, done = _explore_v63(opening)
+    assert done and goals[-1].kind == FINAL
+    assert ex.final_heading() == pytest.approx(yaw)
+
+
+def test_final_heading_unknown_until_the_sides_are_mapped():
+    ex = Explorer(EP)
+    assert ex.final_heading() is None           # no map yet
+    ex = Explorer(EP, final_cell_override=(1, 1))
+    ex.update_map(render(arena_c()), Transform2D())
+    assert ex.final_heading() is None           # no opening on that cell
