@@ -26,6 +26,12 @@ something is left to do beyond it. They are crossed in either direction, as
 often as needed; stairs once only. A CURTAIN goal does the same for a cell
 side that perception reports as a curtain and the map shows as a wall
 (PLAN_P5_MISSION_NAV.md, P5-D3 to P5-D5, P5-D8).
+
+The cell behind a curtain is taken as a terrain cell (owner, 2026-11-25; the
+stairs registry adds it), so a curtain push ends with the robot standing
+inside a terrain cell. Whenever the robot stands in a terrain cell, the
+next goal is the way out of it: a TERRAIN goal whose route starts at that
+cell's centre.
 """
 
 from dataclasses import dataclass, field, replace
@@ -119,6 +125,7 @@ class Explorer:
     _terrain_done: Set[CellIndex] = field(default_factory=set)
     _curtains_done: Set[Tuple] = field(default_factory=set)
     _door_failures: Dict[Tuple, int] = field(default_factory=dict)
+    _terrain_way_in: Dict[CellIndex, CellIndex] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Create the cell book."""
@@ -256,8 +263,20 @@ class Explorer:
         search = int(round(self.params.robot_search_m / self._grid.resolution))
         return nearest_true(self._safe, rc, search)
 
+    def _robot_cell(self, x: float, y: float) -> CellIndex:
+        ax, ay = self.map_from_arena.inverse().apply(x, y)
+        return cell_of(float(ax), float(ay), self.params.cells.pitch)
+
     def can_plan(self, x: float, y: float) -> bool:
-        """Return whether a map exists and the robot is near safe space."""
+        """
+        Return whether a map exists and the robot is near safe space.
+
+        Also true inside a terrain cell, which has no safe space of its
+        own: the plan there is the way out.
+        """
+        if self._grid is not None and \
+                self._robot_cell(x, y) in self.terrain_cells:
+            return True
         return self._start_pixel(x, y) is not None
 
     def next_goal(self, x: float, y: float) -> Optional[Goal]:
@@ -266,6 +285,10 @@ class Explorer:
 
         Call can_plan first: None also comes back when no plan is possible.
         """
+        if self._grid is not None:
+            here = self._robot_cell(x, y)
+            if here in self.terrain_cells:
+                return self._terrain_exit_goal(self._grid, here)
         start_rc = self._start_pixel(x, y)
         if start_rc is None:
             return None
@@ -451,6 +474,49 @@ class Explorer:
                     out.append((d, e, rc))
         return out
 
+    def _terrain_exit_goal(self, grid: Grid, cell: CellIndex
+                           ) -> Optional[Goal]:
+        """
+        Return the way out of the terrain cell the robot stands in.
+
+        After a curtain push (the cell behind a curtain is taken as
+        terrain), or after a crossing stopped half-way. The route runs from
+        the cell's centre to the centre of a neighbouring cell, through a
+        side the map shows open. Preferred: straight on from the way in,
+        then a side with something left to do beyond it, then any open
+        side; back through the curtain only when nothing else is open.
+        """
+        p = self.params
+        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
+        padded, free, occ = edge_padded(grid, p.thresholds)
+        best = None
+        for e in DIRECTIONS:
+            far = (cell[0] + e[0], cell[1] + e[1])
+            door = (TERRAIN, cell, (0, 0), e)
+            if far in self.stairs_cells or far in self.terrain_cells or \
+                    self._door_failures.get(door, 0) >= p.cells.max_attempts:
+                continue
+            curtain = tuple(sorted([cell, far])) in self.curtain_sides
+            state = side_state(padded, free, occ, self.map_from_arena,
+                               side_between(cell, far), narrow)
+            if curtain:
+                cost = 3.0 * p.turn_penalty_m       # the way back: last
+            elif state != OPEN:
+                continue
+            else:
+                cost = 0.0 if e == self._terrain_way_in.get(cell) \
+                    else p.turn_penalty_m
+                if not self._left_beyond(grid, far, frozenset({cell})):
+                    cost += p.turn_penalty_m
+            if best is not None and cost >= best.cost_m:
+                continue
+            x, y = self._centre_map(cell)
+            yaw = math.atan2(e[1], e[0]) + self.map_from_arena.yaw
+            best = Goal(TERRAIN, x, y, yaw, cell, cost,
+                        (self._centre_map(cell), self._centre_map(far)),
+                        door)
+        return best
+
     def _terrain_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
         """
         Return the cheapest terrain crossing worth making, or None.
@@ -484,6 +550,30 @@ class Explorer:
                             tuple(route), (TERRAIN, cell, d, e))
         return best
 
+    def _left_through_terrain(self, grid: Grid, cell: CellIndex,
+                              came_from: CellIndex) -> bool:
+        """
+        Return whether anything is left beyond a terrain cell behind a curtain.
+
+        The cell itself if it has not been crossed, or something beyond one
+        of its other sides that the map shows open.
+        """
+        if cell not in self._terrain_done:
+            return True
+        p = self.params
+        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
+        padded, free, occ = edge_padded(grid, p.thresholds)
+        for e in DIRECTIONS:
+            far = (cell[0] + e[0], cell[1] + e[1])
+            if far == came_from or far in self.stairs_cells or \
+                    far in self.terrain_cells:
+                continue
+            if side_state(padded, free, occ, self.map_from_arena,
+                          side_between(cell, far), narrow) == OPEN and \
+                    self._left_beyond(grid, far, frozenset({cell})):
+                return True
+        return False
+
     def _curtain_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
         """
         Return the nearest curtain worth pushing through, or None.
@@ -506,8 +596,10 @@ class Explorer:
                 rc = self._centre_pixel(grid, near)
                 if rc is None or not np.isfinite(dist[rc]):
                     continue
-                if side in self._curtains_done and not self._left_beyond(
-                        grid, far):
+                if side in self._curtains_done and not (
+                        self._left_through_terrain(grid, far, near)
+                        if far in self.terrain_cells
+                        else self._left_beyond(grid, far)):
                     continue
                 cost = float(dist[rc]) * grid.resolution
                 if best is not None and cost >= best.cost_m:
@@ -592,6 +684,12 @@ class Explorer:
                 self.book.passed.add(goal.door[1])
             else:
                 self._curtains_done.add(goal.door[1])
+                # Through the curtain: the robot now stands in the cell
+                # behind it; straight on from there is the same direction.
+                side, near = goal.door[1], goal.door[2]
+                far = side[0] if side[1] == near else side[1]
+                self._terrain_way_in[far] = (far[0] - near[0],
+                                             far[1] - near[1])
             return
         if goal.kind == STAIRS:
             # REACHED: crossed. A failed crossing is not tried again by

@@ -7,7 +7,8 @@ service and parameter, the IMU and the scan are stand-ins too.
 
 1. Terrain cell crossed straight: terrain gait, straight line, normal gait.
 2. Terrain cell with a turn at its centre.
-3. Curtain: pushed straight through, no gait change.
+3. Curtain: pushed straight through in the terrain gait, which is kept at
+   the end (a terrain cell is assumed behind every curtain).
 4. A wall taken for a curtain: no progress, back off, fail.
 5. Lidar covered: reported, SLAM paused, turned in arcs both ways, clear
    again, SLAM resumed.
@@ -259,14 +260,16 @@ class TestBehaviours(unittest.TestCase):
         self._stopped()
 
     def test_3_curtain(self):
-        """Pushed straight through without a gait change."""
+        """Pushed straight through in the terrain gait, which is kept."""
         s = self.s
         s.reset(0.0, 0.05, 0.2)
         res = s.call(s.curtain, PushCurtain.Goal(
             start_pose=_pose(0.0, 0.0), push_distance_m=1.02))
         self.assertIsNotNone(res, 'no result')
         self.assertTrue(res.success, res.error)
-        self.assertEqual(s.gaits, [])
+        self.assertEqual(s.gaits, [SetGait.Request.GAIT_TERRAIN])
+        walking = [c for c in s.cmds if c[0] > 0.0]
+        self.assertTrue(all(abs(c[0] - 0.10) < 1e-6 for c in walking))
         self.assertAlmostEqual(s.x, 1.02, delta=0.05)
         self.assertAlmostEqual(s.y, 0.0, delta=0.05)
         self._stopped()

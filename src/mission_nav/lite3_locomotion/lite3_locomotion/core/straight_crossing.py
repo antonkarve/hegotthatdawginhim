@@ -23,7 +23,10 @@ carries out what comes back: a body velocity and gait requests. Stages:
            in the same direction is walked without stopping
   BACKOFF  no progress for stall_s (a wall taken for a curtain): walk
            back backoff_m, then ABORTED with the error STALLED
-  RETURN   stand still stop_hold_s, request the normal gait, wait
+  RETURN   stand still stop_hold_s, request the normal gait, wait (left
+           out with return_gait false: a curtain push ends inside the
+           terrain cell assumed behind the curtain, still in the terrain
+           gait)
   DONE     success
   ABORTED  stopped; error says why
 
@@ -69,6 +72,9 @@ class StraightParams:
     gait_settle_s: float               # wait after a gait reply
     request_timeout_s: float
     use_gait: bool                     # request the crossing gait
+    return_gait: bool = True           # and the normal gait at the end; False
+    #                                    leaves the robot in the crossing gait
+    #                                    (it has stopped inside a terrain cell)
 
 
 @dataclass
@@ -260,7 +266,7 @@ class StraightCrossing:
                         out.vx = p.speed_mps
                     else:
                         self._go(TURN, t)
-                elif p.use_gait:
+                elif p.use_gait and p.return_gait:
                     self._go(RETURN, t)
                     self._returning = False
                 else:

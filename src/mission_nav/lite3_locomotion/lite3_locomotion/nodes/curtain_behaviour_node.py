@@ -88,6 +88,7 @@ class CurtainBehaviourNode(Node):
             'push_timeout_s': DOUBLE,
             'push_stall_s': DOUBLE,
             'push_backoff_m': DOUBLE,
+            'curtain_terrain_gait': BOOL,
             'terrain_speed_mps': DOUBLE,
             'terrain_timeout_s': DOUBLE,
             'terrain_stall_s': DOUBLE,
@@ -196,7 +197,8 @@ class CurtainBehaviourNode(Node):
 
     def _straight_params(self, speed: float, timeout_s: float,
                          stall_s: float, backoff_m: float, max_pitch: float,
-                         use_gait: bool) -> StraightParams:
+                         use_gait: bool,
+                         return_gait: bool = True) -> StraightParams:
         p = self._params
         return StraightParams(
             speed_mps=speed, heading_gain=p['heading_gain'],
@@ -212,7 +214,8 @@ class CurtainBehaviourNode(Node):
             stall_progress_m=p['stall_progress_m'], backoff_m=backoff_m,
             backoff_speed_mps=p['backoff_speed_mps'],
             stop_hold_s=p['stop_hold_s'], gait_settle_s=p['gait_settle_s'],
-            request_timeout_s=p['request_timeout_s'], use_gait=use_gait)
+            request_timeout_s=p['request_timeout_s'], use_gait=use_gait,
+            return_gait=return_gait)
 
     # Goals
 
@@ -243,10 +246,16 @@ class CurtainBehaviourNode(Node):
         start = (pose.position.x, pose.position.y)
         end = (start[0] + dist * math.cos(yaw),
                start[1] + dist * math.sin(yaw))
+        # A terrain cell is assumed behind the curtain (owner, 2026-11-25):
+        # the push is then walked in the terrain gait at the terrain speed
+        # and ends inside that cell, still in the terrain gait.
+        terrain = p['curtain_terrain_gait']
         machine = StraightCrossing(
-            self._straight_params(p['push_speed_mps'], p['push_timeout_s'],
-                                  p['push_stall_s'], p['push_backoff_m'],
-                                  math.inf, False),
+            self._straight_params(
+                p['terrain_speed_mps'] if terrain else p['push_speed_mps'],
+                p['push_timeout_s'], p['push_stall_s'], p['push_backoff_m'],
+                p['terrain_max_pitch_rad'] if terrain else math.inf,
+                terrain, return_gait=False),
             [start, end], self._now())
         return await self._begin(goal, 'curtain', machine)
 

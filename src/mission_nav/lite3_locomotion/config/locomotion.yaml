@@ -164,6 +164,7 @@ curtain_behaviour:
     push_timeout_s: 30.0            # whole push, turning included (was 15 for the straight part alone)
     push_stall_s: 2.0               # no progress for this long: a wall, not a curtain
     push_backoff_m: 0.1             # walked back after that
+    curtain_terrain_gait: true      # a terrain cell is assumed behind every curtain (owner, 2026-11-25): the push is walked in the terrain gait at terrain_speed_mps and ends in that cell still in the terrain gait; the robot leaves it by a terrain crossing
     # Terrain crossing (P5-D3, P5-D6)
     terrain_speed_mps: 0.10
     terrain_timeout_s: 60.0

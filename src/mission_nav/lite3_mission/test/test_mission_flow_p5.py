@@ -19,6 +19,9 @@ TF (map = arena; the robot at the origin).
 6. The lidar covered by the curtain just passed: it is cleared, and the
    push is still reported to exploration as reached (found in simulation
    2026-11-25: the result was dropped and the curtain pushed 11 times).
+7. A terrain route that starts where the robot stands (it is inside the
+   terrain cell behind a curtain): no Nav2 goal, the crossing starts at
+   once.
 """
 
 import os
@@ -52,7 +55,8 @@ from std_srvs.srv import Trigger
 S = MissionState
 R = NextGoal.Response
 Q = NextGoal.Request
-TERRAIN_ROUTE = [(0.0, 0.0), (2.04, 0.0)]       # through cell (1, 0)
+TERRAIN_ROUTE = [(0.0, 0.0), (2.04, 0.0)]       # from where the robot stands
+FAR_ROUTE = [(1.02, 1.02), (1.02, 3.06)]        # needs a Nav2 approach first
 CURTAIN_ROUTE = [(1.02, 0.0), (2.04, 0.0)]      # between (1, 0) and (2, 0)
 SETTLE_S = 1.0
 
@@ -108,6 +112,7 @@ class Stubs:
         self.finish = threading.Event()
         self.ok, self.engaged, self.error = True, True, 'pitch'
         self.hint_stamp_offset_s = None     # None: no curtain hint is sent
+        self.terrain_route = TERRAIN_ROUTE
         state_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                                durability=DurabilityPolicy.TRANSIENT_LOCAL)
         n.create_subscription(MissionState, '/mission/state',
@@ -182,7 +187,9 @@ class Stubs:
         res.goal.pose.orientation.w = 1.0
         if res.kind == R.KIND_TERRAIN:
             res.cell_x, res.cell_y = 1, 0
-            res.route = [_pose(*p) for p in TERRAIN_ROUTE]
+            res.route = [_pose(*p) for p in self.terrain_route]
+            res.goal.pose.position.x = self.terrain_route[0][0]
+            res.goal.pose.position.y = self.terrain_route[0][1]
         elif res.kind == R.KIND_CURTAIN:
             res.goal.pose.position.x = CURTAIN_ROUTE[0][0]
             res.cell_x, res.cell_y = 1, 0
@@ -296,15 +303,16 @@ class TestFlowP5(unittest.TestCase):
         s = self.s
         self.assertTrue(s.wait(lambda: S.STATE_PAUSED in s.states))
         s.script = [R.KIND_CELL, R.KIND_TERRAIN, R.KIND_CELL]
+        s.terrain_route = FAR_ROUTE
         self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(s.in_behaviour.is_set), 'no crossing')
         self.assertEqual(s.gaits, [SetGait.Request.GAIT_NORMAL])
         # The first goal waited for the gait to settle.
         self.assertGreaterEqual(s.nav_times[0] - s.gait_times[0],
                                 SETTLE_S - 0.3)
-        self.assertEqual(s.nav_goals[-1], pytest.approx(TERRAIN_ROUTE[0]))
+        self.assertEqual(s.nav_goals[-1], pytest.approx(FAR_ROUTE[0]))
         self.assertEqual(s.terrain_goals,
-                         [[pytest.approx(p) for p in TERRAIN_ROUTE]])
+                         [[pytest.approx(p) for p in FAR_ROUTE]])
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_TERRAIN))
         time.sleep(1.2)
         self.assertFalse(s.locks[-1], 'lock set during the crossing')
@@ -426,6 +434,22 @@ class TestFlowP5(unittest.TestCase):
         self.assertEqual(s.outcomes[1], Q.OUTCOME_REACHED)
         self.assertEqual(s.states[-1], S.STATE_EXPLORING)
         s.hint_stamp_offset_s = None
+
+    def test_7_leaving_a_terrain_cell_needs_no_approach(self):
+        """Route from where the robot stands: crossing without a Nav2 goal."""
+        s = self.s
+        s.covered.publish(Bool(data=False))
+        s.terrain_route = TERRAIN_ROUTE
+        self.assertTrue(s.restart([R.KIND_TERRAIN, R.KIND_CELL]))
+        goals, crossings = len(s.nav_goals), len(s.terrain_goals)
+        self.assertTrue(s.wait(lambda: len(s.terrain_goals) > crossings),
+                        'no crossing')
+        self.assertTrue(s.wait(s.in_behaviour.is_set))
+        self.assertEqual(len(s.nav_goals), goals, 'a Nav2 goal was sent')
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_TERRAIN))
+        s.finish.set()
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
+        self.assertEqual(s.outcomes[1], Q.OUTCOME_REACHED)
 
 
 @launch_testing.post_shutdown_test()
