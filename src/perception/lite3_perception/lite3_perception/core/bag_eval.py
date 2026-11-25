@@ -433,7 +433,7 @@ class HintRecord:
 
     t: float                      # image stamp, bag seconds
     hint_id: int
-    kind: str                     # curtain | stairs | uneven_terrain
+    kind: str                     # curtain | stairs | uneven_terrain | slots
     near: Cell
     far: Cell
     confidence: float
@@ -474,6 +474,14 @@ HINT_KIND = {'curtain': 'curtain', 'stairs': 'stairs',
              'terrain': 'uneven_terrain'}
 
 
+def feature_hint_kind(feature: Dict) -> str:
+    """Hint kind a truth feature gets: terrain noted 'slots' is slots (P8b)."""
+    if feature['kind'] == 'terrain' and \
+            str(feature.get('note', '')).strip().lower() == 'slots':
+        return 'slots'
+    return HINT_KIND[feature['kind']]
+
+
 def hint_check(truth: Truth, hints: Sequence[HintRecord]
                ) -> Tuple[List[FeatureResult], List[HintRecord]]:
     """
@@ -488,7 +496,7 @@ def hint_check(truth: Truth, hints: Sequence[HintRecord]
     results, used = [], set()
     for f in feats:
         pairs = expected_pairs(f)
-        kind = HINT_KIND[f['kind']]
+        kind = feature_hint_kind(f)
         match = [h for h in valid if h.kind == kind
                  and (h.near, h.far) in pairs]
         used.update(id(h) for h in match)

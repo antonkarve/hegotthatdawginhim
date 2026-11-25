@@ -174,6 +174,20 @@ def test_hint_check_features_pairs_and_false_hints():
     assert [h.hint_id for h in false] == [13]     # 60 s: outside the pose
 
 
+def test_hint_check_slots_note_wants_a_slots_hint():
+    """B5 (P8b): the slots cell is hinted as slots, not uneven_terrain."""
+    from lite3_perception.core.bag_eval import hint_check, HintRecord
+    t = truth([])
+    t.items['o3'] = {'list': 'features', 'id': 'o3', 'cell': [2, 1],
+                     'kind': 'terrain', 'note': 'slots'}
+    results, false = hint_check(t, [
+        HintRecord(1.0, 5, 'slots', (2, 1), (2, 1), 0.8)])
+    assert results[0].kind == 'slots' and results[0].ok and not false
+    results, false = hint_check(t, [
+        HintRecord(1.0, 6, 'uneven_terrain', (2, 1), (2, 1), 0.8)])
+    assert not results[0].ok and [h.hint_id for h in false] == [6]
+
+
 def test_replay_cache_round_trip_with_hints(tmp_path):
     from lite3_perception.core.bag_eval import HintRecord, QrRecord
     from lite3_perception.replay import load_hints, load_replay, save_records
