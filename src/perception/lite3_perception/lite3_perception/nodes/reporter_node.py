@@ -426,8 +426,12 @@ class ReporterNode(Node):
         if msg.state not in (MissionState.STATE_UNKNOWN,
                              MissionState.STATE_PAUSED):
             self._run_started = True
+        # LAUNCH_ALIGN counts as FINISHING (docs/SPEC.md 7.3): it can follow
+        # MANUAL or PAUSED directly when the final cell was reached by hand.
         if msg.state == MissionState.STATE_FINISHING:
             self._final_submissions('FINISHING')
+        elif msg.state == MissionState.STATE_LAUNCH_ALIGN:
+            self._final_submissions('LAUNCH_ALIGN')
 
     def _final_submissions(self, why: str) -> None:
         """Submit every remaining task once (11.4); later decisions too."""

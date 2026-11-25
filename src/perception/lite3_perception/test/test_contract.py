@@ -40,7 +40,8 @@ EXPECTED_CONSTANTS = {
     (MissionState, 'STATE_'): {'UNKNOWN': 0, 'EXPLORING': 1,
                                'APPROACHING': 2, 'ON_STAIRS': 3,
                                'ON_TERRAIN': 4, 'PUSHING_CURTAIN': 5,
-                               'FINISHING': 6, 'PAUSED': 7, 'MANUAL': 8},
+                               'FINISHING': 6, 'PAUSED': 7, 'MANUAL': 8,
+                               'LAUNCH_ALIGN': 9},
 }
 
 # Section 7.1: (depth, durability); all reliable, keep last.
