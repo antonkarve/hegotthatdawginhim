@@ -203,3 +203,58 @@ def abort_reason(heading_error: float, pitch: float, elapsed_s: float,
     if elapsed_s > p.crossing_timeout_s:
         return f'timeout after {elapsed_s:.0f} s'
     return ''
+
+
+def lidar_wall_ahead(ahead: np.ndarray, max_m: float, min_hits: int) -> bool:
+    """
+    Return True if the lidar slice shows a wall within max_m straight ahead.
+
+    For crossing without the ToF: the robot stands on the line-up point, so
+    the first riser is at a known distance and max_m is that distance plus a
+    tread. The slice (0.20-0.40 m above the feet) passes over the first step;
+    a wall at the riser shows min_hits or more returns nearer than max_m.
+    ahead: forward distances of the corridor returns (corridor_ahead).
+    """
+    return int(np.sum(ahead < max_m)) >= min_hits
+
+
+class PitchExitDetector:
+    """
+    The end of the stairs from body pitch alone (crossing without the ToF).
+
+    The stairs are three steps up, a platform and three steps down (spec
+    2.7), so a level body on the platform is not the end. Pitch is taken
+    relative to the pitch at the start of the climb (the IMU reads an offset
+    while standing). The exit is: tilted by climb_min_pitch_rad one way (up),
+    then by climb_min_pitch_rad the other way (down), then within
+    exit_max_pitch_rad of the start pitch for exit_level_frames ticks.
+    """
+
+    def __init__(self, p: StairsParams, pitch0: float) -> None:
+        """Start with the pitch at the start of the climb."""
+        self._p = p
+        self._ref = pitch0
+        self._up_sign = 0.0
+        self._down = False
+        self._count = 0
+
+    @property
+    def phase(self) -> str:
+        """Return 'level', 'up' or 'down': how far through the stairs."""
+        if self._down:
+            return 'down'
+        return 'up' if self._up_sign else 'level'
+
+    def update(self, pitch: float) -> bool:
+        """Add one pitch sample; return True once the exit condition holds."""
+        d = pitch - self._ref
+        lim = self._p.climb_min_pitch_rad
+        if not self._up_sign and abs(d) >= lim:
+            self._up_sign = math.copysign(1.0, d)
+        elif self._up_sign and d * self._up_sign <= -lim:
+            self._down = True
+        if self._down and abs(d) < self._p.exit_max_pitch_rad:
+            self._count += 1
+        else:
+            self._count = 0
+        return self._count >= self._p.exit_level_frames

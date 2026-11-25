@@ -8,7 +8,9 @@ its requests: the stairs and normal gaits through the locomotion manager's
 set_gait, and the SLAM pause through slam_toolbox (read the
 paused_new_measurements parameter, toggle only if needed; spec 2.7). The
 goal's execute coroutine waits on a future, so the executor keeps running.
-Every finish path ends with a zero velocity.
+Every finish path ends with a zero velocity. With tof_enabled false the
+ToF is not subscribed and the crossing uses the lidar slice and IMU pitch
+only (core/stairs_crossing.py).
 """
 
 import array
@@ -120,6 +122,9 @@ class StairsBehaviourNode(Node):
             'footprint_frame': STRING,
             'face_tol_m': DOUBLE,
             'step_max_height_m': DOUBLE,
+            'tof_enabled': BOOL,
+            'heading_lineup_tol_rad': DOUBLE,
+            'notof_wall_max_m': DOUBLE,
         })
         if p['control_period_s'] <= 0.0:
             raise ValueError('control_period_s must be positive')
@@ -167,7 +172,10 @@ class StairsBehaviourNode(Node):
             align_speed_mps=p['align_speed_mps'],
             min_confirm_m=p['min_confirm_m'],
             backoff_speed_mps=p['backoff_speed_mps'],
-            backoff_max_s=p['backoff_max_s'])
+            backoff_max_s=p['backoff_max_s'],
+            tof_enabled=p['tof_enabled'],
+            heading_lineup_tol_rad=p['heading_lineup_tol_rad'],
+            notof_wall_max_m=p['notof_wall_max_m'])
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._heading: Optional[float] = None   # crossing direction, map
@@ -183,11 +191,13 @@ class StairsBehaviourNode(Node):
         self._replies: dict = {}
         self._cmd_pub = self.create_publisher(Twist, p['cmd_vel_topic'],
                                               CMD_QOS_DEPTH)
-        self.create_subscription(Image, p['tof_topic'], self._on_tof,
-                                 qos_profile_sensor_data)
+        if p['tof_enabled']:
+            self.create_subscription(Image, p['tof_topic'], self._on_tof,
+                                     qos_profile_sensor_data)
         self.create_subscription(Imu, p['imu_topic'], self._on_imu,
                                  qos_profile_sensor_data)
-        if p['lidar_confirm_enabled']:
+        # Without the ToF the slice is the only step-or-wall check.
+        if p['lidar_confirm_enabled'] or not p['tof_enabled']:
             self.create_subscription(LaserScan, p['scan_topic'],
                                      self._on_scan, qos_profile_sensor_data)
         self._gait = self.create_client(SetGait, p['set_gait_service'])
@@ -211,25 +221,28 @@ class StairsBehaviourNode(Node):
 
     def _heading_and_offset(self):
         """
-        Return (crossing direction - yaw, metres left of the crossing line).
+        Return the robot's pose relative to the crossing line.
 
-        Both from the map pose; (None, None) without a direction or TF.
+        (crossing direction - yaw, metres left of the line, metres past the
+        line-up point along it), all from the map pose; (None, None, None)
+        without a direction or TF.
         """
         if self._heading is None:
-            return None, None
+            return None, None, None
         p = self._params
         try:
             tf = self._tf_buffer.lookup_transform(
                 p['map_frame'], p['footprint_frame'], Time())
         except TransformException:
-            return None, None
+            return None, None, None
         q = tf.transform.rotation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         dx = tf.transform.translation.x - self._line_xy[0]
         dy = tf.transform.translation.y - self._line_xy[1]
         h = self._heading
-        return h - yaw, -math.sin(h) * dx + math.cos(h) * dy
+        return (h - yaw, -math.sin(h) * dx + math.cos(h) * dy,
+                math.cos(h) * dx + math.sin(h) * dy)
 
     def _on_scan(self, msg: LaserScan) -> None:
         # The slice is in base_footprint: x forward, level (slice.yaml).
