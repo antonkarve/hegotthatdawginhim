@@ -115,7 +115,7 @@ stairs_behaviour:
     lineup_settle_ticks: 3
     confirm_timeout_s: 3.0
     request_timeout_s: 10.0         # gait sequence (enter AI, 1 s, AI gait) and SLAM pause
-    data_timeout_s: 1.0             # no ToF frame for this long: abort
+    data_timeout_s: 1.0             # no ToF frame for this long: abort. Without the ToF: a scan older than this does not confirm the step (abort after confirm_timeout_s)
     tof_mount_xyz: [0.30, 0.0, -0.05]   # UNVERIFIED: measured at P4 G3
     tof_mount_pitch_rad: 0.70       # about 40 deg down (spec 5.11: 30-45 deg); UNVERIFIED
     tof_fov_deg: 60.0
@@ -132,6 +132,10 @@ stairs_behaviour:
     tof_confirm_max_m: 0.55         # the ToF judges a rise nearer than the lidar can (under 0.50 m); it gives no verdict beyond this distance
     face_tol_m: 0.05                # ToF points this near the rise distance are its face
     step_max_height_m: 0.19         # a face seen higher than this is a wall (first step 0.15 m, Luke 2026-11-21); UNVERIFIED with the real sensor and mount
+    # Crossing without the ToF (no sensor for the challenge, history 2026-11-25; Luke: "Cross the stairs using only the lidar and the tilt sensor").
+    tof_enabled: false              # false: no ToF subscription; line-up on the map heading, step-or-wall by the lidar slice, exit by pitch (up, down, level)
+    heading_lineup_tol_rad: 0.03    # no ToF: square up on the map heading to this (1.7 deg, as the ToF squaring); SLAM heading accuracy on the robot UNVERIFIED
+    notof_wall_max_m: 0.63          # no ToF: the robot stands on the line-up point (stairs_lineup_distance_m 0.51 in mission_nav.yaml) before the stairs cell's side; slice returns nearer than 0.51 + min_tread_m are a wall. Assumes the first riser at the cell side (UNVERIFIED)
 
 curtain_behaviour:
   ros__parameters:

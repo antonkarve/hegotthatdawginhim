@@ -31,6 +31,16 @@ SLAM pause and resume). Stages:
            resume; wait for both and for the gait sequence to finish
   DONE     success
   ABORTED  stopped; the AI state is kept (P4-D5); error says why
+
+Without the ToF (tof_enabled false; no sensor for the challenge, history
+2026-11-25) the stages are the same with these changes: TURN also moves
+along the crossing line onto the line-up point (along_track), so the first
+riser is at a known distance; LINEUP squares up on the map heading to
+heading_lineup_tol_rad instead of the ToF columns; CONFIRM has no back-off
+and needs confirm_ticks ticks in a row with no wall in the lidar slice
+nearer than notof_wall_max_m (stairs.lidar_wall_ahead); CLIMB ends on body
+pitch alone (stairs.PitchExitDetector: up, then down, then level); CLEAR
+walks exit_clear_m with no front check.
 """
 
 from dataclasses import dataclass, field
@@ -40,8 +50,9 @@ from typing import List, Optional
 import numpy as np
 
 from lite3_locomotion.core.stairs import (
-    abort_reason, ExitDetector, lidar_verdict, lineup_error, rise_distance,
-    StairsParams, STEP, stepped_profile, tof_verdict, WALL)
+    abort_reason, ExitDetector, lidar_verdict, lidar_wall_ahead,
+    lineup_error, PitchExitDetector, rise_distance, StairsParams, STEP,
+    stepped_profile, tof_verdict, WALL)
 
 TURN, LINEUP, CONFIRM, SWITCH, CLIMB, CLEAR, RETURN, DONE, ABORTED = (
     'turn', 'lineup', 'confirm', 'switch', 'climb', 'clear', 'return',
@@ -82,6 +93,9 @@ class CrossingParams:
     #                                    sends the rest of the codes on a timer
     lidar_confirm: bool = False        # tell a step from a wall by the scan
     confirm_ticks: int = 3             # consecutive "step" verdicts needed
+    tof_enabled: bool = True           # False: lidar and IMU pitch only
+    heading_lineup_tol_rad: float = 0.03   # no ToF: square up to this
+    notof_wall_max_m: float = 0.63     # no ToF: slice returns nearer = wall
 
 
 @dataclass
@@ -99,6 +113,7 @@ class Inputs:
     scan_age_s: float = math.inf
     heading_error: Optional[float] = None     # crossing direction - yaw
     cross_track: Optional[float] = None       # m left of the crossing line
+    along_track: Optional[float] = None       # m past the line-up point
 
 
 @dataclass
@@ -142,6 +157,7 @@ class CrossingMachine:
         self._heading_ref: Optional[float] = None
         self._climb_t = t0
         self._exit = ExitDetector(p.stairs)
+        self._pitch_exit: Optional[PitchExitDetector] = None
 
     def _go(self, stage: str, t: float) -> None:
         self.stage = stage
@@ -209,6 +225,27 @@ class CrossingMachine:
             self._unsure = 'could not tell a step from a wall'
         return verdict
 
+    def _lineup_heading(self, inp: Inputs, out: Output, t: float) -> None:
+        """Square up on the map heading (no ToF); sets out.wz."""
+        p = self.p
+        err = inp.heading_error
+        if err is None:
+            # No crossing direction given: nothing to square up to.
+            self._go(CONFIRM, t)
+            return
+        err = _wrap(err)
+        if t - self._stage_t > p.lineup_timeout_s:
+            self._abort('could not square up', t)
+            return
+        if abs(err) < p.heading_lineup_tol_rad:
+            self._squared += 1
+            if self._squared >= p.lineup_settle_ticks:
+                self._go(CONFIRM, t)
+        else:
+            self._squared = 0
+            out.wz = max(-p.max_turn_rps,
+                         min(p.max_turn_rps, p.heading_gain * err))
+
     def step(self, inp: Inputs) -> Output:
         """Advance one control tick."""
         p, t = self.p, inp.t
@@ -222,8 +259,12 @@ class CrossingMachine:
         if self.stage == TURN:
             err = inp.heading_error
             off = inp.cross_track
+            # Without the ToF the robot also moves onto the line-up point
+            # along the line, so the first riser is at a known distance.
+            along = None if p.tof_enabled else inp.along_track
             turned = err is None or abs(_wrap(err)) < p.turn_tol_rad
-            if turned and (off is None or abs(off) < p.align_tol_m):
+            if turned and (off is None or abs(off) < p.align_tol_m) and (
+                    along is None or abs(along) < p.align_tol_m):
                 self._go(LINEUP, t)
             elif t - self._stage_t > p.lineup_timeout_s:
                 return self._abort('could not turn to the stairs', t)
@@ -235,15 +276,37 @@ class CrossingMachine:
                 vy = 0.0 if not turned or off is None else max(
                     -p.align_speed_mps,
                     min(p.align_speed_mps, -p.align_gain * off))
-                return Output(stage=TURN, vy=vy, wz=wz)
-        if self.stage in (LINEUP, CONFIRM, CLIMB, CLEAR) and (
+                # Past the point (positive) is corrected by moving back.
+                vx = 0.0 if not turned or along is None else max(
+                    -p.align_speed_mps,
+                    min(p.align_speed_mps, -p.align_gain * along))
+                return Output(stage=TURN, vx=vx, vy=vy, wz=wz)
+        if p.tof_enabled and self.stage in (LINEUP, CONFIRM, CLIMB, CLEAR) and (
                 inp.tof_ranges is None or inp.tof_age_s > p.data_timeout_s):
             if t - self._stage_t > p.data_timeout_s:
                 return self._abort('no ToF data', t)
             return Output(stage=self.stage)
         out = Output(stage=self.stage)
 
-        if self.stage == LINEUP:
+        if self.stage == LINEUP and not p.tof_enabled:
+            self._lineup_heading(inp, out, t)
+            if self.stage == ABORTED:
+                return Output(stage=ABORTED, finished=True, error=self.error)
+        elif self.stage == CONFIRM and not p.tof_enabled:
+            if inp.scan_ahead is None or inp.scan_age_s > p.data_timeout_s:
+                self._confirmed = 0
+                self._unsure = 'no scan to confirm the step'
+            elif lidar_wall_ahead(inp.scan_ahead, p.notof_wall_max_m,
+                                  p.stairs.scan_wall_min_hits):
+                return self._abort('wall ahead, not a step', t)
+            else:
+                self._confirmed += 1
+            if self._confirmed >= p.confirm_ticks:
+                self._go(SWITCH, t)
+                self._engage(out, t)
+            elif t - self._stage_t > p.confirm_timeout_s:
+                return self._abort(self._unsure, t)
+        elif self.stage == LINEUP:
             e = lineup_error(inp.tof_ranges, p.side, p.left_cols,
                              p.right_cols)
             if t - self._stage_t > p.lineup_timeout_s:
@@ -290,12 +353,17 @@ class CrossingMachine:
                 self._go(CLIMB, t)
                 self._heading_ref = inp.yaw
                 self._climb_t = t
+                self._pitch_exit = PitchExitDetector(p.stairs, inp.pitch)
         elif self.stage == CLIMB:
             herr = _wrap(inp.yaw - self._heading_ref)
             why = abort_reason(herr, inp.pitch, t - self._climb_t, p.stairs)
             if why:
                 return self._abort(why, t)
-            if self._exit.update(inp.tof_points, inp.pitch):
+            if p.tof_enabled:
+                exited = self._exit.update(inp.tof_points, inp.pitch)
+            else:
+                exited = self._pitch_exit.update(inp.pitch)
+            if exited:
                 self._go(CLEAR, t)
                 self._clear_m = 0.0
             else:
@@ -303,7 +371,8 @@ class CrossingMachine:
                 out.wz = max(-p.max_turn_rps,
                              min(p.max_turn_rps, -p.heading_gain * herr))
         if self.stage == CLEAR:
-            front = rise_distance(inp.tof_points, p.stairs)
+            front = rise_distance(inp.tof_points, p.stairs) \
+                if p.tof_enabled else None
             if self._clear_m >= p.exit_clear_m or (
                     front is not None and front < p.exit_front_min_m):
                 self._go(RETURN, t)
