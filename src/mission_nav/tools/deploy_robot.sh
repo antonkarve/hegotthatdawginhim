@@ -96,6 +96,12 @@ yaml.safe_dump(cfg, open(dst, 'w'), sort_keys=False)
 PY
 LOG=$HOME/robot_logs/$(date +%Y%m%d)
 mkdir -p "$LOG"
-ROS_DOMAIN_ID=9 ROS_LOCALHOST_ONLY=0 setsid nohup ros2 run lite3_dashboard dashboard \
+# Over Wi-Fi the robot is on another subnet: discovery needs unicast peers.
+PEERS=""
+case "$ADDR" in
+  192.168.10.*) PEERS="$PWD/src/mission_nav/tools/fastdds_wifi_peers.xml" ;;
+esac
+env ROS_DOMAIN_ID=9 ROS_LOCALHOST_ONLY=0 ${PEERS:+FASTRTPS_DEFAULT_PROFILES_FILE=$PEERS} \
+  setsid nohup ros2 run lite3_dashboard dashboard \
   --config "$CFG" > "$LOG/dashboard_launch_$(date +%H%M%S).log" 2>&1 < /dev/null &
-echo "6/6 dashboard opened, connected to $ROBOT (log $LOG/dashboard_launch_*.log)"
+echo "6/6 dashboard opened, connected to $ROBOT${PEERS:+ (Wi-Fi peers profile)} (log $LOG/dashboard_launch_*.log)"

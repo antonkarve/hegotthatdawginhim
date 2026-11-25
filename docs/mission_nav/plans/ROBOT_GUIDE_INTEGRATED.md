@@ -157,7 +157,17 @@ If the robot is already at the commit (someone deployed it), the script only reb
 
 **Step 6, the dashboard (since 26 Nov):** after `ALL PASS` the script opens perception's operator dashboard on the laptop, connected to the robot at the address it deployed to (`6/6 dashboard opened, connected to user@...`). It replaces the three terminals of Part 4 for watching and for the `rr` and `bringup.sh` commands: status, arena map with hints, tasks, alerts, camera previews, and buttons that run the same commands over ssh, with **Stop** always visible. It publishes nothing on ROS itself. `DASHBOARD=0` skips the step; if one is already open it is left as it is; if the laptop has not built it, the script prints the build line. Keep one terminal open as the fallback (Part 4). The dashboard's own description is perception's `plans/PLAN_DASHBOARD_PERCEPTION.md`.
 
-UNVERIFIED on this laptop: WSL here uses NAT networking (`172.27.x`), so the dashboard's ROS views (map, state, hints) may stay empty while its ssh commands work; WSL's mirrored networking is the likely fix (a Windows setting).
+**The dashboard's live views need ROS traffic from the robot to reach WSL.** With WSL's default NAT networking (WSL on `172.27.x`) it does not (confirmed 26 Nov: buttons work, map and state empty). Once per laptop:
+
+1. `C:\Users\<you>\.wslconfig` contains `[wsl2]` and `networkingMode=mirrored` (created on this laptop 26 Nov).
+2. Administrator PowerShell: `Set-NetFirewallHyperVVMSetting -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -DefaultInboundAction Allow` (inbound traffic into WSL).
+3. PowerShell: `wsl --shutdown`, then reopen WSL. `ip -4 addr` must now show the laptop's own addresses, not `172.27.x`.
+
+- **Cable** (`192.168.1.x`, one subnet with the robot): nothing more; plain multicast discovery works.
+- **Wi-Fi** (laptop `192.168.20.x`, robot and workstation `192.168.10.x`): multicast does not cross the lab router. `src/mission_nav/tools/fastdds_wifi_peers.xml` lists the robot and the workstation as unicast peers; step 6 sets it for the dashboard when it deploys to `192.168.10.x`. For any other ROS command on the laptop over Wi-Fi: `export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/src/mission_nav/tools/fastdds_wifi_peers.xml`. Only over Wi-Fi can the dashboard show the workstation detector's camera previews.
+- Local tests on the laptop then need the shared-memory profile (`src/mission_nav/CLAUDE.md`).
+
+UNVERIFIED: discovery from the laptop with mirrored networking, on the cable and over Wi-Fi with the peers profile.
 
 ---
 

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Fast DDS profile for the laptop on RI_network (Wi-Fi, 192.168.20.x), so that
+  ROS 2 on the laptop discovers the robot computer and the workstation on
+  192.168.10.x. Multicast discovery does not cross the lab router between the
+  two subnets; these unicast peers do. Needs WSL's mirrored networking
+  (.wslconfig networkingMode=mirrored), otherwise WSL has no route to them.
+
+  Use:  export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/src/mission_nav/tools/fastdds_wifi_peers.xml
+  deploy_robot.sh step 6 sets it for the dashboard when it deploys over Wi-Fi.
+  Not for the cable (192.168.1.x, one subnet: plain multicast works) and not
+  on the robot or the workstation.
+
+  maxInitialPeersRange: initial peers are contacted on the ports of
+  participant indices 0..range-1 per address; the robot runs about 25 ROS
+  processes (one participant each), so the default (4) would reach only a few.
+  In Fast DDS 2.6 it is a transport setting, hence the UDPv4 transport here
+  (the shared-memory transport is not used with this profile).
+  Multicast and localhost stay in the list, so discovery on the laptop itself
+  and on its own subnet still works.
+-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>udp_wifi_peers</transport_id>
+      <type>UDPv4</type>
+      <maxInitialPeersRange>40</maxInitialPeersRange>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="lite3_wifi_peers" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>udp_wifi_peers</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <builtin>
+        <initialPeersList>
+          <!-- robot computer (Group 9 container) on RI_network -->
+          <locator><udpv4><address>192.168.10.79</address></udpv4></locator>
+          <!-- workstation VC 9A: the detector with compute:=workstation -->
+          <locator><udpv4><address>192.168.10.109</address></udpv4></locator>
+          <!-- the default multicast group and this machine -->
+          <locator><udpv4><address>239.255.0.1</address></udpv4></locator>
+          <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+        </initialPeersList>
+      </builtin>
+    </rtps>
+  </participant>
+</profiles>
