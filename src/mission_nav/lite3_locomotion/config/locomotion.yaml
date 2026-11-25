@@ -96,6 +96,14 @@ locomotion_manager:
     unstick_escape_speed_mps: 0.1   # sideways in REG low speed: UNVERIFIED on the robot
     unstick_escape_timeout_s: 4.0
     unstick_stop_clearance_m: 0.02  # free travel below this: the step stops
+    # No progress: in those states, neither moved unstick_stall_move_m nor
+    # turned unstick_stall_turn_rad for unstick_stall_s -> the same step.
+    # Simulation, 25 Nov: Nav2 stood refusing ("collision ahead", "controller
+    # patience exceeded") and commanded no turn. Longer than the mission's
+    # own waits (curtain 5 s, final face 5 s); exploration "not ready" is 30 s.
+    unstick_stall_s: 20.0
+    unstick_stall_move_m: 0.1
+    unstick_stall_turn_rad: 0.3
 
 stairs_behaviour:
   ros__parameters:

@@ -32,6 +32,7 @@ RIGHT = 'right'
 DIRECTIONS = {FORWARD: (1.0, 0.0), LEFT: (0.0, 1.0), RIGHT: (0.0, -1.0)}
 BLOCKED = 'blocked turn'
 REPEATED = 'repeated turns'
+NO_PROGRESS = 'no progress'
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,39 @@ class TurnStallDetector:
             return False
         first = self._turn_starts[0]
         return not any(tr for ts, _, _, _, tr in self._samples if ts >= first)
+
+
+class ProgressWatch:
+    """
+    Says when the robot has neither moved nor turned for a while.
+
+    Simulation of 25 Nov (competition arena, 0.3 m/s): Nav2 refused to move
+    from where the robot stood ("collision ahead", then "controller
+    patience exceeded", repeated) and commanded no turn at all, so the turn
+    triggers never fired. Fed only while Nav2 drives; reset otherwise.
+    """
+
+    def __init__(self, stall_s: float, move_m: float, turn_rad: float) -> None:
+        self._stall_s = stall_s
+        self._move_m = move_m
+        self._turn_rad = turn_rad
+        self._anchor: Optional[Tuple[float, float, float, float]] = None
+
+    def reset(self) -> None:
+        """Start again from the next sample."""
+        self._anchor = None
+
+    def update(self, t: float, xy: Point, yaw: float) -> bool:
+        """Add a pose; True when stalled for stall_s."""
+        if self._anchor is None:
+            self._anchor = (t, xy[0], xy[1], yaw)
+            return False
+        t0, x0, y0, yaw0 = self._anchor
+        if math.hypot(xy[0] - x0, xy[1] - y0) > self._move_m or \
+                abs(_wrap(yaw - yaw0)) > self._turn_rad:
+            self._anchor = (t, xy[0], xy[1], yaw)
+            return False
+        return t - t0 >= self._stall_s
 
 
 def free_travel(points: Sequence[Point], direction: str,

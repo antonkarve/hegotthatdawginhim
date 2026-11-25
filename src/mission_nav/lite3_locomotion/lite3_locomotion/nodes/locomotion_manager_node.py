@@ -36,7 +36,8 @@ from lite3_locomotion.core.gait import (
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
 from lite3_locomotion.core.unstick import (
-    choose_escape, EscapeMove, TurnStallDetector, UnstickParams)
+    choose_escape, EscapeMove, NO_PROGRESS, ProgressWatch, TurnStallDetector,
+    UnstickParams)
 
 # States in which Nav2 drives and a stuck turn is escaped by a step.
 NAV_STATES = (MissionState.STATE_EXPLORING, MissionState.STATE_APPROACHING,
@@ -121,6 +122,9 @@ class LocomotionManagerNode(Node):
             'unstick_escape_speed_mps': DOUBLE,
             'unstick_escape_timeout_s': DOUBLE,
             'unstick_stop_clearance_m': DOUBLE,
+            'unstick_stall_s': DOUBLE,
+            'unstick_stall_move_m': DOUBLE,
+            'unstick_stall_turn_rad': DOUBLE,
         })
         p = self._params
         if p['output_rate_hz'] <= 0.0 or p['heartbeat_rate_hz'] <= 0.0:
@@ -192,6 +196,9 @@ class LocomotionManagerNode(Node):
             escape_timeout_s=p['unstick_escape_timeout_s'],
             stop_clearance_m=p['unstick_stop_clearance_m'])
         self._stall = TurnStallDetector(self._unstick)
+        self._progress = ProgressWatch(p['unstick_stall_s'],
+                                       p['unstick_stall_move_m'],
+                                       p['unstick_stall_turn_rad'])
         self._escape: Optional[EscapeMove] = None
         self._cooldown_until = -math.inf
         self._nav = False
@@ -351,6 +358,7 @@ class LocomotionManagerNode(Node):
         if not self._params['unstick_enabled'] or not self._nav or \
                 self._yaw is None:
             self._stall.reset()
+            self._progress.reset()
             if self._escape is not None:
                 self.get_logger().warn('unstick: step stopped (left the '
                                        'navigation states)')
@@ -367,15 +375,20 @@ class LocomotionManagerNode(Node):
                     f'{self._escape.result}')
                 self._escape = None
                 self._stall.reset()
+                self._progress.reset()
                 self._cooldown_until = t + self._params['unstick_cooldown_s']
                 return ZERO
             return self._checked(t, v)
         if t < self._cooldown_until:
             return out
         reason = self._stall.update(t, out, self._yaw)
+        if reason is None and self._xy is not None and \
+                self._progress.update(t, self._xy, self._yaw):
+            reason = NO_PROGRESS
         if reason is None:
             return out
         self._stall.reset()
+        self._progress.reset()
         self._cooldown_until = t + self._params['unstick_cooldown_s']
         pts = self._fresh_points(t)
         choice = None if pts is None else choose_escape(pts, self._unstick)
