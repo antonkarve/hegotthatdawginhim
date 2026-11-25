@@ -477,6 +477,8 @@ def cmd_merge(args) -> int:
                 tally[(cls, needs_review)] += 1
                 if needs_review:
                     review.add(row['file'])
+                if cls == 'drop':             # not terrain (a wall panel)
+                    continue
                 parts[0] = str(NEW_CLASSES.index(cls))
             new.append(' '.join(parts))
         dst = _label_path(args.dataset, row['file'], 'labels_p8b')
@@ -519,7 +521,8 @@ def main() -> int:
     m = sub.add_parser('merge')
     m.add_argument('dataset')
     m.add_argument('--overrides', default='',
-                   help='CSV of file,box,class decided by hand')
+                   help='CSV of file,box,class decided by hand; class is '
+                   'slots, uneven_terrain or drop (not terrain)')
     args = ap.parse_args()
     return {'geom': cmd_geom, 'ask': cmd_ask, 'merge': cmd_merge}[args.cmd](args)
 

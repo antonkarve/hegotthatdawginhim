@@ -166,15 +166,18 @@ def terrain_relabel(geom: str, ask: str) -> Tuple[str, bool]:
     ask: Gemini's 'slots', 'other' or 'unsure'; '' if not asked.
     Returns (class, needs_review). Agreement needs no review; every box
     Gemini calls slots without the geometry agreeing, every disagreement
-    and every box with no usable answer goes to a human.
+    and every box with no usable answer goes to a human. On a disagreement
+    the proposed class is Gemini's: on the 23 Nov walks the floor-ray cell
+    was the wrong one in most disagreements checked (blocks next to the
+    slots, PLAN_P8b task 6).
     """
     has_geom = geom in ('slots', 'other')
     if has_geom and ask == geom:
         return ('slots' if geom == 'slots' else 'uneven_terrain'), False
     if ask == 'slots':
         return 'slots', True
-    if ask == 'other' and not has_geom:
-        return 'uneven_terrain', False
+    if ask == 'other':
+        return 'uneven_terrain', has_geom
     if geom == 'slots':
         return 'slots', True
-    return 'uneven_terrain', ask != 'other' or has_geom
+    return 'uneven_terrain', True

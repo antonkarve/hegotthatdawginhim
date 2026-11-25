@@ -1957,3 +1957,29 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Open:
   - Full Gemini pass costs about US$0.0015 per box (about US$1.1 for all 764 left; the plan estimated US$0.2). Waiting for Anton's choice.
   - About 119 training slots boxes from the walks: below the plan's 200, so bag S1 is likely needed.
+
+## 2026-11-25 | P8b | Tape through the pipeline (tasks 3, 4); walk B tape replay; terrain relabel merged for review
+- By: Claude (Anton approved the full Gemini pass, 2026-11-25)
+- Changed:
+  - Detector: `tape_*` parameters; the tape published as a rotated `final_tape` box.
+  - Fusion: `floor_line_*` rules, including `line_on_object`.
+  - `LocatedDetection.floor_yaw` (perception's own interface package).
+  - Hints: `slots`, `final_tape` (sticky); the reporter logs these kinds until `Hint.msg` has them.
+  - `cells.boundary_pair`.
+  - `relabel_terrain.py` `merge` with `drop` overrides; `label_review.py` shows `slots` and box numbers.
+- Why:
+  - The red rim of a toy trolley passes the image checks (lab snapshot 9). Lidar points above the floor along the line reject it (`line_on_object`).
+  - Walk B replay (`~/perception_logs/2026-11-25_P8b_tape_B`, then `_B2`): 118 tape detections, 93 valid, all 242.8-252.7 s. Props at 76-98 s, 140 s and 216 s were rejected as short, far, off-axis, off the floor or on an object.
+    - First run: one hint, but on the wrong boundary, near (6, 1) far (6, 2). `curtain_pair` takes the nearest boundary (y, 0.35 m) over the one the line lies on (x, 0.39 m).
+    - Fixed by choosing the boundary axis from the line's arena direction (`floor_yaw`). The near side now comes from the viewing direction, not from the camera against the snapped boundary, since the camera was 0.01 m from it.
+    - Second run: one hint for the whole walk, near (5, 1) far (6, 1), boundary midpoint (5.61, 1.02). No other tape hint.
+  - Image-only scan of the front camera in walks A (20, 23 Nov), B and HAZARDS: red props are frequent (market toys, logos, toolbox, pink trolley). The end of walk A (23 Nov, 265-287 s) shows a red strip on the floor profile at an opening.
+  - Gemini on all 804 terrain boxes (gemini-3.5-flash, US$1.14; ledger US$5.40): 256 slots, 474 other, 34 unsure. Where the floor-ray cell disagrees, Gemini was right in nearly all of 18 checked. The floor-ray errors are blocks next to the slots and wall panels mislabelled as terrain. So `terrain_relabel` now proposes Gemini's class on a disagreement (still reviewed).
+  - Merge: 116 slots and 453 terrain agreed. 235 boxes in 233 images to review: `bags/p8_dataset/review_p8b/`, 20 sheets.
+  - The P8 terrain labels also contain errors: wall panels and boards outside the arena boxed as terrain, and slots views with no box (walk A 20 Nov, 10 s and 19 s), so task 7 is needed after all.
+- Tests: `test_tape`, `test_fusion`, `test_hints`, `test_cells`, `test_labels`, `test_bag_eval`, `test_detector_node`, `test_lidar_fusion_node`, `test_reporter_node`, `test_launch`, flake8, pep257: pass.
+- Open:
+  - Anton to confirm whether the 23 Nov layouts had the final-cell tape, and where. Walk B's end cell is annotated (5, 2); the hint says (5, 1), with the robot 0.12 m from the (5, 2) boundary by SLAM.
+  - Review of 233 images.
+  - Task 7 (slots views with no box): Gemini box pass needed.
+  - Contract proposal to Luke.

@@ -63,7 +63,7 @@ def test_evaluate_ap_recall_precision():
     ('slots', 'slots', ('slots', False)),
     ('other', 'other', ('uneven_terrain', False)),
     ('other', 'slots', ('slots', True)),
-    ('slots', 'other', ('slots', True)),
+    ('slots', 'other', ('uneven_terrain', True)),
     ('', 'slots', ('slots', True)),
     ('none', 'slots', ('slots', True)),
     ('', 'other', ('uneven_terrain', False)),
