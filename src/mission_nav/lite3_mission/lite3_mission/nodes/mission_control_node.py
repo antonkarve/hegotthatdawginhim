@@ -165,6 +165,10 @@ class MissionControlNode(Node):
         self._nav2_future = None
         self._nav2_call_s = 0.0
         self._last_outcome = NextGoal.Request.OUTCOME_NONE
+        # Exploration ended short (cells seen but not reached): the next
+        # start asks exploration to retry the cells it wrote off, once
+        # (owner, 2026-11-26; run4, run7).
+        self._ended_short = False
         self._wait_since_s: Optional[float] = None
         self._nav2_state = 'down'   # down, starting, up, resetting
         self._nav2_tried_s = -1e9
@@ -286,6 +290,12 @@ class MissionControlNode(Node):
             self._last_outcome = NextGoal.Request.OUTCOME_FAILED \
                 if self._stairs_refused else NextGoal.Request.OUTCOME_NONE
             self._stairs_refused = False
+            if self._ended_short:
+                self._ended_short = False
+                self._last_outcome = NextGoal.Request.OUTCOME_RETRY
+                self.get_logger().info(
+                    'start after exploration ended short: retrying the '
+                    'cells written off')
             self._wait_since_s = None
             self._event(Event.START, 'start service')
             self._announce_start()
@@ -330,7 +340,20 @@ class MissionControlNode(Node):
 
     def _on_stop(self, request: Trigger.Request,
                  response: Trigger.Response) -> Trigger.Response:
+        # A stop (or a remote stand/sit followed by rr stop) aborts any
+        # stairs, terrain or curtain sequence: the next start explores from
+        # wherever the robot stands, with nothing carried over (overnight
+        # plan L3). A refusal at the stairs before the gait switch is kept,
+        # so exploration still gives that side up.
+        if self._sm.state != ContractState.PAUSED and \
+                self._stairs is not None:
+            self.get_logger().info(
+                f'stop: stairs sequence for cell {self._stairs[0]} '
+                'abandoned')
+        self._stairs = None
+        self._stairs_engaged = False
         self._door = None
+        self._door_engaged = False
         self._curtain_wait_until = None
         self._final_face_until = None
         self._cancel_goal()
@@ -533,6 +556,7 @@ class MissionControlNode(Node):
         if res.kind == NextGoal.Response.KIND_NONE:
             left = list(zip(res.unreached_cells[0::2],
                             res.unreached_cells[1::2]))
+            self._ended_short = bool(left)
             self._event(
                 Event.EXPLORATION_DONE,
                 'exploration complete' if not left else

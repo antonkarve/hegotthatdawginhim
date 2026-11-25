@@ -90,6 +90,19 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   code on /sim/simple_cmd), more than 0.15 rad off square, more than
   0.15 m off the centre line, turning faster than 0.12 rad/s, or moving
   sideways. Where the feet land is not modelled.
+- std_msgs/Bool on /sim/freeze (overnight plan L3, emergency stop): true
+  makes the robot sit as with the remote's stand/sit button: velocity
+  commands are ignored and it stays where it is; false stands it up again.
+- geometry_msgs/PoseArray on /sim/remote (overnight plan L3, manual
+  teleoperation): the operator drives the robot with the remote through
+  these world points, in order: turn on the spot to face the next point,
+  then walk straight to it (REMOTE_SPEED_MPS, REMOTE_TURN_RPS). Our
+  velocity commands are ignored until the last point is reached. Leg
+  odometry reports the move; collisions are counted as for any motion.
+- std_msgs/Int32MultiArray on /sim/block (overnight plan L3, navigation
+  stall; 2D scan only): flat [i0, j0, i1, j1, ...] cells each get a box
+  BLOCK_SIZE_M square in their middle, seen by the scan and solid; an
+  empty array takes them all away (a corridor blocked, then cleared).
 """
 
 import math
@@ -97,7 +110,7 @@ import os
 import sys
 from typing import Optional
 
-from geometry_msgs.msg import Pose, Pose2D, Twist
+from geometry_msgs.msg import Pose, Pose2D, PoseArray, Twist
 from nav_msgs.msg import Odometry
 import numpy as np
 import rclpy
@@ -108,7 +121,7 @@ from geometry_msgs.msg import TransformStamped
 from sensor_msgs.msg import (
     CameraInfo, CompressedImage, Image, Imu, LaserScan, PointCloud2)
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Bool, Float32, Int32
+from std_msgs.msg import Bool, Float32, Int32, Int32MultiArray
 from tf2_ros import StaticTransformBroadcaster
 from transfer_interfaces.msg import MotionSimpleCMD
 
@@ -139,6 +152,9 @@ CMD_TIMEOUT_S = 0.5
 HEARTBEAT_CODE = 0x21040001
 HEARTBEAT_TIMEOUT_S = 1.7      # the robot stops this long after the last one (P2 G3)
 NUDGE_SPEED_MPS = 0.1
+REMOTE_SPEED_MPS, REMOTE_TURN_RPS = 0.25, 0.6
+BLOCK_SIZE_M = 0.8
+REMOTE_AT_M, REMOTE_FACING_RAD = 0.03, 0.03
 MAX_BODY_DROP_M = 0.27         # lying down: base_link about 0.05 m above the floor
 COVER_RANGE_M = (0.05, 0.2)    # where a covered lidar's points lie
 HIGH_STEP_CODE = 0x21010407
@@ -199,6 +215,7 @@ class FakeRobot(Node):
         if len(curtain) == 4:
             self._add_curtain(*(int(v) for v in curtain))
             self._curtain_side = self._curtain_across(x0, y0)
+        self._base_occ, self._base_scan_occ = self._occ, self._scan_occ
         self._gait_code = 0
         self._pipe_faults = 0
         self.x, self.y, self.yaw = x0, y0, yaw0
@@ -233,6 +250,8 @@ class FakeRobot(Node):
         self._set_body_drop(float(os.environ.get('FAKE_ROBOT_BODY_DROP',
                                                  '0')))
         self._nudge = [0.0, 0.0]               # shuffle still to do, robot frame
+        self._frozen = False                   # sat down by the remote
+        self._remote = []                      # world points still to drive
         self._covered = False
         self._cover_turned = 0.0               # turned since it was covered
         self._cover_off_turn = float(
@@ -270,6 +289,13 @@ class FakeRobot(Node):
             Float32, '/sim/body_drop',
             lambda m: self._set_body_drop(m.data), 10)
         self.create_subscription(Pose2D, '/sim/nudge', self._on_nudge, 10)
+        self.create_subscription(
+            Bool, '/sim/freeze',
+            lambda m: setattr(self, '_frozen', bool(m.data)), 10)
+        self.create_subscription(PoseArray, '/sim/remote', self._on_remote,
+                                 10)
+        self.create_subscription(Int32MultiArray, '/sim/block',
+                                 self._on_block, 10)
         self.create_subscription(Bool, '/sim/lidar_cover', self._on_cover,
                                  10)
         self._cover_pub = self.create_publisher(Bool, '/sim/lidar_covered',
@@ -502,6 +528,39 @@ class FakeRobot(Node):
     def _on_nudge(self, msg: Pose2D) -> None:
         self._nudge = [msg.x, msg.y]
 
+    def _on_block(self, msg: Int32MultiArray) -> None:
+        g = self._truth
+        rows, cols = np.mgrid[0:g.shape[0], 0:g.shape[1]]
+        x, y = g.to_world(rows, cols)
+        boxes = np.zeros(g.shape, dtype=bool)
+        cells = list(zip(msg.data[0::2], msg.data[1::2]))
+        for i, j in cells:
+            boxes |= (np.abs(x - i * arenas.PITCH) <= BLOCK_SIZE_M / 2) & \
+                (np.abs(y - j * arenas.PITCH) <= BLOCK_SIZE_M / 2)
+        self._occ = self._base_occ | boxes
+        self._scan_occ = self._base_scan_occ | boxes
+        self.get_logger().info(f'blocked cells: {cells}')
+
+    def _on_remote(self, msg: PoseArray) -> None:
+        self._remote = [(p.position.x, p.position.y) for p in msg.poses]
+
+    def _remote_step(self):
+        """Return the remote's body velocity towards the next point."""
+        while self._remote:
+            tx, ty = self._remote[0]
+            dx, dy = tx - self.x, ty - self.y
+            dist = math.hypot(dx, dy)
+            if dist <= REMOTE_AT_M:
+                self._remote.pop(0)
+                continue
+            err = math.remainder(math.atan2(dy, dx) - self.yaw, 2 * math.pi)
+            if abs(err) > REMOTE_FACING_RAD:
+                return 0.0, 0.0, math.copysign(
+                    min(REMOTE_TURN_RPS, abs(err) * 5.0), err)
+            # Walk on, steering out the small heading error.
+            return min(REMOTE_SPEED_MPS, dist * 2.0), 0.0, err * 2.0
+        return None
+
     def _on_cover(self, msg: Bool) -> None:
         if msg.data and not self._covered:
             self._cover_turned = 0.0
@@ -547,6 +606,11 @@ class FakeRobot(Node):
         else:
             vx, vy, wz = (self._cmd.linear.x, self._cmd.linear.y,
                           self._cmd.angular.z)
+        remote = self._remote_step()
+        if remote is not None:
+            vx, vy, wz = remote
+        if self._frozen:
+            vx = vy = wz = 0.0
         if self._gait_ai:
             vx, vy, wz = self._gait_response((vx, vy, wz), dt)
         nvx, nvy = self._nudge_step(dt)
