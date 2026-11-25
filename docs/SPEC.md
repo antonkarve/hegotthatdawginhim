@@ -353,16 +353,18 @@ uint8 KIND_UNKNOWN=0
 uint8 KIND_CURTAIN=1
 uint8 KIND_STAIRS=2
 uint8 KIND_UNEVEN_TERRAIN=3
+uint8 KIND_SLOTS=4            # slots obstacle; cells and position as terrain
+uint8 KIND_FINAL_BOUNDARY=5   # red tape across the final cell's opening
 uint8 kind
-int32 near_cell_x             # stairs, terrain: the cell itself
-int32 near_cell_y             # curtain: the cell on the robot's side
-int32 far_cell_x              # stairs, terrain: same as near
-int32 far_cell_y              # curtain: the adjacent cell beyond it
-geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain: cell centre; curtain: shared boundary midpoint
+int32 near_cell_x             # stairs, terrain, slots: the cell itself
+int32 near_cell_y             # curtain: the cell on the robot's side; final boundary: the final cell
+int32 far_cell_x              # stairs, terrain, slots: same as near
+int32 far_cell_y              # curtain: the adjacent cell beyond it; final boundary: the cell outside the opening
+geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain, slots: cell centre; curtain: shared boundary midpoint; final boundary: measured tape midpoint (not snapped to the grid)
 float32 confidence            # 0..1
 ```
 
-For a curtain, near and far always differ by exactly 1 in exactly one index. Stairs occupy one cell, so for stairs near and far are that cell. A hint is republished while its feature is in view, but its stamp stays the time of the newest camera frame that saw the feature, so its age means what the curtain rule (section 7.3) needs.
+For a curtain and a final boundary, near and far always differ by exactly 1 in exactly one index. Stairs, terrain and slots occupy one cell, so for them near and far are that cell. A hint is republished while its feature is in view, but its stamp stays the time of the newest camera frame that saw the feature, so its age means what the curtain rule (section 7.3) needs.
 
 `AttentionRequest.msg` (perception asks mission_nav to move the robot; mission_nav may decline):
 
@@ -416,7 +418,9 @@ Starting values; tune in the practice arena. Rows were confirmed by mission_nav 
 | Hint identity | Perception gives each physical feature (staircase, curtain, terrain cell) a stable `hint_id`, and repeated hints for that feature reuse it. Mission_nav merges hints by `hint_id` |
 | Stairs hints | Mission_nav stores each stairs hint as a candidate location, whatever its age, since stairs do not move. `position` is the nearest observed point where the stairs meet the floor (approximate), for lining up on the first step. It approaches the candidate and starts crossing only after its own check with the ToF sensor and depth camera. While crossing, the mission state is ON_STAIRS: the robot tilts and shakes and SLAM mapping is paused, so camera frames and map positions are less reliable |
 | Mission state | Published on every state change. FINISHING is entered before the robot reaches the final cell, so perception can flush submissions while the run is still live. Depends on mission_nav knowing the final cell (section 10); otherwise FINISHING is entered on arrival |
-| Final cell | Exploration ends at the final cell and does not pass through its opening (p. 8; rule 9). Owner: mission_nav |
+| Slots hints | As terrain hints, with their own kind (`KIND_SLOTS`), so mission_nav may use a slots-specific gait. The mission state while crossing is ON_TERRAIN (no new state) |
+| Final boundary hints | Perception publishes `KIND_FINAL_BOUNDARY` when it sees the red tape across the final cell's opening (found by colour and a line fit, not the detector). `near` is the final cell; `far` is the cell beyond the opening. `position` is the tape midpoint as measured, not snapped to the grid: it shares the robot's own pose error, so mission_nav stops a fixed distance short of it along the approach and never crosses it. The tape does not move, so mission_nav stores the hint whatever its age, as for stairs. Late in a run the map can be off by up to half a cell (walk B, 23 Nov: about 0.23 m in x and 0.47 m in y at the end), so the cells may be one off while `position` stays right relative to the robot. The first hint is expected about one cell before the tape (UNVERIFIED until a recording of the competition-format tape) |
+| Final cell | Exploration ends at the final cell and does not pass through its opening (p. 8; rule 9). The final cell is the near cell of the final boundary hint; the layout changes before the run, so it is not configured. Owner: mission_nav |
 
 ---
 
@@ -465,7 +469,6 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
 | Side camera mounting positions and left/right port assignment (models and driver settled 2026-11-17) | perception |
-| How does mission_nav find the Drone Launch Area (the final cell)? The booklet never says its location is given before the run, the wall facing the drone target "will not be installed" (p. 8), and the two arenas are mirrored (p. 13). Preferred: mission_nav detects it as the cell with an opening in the arena's outer boundary. Fallback: a per-arena final cell (`[i, j]`) in mission_nav's own config, not in the shared `arena.yaml`, so a change on competition morning needs no shared commit during the freeze | mission_nav |
 | What is the message the robot receives that it "has reached this last cell" (p. 8), after which the repositioning bonus applies, and how is it delivered (marshal, scoring server, other)? | Anton (coordinators) |
 
 ---
@@ -476,6 +479,7 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
+| 2026-11-25 | `Hint` gains `KIND_SLOTS` and `KIND_FINAL_BOUNDARY`; slots-hint and final-boundary-hint rows; the final cell comes from the red tape (final boundary hint), replacing the open question on finding the Drone Launch Area | Anton; Luke |
 | 2026-11-17 | Cell coverage: not every grid position is a cell, and props may block a cell centre. Exploration gets as close to each centre as free space allows; perception queries at the closest approach. Arena (section 1) and cells (6.2) notes added | Anton; Luke |
 | 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
 | 2026-11-14 | Items 1, 6, 7, 8 of the mission_nav proposals (MissionState PAUSED/MANUAL; room coverage; stairs hints; confirmations) | Anton; Luke |
