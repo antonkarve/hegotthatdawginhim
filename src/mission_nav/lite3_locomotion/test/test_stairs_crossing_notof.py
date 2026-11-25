@@ -181,3 +181,68 @@ def test_pitch_exit_detector_either_sign():
     d.update(UP)
     assert d.phase == 'down'
     assert [d.update(0.0) for _ in range(st.exit_level_frames)][-1]
+
+
+# Descent limit: nothing looks ahead after the stairs without the ToF.
+
+PL = replace(P, notof_descent_max_m=1.2)
+
+
+def _to_descent(r):
+    to_climb(r)
+    for _ in range(5):
+        r.tick(pitch=UP)
+    for _ in range(10):
+        r.tick(pitch=0.0)
+    for _ in range(5):
+        r.tick(pitch=DOWN)
+    assert r.m.stage == CLIMB
+
+
+def test_descent_limit_aborts_when_the_floor_never_reads_level():
+    r = Run(PL)
+    _to_descent(r)
+    # Down the stairs, but the body sways past exit_max_pitch_rad for good.
+    sway = 2 * P.stairs.exit_max_pitch_rad
+    out = None
+    for i in range(200):
+        out = r.tick(pitch=sway if i % 2 else -sway)
+        if out.finished:
+            break
+    assert r.m.stage == ABORTED
+    assert out.error == 'no level floor after the descent'
+    assert out.vx == 0.0 and out.wz == 0.0
+    assert REQ_NORMAL_GAIT not in r.requests          # the AI state is kept
+    # 1.2 m at 0.1 m/s is 120 ticks from the first tick tilted down
+    # (5 of them before this loop).
+    assert 110 <= i <= 120
+
+
+def test_descent_limit_is_not_reached_on_a_normal_descent():
+    r = Run(PL)
+    _to_descent(r)
+    for _ in range(80):                 # 8 s more of descent: 0.8 m
+        r.tick(pitch=DOWN)
+    assert r.m.stage == CLIMB
+    for _ in range(P.stairs.exit_level_frames):
+        r.tick(pitch=0.0)
+    assert r.m.stage in (CLEAR, RETURN)
+
+
+def test_descent_limit_counts_only_from_the_descent():
+    r = Run(PL)
+    to_climb(r)
+    for _ in range(5):
+        r.tick(pitch=UP)
+    # A long platform: 20 s level, more than the limit, is not the descent.
+    for _ in range(200):
+        r.tick(pitch=0.0)
+    assert r.m.stage == CLIMB
+
+
+def test_no_descent_limit_by_default():
+    r = Run()
+    _to_descent(r)
+    for _ in range(200):
+        r.tick(pitch=DOWN)
+    assert r.m.stage == CLIMB

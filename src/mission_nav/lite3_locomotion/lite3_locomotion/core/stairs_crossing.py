@@ -40,7 +40,9 @@ heading_lineup_tol_rad instead of the ToF columns; CONFIRM has no back-off
 and needs confirm_ticks ticks in a row with no wall in the lidar slice
 nearer than notof_wall_max_m (stairs.lidar_wall_ahead); CLIMB ends on body
 pitch alone (stairs.PitchExitDetector: up, then down, then level); CLEAR
-walks exit_clear_m with no front check.
+walks exit_clear_m with no front check. Nothing looks ahead after the
+descent, so CLIMB is aborted when notof_descent_max_m has been commanded
+since the body first tilted down without the level exit being seen.
 """
 
 from dataclasses import dataclass, field
@@ -96,6 +98,9 @@ class CrossingParams:
     tof_enabled: bool = True           # False: lidar and IMU pitch only
     heading_lineup_tol_rad: float = 0.03   # no ToF: square up to this
     notof_wall_max_m: float = 0.63     # no ToF: slice returns nearer = wall
+    notof_descent_max_m: float = 0.0   # no ToF: abort when this far has been
+    #                                    commanded since the descent began
+    #                                    with no level floor (0: no limit)
 
 
 @dataclass
@@ -158,6 +163,7 @@ class CrossingMachine:
         self._climb_t = t0
         self._exit = ExitDetector(p.stairs)
         self._pitch_exit: Optional[PitchExitDetector] = None
+        self._descent_m = 0.0
 
     def _go(self, stage: str, t: float) -> None:
         self.stage = stage
@@ -354,6 +360,7 @@ class CrossingMachine:
                 self._heading_ref = inp.yaw
                 self._climb_t = t
                 self._pitch_exit = PitchExitDetector(p.stairs, inp.pitch)
+                self._descent_m = 0.0
         elif self.stage == CLIMB:
             herr = _wrap(inp.yaw - self._heading_ref)
             why = abort_reason(herr, inp.pitch, t - self._climb_t, p.stairs)
@@ -363,6 +370,11 @@ class CrossingMachine:
                 exited = self._exit.update(inp.tof_points, inp.pitch)
             else:
                 exited = self._pitch_exit.update(inp.pitch)
+                if self._pitch_exit.phase == 'down' and not exited:
+                    self._descent_m += p.climb_speed_mps * dt
+                    if 0.0 < p.notof_descent_max_m < self._descent_m:
+                        return self._abort(
+                            'no level floor after the descent', t)
             if exited:
                 self._go(CLEAR, t)
                 self._clear_m = 0.0

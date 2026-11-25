@@ -31,7 +31,8 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from transfer_interfaces.msg import MotionSimpleCMD
 
 from lite3_locomotion.core.gait import (
-    AI_EXIT, allow_list_for, allowed, plan_gait)
+    AI_EXIT, allow_list_for, allowed, plan_gait, read_ai_state,
+    write_ai_state)
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
 
@@ -81,6 +82,7 @@ class LocomotionManagerNode(Node):
             'arena_frame': STRING,
             'footprint_frame': STRING,
             'ai_step_delay_s': DOUBLE,
+            'ai_state_file': STRING,
             'send_moving_mode': BOOL,
             'moving_mode_code': INTEGER,
             'heartbeat_enabled': BOOL,
@@ -120,7 +122,14 @@ class LocomotionManagerNode(Node):
         self._manual_zeros_left = 0
         # AI state as last commanded (P4-D6); the robot's own state report
         # through transfer is UNVERIFIED (spec 2.7).
-        self._in_ai = False
+        # The process forgets it at a restart while the robot stays in AI
+        # (e.g. after an aborted stairs crossing), and the next normal gait
+        # would go out without exit AI: kept in ai_state_file if one is set.
+        self._in_ai = read_ai_state(p['ai_state_file'])
+        if self._in_ai:
+            self.get_logger().warn(
+                'AI state left on by the last run: the next normal gait '
+                'request sends exit AI first')
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._pending_codes: List[int] = []
@@ -276,6 +285,15 @@ class LocomotionManagerNode(Node):
         self._gait_pub.publish(MotionSimpleCMD(cmd_code=code, size=0, type=0))
         return True
 
+    def _set_in_ai(self, in_ai: bool) -> None:
+        """Remember the AI state as last commanded, across restarts."""
+        if in_ai == self._in_ai:
+            return
+        self._in_ai = in_ai
+        if not write_ai_state(self._params['ai_state_file'], in_ai):
+            self.get_logger().error(
+                f'AI state not saved to {self._params["ai_state_file"]}')
+
     def _queue_codes(self, codes: List[int]) -> None:
         """Send the remaining codes one per ai_step_delay_s."""
         self._pending_codes = list(codes)
@@ -353,7 +371,7 @@ class LocomotionManagerNode(Node):
                 response.success = self._send_code(codes[0])
                 self._queue_codes(codes[1:])
                 if response.success:
-                    self._in_ai = in_ai
+                    self._set_in_ai(in_ai)
         if response.success:
             self.get_logger().info(f'set_gait {request.gait}: sent')
         else:

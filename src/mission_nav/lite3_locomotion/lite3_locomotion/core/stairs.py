@@ -211,7 +211,7 @@ def lidar_wall_ahead(ahead: np.ndarray, max_m: float, min_hits: int) -> bool:
 
     For crossing without the ToF: the robot stands on the line-up point, so
     the first riser is at a known distance and max_m is that distance plus a
-    tread. The slice (0.20-0.40 m above the feet) passes over the first step;
+    tread. The slice (slice.yaml, above the first step) passes over it;
     a wall at the riser shows min_hits or more returns nearer than max_m.
     ahead: forward distances of the corridor returns (corridor_ahead).
     """
