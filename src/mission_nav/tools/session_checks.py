@@ -97,6 +97,16 @@ def main() -> int:
     for p in REQUIRED_PACKAGES:
         check(f'package {p}', p in pkgs, 'installed' if p in pkgs else
               'missing (needs sudo apt: ask Luke first)')
+    # Perception runs from the same workspace (2026-11-25): its package and
+    # its pip modules (requirements.txt, installed with pip --user).
+    check('package lite3_perception', 'lite3_perception' in pkgs,
+          'installed' if 'lite3_perception' in pkgs else
+          'missing: the workspace build did not include perception')
+    mods = sh(['python3', '-c', 'import numpy, cv2, openvino, zxingcpp; '
+               'print(numpy.__version__, cv2.__version__)'])
+    check('perception Python modules (numpy 1.21, cv2 4.5, openvino, '
+          'zxingcpp)', mods.startswith('1.21') and ' 4.5' in mods,
+          mods.strip().splitlines()[-1] if mods.strip() else '(none)')
     missing_nav2 = [p for p in NAV2_PACKAGES if p not in pkgs]
     note(f'[{"PASS" if not missing_nav2 else "WARN"}] Nav2 for the autonomous '
          f'run: {"installed" if not missing_nav2 else "missing " + ", ".join(missing_nav2)}')

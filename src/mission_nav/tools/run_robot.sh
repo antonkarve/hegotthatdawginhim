@@ -1,7 +1,8 @@
 #!/bin/bash
 # Predefined start, restart and stop procedure for a robot run (booklet v6.3,
 # section H: "teams may execute predefined startup/restart procedures").
-# Runs on the robot computer, from the workspace root (e.g. ~/mn_ws_p3).
+# Runs on the robot computer, from the workspace root (~/hegotthatdawginhim,
+# the one workspace for both sections since 2026-11-25).
 # The stack runs detached from the terminal, so a dropped ssh session does
 # not stop the run; "down" stops it (zero velocity is sent first).
 #
@@ -14,6 +15,12 @@
 #   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared)
 #   run_robot.sh down               stop the stack
 #   run_robot.sh status             mission state and the last log lines
+#   run_robot.sh perception up [args]   start perception: side cameras (with
+#                                   their static frames) and perception.launch.py
+#                                   (default dry_run:=true: nothing is sent to the
+#                                   scoring server; pass dry_run:=false to score)
+#   run_robot.sh perception down    stop perception
+#   run_robot.sh perception status  running or not, and its last log lines
 #   run_robot.sh rec <name>         record a bag of the run into the log folder
 #   run_robot.sh recstop            stop the recording
 #   run_robot.sh cpu                CPU and memory load now (10 s average), saved
@@ -38,6 +45,8 @@ WS=${MN_WS:-$PWD}
 LOGS=${MN_LOGS:-$HOME/mn_logs}
 PIDFILE=$LOGS/stack.pid
 RECPID=$LOGS/rec.pid
+PERCPID=$LOGS/perception.pid
+CAMPID=$LOGS/side_cameras.pid
 # AI state as last commanded, kept across restarts of the stack. In /tmp: a
 # power cycle of the robot clears it (the robot then starts outside AI,
 # UNVERIFIED).
@@ -109,6 +118,8 @@ rec() {
     /mission_nav/keepout_mask /mission_nav/pause /cmd_vel /cmd_vel/nav /cmd_vel/mux \
     /cmd_vel/behaviour /simple_cmd /plan /rosout /livox/points /imu/data /leg_odom2 \
     /joint_states /perception/hints /perception/attention /reports \
+    /mission_nav/final_boundary /perception/task_submissions /perception/task_status \
+    /perception/alerts /perception/scene_results /perception/qr \
     > "$LOGS/rec_${name}.log" 2>&1 < /dev/null &
   echo $! > "$RECPID"
   echo "recording to $LOGS/${name}_* (pid $!)"
@@ -163,8 +174,58 @@ curtain() {
   grep -E "curtain between cells|curtains at" "$f" | tail -2 | sed 's/^.*\]: //'
 }
 
+stop_group() {
+  local f=$1
+  running "$f" || { rm -f "$f"; return 0; }
+  local pid; pid=$(cat "$f")
+  kill -INT -- "-$pid" 2>/dev/null || kill -INT "$pid"
+  for _ in $(seq 1 20); do running "$f" || break; sleep 0.5; done
+  running "$f" && kill -TERM -- "-$pid" 2>/dev/null && sleep 2
+  running "$f" && kill -KILL -- "-$pid" 2>/dev/null
+  rm -f "$f"
+}
+
+perception() {
+  local sub=${1:-status}; shift || true
+  case "$sub" in
+    up)
+      if running "$PERCPID"; then echo "perception already running"; return 1; fi
+      local stamp; stamp=$(date +%Y%m%d_%H%M%S)
+      # Side cameras and their frames (perception's static_frames, the only
+      # source of the cam_* frames, docs/SPEC.md 6.3).
+      setsid nohup ros2 launch lite3_perception side_cameras.launch.py \
+        > "$LOGS/side_cameras_$stamp.log" 2>&1 < /dev/null &
+      echo $! > "$CAMPID"
+      sleep 5
+      # Default dry run: nothing is sent to the scoring server. Not started:
+      # the robot's own SLAM (lite3_launcher slam:=True) and perception's
+      # tools/arena_frame.py, which our stack replaces (slam_toolbox,
+      # arena_frame): two of either would fight over /map and map -> arena.
+      setsid nohup ros2 launch lite3_perception perception.launch.py \
+        dry_run:=true "$@" > "$LOGS/perception_$stamp.log" 2>&1 < /dev/null &
+      echo $! > "$PERCPID"
+      echo "perception started (pids $(cat "$CAMPID") $(cat "$PERCPID")), logs $LOGS/side_cameras_$stamp.log $LOGS/perception_$stamp.log"
+      sleep 20
+      perception status
+      ;;
+    down)
+      stop_group "$PERCPID"; stop_group "$CAMPID"; echo "perception stopped" ;;
+    status)
+      if running "$PERCPID"; then echo "perception running (pid $(cat "$PERCPID"))"; else echo "perception NOT running"; fi
+      running "$CAMPID" && echo "side cameras running (pid $(cat "$CAMPID"))"
+      local f; f=$(ls -t "$LOGS"/perception_*.log 2>/dev/null | head -1)
+      [ -n "$f" ] && grep -E "ERROR|died|static_frames|scoring|dry run|detector|reporter" "$f" | tail -6 | sed 's/^\[[a-z_0-9-]*\] //' | cut -c1-200
+      local c; c=$(ls -t "$LOGS"/side_cameras_*.log 2>/dev/null | head -1)
+      [ -n "$c" ] && grep -E "static_frames|ERROR|Unable" "$c" | tail -3 | cut -c1-200
+      return 0
+      ;;
+    *) echo "perception up|down|status"; return 2 ;;
+  esac
+}
+
 status() {
   if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
+  running "$PERCPID" && echo "perception running (pid $(cat "$PERCPID"))"
   running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
   in_ai && echo "AI state: ON (as last commanded)"
   local f; f=$(log)
@@ -188,5 +249,6 @@ case "$cmd" in
   terrain) terrain "$@" ;;
   curtain) curtain "$@" ;;
   cpu) cpu ;;
-  *) sed -n '2,28p' "$0"; exit 2 ;;
+  perception) perception "$@" ;;
+  *) sed -n '2,42p' "$0"; exit 2 ;;
 esac

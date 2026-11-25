@@ -1,50 +1,62 @@
 #!/bin/bash
-# Build the robot archive from the current commit and deploy it to the robot
-# computer. Run on the laptop, from the repository root, on the branch to
-# test. Needs the ssh key for the robot computer (session plan, section 1).
+# Update the robot computer's workspace (~/hegotthatdawginhim, a clone of the
+# repository; both sections run from it since 2026-11-25) to a branch, build
+# every package and run the checks. Run on the laptop, from the repository
+# root. Needs the ssh key for the robot computer.
 #
-#   deploy_robot.sh            archive, copy, build on the robot, run the checks
-#   deploy_robot.sh archive    only write ~/robot_transfer/lite3_session_<commit>.tar.gz
+#   deploy_robot.sh              main
+#   BRANCH=<branch> deploy_robot.sh
 #
-# The copy is one compressed file of a few MB and is retried, so it gets
-# through on a slow link. Nothing here commands the robot.
+# The robot pulls from GitHub when it can (it has internet on RI_network);
+# otherwise the laptop sends a git bundle of the branch over ssh (a few MB),
+# so a cable to the laptop is enough. The robot's clone must have no
+# uncommitted changes to tracked files: the script stops and lists them.
+# Nothing here commands the robot.
 set -euo pipefail
 ROBOT=${ROBOT:-user@192.168.10.79}
-ROBOT_WS=${ROBOT_WS:-mn_ws_p3}          # under the robot user's home
-OUT=${OUT:-$HOME/robot_transfer}
+ROBOT_WS=${ROBOT_WS:-hegotthatdawginhim}    # under the robot user's home
+BRANCH=${BRANCH:-main}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5"
-PACKAGES="lite3_bringup lite3_mission lite3_locomotion lite3_tof lite3_mission_nav_interfaces lite3_mission_nav_common transfer_interfaces"
+PACKAGES="lite3_mission lite3_locomotion lite3_perception"
 
 [ -d src/mission_nav ] || { echo "run from the repository root"; exit 2; }
-if [ -n "$(git status --porcelain -- src docs)" ]; then
-  echo "uncommitted changes in src or docs: commit first (the archive is built from HEAD)"; exit 2
+git fetch -q origin "$BRANCH"
+C=$(git rev-parse --short "origin/$BRANCH")
+echo "1/5 deploying origin/$BRANCH at $C to $ROBOT:~/$ROBOT_WS"
+
+$SSH "$ROBOT" "test -d ~/$ROBOT_WS/.git" || {
+  echo "no clone at ~/$ROBOT_WS on the robot. Once, with internet on the robot:"
+  echo "  git clone https://github.com/antonkarve/hegotthatdawginhim.git ~/$ROBOT_WS"
+  exit 1; }
+DIRTY=$($SSH "$ROBOT" "cd ~/$ROBOT_WS && git status --porcelain --untracked-files=no")
+if [ -n "$DIRTY" ]; then
+  echo "STOP: tracked files changed on the robot (not touched; tell the owner):"
+  echo "$DIRTY"; exit 1
 fi
-C=$(git rev-parse --short HEAD)
-TAR=$OUT/lite3_session_$C.tar.gz
-mkdir -p "$OUT"
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-git archive HEAD src/mission_nav src/lite3_interfaces src/lite3_bringup docs/mission_nav/plans | tar -x -C "$TMP"
-# Perception's contract samples (for tools/play_contract.py), if main has them.
-git archive origin/main src/perception/lite3_perception/samples/contract 2>/dev/null | tar -x -C "$TMP" 2>/dev/null || true
-echo "$C $(git rev-parse --abbrev-ref HEAD) $(date -Is)" > "$TMP/SESSION_COMMIT"
-tar -czf "$TAR" -C "$TMP" .
-echo "1/4 archive: $TAR ($(du -h "$TAR" | cut -f1)), commit $C"
-[ "${1:-}" = archive ] && exit 0
 
-for try in 1 2 3 4 5; do
-  if scp -o BatchMode=yes -o ConnectTimeout=10 -C "$TAR" "$ROBOT:~/"; then copied=1; break; fi
-  echo "copy failed (try $try of 5); retrying in 5 s"; sleep 5
-done
-[ "${copied:-0}" = 1 ] || { echo "COPY FAILED: check the route to the robot (session plan, section 1)"; exit 1; }
-echo "2/4 copied to $ROBOT"
+if $SSH "$ROBOT" "cd ~/$ROBOT_WS && timeout 20 git fetch -q origin $BRANCH"; then
+  echo "2/5 the robot fetched from GitHub"
+else
+  echo "2/5 the robot has no route to GitHub: sending a bundle"
+  B=$(mktemp -d)/lite3.bundle
+  git bundle create "$B" "origin/$BRANCH" -q 2>/dev/null || git bundle create "$B" "origin/$BRANCH"
+  for try in 1 2 3 4 5; do
+    if scp -o BatchMode=yes -o ConnectTimeout=10 -C "$B" "$ROBOT:~/lite3.bundle"; then sent=1; break; fi
+    echo "copy failed (try $try of 5); retrying in 5 s"; sleep 5
+  done
+  [ "${sent:-0}" = 1 ] || { echo "COPY FAILED: check the route to the robot"; exit 1; }
+  $SSH "$ROBOT" "cd ~/$ROBOT_WS && git fetch -q ~/lite3.bundle origin/$BRANCH:refs/remotes/origin/$BRANCH"
+fi
 
-$SSH "$ROBOT" "set -e; source /opt/ros/humble/setup.bash; mkdir -p ~/$ROBOT_WS; cd ~/$ROBOT_WS; \
-  rm -rf ~/${ROBOT_WS}_new; mkdir ~/${ROBOT_WS}_new; tar xzf ~/lite3_session_$C.tar.gz -C ~/${ROBOT_WS}_new; \
-  rm -rf src docs; mv ~/${ROBOT_WS}_new/src ~/${ROBOT_WS}_new/docs ~/${ROBOT_WS}_new/SESSION_COMMIT .; rm -rf ~/${ROBOT_WS}_new; \
-  colcon build --symlink-install --packages-up-to $PACKAGES 2>&1 | tail -3; cat SESSION_COMMIT"
-echo "3/4 built on the robot"
+$SSH "$ROBOT" "set -e; cd ~/$ROBOT_WS; git checkout -q $BRANCH 2>/dev/null || git checkout -q -b $BRANCH origin/$BRANCH; \
+  git merge -q --ff-only origin/$BRANCH; echo \"3/5 robot at \$(git rev-parse --short HEAD) on \$(git rev-parse --abbrev-ref HEAD)\""
+$SSH "$ROBOT" "cd ~/$ROBOT_WS && [ \"\$(git rev-parse --short HEAD)\" = $C ]" || {
+  echo "STOP: the robot is not at $C (its branch has commits of its own?)"; exit 1; }
+
+$SSH "$ROBOT" "set -e; source /opt/ros/humble/setup.bash; cd ~/$ROBOT_WS; \
+  colcon build --symlink-install --packages-up-to $PACKAGES 2>&1 | tail -3"
+echo "4/5 built on the robot"
 
 $SSH "$ROBOT" "bash -ic 'cd ~/$ROBOT_WS && source install/setup.bash && \
   python3 src/mission_nav/tools/session_checks.py --out ~/session_\$(date +%Y%m%d)/checks' 2>&1 | tail -25"
-echo "4/4 checks done: expect ALL PASS above"
+echo "5/5 checks done: expect ALL PASS above"
