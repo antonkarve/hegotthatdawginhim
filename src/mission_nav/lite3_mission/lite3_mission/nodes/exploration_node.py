@@ -126,6 +126,7 @@ class ExplorationNode(Node):
             'nav2_log_topic': STRING,
             'clear_costmap_services': STRING_ARRAY,
             'retry_written_off_service': STRING,
+            'wait_recheck_s': DOUBLE,
             'start_cell_prior_walls': BOOL,
             'start_cell_prior_sides': STRING_ARRAY,
             'final_boundary_stop_m': DOUBLE,
@@ -225,6 +226,7 @@ class ExplorationNode(Node):
         self._tf_ok_s: Optional[float] = None
         self._nav2_lines = deque(maxlen=NAV2_LINES_KEPT)    # (time, text)
         self._waiting_logged = False
+        self._wait_until = -1e9
         self._log_sub = self.create_subscription(
             Log, p['nav2_log_topic'], self._on_log, LOG_QUEUE_DEPTH)
         self._retry_srv = self.create_service(
@@ -456,6 +458,11 @@ class ExplorationNode(Node):
                 self._report_failure(self._last_goal, self._pose())
             self._goal_ended_s = self._now()
         self._last_goal = None
+        if self._now() < self._wait_until:
+            # Waiting for a back-off: mission control asks every loop
+            # period; the full goal search runs at most every wait_recheck_s.
+            response.kind = NextGoal.Response.KIND_WAIT
+            return response
         self._update_map()
         pose = self._pose()
         if not self._map_ready or pose is None or \
@@ -466,6 +473,7 @@ class ExplorationNode(Node):
         self._log_rechecked()
         if goal is not None and goal.kind == WAIT:
             response.kind = NextGoal.Response.KIND_WAIT
+            self._wait_until = self._now() + self._params['wait_recheck_s']
             if not self._waiting_logged:
                 self._waiting_logged = True
                 self.get_logger().info(

@@ -99,6 +99,7 @@ exploration:
     map_fresh_s: 5.0                # a "no path" counts only with a map at most this old (slam_toolbox: every 1.0 s)
     nav2_log_topic: /rosout
     clear_costmap_services: [/global_costmap/clear_entirely_global_costmap, /local_costmap/clear_entirely_local_costmap]
+    wait_recheck_s: 1.0             # while only goals in back-off are left, search again at most this often (mission control asks every loop_period_s)
     retry_written_off_service: /mission_nav/exploration/retry_written_off   # std_srvs/Trigger: clears every written-off cell's failures (for mission control on the operator's go after an exploration that ended short, overnight plan L3)
     start_cell_prior_walls: true    # owner, 2026-11-26: the operator places the robot in the start cell (0, 0) facing an opening, so the side ahead is always open (never closed as a suspected opening); the sides below are walls from the start, before the lidar has seen them: no goal or frontier behind the start, and the start cell is a dead end (dead_end_setback_m). Not all of them need exist: a side the map shows open (side classifier OPEN) drops its prior wall for the rest of the run. Lab layouts whose start is not like this: false
     start_cell_prior_sides: [back, left, right]   # of the start cell, seen from the start pose
