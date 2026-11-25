@@ -1,0 +1,94 @@
+# Robot bring-up: quick commands
+
+Both stacks on the NUC from `~/hegotthatdawginhim` (`main`). The full procedure, including connecting, stop rules and troubleshooting, is mission_nav's `docs/mission_nav/plans/ROBOT_GUIDE_INTEGRATED.md`.
+
+**Stop:** the remote's stand/sit button always works. `rr stop` holds the robot still.
+
+## 1. Update and build (NUC, once per new commit)
+
+```bash
+cd ~/hegotthatdawginhim
+git status --short                 # only "??" lines; stop if any " M"
+git fetch --prune origin && git checkout main && git pull --ff-only
+git log --oneline -1
+rm -rf build install log
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+python3 -c "from lite3_interfaces.msg import Hint; print(Hint.KIND_SLOTS, Hint.KIND_FINAL_BOUNDARY)"   # 4 5
+```
+
+No internet on the NUC: from the laptop instead, `ROBOT=user@$R bash src/mission_nav/tools/deploy_robot.sh` (guide, Part 3).
+
+## 2. Check `~/.bashrc` (once)
+
+```bash
+grep -n "install/setup\|ROS_DOMAIN_ID\|PYTHONPATH\|LITE3_START_STAGGER_S\|mn_ws_p3" ~/.bashrc
+```
+
+- Comment out any line sourcing `~/mn_ws_p3/install/setup.bash` or `~/install/setup.bash`.
+- `ROS_DOMAIN_ID` must be 9.
+- Remove `LITE3_START_STAGGER_S`.
+
+Then open a new terminal.
+
+## 3. Every robot terminal (three ssh sessions)
+
+```bash
+cd ~/hegotthatdawginhim && export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash && source install/setup.bash
+alias rr='bash src/mission_nav/tools/run_robot.sh'
+```
+
+After a power cycle, start nothing else (no `lite3_auto`, `lite3_manual` or `ros2 topic pub`) before step 4.
+
+## 4. Bring up both stacks (terminal 1)
+
+Robot on the start cell, facing the cell's opening, square to the walls, standing and completely still:
+
+```bash
+bash src/perception/lite3_perception/tools/bringup.sh up                    # perception in dry run
+# bash src/perception/lite3_perception/tools/bringup.sh up -- dry_run:=false   # scoring for real
+```
+
+Expect `ALL UP`. On `NOT READY` (the robot moved): run `bringup.sh down`, keep the robot still, then `up` again.
+
+## 5. Run
+
+```bash
+# terminal 2: auto mode (check the App shows auto)
+ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
+lite3_auto
+
+# terminal 1
+rr rec run1
+rr go
+
+# terminal 3, watching
+rr status
+rr perception status
+rr cpu
+```
+
+## 6. After the run
+
+```bash
+rr stop                                                   # if still moving
+rr recstop
+bash src/perception/lite3_perception/tools/bringup.sh down
+```
+
+Logs and bags are in `~/mn_logs/`. Copy them to the laptop (WSL, same `R` as for ssh):
+
+```bash
+rsync -a user@$R:~/mn_logs/ ~/robot_logs/$(date +%Y%m%d)/mn_logs/
+```
+
+## Quick fixes
+
+| Problem | Do |
+|---|---|
+| `/dev/cameraN does not open read-write` | Power-cycle the whole robot, not just the NUC |
+| `an old workspace is sourced` | Fix `~/.bashrc` (step 2), open a new terminal |
+| `Hint lacks KIND_FINAL_BOUNDARY` | Clean build (step 1) |
+| Commands do nothing in auto mode; `incompatible QoS` in a log | Something published before `rr up`: `bringup.sh down`, power-cycle, start again |
+| `/perception/located silent` | `rr perception status`; send `~/mn_logs/perception_*.log` to Anton |
