@@ -1680,3 +1680,23 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Not exercised: the bundle fallback (the robot had GitHub), the "no clone" and "tracked files changed" stops, a from-scratch build by the script.
 - Tests: link test above; deploy checks ALL PASS.
 - Open: Part 5 onwards (Luke); both stacks together on the NUC (CPU); VLM server from the robot; exploration at 0.3 m/s; the deploy output and checks-folder points above.
+
+## 2026-11-25 | P5 | Integrated run not started: side cameras lost; diagnosis for perception
+- By: Claude Code (agent), laptop, over ssh to `user@192.168.10.79` during Luke's session; Luke ran `bringup.sh up` (perception's `tools/bringup.sh`, on `main` `1663aed`) three times.
+- Result: `bringup.sh up` stopped in its preflight every time (`/dev/camera1`, `/dev/camera2` do not open read-write), so nothing was started and the robot was not moved by our software. Session ended by Luke. Robot times below are UTC (local = UTC+8).
+- Evidence (read-only checks in the container; `lsusb` there shows the host's USB, since it lists the Orbbec and the Intel Bluetooth):
+  - Boot 1 (container up about 08:10): both nodes were empty regular files, root, mode 000, created 08:10:10, the placeholder left when the host device is missing at container start. `lsusb` at 08:21: no side camera (`0bda:5883`).
+  - Boot 2 (container up 08:37:45): both nodes real (`81, 8` and `81, 10`, created 08:36:56). A session from `192.168.1.230` (not ours) ran both stacks 08:38:49-08:40:03: both drivers opened their devices, left logged `driver publishing`. The only camera error, `Failed getting value for control 10092545: Permission denied`, is control `0x009A0001`, the camera control-class ID, which cannot be read; harmless. Then, with nothing running, `/dev/camera2` died at 08:41:20 and `/dev/camera1` at 08:41:23 (mode 000, owner nobody, **0 links**: the host removed the devices). `lsusb` at 08:43: no side camera.
+  - Boot 3 (container up 08:48:53): `/dev/camera2` real (`81, 8`, created 08:48:04), `/dev/camera1` a placeholder (the port 1 camera absent at start). `/dev/camera2` died at 08:50:05, about a minute after start, no process of ours running. `lsusb` at 08:50: no side camera.
+- Diagnosis (not verified on the host):
+  - The cameras disconnect from the NUC's USB at host level and stay gone; it is not the container mapping, the drivers, perception or our stack (a drop at boot 3 with nothing running; 0 links; absent from `lsusb` minutes later, where a re-enumeration would show them again).
+  - Enumeration at boot is erratic too: neither, both, only port 3.
+  - Both cameras, on separate ports and cables, dropped within 3 s at boot 2: a shared cause is likeliest, i.e. their USB power or ports (perception spec 5: ports 1 and 3, Bus 004, which showed only its root hub after each drop), or one mechanical event reaching both cables (perception's 2026-11-23 suspicion of gait vibration). The Orbbec (Bus 002) stayed up throughout.
+  - The full power cycle with the NUC turned on last (perception history 2026-11-20) fixes a camera not ready at container start; it cannot fix a dropout after a good start, which is why it did not help today.
+- Next steps (perception's hardware; for Anton and lab staff):
+  1. Luke or Anton: what the robot did at 08:41:20 and 08:50:05 UTC (16:41:20, 16:50:05 local): stand-up, sit, steps, a cable touched. A match points to power draw or cable strain.
+  2. Staff: the host's `dmesg`/`journalctl -k` around those times names the cause (`USB disconnect`, over-current, `device not accepting address`, `unable to enumerate`).
+  3. Robot off: reseat both camera cables at both ends, check strain relief; then perception's swap test (cameras between ports 1 and 3), or a powered hub if power is the cause.
+  4. Next session, before any stack: a read-only watch of `lsusb | grep 0bda:5883` and the link count of both nodes, once a second, with the robot sitting, then standing, then stepping under the remote, to see what triggers the drop.
+- Tests: none.
+- Open: the integrated run (both stacks, CPU, 0.3 m/s) is still untested; a front-camera-only start (`rr up`, then `rr perception up`, which skips the camera preflight) was offered but not run.
