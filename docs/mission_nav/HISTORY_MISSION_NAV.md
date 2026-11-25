@@ -1388,3 +1388,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   3. Mission control asked Nav2's lifecycle manager to start as soon as the arena frame existed. If the manager's own service clients were not yet discovered by the Nav2 nodes, the first reply was lost and the manager waited for ever ("Configuring costmap_filter_info_server", then nothing; "Nav2 not active yet"). **This one can happen on the robot too.** New `nav2_settle_s` (5 s): the manager's service must have been visible that long before the start-up call.
 - Tried and dropped: a UDP-on-loopback DDS profile with unicast discovery (three variants; two demo nodes never connected on this machine).
 - Open: a clean full-suite run on the final commit; `src/mission_nav/CLAUDE.md` should name `LITE3_START_STAGGER_S=0.2` for test runs on this desktop (shared file of the section; not edited without the owner's word).
+
+## 2026-11-25 | P3-P5 | Clean full suite; practice hints from `rr`; hand-over document for the laptop
+- By: Claude Code (agent), desktop; the document on Luke's request ("generate a document so my laptop session knows what changed").
+- Tests: `colcon test --executor sequential` on `f9a13c4`, nodes started 0.2 s apart: **459 tests, 0 errors, 0 failures, 0 skipped** (36 min; log `~/mn_sim_logs/20261125_suite3/`). The first clean full-suite run on this desktop since 2026-11-23.
+- Changed: `tools/run_robot.sh` commands `terrain <i> <j>` and `curtain <i> <j> <k> <l> [seconds]` (practice hints by hand, stamped with the send time, as `stairs` does for stairs; a curtain hint is repeated because it counts only for 1 s); `rec` also records the three new topics; `status` shows `curtain_behaviour` lines. New `plans/HANDOVER_20261125.md`; session guide and P5 plan name the new commands.
+- Fact verified on the desktop: `ros2 topic pub` on Humble fills `stamp: now` with the time of each message (read in the installed `ros2topic/verb/pub.py`).
+- Tests: `bash -n run_robot.sh`; `test_session_tools_c1` passes. The two new `rr` commands were not run against a live stack.
+- Open: the robot tests of the hand-over document, section 4.

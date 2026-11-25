@@ -76,7 +76,7 @@ Done 2026-11-25, in simulation and against stand-ins (history): 1 to 8. Open: 9 
 
 All four move the robot: run by Luke, spotter present, one hand on the remote. Branch `mission_nav/mission-start`; note the commit deployed (`deploy_robot.sh` prints it). Common setup: robot in the lab arena, `rr up` with the robot standing still, auto mode by the pub line and `lite3_auto` (session guide), `rr rec` before each attempt, `rr recstop` after. Record for each attempt: pass or fail, what happened, the bag name, and `rr cpu` once per test.
 
-Hints: perception must be running, or the hint is sent by hand with `tools/play_contract.py --send <file>` (a `KIND_UNEVEN_TERRAIN` hint for the terrain cell; a `KIND_CURTAIN` hint for the two cells either side of the curtain, re-sent every 0.5 s while the robot lines up, since a curtain hint counts only for 1 s).
+Hints: perception must be running, or the hint is sent by hand: `rr terrain <i> <j>` for a terrain cell; `rr curtain <i> <j> <k> <l>` for the two cells either side of a curtain, which keeps sending for 3 minutes, since a curtain hint counts only for 1 s. Cells are counted from the start cell (0, 0): +i forward, +j left. Practice only: not allowed in competition.
 
 ### G2: curtain mock-up
 1. A sheet hung across the side between two cells, reaching the floor; start two cells before it, facing it.
