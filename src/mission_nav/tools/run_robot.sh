@@ -22,6 +22,14 @@
 #                                   perception hint would. The robot keeps out of
 #                                   it and may try to cross it. Entering a layout
 #                                   by hand is not allowed in competition.
+#   run_robot.sh terrain <i> <j>    PRACTICE ONLY: mark cell (i, j) as uneven
+#                                   terrain. The robot keeps out of it and
+#                                   crosses it by script in the high-step gait.
+#   run_robot.sh curtain <i> <j> <k> <l> [seconds]
+#                                   PRACTICE ONLY: say there is a curtain between
+#                                   cells (i, j) and (k, l), repeated for the
+#                                   given time (default 180 s), since a curtain
+#                                   hint counts only for 1 s. Stops by itself.
 #
 # Launch args are passed to mission_nav.launch.py after robot_output:=true,
 # e.g.  run_robot.sh up stairs_gait:=false
@@ -88,6 +96,7 @@ rec() {
     --compression-mode file --compression-format zstd \
     /mission/state /mission/start /mission_nav/exploration/markers /map /tf /tf_static \
     /mission_nav/odom /mission_nav/scan /mission_nav/tof /mission_nav/stairs_cells \
+    /mission_nav/terrain_cells /mission_nav/curtain_sides /mission_nav/lidar_covered \
     /mission_nav/keepout_mask /mission_nav/pause /cmd_vel /cmd_vel/nav /cmd_vel/mux \
     /cmd_vel/behaviour /simple_cmd /plan /rosout /livox/points /imu/data /leg_odom2 \
     /joint_states /perception/hints /perception/attention /reports \
@@ -123,13 +132,35 @@ stairs() {
   grep -E "stairs in cell|stairs cells|keepout mask published" "$f" | tail -3 | sed 's/^.*\]: //'
 }
 
+terrain() {
+  local i=${1:?cell i (cells from the start cell (0, 0): +i forward, +j left)} j=${2:?cell j}
+  echo "PRACTICE ONLY (not allowed in competition): terrain hint for cell ($i, $j)"
+  timeout 15 ros2 topic pub -r 2 -t 6 /perception/hints lite3_interfaces/msg/Hint \
+    "{header: {stamp: now, frame_id: arena}, hint_id: $((9200 + (i + 20) * 40 + j + 20)), kind: 3, near_cell_x: $i, near_cell_y: $j, far_cell_x: $i, far_cell_y: $j, confidence: 0.9}" \
+    > /dev/null 2>&1
+  local f; f=$(log)
+  grep -E "terrain in cell|terrain hint for cell|terrain cells|keepout mask published" "$f" | tail -3 | sed 's/^.*\]: //'
+}
+
+curtain() {
+  local i=${1:?near cell i} j=${2:?near cell j} k=${3:?far cell i} l=${4:?far cell j} secs=${5:-180}
+  echo "PRACTICE ONLY (not allowed in competition): curtain hint between ($i, $j) and ($k, $l) for $secs s"
+  # Stamped with the time of each message: the robot pushes only on a hint under 1 s old.
+  setsid nohup timeout "$secs" ros2 topic pub -r 2 /perception/hints lite3_interfaces/msg/Hint \
+    "{header: {stamp: now, frame_id: arena}, hint_id: $((9600 + (i + k + 40) * 80 + j + l + 40)), kind: 1, near_cell_x: $i, near_cell_y: $j, far_cell_x: $k, far_cell_y: $l, confidence: 0.9}" \
+    > /dev/null 2>&1 < /dev/null &
+  sleep 3
+  local f; f=$(log)
+  grep -E "curtain between cells|curtains at" "$f" | tail -2 | sed 's/^.*\]: //'
+}
+
 status() {
   if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
   running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
   local f; f=$(log)
   [ -n "$f" ] || return 0
   echo "state: $(grep -o 'mission state: [A-Z_]*' "$f" | tail -1 | cut -d' ' -f3)"
-  grep -E "mission_control\]|exploration\]|stairs_behaviour\]|locomotion_manager\]" "$f" | tail -8 | sed 's/^\[[a-z_0-9-]*\] //' | cut -c1-200
+  grep -E "mission_control\]|exploration\]|stairs_behaviour\]|curtain_behaviour\]|locomotion_manager\]" "$f" | tail -8 | sed 's/^\[[a-z_0-9-]*\] //' | cut -c1-200
 }
 
 cmd=${1:-status}; shift || true
@@ -144,6 +175,8 @@ case "$cmd" in
   rec) rec "$@" ;;
   recstop) recstop ;;
   stairs) stairs "$@" ;;
+  terrain) terrain "$@" ;;
+  curtain) curtain "$@" ;;
   cpu) cpu ;;
   *) sed -n '2,28p' "$0"; exit 2 ;;
 esac
