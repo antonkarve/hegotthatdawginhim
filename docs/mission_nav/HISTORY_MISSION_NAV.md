@@ -1407,7 +1407,7 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   | S1b | 0.72 m | bearing (as now) | not run | 1 cell: the robot never leaves the start, 512 refusals |
   | S2 | 0.645 m | bearing | 8 cells, 377 refusals, 12 failed goals | 2 cells, 697 refusals |
   | S3 | 0.645 m | direction of arrival, tail first when the way leaves behind the robot | **all 14 cells in 172 s, 1 refusal, 0 failed goals, leg contact 0.3 s** | not finished in 360 s: 3 failed goals at the start, 233 refusals, and the robot left the arena |
-  | for comparison, NavFn with turns on the spot (committed planner) | 0.645 m | | all 14 cells in 253 s, 161 refusals, 4 failed goals | all, 22 refusals |
+  | for comparison, NavFn with turns on the spot (committed planner) | 0.645 m | | all 14 cells in 245 s, 161 refusals, 4 failed goals | all, 22 refusals |
 
   (The first S1 runs overlapped with another session's simulations on the same ROS domain and were thrown away; S1b is the repeat.)
 - Findings:
