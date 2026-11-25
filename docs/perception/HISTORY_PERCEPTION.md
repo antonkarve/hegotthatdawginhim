@@ -2205,3 +2205,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - HUMAN on the robot: `up --workstation` with the detector on the workstation over RI_network; record the NUC's load (`rr cpu`), detection latency (lidar_fusion stats) and relay rate. Relay bandwidth and latency over Wi-Fi were UNVERIFIED since P2 (2026-11-20) and still are.
   - A Wi-Fi drop mid-run stops all front detections (QR crops, hints, survivor votes) until it returns; there is no fallback to the onboard detector during a run.
   - Not changed: the final M03 answer reusing M05's survivor, and the course server's HTTP 429 "group_busy" in run2 (both from the same bag review).
+
+## 2026-11-26 | P7 | Side views and workstation detector merged to main
+- By: Claude; Anton told Claude to merge (2026-11-26)
+- Changed: `main` fast-forwarded `683750c` -> this commit (branch `perception/side-view-and-workstation`): `3a69899` (side views dropped once a scene is known), `9987937` (`bringup.sh --workstation`, `bringup.sh workstation`, docs), this entry.
+- Tests: as in the previous entry; `main` had not moved, so the AUTO tests were not re-run.
+- Open: the HUMAN robot test of `up --workstation` (previous entry).
