@@ -13,7 +13,8 @@ from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Point, PoseStamped
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
-    BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
+    BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, STRING_ARRAY,
+    declare_typed)
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import NextGoal
 from nav_msgs.msg import OccupancyGrid
@@ -34,6 +35,8 @@ from lite3_mission.core.walls import WallParams
 from lite3_mission.nodes.tf_util import lookup_2d
 
 MARKER_QUEUE_DEPTH = 1
+# Start cell sides as arena directions from the start (+X ahead, +Y left).
+PRIOR_SIDE_DIRECTIONS = {'back': (-1, 0), 'left': (0, 1), 'right': (0, -1)}
 GREEN = ColorRGBA(r=0.1, g=0.8, b=0.1, a=0.5)
 YELLOW = ColorRGBA(r=0.9, g=0.8, b=0.1, a=0.5)
 RED = ColorRGBA(r=0.9, g=0.1, b=0.1, a=0.5)
@@ -44,6 +47,18 @@ KINDS = {CELL: NextGoal.Response.KIND_CELL,
          STAIRS: NextGoal.Response.KIND_STAIRS,
          TERRAIN: NextGoal.Response.KIND_TERRAIN,
          CURTAIN: NextGoal.Response.KIND_CURTAIN}
+
+
+def prior_sides(on: bool, names) -> Tuple[Tuple[int, int], ...]:
+    """Return the start cell's prior wall directions from the parameters."""
+    if not on:
+        return ()
+    unknown = [n for n in names if n not in PRIOR_SIDE_DIRECTIONS]
+    if unknown or not names:
+        raise ValueError(
+            f'start_cell_prior_sides: {list(names)}; use back, left, right '
+            '(the side ahead is always open)')
+    return tuple(PRIOR_SIDE_DIRECTIONS[n] for n in dict.fromkeys(names))
 
 
 class ExplorationNode(Node):
@@ -88,6 +103,8 @@ class ExplorationNode(Node):
             'final_boundary_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
             'dead_end_setback_m': DOUBLE,
+            'start_cell_prior_walls': BOOL,
+            'start_cell_prior_sides': STRING_ARRAY,
             'final_boundary_stop_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
@@ -156,7 +173,10 @@ class ExplorationNode(Node):
                 final_centre_tol_m=p['final_centre_tol_m'],
                 turn_penalty_m=p['terrain_turn_penalty_m'],
                 dead_end_setback_m=p['dead_end_setback_m'],
-                final_boundary_stop_m=p['final_boundary_stop_m']),
+                final_boundary_stop_m=p['final_boundary_stop_m'],
+                start_prior_sides=prior_sides(
+                    p['start_cell_prior_walls'],
+                    p['start_cell_prior_sides'])),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch
@@ -171,6 +191,7 @@ class ExplorationNode(Node):
         self._goal_ended_s = -1e9
         self._last_door = None
         self._last_opening = None
+        self._last_priors = None
 
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs,
@@ -238,6 +259,16 @@ class ExplorationNode(Node):
         self.get_logger().debug(
             f'map update {grid.shape} in {time.monotonic() - t0:.2f} s')
         model = self._explorer.model
+        priors = self._explorer.prior_walls
+        if priors != self._last_priors:
+            if self._last_priors is None:
+                self.get_logger().info(
+                    f'start cell prior walls in force: {sorted(priors)}')
+            else:
+                self.get_logger().info(
+                    f'start cell prior wall {sorted(self._last_priors - priors)}'
+                    f' dropped: the map shows it open; left {sorted(priors)}')
+            self._last_priors = priors
         if model.door != self._last_door:
             self._last_door = model.door
             if model.door is not None:

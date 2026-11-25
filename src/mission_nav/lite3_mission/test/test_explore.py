@@ -5,7 +5,7 @@ import math
 
 from arenas import (
     arena_a, arena_b, arena_b_pocket, arena_c, arena_pipe, arena_v63,
-    ArenaSpec, hide, render, reveal)
+    ArenaSpec, hide, rect, render, reveal)
 from lite3_mission.core.cells import CellBook, CellParams, cell_of
 from lite3_mission.core.explore import (
     CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER,
@@ -47,10 +47,10 @@ def _truth_cells_with_goal(spec, truth, tf=Transform2D()):
     return out
 
 
-def _explore(spec, tf=Transform2D(), **explorer_args):
+def _explore(spec, tf=Transform2D(), params=EP, **explorer_args):
     truth = render(spec, arena_in_world=tf)
     known = np.zeros(truth.shape, dtype=bool)
-    ex = Explorer(EP, **explorer_args)
+    ex = Explorer(params, **explorer_args)
     pos = (tf.x, tf.y)
     goals = []
     for _ in range(MAX_STEPS):
@@ -988,3 +988,127 @@ def test_can_plan_inside_a_terrain_cell():
     assert ex.can_plan(1.02, 0.0)
     g = ex.next_goal(1.02, 0.0)
     assert g.kind == TERRAIN and _cells_of(g.route)[0] == (1, 0)
+
+
+# The start cell (owner, 2026-11-26): the side ahead always open; back, left
+# and right prior walls until the map shows them open.
+
+PRIORS = replace(EP, start_prior_sides=((-1, 0), (0, 1), (0, -1)),
+                 dead_end_setback_m=0.15)
+START_SIDES = {'back': ('v', -1, 0), 'left': ('h', 0, 0),
+               'right': ('h', 0, -1), 'ahead': ('v', 0, 0)}
+
+
+def _front_view(truth, fov_deg=140.0):
+    """What a scan covering the front fov_deg sees from the start pose."""
+    known = reveal(truth, np.zeros(truth.shape, dtype=bool), 0.0, 0.0)
+    rows, cols = np.mgrid[0:truth.shape[0], 0:truth.shape[1]]
+    px, py = truth.to_world(rows, cols)
+    ahead = np.abs(np.arctan2(py, px)) <= math.radians(fov_deg / 2.0)
+    return hide(truth, known & ahead)
+
+
+def _arena_cell(g):
+    return cell_of(g.x, g.y, PITCH)
+
+
+def test_prior_walls_keep_goals_and_frontiers_out_from_behind_the_start():
+    # arena_c: the cells behind (-1, 0) and to the left (0, 1) of the start
+    # exist, but the front-only start-up scan has not seen those sides.
+    grid = _front_view(render(arena_c()))
+    ex = Explorer(PRIORS)
+    ex.update_map(grid, Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    assert ex.prior_walls == {START_SIDES['back'], START_SIDES['left'],
+                              START_SIDES['right']}
+    assert ex.prior_walls <= set(ex._exclusions())     # painted
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.x > 0.3, g
+    assert _arena_cell(g) not in {(0, 0), (-1, 0), (0, 1), (0, -1)}
+    # Nor through them, nor into the start cell's unseen half, later on.
+    candidates = ex._frontier_candidates(
+        grid, np.full(grid.shape, 1.0), np.ones(grid.shape, bool),
+        tuple(int(v) for v in grid.to_pixel(0.0, 0.0)))
+    assert all(x > 0.3 for _, x, _, _ in candidates), candidates
+
+
+def test_unseen_start_sides_make_a_dead_end_with_the_way_out_ahead():
+    # The start in the middle of a 3 x 3 block: none of its other sides has
+    # a wall, but none has been seen yet.
+    spec = ArenaSpec(cells=rect(3, 3, -1, -1), opening=('v', 1, 0))
+    truth = render(spec)
+    ex = Explorer(PRIORS)
+    ex.update_map(_front_view(truth, 100.0), Transform2D())
+    assert ex.model.states[START_SIDES['ahead']] == 'open'
+    # A dead end: the goal is set back towards the way out, ahead.
+    assert ex.book.goals[(0, 0)] == pytest.approx((0.15, 0.0), abs=0.03)
+    assert (0, 0) in ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.x > 0.5, g
+    # Seen open, each prior wall is dropped for good.
+    ex.update_map(truth, Transform2D())
+    assert ex.prior_walls == frozenset()
+    assert ex.book.goals[(0, 0)] == pytest.approx((0.0, 0.0), abs=0.03)
+    ex.update_map(_front_view(truth, 100.0), Transform2D())
+    assert ex.prior_walls == frozenset()
+
+
+@pytest.mark.parametrize('spec_fn', [arena_a, arena_b, arena_c])
+def test_open_start_sides_override_their_prior_walls(spec_fn):
+    # Arenas a, b and c have cells beside or behind the start: the map shows
+    # those sides open, so exploration still covers every cell.
+    spec = spec_fn()
+    ex, goals, truth, done = _explore(spec, params=PRIORS)
+    assert done, f'not finished after {MAX_STEPS} goals'
+    assert _truth_cells_with_goal(spec, truth) - ex.book.passed == set()
+    assert ex.final_cell == spec.final_cell()
+    for g in goals:
+        assert _arena_cell(g) in spec.cells, g
+    walled = {k for k, s in START_SIDES.items() if s in spec.walls()}
+    assert {k for k, s in START_SIDES.items() if s in ex.prior_walls} == \
+        walled - {'ahead'}
+
+
+def test_side_ahead_is_never_closed_as_an_opening():
+    # One walled cell open ahead onto open floor: two wall-free positions
+    # beyond make the side ahead look like the arena's opening.
+    spec = ArenaSpec(cells=frozenset({(0, 0)}), opening=('v', 0, 0))
+    plain = Explorer(EP)
+    plain.update_map(render(spec), Transform2D())
+    plain.observe_pose(0.0, 0.0)
+    assert START_SIDES['ahead'] in plain.model.suspected
+    g = plain.next_goal(0.0, 0.0)
+    assert g is None or g.x < 0.3, g            # shut in
+    ex = Explorer(PRIORS)
+    ex.update_map(render(spec), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    assert START_SIDES['ahead'] not in ex.model.suspected
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.x > 0.5, g
+
+
+def test_competition_start_is_a_dead_end_explored_as_before():
+    # arena_v63: the start's back, left and right sides are real walls.
+    ex, goals, _, done = _explore(arena_v63(), params=PRIORS)
+    plain, plain_goals, _, _ = _explore(arena_v63(),
+                                        params=replace(PRIORS,
+                                                       start_prior_sides=()))
+    assert done
+    assert ex.prior_walls == {START_SIDES['back'], START_SIDES['left'],
+                              START_SIDES['right']}
+    assert [(g.kind, _arena_cell(g)) for g in goals] == \
+        [(g.kind, _arena_cell(g)) for g in plain_goals]
+    assert _arena_cell(goals[0]) == (1, 0)
+
+
+def test_first_goal_is_ahead_not_the_blind_spot_behind_the_robot():
+    # The robot's height slice covers the front 140 degrees (history
+    # 2026-11-24): the start cell's unseen half borders unknown space.
+    grid = _front_view(render(arena_v63()), 140.0)
+    for params, cell, kind in ((PRIORS, (1, 0), CELL),
+                               (EP, (0, 0), FRONTIER)):
+        ex = Explorer(params)
+        ex.update_map(grid, Transform2D())
+        ex.observe_pose(0.0, 0.0)
+        g = ex.next_goal(0.0, 0.0)
+        assert (g.kind, _arena_cell(g)) == (kind, cell), g

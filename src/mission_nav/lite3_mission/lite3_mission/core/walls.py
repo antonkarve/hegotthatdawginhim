@@ -42,7 +42,7 @@ is not installed (booklet p. 8), so the outer wall has one opening.
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 import numpy as np
 
@@ -297,9 +297,16 @@ def possible_final_sides(states: Dict[SideKey, str], start: CellIndex,
 
 def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
             p: WallParams, start: CellIndex = (0, 0),
-            passed: Optional[Set[CellIndex]] = None) -> WallModel:
-    """Find suspected and confirmed openings, the arena and the final cell."""
-    model = WallModel(states, _suspected(states, observed, p))
+            passed: Optional[Set[CellIndex]] = None,
+            keep_open: FrozenSet[SideKey] = frozenset()) -> WallModel:
+    """
+    Find suspected and confirmed openings, the arena and the final cell.
+
+    keep_open: sides never taken as a suspected opening (the side ahead of
+    the start cell, which the operator places facing an opening).
+    """
+    model = WallModel(states, [s for s in _suspected(states, observed, p)
+                               if s not in keep_open])
     possible = possible_final_sides(states, start, p, passed or set())
     if possible is not None:
         model.suspected = [s for s in model.suspected if s in possible]

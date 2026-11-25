@@ -3,8 +3,9 @@
 import math
 
 from lite3_mission.core.arena_frame import (
-    arena_from_start_pose, refine_arena_frame, RefineParams,
-    wall_shift)
+    arena_from_start_pose, duplicated_nodes, refine_arena_frame,
+    RefineParams, same_frame, wall_shift)
+from lite3_mission.core.grid import Transform2D
 import numpy as np
 import pytest
 
@@ -86,3 +87,21 @@ def test_wall_shift_puts_walls_on_boundaries():
     walls = np.array([0.31, 0.31 + 1.02, 0.31 - 1.02, 0.31 + 2.04])
     du = wall_shift(walls, 1.02)
     assert ((walls - du) % 1.02) == pytest.approx([0.51] * 4, abs=1e-6)
+
+
+def test_same_frame_within_tolerances_only():
+    ours = Transform2D(1.0, 2.0, math.pi - 0.001)
+    tol = math.radians(0.5)
+    assert same_frame(Transform2D(1.005, 2.0, -math.pi + 0.001), ours,
+                      0.01, tol)
+    assert not same_frame(Transform2D(1.05, 2.0, ours.yaw), ours, 0.01, tol)
+    assert not same_frame(Transform2D(1.0, 2.0, ours.yaw + 0.02), ours,
+                          0.01, tol)
+
+
+def test_duplicated_nodes_names_only_watched_nodes_seen_twice():
+    names = ['arena_frame', 'exploration', 'slam_toolbox', 'slam_toolbox',
+             'dashboard', 'dashboard', 'arena_frame']
+    watched = ['arena_frame', 'exploration', 'slam_toolbox', 'odom_bridge']
+    assert duplicated_nodes(names, watched) == ['arena_frame', 'slam_toolbox']
+    assert duplicated_nodes(names[:3], watched) == []

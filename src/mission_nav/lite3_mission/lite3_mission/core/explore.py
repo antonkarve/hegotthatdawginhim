@@ -95,6 +95,12 @@ class ExploreParams:
     dead_end_setback_m: float = 0.0     # in a dead-end cell the robot stops
     #                                     this far short of the centre, towards
     #                                     the way out (0: at the centre)
+    start_prior_sides: Tuple[Tuple[int, int], ...] = ()     # prior walls of
+    #                                     the start cell, as arena directions
+    #                                     from it ((-1, 0) back, (0, 1) left,
+    #                                     (0, -1) right); when any is given the
+    #                                     side ahead (+i) is never closed by
+    #                                     exploration. (): off
 
 
 @dataclass(frozen=True)
@@ -142,6 +148,8 @@ class Explorer:
     _curtains_done: Set[Tuple] = field(default_factory=set)
     _door_failures: Dict[Tuple, int] = field(default_factory=dict)
     _terrain_way_in: Dict[CellIndex, CellIndex] = field(default_factory=dict)
+    _priors: FrozenSet[SideKey] = frozenset()   # prior walls now in force
+    _priors_opened: Set[SideKey] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         """Create the cell book."""
@@ -164,8 +172,10 @@ class Explorer:
                      window_positions(self.start, p.walls.window_cells + 1))
         observed = {c for c in probe.free_frac if probe.is_cell(c)}
         states = read_sides(grid, th, map_from_arena, p.walls, self.start)
+        self._priors = self._prior_walls(states)
+        states.update({s: WALL for s in self._priors})
         self.model = analyse(states, observed, p.walls, self.start,
-                             set(self.book.passed))
+                             set(self.book.passed), self._front_kept_open())
         virtual = self._virtual_walls(grid, self._exclusions())
         if self.allowed_cells is not None:
             virtual |= self._outside_allowed(grid)
@@ -184,25 +194,63 @@ class Explorer:
         self.book.update(grid, free, self._safe, map_from_arena, window,
                          targets)
 
+    def _prior_walls(self, states: Dict[SideKey, str]) -> FrozenSet[SideKey]:
+        """
+        Return the start cell's prior walls still in force.
+
+        The operator places the robot in the start cell facing an opening;
+        its other sides are assumed to be walls before the lidar has seen
+        them (owner, 2026-11-26), so no goal or frontier lies behind the
+        start and the start cell is a dead end. Not every one of those walls
+        need exist: a side the map shows open drops its prior wall for the
+        rest of the run, so a missing wall never hides a real way out.
+        """
+        out = set()
+        for d in self.params.start_prior_sides:
+            side = side_between(self.start,
+                                (self.start[0] + d[0], self.start[1] + d[1]))
+            if states.get(side) == OPEN:
+                self._priors_opened.add(side)
+            if side not in self._priors_opened:
+                out.add(side)
+        return frozenset(out)
+
+    def _front_kept_open(self) -> FrozenSet[SideKey]:
+        """Return the side ahead of the start if prior walls are on."""
+        if not self.params.start_prior_sides:
+            return frozenset()
+        return frozenset({side_between(
+            self.start, (self.start[0] + 1, self.start[1]))})
+
+    @property
+    def prior_walls(self) -> FrozenSet[SideKey]:
+        """Return the start cell's prior walls now in force (for markers)."""
+        return self._priors
+
     def _exclusions(self) -> List[SideKey]:
         """
         Return the sides exploration treats as walls.
 
         The wall model's (suspected openings, and the final cell's other
-        sides when the arena shape gave its doorway), plus the final
-        boundary: the robot never crosses the tape (docs/SPEC.md 7.3). With
-        a final boundary for another cell than the wall model's final cell,
-        that cell's doorway walls are dropped, since they would close it.
+        sides when the arena shape gave its doorway), the start cell's
+        prior walls, plus the final boundary: the robot never crosses the
+        tape (docs/SPEC.md 7.3). With a final boundary for another cell
+        than the wall model's final cell, that cell's doorway walls are
+        dropped, since they would close it. The side ahead of the start is
+        never closed by the wall model while prior walls are on.
         """
         model = self.model
+        front = self._front_kept_open()
         if self.final_boundary is None:
-            return model.exclusions()
-        near, far, _ = self.final_boundary
-        out = list(model.exclusions()) if model.final_cell == near else \
-            list(model.suspected)
-        side = side_between(near, far)
-        if side not in out:
-            out.append(side)
+            out = [s for s in model.exclusions() if s not in front]
+        else:
+            near, far, _ = self.final_boundary
+            out = [s for s in (model.exclusions() if model.final_cell == near
+                               else model.suspected) if s not in front]
+            side = side_between(near, far)
+            if side not in out:
+                out.append(side)
+        out += [s for s in sorted(self._priors) if s not in out]
         return out
 
     def _final_target(self) -> Point:
@@ -235,7 +283,7 @@ class Explorer:
         if p.dead_end_setback_m <= 0.0 or self.model is None or \
                 cell == self.final_cell:
             return None
-        closed = set(self.model.exclusions())
+        closed = set(self.model.exclusions()) - self._front_kept_open()
         ways = []
         for d in DIRECTIONS:
             side = side_between(cell, (cell[0] + d[0], cell[1] + d[1]))
@@ -473,8 +521,9 @@ class Explorer:
                 # of a stairs cell is unreliable, and the crossing itself
                 # refuses a wall before anything changes.
                 walled = sum(
-                    side_state(padded, free, occ, self.map_from_arena,
-                               side_between(a, b), narrow) == WALL
+                    side_between(a, b) in self._priors or side_state(
+                        padded, free, occ, self.map_from_arena,
+                        side_between(a, b), narrow) == WALL
                     for a, b in ((near, cell), (cell, far)))
                 if walled and not p.stairs_walled_sides:
                     continue
@@ -551,8 +600,9 @@ class Explorer:
         padded, free, occ = edge_padded(grid, p.thresholds)
 
         def walled(a: CellIndex, b: CellIndex) -> bool:
-            return side_state(padded, free, occ, self.map_from_arena,
-                              side_between(a, b), p.walls) == WALL
+            side = side_between(a, b)
+            return side in self._priors or side_state(
+                padded, free, occ, self.map_from_arena, side, p.walls) == WALL
 
         out = []
         for d in DIRECTIONS:
@@ -748,7 +798,7 @@ class Explorer:
         p = self.params
         ax, ay = self.map_from_arena.inverse().apply(x, y)
         here = cell_of(float(ax), float(ay), p.cells.pitch)
-        closed = set(self.model.exclusions())
+        closed = set(self.model.exclusions()) - self._front_kept_open()
         seen, queue = {here}, [here]
         while queue:
             cell = queue.pop()
@@ -907,6 +957,11 @@ class Explorer:
             ax, ay = self.map_from_arena.inverse().apply(*f.goal)
             idx = cell_of(float(ax), float(ay), p.cells.pitch)
             if not self._ordinary(idx):
+                continue
+            # With prior walls the unseen part of the start cell is taken as
+            # closed: a frontier there is the start-up scan's blind spot
+            # behind the robot, not a way on.
+            if self._priors and idx == self.start:
                 continue
             gr, gc = grid.to_pixel(*f.goal)
             out.append((FRONTIER, f.goal[0], f.goal[1],
