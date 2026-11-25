@@ -138,3 +138,26 @@ def test_camera_scenes_qr_health(cfg, tmp_path):
     off.setChecked(True)
     assert feed.camera is None
     win.close()
+
+
+def test_fit_ignores_a_large_slam_map(cfg, tmp_path):
+    """Fit frames the robot and hints, not a map that spans the whole hall."""
+    from lite3_dashboard.core.arena import ArenaState, HintInfo
+    from lite3_dashboard.ui.map_view import MapView
+
+    app = QApplication.instance() or QApplication([])
+    arena = ArenaState(1.02)
+    arena.set_frame('map', (0.0, 0.0, 0.0))
+    arena.set_map('map', 740, 740, 0.05, (-18.0, -18.0, 0.0), [-1] * (740 * 740))
+    for x in (0.0, 1.0, 2.0, 3.0):
+        arena.set_robot((x, 1.0, 0.0), 1.0)
+    arena.on_hint(HintInfo(1, 2, (4, 1), (4, 1), (4.1, 1.0), 0.9, 1.0))
+    view = MapView()
+    view.resize(900, 600)
+    view.set_data(arena.snapshot(), RunModel().snapshot())
+    view.fit()
+    x0, y1 = view.to_arena(0, 0)
+    x1, y0 = view.to_arena(900, 600)
+    assert x0 > -3 and x1 < 8 and y0 > -4 and y1 < 6     # arena-sized, not 37 m
+    assert x0 < 0 < 4.1 < x1
+    app.processEvents()

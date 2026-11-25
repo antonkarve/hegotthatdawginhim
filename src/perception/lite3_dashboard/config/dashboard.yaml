@@ -89,7 +89,8 @@ laptop:
 
 frames:
   arena: arena
-  robot: base_footprint
+  robot: base_footprint          # mission_nav's odom_bridge
+  robot_fallback: [base_link]    # perception-only sessions and bag replays
 
 map:
   # Shared cell pitch: lite3_bringup's config/arena.yaml (found through the

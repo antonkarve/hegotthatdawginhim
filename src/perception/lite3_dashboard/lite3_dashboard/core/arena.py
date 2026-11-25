@@ -216,6 +216,7 @@ class ArenaSnapshot:
     frames: Dict[str, Pose2] = field(default_factory=dict)
     robot: Optional[Pose2] = None
     robot_at: float = 0.0
+    robot_frame: str = ''
     trail: List[Tuple[float, float]] = field(default_factory=list)
     hints: List[HintInfo] = field(default_factory=list)
     attention: List[AttentionInfo] = field(default_factory=list)
@@ -247,6 +248,7 @@ class ArenaState:
         self._frames: Dict[str, Pose2] = {}
         self._robot: Optional[Pose2] = None
         self._robot_at = 0.0
+        self._robot_frame = ''
         self._trail: Deque[Tuple[float, float]] = deque(maxlen=trail_max)
         self._trail_step = trail_min_step_m
         self._hints: Dict[int, HintInfo] = {}
@@ -285,10 +287,10 @@ class ArenaState:
         with self._lock:
             self._frames[frame] = pose
 
-    def set_robot(self, pose: Pose2, now: float) -> None:
-        """Store the robot pose; extend the trail after a minimum step."""
+    def set_robot(self, pose: Pose2, now: float, frame: str = '') -> None:
+        """Store the robot pose (of frame); extend the trail after a minimum step."""
         with self._lock:
-            self._robot, self._robot_at = pose, now
+            self._robot, self._robot_at, self._robot_frame = pose, now, frame
             if not self._trail or math.hypot(
                     pose[0] - self._trail[-1][0],
                     pose[1] - self._trail[-1][1]) >= self._trail_step:
@@ -402,7 +404,8 @@ class ArenaState:
         with self._lock:
             return ArenaSnapshot(
                 pitch=self._pitch, map=self._map, frames=dict(self._frames),
-                robot=self._robot, robot_at=self._robot_at, trail=list(self._trail),
+                robot=self._robot, robot_at=self._robot_at,
+                robot_frame=self._robot_frame, trail=list(self._trail),
                 hints=[replace(h) for _, h in sorted(self._hints.items())],
                 attention=[replace(a) for _, a in sorted(self._attention.items())],
                 stairs_cells=list(self._stairs), terrain_cells=list(self._terrain),

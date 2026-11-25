@@ -8,7 +8,7 @@ fits, click selects a cell.
 
 import math
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from python_qt_binding.QtCore import QPointF, QRectF, Qt, Signal
 from python_qt_binding.QtGui import (QBrush, QColor, QFont, QImage, QPainter, QPainterPath,
@@ -80,24 +80,27 @@ class MapView(QWidget):
         self.update()
 
     def fit(self) -> None:
-        """Zoom to the map, the robot, the trail and the hinted cells."""
+        """
+        Zoom to where things happen: the robot, its trail, hints, tasks and attention.
+
+        The SLAM map often reaches far past the arena (the lidar sees the hall),
+        so its bounds are used only when nothing else is known yet.
+        """
         a = self._arena
-        xs: List[float] = []
-        ys: List[float] = []
-        bounds = self._map_bounds()
-        if bounds:
-            xs += [bounds[0], bounds[2]]
-            ys += [bounds[1], bounds[3]]
-        for x, y in a.trail + ([a.robot[:2]] if a.robot else []):
-            xs.append(x)
-            ys.append(y)
-        for h in a.hints:
-            xs.append(h.position[0])
-            ys.append(h.position[1])
-        if not xs:
-            xs, ys = [-0.6, 4.6], [-1.6, 1.6]
-        x0, x1 = min(xs) - 0.8, max(xs) + 0.8
-        y0, y1 = min(ys) - 0.8, max(ys) + 0.8
+        pts = list(a.trail) + ([a.robot[:2]] if a.robot else [])
+        pts += [h.position for h in a.hints]
+        pts += [cell_centre(t.cell, a.pitch) for t in self._run.tasks if t.cell]
+        pts += [cell_centre(x.target, a.pitch) for x in a.attention if x.target]
+        if pts:
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            margin = a.pitch
+        else:
+            bounds = self._map_bounds() or (-0.6, -1.6, 4.6, 1.6)
+            xs, ys = [bounds[0], bounds[2]], [bounds[1], bounds[3]]
+            margin = 0.2
+        x0, x1 = min(xs) - margin, max(xs) + margin
+        y0, y1 = min(ys) - margin, max(ys) + margin
         self._centre = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
         w, h = max(self.width(), 100), max(self.height(), 100)
         self._scale = max(10.0, min(400.0, min(w / (x1 - x0), h / (y1 - y0))))
@@ -487,6 +490,8 @@ class MapView(QWidget):
     def _draw_cell_texts(self, p: QPainter, view: QTransform) -> None:
         pitch = self._arena.pitch
         for cell, text in self._arena.cell_texts.items():
+            if text.strip() == '?':
+                continue            # a queried cell with nothing known yet
             cx, cy = cell_centre(cell, pitch)
             pt = view.map(QPointF(cx - pitch * 0.45, cy + pitch * 0.45))
             _label(p, pt.x(), pt.y() + 2, text, QColor('#fff176'),
@@ -501,9 +506,10 @@ class MapView(QWidget):
             cell = cell_of(a.robot[0], a.robot[1], a.pitch)
             lines.append(f'robot ({a.robot[0]:.2f}, {a.robot[1]:.2f}) '
                          f'{math.degrees(a.robot[2]):.0f} deg, cell {cell}, '
-                         f'tf {now - a.robot_at:.1f}s ago')
+                         f'tf {now - a.robot_at:.1f}s ago'
+                         + (f' ({a.robot_frame})' if a.robot_frame else ''))
         else:
-            lines.append('robot: no TF arena -> robot frame')
+            lines.append('robot: no TF from arena to base_footprint or base_link')
         if a.map is None:
             lines.append('no /map yet')
         elif a.map.frame not in a.frames:

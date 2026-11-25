@@ -169,7 +169,10 @@ class DashboardNode(Node):
     def _init_arena(self, topics: Mapping[str, str], frames: Mapping[str, str],
                     tf_period_s: float) -> None:
         self._arena_frame = frames.get('arena', 'arena')
-        self._robot_frame = frames.get('robot', 'base_footprint')
+        # base_footprint comes from mission_nav's odom_bridge; without it (a
+        # perception-only session or bag replay) the robot's own base_link.
+        self._robot_frames = [frames.get('robot', 'base_footprint')] + list(
+            frames.get('robot_fallback', ['base_link']))
         # The listener only subscribes to /tf and /tf_static.
         self._tf = Buffer(cache_time=Duration(seconds=10.0))
         self._tf_listener = TransformListener(self._tf, self, spin_thread=False)
@@ -205,9 +208,11 @@ class DashboardNode(Node):
 
     def _on_tf_timer(self) -> None:
         now = time.time()
-        pose = self._lookup(self._robot_frame)
-        if pose is not None:
-            self._a.set_robot(pose, now)
+        for frame in self._robot_frames:
+            pose = self._lookup(frame)
+            if pose is not None:
+                self._a.set_robot(pose, now, frame)
+                break
         for frame in self._a.frames_wanted():
             p = (0.0, 0.0, 0.0) if frame == self._arena_frame else self._lookup(frame)
             if p is not None:

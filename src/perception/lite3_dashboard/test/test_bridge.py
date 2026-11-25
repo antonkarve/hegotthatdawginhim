@@ -201,6 +201,7 @@ def test_bridge_fills_arena(cfg):
         assert _wait(complete)
         s = arena.snapshot()
         # Robot: 1 m along map x, which points along arena +y, from (-0.5, 0).
+        assert s.robot_frame == 'base_footprint'
         assert s.robot[0] == pytest.approx(-0.5, abs=1e-6)
         assert s.robot[1] == pytest.approx(1.0, abs=1e-6)
         assert s.robot[2] == pytest.approx(math.pi / 2, abs=1e-6)
@@ -279,6 +280,25 @@ def test_bridge_stage3(cfg):
         assert rows['/mission/state'].count == 0
         pubs = ros.node.get_publisher_names_and_types_by_node('lite3_dashboard', '/')
         assert [name for name, _ in pubs] == ['/parameter_events']
+    finally:
+        ros.stop()
+        pub.destroy_node()
+
+
+def test_robot_falls_back_to_base_link(cfg):
+    """Without base_footprint (no mission_nav), the pose comes from base_link."""
+    rclpy.init()
+    arena = ArenaState(1.02)
+    pub = rclpy.create_node('fake_robot_no_footprint')
+    StaticTransformBroadcaster(pub).sendTransform([
+        _tf('arena', 'map', 0.0, 0.0), _tf('map', 'base_link', 2.0, 1.0)])
+    ros = RosThread(RunModel(), cfg['topics'], 30, arena, cfg['frames'], 0.1)
+    ros.start()
+    try:
+        assert _wait(lambda: arena.snapshot().robot is not None)
+        s = arena.snapshot()
+        assert s.robot_frame == 'base_link'
+        assert s.robot[:2] == pytest.approx((2.0, 1.0))
     finally:
         ros.stop()
         pub.destroy_node()
