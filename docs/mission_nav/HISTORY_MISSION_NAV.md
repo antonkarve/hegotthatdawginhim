@@ -1746,3 +1746,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: none in code (both were already the configured values); this entry and the previous one.
 - Tests: none new (previous entry).
 - Open: the escape step and 0.3 m/s on the robot (UNVERIFIED); deploy `mission_nav/integration-run` to the robot and the workstation before the next session; the lab arena's failures at 0.3 m/s in 3D (tight cells, rear-leg contacts) are not addressed.
+
+## 2026-11-25 | P5 | Slots and pipe off the course; turning on terrain tiles allowed; pipe gate tests dropped
+- By: Claude Code (agent), desktop, on Luke's instructions: "the slots and pipe terrain have been removed from the course"; "As a result of the removal of those obstacles, turning on the spot (including while on a terrain tile) should not be an issue"; "Yes, strike out the pipe gate tests".
+- Changed:
+  - `core/explore.py` `_terrain_routes`: every side of a terrain cell that is not a wall (other than the way in) is an exit, straight on or with a turn at the centre; until now a cell open straight on was never turned in (P5-D3, because of the pipe). `_terrain_goal`: a turn costs `terrain_turn_penalty_m` (1.0) as before, and an exit with nothing left beyond it costs twice that, so straight on is chosen unless only a side exit leads to work left. `_terrain_exit_goal` (leaving a terrain cell the robot stands in) already allowed any open side; unchanged.
+  - `test_explore.py`: `test_terrain_crossed_straight_is_never_turned_in` replaced by `test_terrain_open_ahead_and_to_the_side_goes_straight_first` and `test_terrain_turns_to_the_side_with_work_left`.
+  - `core/straight_crossing.py`: comment only (no pipe); the turn rate while walking a leg stays capped at `go_max_turn_rps` 0.1, as heading correction; turns are made on the spot in TURN.
+  - Spec: arena facts (slots and pipe removed; raised platforms remain), 2.9 route rule; P5 gate table: `test_pipe_geometry.py`, `test_p5_sim_pipe.py` and the HUMAN pipe test struck out (owner approval above, AGENTS.md 4.4). The code for slots hints and the pipe simulation stay in the tree, unused.
+- Kept: the terrain gait stays RUG high step `0x21010407` (chosen for the pipe; it carried the robot onto the ~20 cm platform in run1 of 25 Nov). Whether a lower obstacle gait suits platforms better is open.
+- Tests: `test_explore.py`, `test_cells.py`, `test_walls.py`: 119 passed (worktree, before the merge); flake8 clean. Simulations: next entries.
+- Open: none new.
