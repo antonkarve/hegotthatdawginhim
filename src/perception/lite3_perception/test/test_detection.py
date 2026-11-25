@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from lite3_perception.core.detection import (
-    ClassMap, DetectionConfigError, LatestSlots, letterbox, load_yaml, nms,
-    postprocess, preprocess, RateGate)
+    ClassMap, DebugImageGate, DetectionConfigError, LatestSlots, letterbox,
+    load_yaml, nms, postprocess, preprocess, RateGate)
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLASSES_YAML = os.path.join(PKG, 'config', 'classes.yaml')
@@ -319,3 +319,25 @@ def test_shipped_classes_auto_picks_p8b_for_a_slots_model():
     p8 = ClassMap.build(config, 'auto', dict(enumerate(five)))
     assert p8.lookup(4) == 'uneven_terrain'
     assert p8.num_model_classes == 5
+
+
+def test_debug_gate_needs_a_subscriber():
+    """No viewer: nothing is built, and the schedule does not advance."""
+    gate = DebugImageGate(1.0)
+    assert not any(gate.want(t / 30.0, 0) for t in range(90))
+    assert gate.want(3.0, 1)
+
+
+def test_debug_gate_rate():
+    """With a viewer, 1 Hz in stamp time from a 30 Hz stream."""
+    gate = DebugImageGate(1.0)
+    sent = [t / 30.0 for t in range(300) if gate.want(t / 30.0, 2)]
+    assert len(sent) == 10
+    assert all(b - a >= 1.0 - 1e-6 for a, b in zip(sent, sent[1:]))
+
+
+def test_debug_gate_unthrottled():
+    """rate_hz <= 0 sends one per processed frame, as before."""
+    gate = DebugImageGate(0.0)
+    assert all(gate.want(t / 30.0, 1) for t in range(30))
+    assert not gate.want(2.0, 0)

@@ -1,0 +1,28 @@
+description: Ultralytics YOLO11n model trained on /home/anton/hegotthatdawginhim/bags/p8_dataset/p8.yaml
+author: Ultralytics
+date: "2026-11-24T12:04:27.370449+08:00"
+version: "8.4.215"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 416
+- 416
+names:
+  0: survivor
+  1: qr_code
+  2: curtain
+  3: stairs
+  4: uneven_terrain
+args:
+  data: null
+  batch: 1
+  fraction: 1.0
+  quantize: null
+  nms: null
+  dynamic: false
+channels: 3
+end2end: false

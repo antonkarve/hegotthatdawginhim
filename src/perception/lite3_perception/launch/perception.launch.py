@@ -111,8 +111,9 @@ def generate_launch_description() -> LaunchDescription:
             description='scoring_client validates and logs but sends '
                         'nothing (bag replay, tests, practice runs)'),
         DeclareLaunchArgument(
-            'publish_debug_image', default_value='false',
-            description='Detector publishes annotated images'),
+            'publish_debug_image', default_value='true',
+            description='Detector publishes annotated images (only while '
+                        'subscribed, at debug_image_rate_hz)'),
         DeclareLaunchArgument(
             'competition_path',
             default_value=os.path.join(config, 'competition.yaml'),

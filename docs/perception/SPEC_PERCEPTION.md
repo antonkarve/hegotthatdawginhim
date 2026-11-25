@@ -241,7 +241,7 @@ Topics inside the section:
 | `/perception/task_status` | `TaskStatus` | scoring_client | reporter |
 | `/perception/debug/rejected` | `LocatedDetectionArray` | lidar_fusion | debugging only |
 | `/perception/debug/<camera>/image` | `sensor_msgs/Image` (bgr8, downscaled) | detector (if enabled) | debugging only |
-| `/perception/debug/<camera>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | detector (if enabled) | debugging over Wi-Fi |
+| `/perception/debug/<camera>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | detector (only while subscribed, at most `debug_image_rate_hz`) | laptop dashboard over Wi-Fi |
 | `/perception/debug/cell_map` | `visualization_msgs/MarkerArray` | reporter | debugging only |
 
 Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20. The exception is the relay topics: best effort, keep last 1, so a slow link drops frames instead of stalling.
@@ -325,9 +325,10 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
   - One worker thread decodes, runs inference and publishes, taking the oldest pending frame first; the executor thread only gates frames.
   - Detections below `score_threshold` are dropped. Each anchor takes its best model class; unmapped classes (`classes.yaml`) are dropped; NMS runs per our class.
   - A missing or unusable model, a class map that does not fit the model, or an `imgsz` mismatch gives one FATAL line and exit code 1.
+- **Debug images** (2026-11-25, for the laptop dashboard): annotated, downscaled to `debug_image_max_width`, on `/perception/debug/<camera>/image` and `.../compressed`. Built only while that topic has a subscriber (each form only for its own subscribers), at most `debug_image_rate_hz` per camera in stamp time (`DebugImageGate`; 0 = every processed frame). Without a viewer they cost nothing, so they stay enabled in competition runs (Anton). A ROS subscriber cannot throttle a publisher, so this is where the camera stream to the laptop is limited.
 - **Mission state:** on `ON_STAIRS` and `ON_TERRAIN`, the cameras in `reduced_rate_cameras` drop to `side_rate_reduced_hz` (default 1 Hz) to free CPU for navigation.
 - **Lost cameras** (added 2026-11-23): a camera in `fallback_watch_cameras` (`[left, right]`) with no image for `camera_lost_s` (3 s), or none `camera_startup_s` (20 s) after start, is lost. With n lost, `fallback_camera` (`front`; `""` = off) runs at `fallback_rate_hz[n - 1]` (13, 16 Hz: 3 Hz more per lost side, so the total frame rate stays the same; provisional), and back at its own rate when they send again. Logged at each change. The fallback camera must not be watched or in `reduced_rate_cameras`.
-- **Parameters:** `model_path` (a model directory; relative paths are under the package's `models/`), `class_map`, `device` (`CPU`), `num_threads` (2), `imgsz` (416), `score_threshold` (0.35), `nms_iou` (0.5), `max_detections` (50), per-camera rates, `reduced_rate_cameras` (`[left, right]`), `side_rate_reduced_hz`, `fallback_camera`, `fallback_watch_cameras`, `fallback_rate_hz`, `camera_lost_s`, `camera_startup_s`, `publish_debug_image` (false; also a launch argument), `debug_image_max_width` (640), `debug_jpeg_quality` (80), `stats_log_period_s` (30).
+- **Parameters:** `model_path` (a model directory; relative paths are under the package's `models/`), `class_map`, `device` (`CPU`), `num_threads` (2), `imgsz` (416), `score_threshold` (0.35), `nms_iou` (0.5), `max_detections` (50), per-camera rates, `reduced_rate_cameras` (`[left, right]`), `side_rate_reduced_hz`, `fallback_camera`, `fallback_watch_cameras`, `fallback_rate_hz`, `camera_lost_s`, `camera_startup_s`, `publish_debug_image` (true since 2026-11-25; also a launch argument), `debug_image_rate_hz` (1.0), `debug_image_max_width` (640), `debug_jpeg_quality` (80), `stats_log_period_s` (30).
 
 ### 6.2 lidar_fusion
 

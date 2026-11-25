@@ -312,6 +312,28 @@ class RateGate:
         return True
 
 
+class DebugImageGate:
+    """
+    Decide whether to build a debug image for a processed frame (spec 6.1).
+
+    Nothing is built while no one subscribes, so an enabled debug image costs
+    nothing until a viewer (the laptop dashboard) connects. With a viewer the
+    images are limited to rate_hz in stamp time; rate_hz <= 0 sends one per
+    processed frame. A frame skipped for lack of subscribers does not advance
+    the schedule, so the first frame after a viewer connects is sent.
+    """
+
+    def __init__(self, rate_hz: float) -> None:
+        """Create a gate for one camera."""
+        self._gate = RateGate(rate_hz) if rate_hz > 0 else None
+
+    def want(self, stamp: float, subscribers: int) -> bool:
+        """Return True if a debug image should be built for this frame."""
+        if subscribers <= 0:
+            return False
+        return True if self._gate is None else self._gate.offer(stamp)
+
+
 class LatestSlots:
     """
     One pending frame per camera, newest wins; thread-safe.

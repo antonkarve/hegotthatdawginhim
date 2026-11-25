@@ -279,6 +279,8 @@ class TestDetectorNode(unittest.TestCase):
         self.assertEqual(raw[-1].encoding, 'bgr8')
         self.assertLessEqual(raw[-1].width, 640)
         self.assertEqual(jpeg[-1].format, 'jpeg')
+        # debug_image_rate_hz (1 Hz) over 30 frames, 1 s of stamps: at most 2.
+        self.assertLessEqual(len(jpeg), 2, f'jpeg {len(jpeg)}')
         self.assertTrue(other, 'second detector produced nothing')
         for topic in ('/nodebug/debug/front/image',
                       '/nodebug/debug/front/image/compressed'):

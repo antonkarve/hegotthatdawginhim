@@ -21,7 +21,7 @@ from lite3_perception import contract_qos, internal_qos
 from lite3_perception.camera_io import subscribe_image
 from lite3_perception.core.camera_health import fallback_rate, FrameWatch
 from lite3_perception.core.detection import (
-    ClassMap, Detection, DetectionConfigError, draw_detections,
+    ClassMap, DebugImageGate, Detection, DetectionConfigError, draw_detections,
     LatestSlots, load_yaml, postprocess, preprocess, RateGate,
     scale_to_camera)
 from lite3_perception.core.images import (
@@ -112,6 +112,7 @@ class DetectorNode(Node):
             'camera_startup_s': DOUBLE,
             'publish_debug_image': BOOL,
             'debug_image_max_width': INTEGER,
+            'debug_image_rate_hz': DOUBLE,
             'debug_jpeg_quality': INTEGER,
             'stats_log_period_s': DOUBLE,
             'tape_cameras': STRING_ARRAY,
@@ -157,6 +158,8 @@ class DetectorNode(Node):
 
         self._gates = {name: RateGate(cam.detector_rate_hz)
                        for name, cam in self._cameras.items()}
+        self._debug_gates = {name: DebugImageGate(p['debug_image_rate_hz'])
+                             for name in self._cameras}
         self._reduced = False
         self._watch = FrameWatch(p['fallback_watch_cameras'],
                                  p['camera_lost_s'], p['camera_startup_s'],
@@ -373,8 +376,12 @@ class DetectorNode(Node):
             self._tape_s[camera] += tape_s
             self._tape_found[camera] += line is not None
         if camera in self._debug_pubs:
-            self._publish_debug(camera, msg.header, img, detections,
-                                line)
+            raw_pub, jpeg_pub = self._debug_pubs[camera]
+            subs = (raw_pub.get_subscription_count()
+                    + jpeg_pub.get_subscription_count())
+            if self._debug_gates[camera].want(_stamp_s(msg.header), subs):
+                self._publish_debug(camera, msg.header, img, detections,
+                                    line)
 
     @staticmethod
     def _scale(img, info_w: int, info_h: int) -> Tuple[float, float]:
@@ -403,12 +410,15 @@ class DetectorNode(Node):
         small = downscale_to_width(drawn, self._params['debug_image_max_width'])
         raw_pub, jpeg_pub = self._debug_pubs[camera]
         h, w = small.shape[:2]
-        raw_pub.publish(Image(header=header, height=h, width=w,
-                              encoding='bgr8', is_bigendian=0, step=w * 3,
-                              data=small.tobytes()))
-        jpeg_pub.publish(CompressedImage(
-            header=header, format='jpeg',
-            data=encode_jpeg(small, self._params['debug_jpeg_quality'])))
+        # Each form only for its own subscribers: the laptop takes the JPEG.
+        if raw_pub.get_subscription_count() > 0:
+            raw_pub.publish(Image(header=header, height=h, width=w,
+                                  encoding='bgr8', is_bigendian=0, step=w * 3,
+                                  data=small.tobytes()))
+        if jpeg_pub.get_subscription_count() > 0:
+            jpeg_pub.publish(CompressedImage(
+                header=header, format='jpeg',
+                data=encode_jpeg(small, self._params['debug_jpeg_quality'])))
 
     def destroy_node(self) -> None:
         """Stop the worker, then destroy the node."""
