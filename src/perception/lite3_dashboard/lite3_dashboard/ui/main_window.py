@@ -11,13 +11,15 @@ from python_qt_binding.QtGui import QBrush, QColor, QFont, QKeySequence, QTextCu
 from python_qt_binding.QtWidgets import (
     QAbstractItemView, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QShortcut, QSplitter, QTableWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..core import probe
+from ..core.arena import ArenaSnapshot, ArenaState
 from ..core.commands import Command, HostEnv, resolve
 from ..core.model import format_age, ModelSnapshot, run_clock, RunModel
 from ..core.preconditions import decide, Snapshot, STATE_NAMES
+from .map_view import MapView
 from .runner import ArgvFn, Probe, StepRun
 
 GREEN, AMBER, RED, BLUE, GREY = '#2e7d32', '#ef8f00', '#c62828', '#1565c0', '#616161'
@@ -62,7 +64,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self, cfg: Mapping, commands: List[Command], env: HostEnv,
                  argv_fn: ArgvFn, model: RunModel, target_name: str,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 arena: Optional[ArenaState] = None) -> None:
         """Build the window; timers start at once."""
         super().__init__()
         self.setWindowTitle(f'Lite 3 dashboard - {target_name}')
@@ -72,7 +75,10 @@ class MainWindow(QMainWindow):
         self._env = env
         self._argv_fn = argv_fn
         self._model = model
+        self._arena = arena or ArenaState()
         self._clock = clock
+        self._selected_cell = None
+        self._cell_text = ''
         self._ui_cfg = cfg.get('ui', {})
         self._fast: Optional[probe.FastStatus] = None
         self._slow: Optional[probe.SlowStatus] = None
@@ -88,10 +94,14 @@ class MainWindow(QMainWindow):
         central = QWidget()
         root = QVBoxLayout(central)
         root.addWidget(self._build_status_bar())
+        middle = QSplitter(Qt.Horizontal)
+        middle.addWidget(self._build_map())
+        middle.addWidget(self._build_tabs())
+        middle.setSizes([900, 700])
         split = QSplitter(Qt.Vertical)
-        split.addWidget(self._build_tabs())
+        split.addWidget(middle)
         split.addWidget(self._build_bottom())
-        split.setSizes([480, 520])
+        split.setSizes([680, 320])
         root.addWidget(split, 1)
         self.setCentralWidget(central)
 
@@ -145,8 +155,30 @@ class MainWindow(QMainWindow):
         self._f['launch'].setFont(big)
         return box
 
+    def _build_map(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        fit = QPushButton('Fit')
+        follow = QCheckBox('follow robot')
+        bar.addWidget(fit)
+        bar.addWidget(follow)
+        bar.addWidget(QLabel('wheel: zoom, drag: pan, click: cell details, '
+                             'double-click: fit'))
+        bar.addStretch(1)
+        lay.addLayout(bar)
+        self._map = MapView(float(self._cfg.get('map', {}).get('hint_fade_s', 2.0)),
+                            self._clock)
+        fit.clicked.connect(self._map.fit)
+        follow.toggled.connect(self._map.set_follow)
+        self._map.cell_clicked.connect(self._on_cell_clicked)
+        lay.addWidget(self._map, 1)
+        return w
+
     def _build_tabs(self) -> QWidget:
         tabs = QTabWidget()
+        self._tabs = tabs
         self._tasks = QTableWidget(0, 10)
         self._tasks.setHorizontalHeaderLabels(
             ['task', 'type', 'label', 'scene', 'cell', 'message', 'score', 'status',
@@ -155,6 +187,23 @@ class MainWindow(QMainWindow):
         self._tasks.horizontalHeader().setStretchLastSection(True)
         self._tasks.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tabs.addTab(self._tasks, 'Tasks')
+
+        ha = QWidget()
+        hl = QVBoxLayout(ha)
+        hl.addWidget(QLabel('Hints (/perception/hints), newest first'))
+        self._hints = self._table(['id', 'kind', 'near', 'far', 'position', 'conf',
+                                   'age', 'seen'])
+        hl.addWidget(self._hints, 2)
+        hl.addWidget(QLabel('Attention requests (/perception/attention), open'))
+        self._attn = self._table(['id', 'type', 'prio', 'cell', 'point', 'expires in',
+                                  'reason'])
+        hl.addWidget(self._attn, 1)
+        tabs.addTab(ha, 'Hints / attention')
+
+        self._cell_panel = QPlainTextEdit()
+        self._cell_panel.setReadOnly(True)
+        self._cell_panel.setPlainText('Click a cell on the map.')
+        tabs.addTab(self._cell_panel, 'Cell')
 
         alerts = QWidget()
         lay = QVBoxLayout(alerts)
@@ -171,6 +220,22 @@ class MainWindow(QMainWindow):
         tabs.addTab(alerts, 'Alerts / log')
         return tabs
 
+    @staticmethod
+    def _table(headers: List[str]) -> QTableWidget:
+        t = QTableWidget(0, len(headers))
+        t.setHorizontalHeaderLabels(headers)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        t.horizontalHeader().setStretchLastSection(True)
+        t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        t.verticalHeader().setVisible(False)
+        return t
+
+    def _on_cell_clicked(self, i: int, j: int) -> None:
+        self._selected_cell = (i, j)
+        self._cell_text = ''
+        self._tabs.setCurrentWidget(self._cell_panel)
+        self._refresh_cell(self._clock(), self._model.snapshot())
+
     def _build_bottom(self) -> QWidget:
         w = QWidget()
         lay = QHBoxLayout(w)
@@ -178,15 +243,19 @@ class MainWindow(QMainWindow):
         cl = QVBoxLayout(cmds)
         stop_cmd = next(c for c in self._commands if c.tier == 'stop')
         stop = QPushButton(f'{stop_cmd.label}   [F12]')
-        stop.setMinimumHeight(70)
+        stop.setMinimumHeight(56)
         stop.setStyleSheet(f'background:{RED}; color:white; font-size:20px; '
                            'font-weight:bold;')
         stop.clicked.connect(lambda: self._press(stop_cmd.id))
         self._buttons[stop_cmd.id] = stop
-        cl.addWidget(stop)
+        left = QWidget()
+        left_l = QVBoxLayout(left)
+        left_l.setContentsMargins(0, 0, 0, 0)
+        # Stop stays outside the scroll area so it is always visible.
+        left_l.addWidget(stop)
         self._stop_note = QLabel('The remote is the real stop. If the link is red, '
                                  'use the remote.')
-        cl.addWidget(self._stop_note)
+        left_l.addWidget(self._stop_note)
         groups: Dict[str, QGroupBox] = {}
         for tier in ('motion', 'mode', 'stack', 'read', 'live', 'practice'):
             g = QGroupBox(TIER_TITLES[tier])
@@ -214,7 +283,7 @@ class MainWindow(QMainWindow):
                 row.addWidget(e)
                 edits[p.name] = e
             self._param_edits[c.id] = edits
-            grid.addWidget(cell, n // 2, n % 2)
+            grid.addWidget(cell, n // 3, n % 3)
         self._practice = QCheckBox('show practice-only commands')
         self._practice.toggled.connect(groups['practice'].setVisible)
         groups['practice'].setVisible(False)
@@ -223,7 +292,12 @@ class MainWindow(QMainWindow):
         cl.addWidget(self._practice)
         cl.addWidget(groups['practice'])
         cl.addStretch(1)
-        lay.addWidget(cmds, 2)
+        scroll = QScrollArea()
+        scroll.setWidget(cmds)
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumHeight(120)
+        left_l.addWidget(scroll, 1)
+        lay.addWidget(left, 3)
 
         console = QWidget()
         vl = QVBoxLayout(console)
@@ -233,9 +307,11 @@ class MainWindow(QMainWindow):
         mono = QFont('Monospace')
         mono.setStyleHint(QFont.TypeWriter)
         self._console.setFont(mono)
-        vl.addWidget(QLabel(f'Console (also saved to {self._log_path})'))
+        title = QLabel('Console (saved to the log file; hover for its path)')
+        title.setToolTip(self._log_path)
+        vl.addWidget(title)
         vl.addWidget(self._console)
-        lay.addWidget(console, 3)
+        lay.addWidget(console, 2)
         return w
 
     @staticmethod
@@ -371,9 +447,13 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         now = self._clock()
         m = self._model.snapshot()
+        a = self._arena.snapshot()
         self._refresh_status(now, m)
         self._refresh_tasks(now, m)
         self._refresh_alerts(m)
+        self._map.set_data(a, m)
+        self._refresh_hints(now, a)
+        self._refresh_cell(now, m)
 
     def _refresh_status(self, now: float, m: ModelSnapshot) -> None:
         f, s = self._f, self._slow
@@ -467,6 +547,37 @@ class MainWindow(QMainWindow):
             status_item.setBackground(QBrush(QColor(colour)) if colour else QBrush())
             if row.payload:
                 t.item(r, 9).setToolTip(row.payload)
+
+    @staticmethod
+    def _fill(t: QTableWidget, rows: List[List[str]]) -> None:
+        t.setRowCount(len(rows))
+        for r, values in enumerate(rows):
+            for c, v in enumerate(values):
+                item = t.item(r, c)
+                if item is None:
+                    t.setItem(r, c, QTableWidgetItem(v))
+                elif item.text() != v:
+                    item.setText(v)
+
+    def _refresh_hints(self, now: float, a: ArenaSnapshot) -> None:
+        hints = sorted(a.hints, key=lambda h: -h.received_at)
+        self._fill(self._hints, [[
+            str(h.hint_id), h.kind_name, str(h.near), str(h.far),
+            f'({h.position[0]:.2f}, {h.position[1]:.2f})', f'{h.confidence:.2f}',
+            format_age(now - h.received_at), str(h.count)] for h in hints])
+        self._fill(self._attn, [[
+            str(x.request_id), x.type_name, str(x.priority),
+            str(x.target) if x.target else '-',
+            f'({x.point[0]:.2f}, {x.point[1]:.2f})' if x.point else '-',
+            format_age(x.expires_at - now), x.reason] for x in a.attention])
+
+    def _refresh_cell(self, now: float, m: ModelSnapshot) -> None:
+        if self._selected_cell is None:
+            return
+        text = '\n'.join(self._arena.cell_detail(self._selected_cell, m.tasks, now))
+        if text != self._cell_text:
+            self._cell_text = text
+            self._cell_panel.setPlainText(text)
 
     def _refresh_alerts(self, m: ModelSnapshot) -> None:
         text = self._alert_filter.text().strip().lower()

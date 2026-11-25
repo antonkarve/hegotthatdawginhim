@@ -6,6 +6,7 @@ contract samples and fake mission_nav and launch_seq messages.
 """
 
 import glob
+import math
 import os
 import random
 import time
@@ -13,15 +14,25 @@ import time
 os.environ['ROS_LOCALHOST_ONLY'] = '1'
 os.environ['ROS_DOMAIN_ID'] = str(random.randint(150, 200))
 
-from lite3_interfaces.msg import LaunchStatus, MissionState, Report  # noqa: E402
+from geometry_msgs.msg import PoseStamped, TransformStamped  # noqa: E402
+from lite3_interfaces.msg import (AttentionRequest, Hint, LaunchStatus,  # noqa: E402
+                                  MissionState, Report)
+from lite3_perception_interfaces.msg import (LocatedDetection,  # noqa: E402
+                                             LocatedDetectionArray, SceneResult)
+from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from lite3_perception_interfaces.msg import TaskStatus  # noqa: E402
 from rcl_interfaces.msg import Log  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
 from rosidl_runtime_py.set_message import set_message_fields  # noqa: E402
-from std_msgs.msg import Header, String  # noqa: E402
+from std_msgs.msg import (Float64MultiArray, Header, Int32MultiArray,  # noqa: E402
+                          String)
+from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster  # noqa: E402
+from visualization_msgs.msg import Marker, MarkerArray  # noqa: E402
+import pytest  # noqa: E402
 import yaml  # noqa: E402
 
+from lite3_dashboard.core.arena import ArenaState  # noqa: E402
 from lite3_dashboard.core.model import RunModel  # noqa: E402
 from lite3_dashboard.ros_bridge import RosThread  # noqa: E402
 
@@ -107,3 +118,105 @@ def test_bridge_fills_model(cfg):
     finally:
         ros.stop()
         pub_node.destroy_node()
+
+
+def _tf(parent, child, x, y, qz=0.0, qw=1.0):
+    t = TransformStamped()
+    t.header.frame_id, t.child_frame_id = parent, child
+    t.transform.translation.x, t.transform.translation.y = x, y
+    t.transform.rotation.z, t.transform.rotation.w = qz, qw
+    return t
+
+
+def test_bridge_fills_arena(cfg):
+    """D-A4 complete: map, pose, hints, attention, mission_nav lists, markers."""
+    rclpy.init()
+    model = RunModel()
+    arena = ArenaState(1.02)
+    pub = rclpy.create_node('fake_robot_arena')
+    StaticTransformBroadcaster(pub).sendTransform([
+        # map is 0.5 m behind the arena origin, yawed 90 deg.
+        _tf('arena', 'map', -0.5, 0.0, qz=0.70710678, qw=0.70710678),
+        _tf('map', 'base_footprint', 1.0, 0.0)])
+    grid = OccupancyGrid()
+    grid.header.frame_id = 'map'
+    grid.info.width, grid.info.height, grid.info.resolution = 4, 2, 0.5
+    grid.data = [0, 0, 100, -1, 0, 0, 0, 0]
+    latched = _latched(1)
+    pub.create_publisher(OccupancyGrid, '/map', latched).publish(grid)
+    pub.create_publisher(Int32MultiArray, '/mission_nav/stairs_cells',
+                         latched).publish(Int32MultiArray(data=[3, 0]))
+    pub.create_publisher(Int32MultiArray, '/mission_nav/terrain_cells',
+                         latched).publish(Int32MultiArray(data=[4, 0, 4, 1]))
+    pub.create_publisher(Int32MultiArray, '/mission_nav/curtain_sides',
+                         latched).publish(Int32MultiArray(data=[2, 0, 2, -1]))
+    pub.create_publisher(Float64MultiArray, '/mission_nav/final_boundary',
+                         latched).publish(Float64MultiArray(data=[5., 0., 6., 0., 5.4, 0.]))
+    p_attn = pub.create_publisher(AttentionRequest, '/perception/attention', _latched(20))
+    for name in ('approach_qr_kitchen', 'second_view_workshop',
+                 'second_view_workshop_cancel'):
+        p_attn.publish(_sample(os.path.join(SAMPLES, 'attention', name + '.yaml'),
+                               AttentionRequest))
+    p_hint = pub.create_publisher(Hint, '/perception/hints', 10)
+    p_cells = pub.create_publisher(MarkerArray, '/perception/debug/cell_map', 10)
+    p_expl = pub.create_publisher(MarkerArray, '/mission_nav/exploration/markers', 10)
+    p_res = pub.create_publisher(SceneResult, '/perception/scene_results', 10)
+    p_loc = pub.create_publisher(LocatedDetectionArray, '/perception/located', 10)
+    p_plan = pub.create_publisher(Path, '/plan', 10)
+
+    ros = RosThread(model, cfg['topics'], 30, arena, cfg['frames'], 0.1)
+    ros.start()
+    try:
+        for p in (p_hint, p_cells, p_expl, p_res, p_loc, p_plan):
+            assert _wait(lambda p=p: p.get_subscription_count() >= 1), p.topic_name
+        for path in sorted(glob.glob(os.path.join(SAMPLES, 'hints', '*.yaml'))):
+            p_hint.publish(_sample(path, Hint))
+        text = Marker(ns='cells', id=0, type=Marker.TEXT_VIEW_FACING, text='kitchen [food]')
+        text.header.frame_id = 'arena'
+        text.pose.position.x = 2.04
+        p_cells.publish(MarkerArray(markers=[Marker(action=Marker.DELETEALL), text]))
+        cube = Marker(ns='cells', id=0, type=Marker.CUBE_LIST)
+        cube.header.frame_id = 'arena'
+        p_expl.publish(MarkerArray(markers=[Marker(action=Marker.DELETEALL), cube]))
+        p_res.publish(SceneResult(backend='course', cell_x=2, cell_y=0, success=True,
+                                  scene_type='kitchen', confidence=0.7))
+        det = LocatedDetection(camera='front', class_name='qr_code', score=0.6,
+                               has_position=True, valid=True)
+        det.position.x, det.position.y = 2.1, 0.4
+        p_loc.publish(LocatedDetectionArray(detections=[det]))
+        plan = Path()
+        plan.header.frame_id = 'map'
+        plan.poses = [PoseStamped(), PoseStamped()]
+        plan.poses[1].pose.position.x = 1.0
+        p_plan.publish(plan)
+
+        def complete():
+            s = arena.snapshot()
+            return (s.map is not None and s.robot is not None and len(s.hints) == 4
+                    and s.cell_texts and s.markers and len(s.path) == 2
+                    and 'map' in s.frames and s.final_boundary is not None)
+        assert _wait(complete)
+        s = arena.snapshot()
+        # Robot: 1 m along map x, which points along arena +y, from (-0.5, 0).
+        assert s.robot[0] == pytest.approx(-0.5, abs=1e-6)
+        assert s.robot[1] == pytest.approx(1.0, abs=1e-6)
+        assert s.robot[2] == pytest.approx(math.pi / 2, abs=1e-6)
+        assert s.frames['map'][0] == pytest.approx(-0.5)
+        assert s.map.width == 4 and s.map.image[0, 2] == 0 and s.map.image[0, 3] == 200
+        assert {h.hint_id for h in s.hints} == {1, 2, 3, 4}
+        stairs = next(h for h in s.hints if h.hint_id == 2)
+        assert stairs.kind_name == 'stairs' and stairs.count == 2
+        # The SECOND_VIEW request was cancelled; the APPROACH stays.
+        assert [(a.request_id, a.type_name) for a in s.attention] == [(2, 'APPROACH')]
+        assert s.attention[0].point == pytest.approx((2.1, 0.5))
+        assert s.stairs_cells == [(3, 0)] and s.terrain_cells == [(4, 0), (4, 1)]
+        assert s.curtain_sides == [((2, 0), (2, -1))]
+        assert s.final_boundary[0] == (5, 0)
+        assert s.cell_texts == {(2, 0): 'kitchen [food]'}
+        detail = '\n'.join(arena.cell_detail((2, 0), [], time.time()))
+        assert 'course: kitchen' in detail and 'front qr_code 0.60' in detail
+        pubs = ros.node.get_publisher_names_and_types_by_node('lite3_dashboard', '/')
+        assert [name for name, _ in pubs] == ['/parameter_events']
+    finally:
+        ros.stop()
+        pub.destroy_node()

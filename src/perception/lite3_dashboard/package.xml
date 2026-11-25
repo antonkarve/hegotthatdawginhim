@@ -10,8 +10,13 @@
   <depend>rclpy</depend>
   <depend>std_msgs</depend>
   <depend>rcl_interfaces</depend>
+  <depend>nav_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>tf2_ros</depend>
   <depend>lite3_interfaces</depend>
   <depend>lite3_perception_interfaces</depend>
+  <exec_depend>lite3_bringup</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-pyqt5</exec_depend>
   <exec_depend>openssh-client</exec_depend>

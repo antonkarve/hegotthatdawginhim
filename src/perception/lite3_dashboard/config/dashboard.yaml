@@ -48,6 +48,34 @@ topics:
   task_status: /perception/task_status
   alerts: /perception/alerts
   rosout: /rosout
+  # Stage 2: the arena map.
+  map: /map
+  plan: /plan
+  hints: /perception/hints
+  attention: /perception/attention
+  stairs_cells: /mission_nav/stairs_cells
+  terrain_cells: /mission_nav/terrain_cells
+  curtain_sides: /mission_nav/curtain_sides
+  final_boundary: /mission_nav/final_boundary
+  lidar_covered: /mission_nav/lidar_covered
+  exploration_markers: /mission_nav/exploration/markers
+  cell_map: /perception/debug/cell_map
+  scene_results: /perception/scene_results
+  located: /perception/located
+
+frames:
+  arena: arena
+  robot: base_footprint
+
+map:
+  # Shared cell pitch: lite3_bringup's config/arena.yaml (found through the
+  # package index); this value only if that file cannot be read.
+  cell_pitch_fallback_m: 1.02
+  tf_period_s: 0.2
+  trail_max_points: 600
+  trail_min_step_m: 0.05
+  per_cell_max: 20        # scene results and located detections kept per cell
+  hint_fade_s: 2.0        # hints older than this are drawn faded
 
 # Commands. Tiers (plan 3.1): stop, read, stack, mode, motion, live, practice.
 # Each step is one of

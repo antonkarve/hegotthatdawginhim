@@ -303,3 +303,22 @@ Prerequisite, once: key login to the robot (approved): `ssh-copy-id user@192.168
 6. Unplug or leave Wi-Fi: within 12 s the link field shows "NUC LINK DOWN: use the remote". Reconnect: it turns green again.
 7. Press `bringup.sh down`; confirm; nav and perception turn off.
 8. Pass: every field matches the terminal; commands give the same output as typed; link loss shown within 12 s. Record: the alias definitions, mismatches, the console log file (`~/robot_logs/<date>/dashboard_*.log`), the dashboard commit.
+
+## 12. Stage 2: the map, and HUMAN test D-H1
+
+Built 2026-11-25. Layout as section 2: status bar; map (left) and tabs Tasks, Hints / attention, Cell, Alerts / log (right); commands with Stop always visible, and the console (bottom).
+
+- **Map** (`ui/map_view.py`, geometry and storage in `core/arena.py`): `/map` placed by TF `arena -> map`; cell grid from `lite3_bringup/config/arena.yaml`, indices over the mapped area; robot from TF `arena -> base_footprint` (grey once the TF is over 2 s old) and its trail; hints by kind with id and confidence, faded after `hint_fade_s`; mission_nav's stairs cells (solid), terrain cells (hatched), curtain sides and final cell with the tape point; task badges at their cells coloured by status; attention requests as a yellow ring and point with time to expiry; perception's cell-map scene labels; exploration markers (cube lists, lines, text) and the Nav2 `/plan`; a LIDAR COVERED banner. Wheel zooms, drag pans, double-click or Fit fits, "follow robot" keeps it centred.
+- **Cell tab**: click a cell for its scene label, mission_nav flags, tasks, hints, attention requests, the last scene results per backend (`/perception/scene_results`) and located detections (`/perception/located`), newest first.
+- **Hints / attention tab**: hints by `hint_id` (kind, cells, position, confidence, age, times seen) and open attention requests. Request expiry uses each request's own lifetime (`expires` minus its stamp), so the laptop's clock offset does not matter; a request with no valid `expires` is shown for 60 s.
+- New subscriptions (all small): `/map` (on change), `/tf`, `/tf_static`, `/plan`, the hint, attention, cell-list, final-boundary, lidar-covered, marker, scene-result and located topics. Still no images and no point clouds.
+
+**D-H1** (owner, laptop only, no robot):
+
+1. Setup, three terminals, all with `source install/setup.bash` and `export ROS_DOMAIN_ID=42 ROS_LOCALHOST_ONLY=1`:
+   - T1: `ros2 launch lite3_perception perception_bag.launch.py` (VLM backend as for the P6 replays, or none).
+   - T2: `ros2 bag play <walk B bag, LITE3_BAG_WALK_CELLS> --clock`. If the bag has no `map -> arena` transform, also run `tools/arena_frame.py` as in the recording guide (UNVERIFIED which walk bags carry it).
+   - T3: `ros2 run lite3_dashboard dashboard --local ~/hegotthatdawginhim` (commands and probes run locally; the link field reports the local machine).
+2. Watch the whole bag. Expected: the map grows; the robot and its trail follow the walk; stairs, terrain, slots, curtain and final-tape hints appear at the cells and times in the walk B truth and history entries; task badges and cell scene labels appear as the replay resolves them; clicking a scene cell lists its VLM results and detections.
+3. Compare with RViz (fixed frame `arena`, `/map`, `/reports/markers`, `/perception/debug/cell_map`) at three moments: positions agree to the grid line.
+4. Pass: map, pose, hints and tasks agree with RViz and the truth; no error in T3. Record: the bag name, dashboard commit, screenshots at the three moments, any disagreement.

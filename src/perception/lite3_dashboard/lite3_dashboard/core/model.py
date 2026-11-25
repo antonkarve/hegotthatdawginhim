@@ -101,6 +101,11 @@ class RunModel:
         self._last = max(self._last, now)
         self._count += 1
 
+    def on_activity(self, now: float) -> None:
+        """Count a message stored elsewhere (the arena state) for the ROS age field."""
+        with self._lock:
+            self._touch(now)
+
     def on_mission_state(self, state: int, now: float) -> None:
         """Store /mission/state."""
         with self._lock:

@@ -7,17 +7,28 @@ The node publishes nothing of its own (rosout logging is disabled; rclpy's
 
 import threading
 import time
-from typing import Mapping
+from typing import Mapping, Optional
 
-from lite3_interfaces.msg import LaunchStatus, MissionState, Report
-from lite3_perception_interfaces.msg import TaskStatus
+from lite3_interfaces.msg import (AttentionRequest, Hint, LaunchStatus, MissionState,
+                                  Report)
+from lite3_perception_interfaces.msg import (LocatedDetectionArray, SceneResult,
+                                             TaskStatus)
+from nav_msgs.msg import OccupancyGrid, Path
 from rcl_interfaces.msg import Log
 import rclpy
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Header, String
+from rclpy.time import Time
+from std_msgs.msg import Bool, Float64MultiArray, Header, Int32MultiArray, String
+from tf2_ros import TransformException
+from tf2_ros.buffer import Buffer
+from tf2_ros.transform_listener import TransformListener
+from visualization_msgs.msg import MarkerArray
 
+from .core.arena import (ArenaState, AttentionInfo, attention_expiry, cell_of,
+                         HintInfo, Marker2D, yaw_from_quat)
 from .core.model import LaunchInfo, LOG_LEVELS, RunModel
 
 
@@ -33,15 +44,44 @@ def _stamp_s(header) -> float:
     return header.stamp.sec + header.stamp.nanosec * 1e-9
 
 
+def _time_s(t) -> float:
+    return t.sec + t.nanosec * 1e-9
+
+
+def _pose2(pose):
+    q = pose.orientation
+    return (pose.position.x, pose.position.y, yaw_from_quat(q.x, q.y, q.z, q.w))
+
+
+def _rgba(c):
+    return (c.r, c.g, c.b, c.a)
+
+
+def _marker2d(m) -> Marker2D:
+    return Marker2D(
+        frame=m.header.frame_id, ns=m.ns, id=m.id, type=m.type, pose=_pose2(m.pose),
+        scale=(m.scale.x, m.scale.y), color=_rgba(m.color),
+        points=[(p.x, p.y) for p in m.points], colors=[_rgba(c) for c in m.colors],
+        text=m.text)
+
+
+BEST_EFFORT = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=5,
+                         reliability=ReliabilityPolicy.BEST_EFFORT,
+                         durability=DurabilityPolicy.VOLATILE)
+
+
 class DashboardNode(Node):
     """Feeds the RunModel from the contract and perception topics."""
 
     def __init__(self, model: RunModel, topics: Mapping[str, str],
-                 rosout_min_level: int = 30) -> None:
+                 rosout_min_level: int = 30, arena: Optional[ArenaState] = None,
+                 frames: Optional[Mapping[str, str]] = None,
+                 tf_period_s: float = 0.2) -> None:
         """Subscribe to the configured topics (contract QoS, docs/SPEC.md 7.1)."""
         super().__init__('lite3_dashboard', enable_rosout=False,
                          start_parameter_services=False)
         self._m = model
+        self._a = arena
         self._min_level = int(rosout_min_level)
         sub = self.create_subscription
         sub(MissionState, topics['mission_state'], self._on_state, _qos(1, True))
@@ -51,6 +91,115 @@ class DashboardNode(Node):
         sub(TaskStatus, topics['task_status'], self._on_task_status, _qos(20, True))
         sub(String, topics['alerts'], self._on_alert, _qos(20, True))
         sub(Log, topics['rosout'], self._on_rosout, _qos(100, False))
+        if arena is not None:
+            self._init_arena(topics, frames or {}, tf_period_s)
+
+    # ----- arena (stage 2)
+
+    def _init_arena(self, topics: Mapping[str, str], frames: Mapping[str, str],
+                    tf_period_s: float) -> None:
+        self._arena_frame = frames.get('arena', 'arena')
+        self._robot_frame = frames.get('robot', 'base_footprint')
+        # The listener only subscribes to /tf and /tf_static.
+        self._tf = Buffer(cache_time=Duration(seconds=10.0))
+        self._tf_listener = TransformListener(self._tf, self, spin_thread=False)
+        sub = self.create_subscription
+        sub(OccupancyGrid, topics['map'], self._on_map, _qos(1, True))
+        sub(Path, topics['plan'], self._on_path, BEST_EFFORT)
+        sub(Hint, topics['hints'], self._on_hint, _qos(10, False))
+        sub(AttentionRequest, topics['attention'], self._on_attention, _qos(20, True))
+        sub(Int32MultiArray, topics['stairs_cells'],
+            lambda m: self._a.set_stairs_cells(m.data), _qos(1, True))
+        sub(Int32MultiArray, topics['terrain_cells'],
+            lambda m: self._a.set_terrain_cells(m.data), _qos(1, True))
+        sub(Int32MultiArray, topics['curtain_sides'],
+            lambda m: self._a.set_curtain_sides(m.data), _qos(1, True))
+        sub(Float64MultiArray, topics['final_boundary'],
+            lambda m: self._a.set_final_boundary(m.data), _qos(1, True))
+        sub(Bool, topics['lidar_covered'],
+            lambda m: self._a.set_lidar_covered(m.data), _qos(1, True))
+        sub(MarkerArray, topics['exploration_markers'], self._on_markers, BEST_EFFORT)
+        sub(MarkerArray, topics['cell_map'], self._on_cell_map, _qos(10, False))
+        sub(SceneResult, topics['scene_results'], self._on_scene_result, _qos(10, False))
+        sub(LocatedDetectionArray, topics['located'], self._on_located, _qos(10, False))
+        self.create_timer(tf_period_s, self._on_tf_timer)
+
+    def _lookup(self, frame: str):
+        try:
+            t = self._tf.lookup_transform(self._arena_frame, frame, Time())
+        except TransformException:
+            return None
+        r = t.transform.rotation
+        return (t.transform.translation.x, t.transform.translation.y,
+                yaw_from_quat(r.x, r.y, r.z, r.w))
+
+    def _on_tf_timer(self) -> None:
+        now = time.time()
+        pose = self._lookup(self._robot_frame)
+        if pose is not None:
+            self._a.set_robot(pose, now)
+        for frame in self._a.frames_wanted():
+            p = (0.0, 0.0, 0.0) if frame == self._arena_frame else self._lookup(frame)
+            if p is not None:
+                self._a.set_frame(frame, p)
+        self._a.expire(now)
+
+    def _on_map(self, msg: OccupancyGrid) -> None:
+        i = msg.info
+        self._a.set_map(msg.header.frame_id, i.width, i.height, i.resolution,
+                        _pose2(i.origin), msg.data)
+        self._m.on_activity(time.time())
+
+    def _on_path(self, msg: Path) -> None:
+        self._a.set_path(msg.header.frame_id,
+                         [(p.pose.position.x, p.pose.position.y) for p in msg.poses])
+
+    def _on_hint(self, msg: Hint) -> None:
+        now = time.time()
+        self._a.on_hint(HintInfo(
+            hint_id=msg.hint_id, kind=msg.kind,
+            near=(msg.near_cell_x, msg.near_cell_y), far=(msg.far_cell_x, msg.far_cell_y),
+            position=(msg.position.x, msg.position.y), confidence=msg.confidence,
+            received_at=now))
+        self._m.on_activity(now)
+
+    def _on_attention(self, msg: AttentionRequest) -> None:
+        now = time.time()
+        self._a.on_attention(AttentionInfo(
+            request_id=msg.request_id, type=msg.type, priority=msg.priority,
+            target=(msg.cell_x, msg.cell_y) if msg.has_target else None,
+            point=(msg.point.x, msg.point.y) if msg.has_point else None,
+            reason=msg.reason, received_at=now,
+            expires_at=attention_expiry(now, _stamp_s(msg.header), _time_s(msg.expires))),
+            cancel=msg.cancel)
+        self._m.on_activity(now)
+
+    def _on_markers(self, msg: MarkerArray) -> None:
+        self._a.on_markers([_marker2d(m) for m in msg.markers],
+                           [m.action for m in msg.markers])
+
+    def _on_cell_map(self, msg: MarkerArray) -> None:
+        self._a.on_markers([_marker2d(m) for m in msg.markers],
+                           [m.action for m in msg.markers], cell_texts=True)
+
+    def _on_scene_result(self, msg: SceneResult) -> None:
+        self._a.on_scene_result((msg.cell_x, msg.cell_y), {
+            'backend': msg.backend, 'success': msg.success, 'error': msg.error,
+            'scene_type': msg.scene_type, 'objects': list(msg.object_labels),
+            'hazards': list(msg.hazard_labels), 'person': msg.printed_person_visible,
+            'qr': msg.qr_visible, 'confidence': msg.confidence,
+            'latency_s': msg.latency_s, 'request_id': msg.request_id,
+            'received_at': time.time()})
+
+    def _on_located(self, msg: LocatedDetectionArray) -> None:
+        pitch = self._a.pitch
+        for d in msg.detections:
+            if not d.has_position:
+                continue
+            self._a.on_located(cell_of(d.position.x, d.position.y, pitch), {
+                'camera': d.camera, 'class_name': d.class_name, 'score': d.score,
+                'range_m': d.range_m, 'valid': d.valid, 'reason': d.reject_reason,
+                'x': d.position.x, 'y': d.position.y})
 
     def _on_state(self, msg: MissionState) -> None:
         self._m.on_mission_state(msg.state, time.time())
@@ -88,11 +237,14 @@ class RosThread:
     """Owns rclpy, the node and its executor thread."""
 
     def __init__(self, model: RunModel, topics: Mapping[str, str],
-                 rosout_min_level: int = 30) -> None:
+                 rosout_min_level: int = 30, arena: Optional[ArenaState] = None,
+                 frames: Optional[Mapping[str, str]] = None,
+                 tf_period_s: float = 0.2) -> None:
         """Initialise rclpy and create the node; call start() to spin."""
         if not rclpy.ok():
             rclpy.init()
-        self.node = DashboardNode(model, topics, rosout_min_level)
+        self.node = DashboardNode(model, topics, rosout_min_level, arena, frames,
+                                  tf_period_s)
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self.node)
         self._thread = threading.Thread(target=self._spin, daemon=True)

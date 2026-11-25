@@ -45,3 +45,42 @@ def test_window_shows_state(cfg, tmp_path):
     assert snap.run_in_progress and snap.nav_since_boot
     assert os.listdir(tmp_path)          # console log file created
     win.close()
+
+
+def test_map_click_shows_cell(cfg, tmp_path):
+    from python_qt_binding.QtCore import QPoint, Qt
+    from python_qt_binding.QtTest import QTest
+
+    from lite3_dashboard.core.arena import ArenaState, HintInfo
+
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    arena = ArenaState(1.02)
+    arena.set_frame('map', (0.0, 0.0, 0.0))
+    arena.set_map('map', 100, 60, 0.05, (-0.5, -1.5, 0.0), [0] * 6000)
+    arena.set_robot((1.0, 0.0, 0.0), 2000.0)
+    arena.on_hint(HintInfo(2, 2, (3, 0), (3, 0), (2.62, 0.02), 0.9, 1999.0))
+    arena.set_terrain_cells([4, 0])
+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
+                     LocalTarget().argv, RunModel(), 'test', clock=lambda: 2000.0,
+                     arena=arena)
+    win.resize(1600, 1000)
+    win.show()
+    win._refresh()
+    app.processEvents()
+    assert win._hints.rowCount() == 1 and win._hints.item(0, 1).text() == 'stairs'
+    view = win._map
+    view.fit()
+    # Click the centre of cell (3, 0).
+    t = view.view_transform()
+    from python_qt_binding.QtCore import QPointF
+    pt = t.map(QPointF(3.06, 0.0))
+    QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(int(pt.x()), int(pt.y())))
+    app.processEvents()
+    assert win._selected_cell == (3, 0)
+    assert win._tabs.currentWidget() is win._cell_panel
+    assert 'Hint 2: stairs' in win._cell_panel.toPlainText()
+    # Paint with everything present (no exception).
+    view.grab()
+    win.close()

@@ -13,6 +13,7 @@ from typing import List, Optional
 
 import yaml
 
+from .core.arena import ArenaState, load_pitch
 from .core.commands import HostEnv, load_commands
 from .core.model import RunModel
 from .core.ssh import LocalTarget, SshTarget
@@ -23,6 +24,16 @@ def default_config() -> str:
     from ament_index_python.packages import get_package_share_directory
     return os.path.join(get_package_share_directory('lite3_dashboard'),
                         'config', 'dashboard.yaml')
+
+
+def arena_yaml() -> str:
+    """Return lite3_bringup's config/arena.yaml, or '' if not installed."""
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        return os.path.join(get_package_share_directory('lite3_bringup'),
+                            'config', 'arena.yaml')
+    except (ImportError, LookupError):
+        return ''
 
 
 def load_config(path: str) -> dict:
@@ -64,13 +75,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     app = QApplication(sys.argv[:1])
     model = RunModel(int(cfg.get('ui', {}).get('alerts_max', 300)))
+    mcfg = cfg.get('map', {})
+    arena = ArenaState(
+        pitch=load_pitch(arena_yaml(), float(mcfg.get('cell_pitch_fallback_m', 1.02))),
+        trail_max=int(mcfg.get('trail_max_points', 600)),
+        trail_min_step_m=float(mcfg.get('trail_min_step_m', 0.05)),
+        per_cell_max=int(mcfg.get('per_cell_max', 20)))
     ros = None
     if not args.no_ros:
         from .ros_bridge import RosThread
         ros = RosThread(model, cfg['topics'],
-                        int(cfg.get('ui', {}).get('rosout_min_level', 30)))
+                        int(cfg.get('ui', {}).get('rosout_min_level', 30)),
+                        arena, cfg.get('frames', {}),
+                        float(mcfg.get('tf_period_s', 0.2)))
         ros.start()
-    win = MainWindow(cfg, commands, env, target.argv, model, name)
+    win = MainWindow(cfg, commands, env, target.argv, model, name, arena=arena)
     win.show()
     # Let Ctrl-C in the terminal close the window.
     signal.signal(signal.SIGINT, lambda *_: app.quit())
