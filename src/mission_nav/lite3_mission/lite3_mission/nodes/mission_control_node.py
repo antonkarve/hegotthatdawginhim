@@ -99,6 +99,7 @@ class MissionControlNode(Node):
             'lidar_covered_topic': STRING,
             'curtain_wait_s': DOUBLE,
             'door_at_m': DOUBLE,
+            'stairs_at_m': DOUBLE,
             'start_gait_enabled': BOOL,
             'start_gait_settle_s': DOUBLE,
             'set_gait_service': STRING,
@@ -547,6 +548,16 @@ class MissionControlNode(Node):
         if res.kind == NextGoal.Response.KIND_STAIRS:
             self._stairs = ((res.cell_x, res.cell_y), res.goal,
                             float(res.heading))
+            if self._at(res.goal, self._params['stairs_at_m']):
+                # The stairs behaviour turns and steps onto the line-up
+                # point itself: no Nav2 goal for the last few decimetres,
+                # where Nav2 has no room to turn and its recovery backs the
+                # robot up blind (robot runs of 2026-11-25).
+                self.get_logger().info(
+                    f'at the line-up point for the stairs in cell '
+                    f'{self._stairs[0]}: no Nav2 approach')
+                self._stairs_step(STAIRS_APPROACH, True, '')
+                return
             self.get_logger().info(
                 f'lining up for the stairs in cell {self._stairs[0]}')
             self._send_goal(res.goal, STAIRS_APPROACH)
@@ -763,7 +774,14 @@ class MissionControlNode(Node):
                 self._event(Event.FAULT,
                             f'stairs crossing in {cell} failed: {error}')
             return
-        if not succeeded:
+        if not succeeded and self._at(lineup, self._params['stairs_at_m']):
+            # Nav2 gave up within reach of the line-up point: the stairs
+            # behaviour does the rest.
+            self.get_logger().warn(
+                f'stairs {done} failed for cell {cell} within '
+                f"{self._params['stairs_at_m']} m of the line-up point: "
+                'the crossing lines up by itself')
+        elif not succeeded:
             self._stairs = None
             self._last_outcome = failed
             self.get_logger().warn(f'stairs {done} failed for cell {cell}')
@@ -781,14 +799,16 @@ class MissionControlNode(Node):
 
     # Terrain cells and curtains: line up (Nav2), then their behaviour.
 
-    def _at(self, pose: PoseStamped) -> bool:
-        """Return whether the robot stands within door_at_m of a map pose."""
+    def _at(self, pose: PoseStamped, within_m: Optional[float] = None) -> bool:
+        """Return whether the robot stands near a map pose (door_at_m)."""
         p = self._params
+        if within_m is None:
+            within_m = p['door_at_m']
         robot = lookup_2d(self._tf_buffer, p['map_frame'],
                           p['footprint_frame'])
         return robot is not None and math.hypot(
             pose.pose.position.x - robot.x,
-            pose.pose.position.y - robot.y) <= p['door_at_m']
+            pose.pose.position.y - robot.y) <= within_m
 
     def _door_failed(self, why: str) -> None:
         self._door = None

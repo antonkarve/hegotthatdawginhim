@@ -17,6 +17,7 @@ mission_control:
     clear_lidar_action: /mission_nav/clear_lidar
     lidar_covered_topic: /mission_nav/lidar_covered   # std_msgs/Bool, latched, from curtain_behaviour (plan P5-D9)
     door_at_m: 0.3                  # a terrain route that starts this near the robot is walked without a Nav2 approach: the robot stands inside the terrain cell (after a curtain push)
+    stairs_at_m: 0.3                # a stairs line-up goal this near the robot gets no Nav2 approach, and a Nav2 approach that fails this near it counts as arrived: the stairs behaviour turns, sidesteps and moves onto the line-up point itself (at most 0.08 m/s, 15 s). On the robot Nav2 failed the last 0.2 m twice and its back-up recovery reversed the robot into a wall (2026-11-25). 0: always by Nav2
     curtain_wait_s: 5.0             # lined up at a curtain: wait this long for a hint under curtain_hint_max_age_s old, else do not push
     start_gait_enabled: true        # request the run's ordinary gait (locomotion.yaml normal_gait_code) at each start (plan P5-D7)
     start_gait_settle_s: 3.0        # no goal for this long after that request
