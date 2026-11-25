@@ -2074,3 +2074,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: `rr perception up` (mission_nav's script) always starts the drivers. The frames stay because the reporter's SECOND_VIEW for a lost camera's side needs them (spec 10.7). The detector and QR reader's lost-camera fallback (spec 6.1, 6.3) needs no change.
 - Tests: `test_side_cameras_launch.py` 23 passed (1 new); `bash -n`; `side_cameras.launch.py drivers:=false` on the dev machine (domain 83): static_frames only, 4 transforms. `up --no-side-cameras` not run here (it starts navigation). UNVERIFIED on the robot, as is the lost-camera fallback itself (R10).
 - Open: none.
+
+## 2026-11-25 | P7 | bringup.sh --no-side-cameras and BRINGUP_QUICK.md merged to main
+- By: Claude; Anton told Claude to merge (2026-11-25), during the integration test.
+- Changed: `main` fast-forwarded `1663aed` -> this commit (branch `perception/p8b-slots-tape`, kept for P8b): `824ab3c` (quick bring-up commands), `bea1ec9` (`--no-side-cameras`), this entry.
+- Tests: as in the previous entry; `main` had not moved.
+- Open: none.
