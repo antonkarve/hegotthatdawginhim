@@ -86,6 +86,7 @@ class ExplorationNode(Node):
             'terrain_cells_topic': STRING,
             'curtain_sides_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
+            'dead_end_setback_m': DOUBLE,
             'arena_block_short_cells': INTEGER,
             'arena_block_long_cells': INTEGER,
             'arena_block_max_unknown_sides': INTEGER,
@@ -151,7 +152,8 @@ class ExplorationNode(Node):
                 stairs_walled_sides=p['stairs_walled_sides'],
                 stairs_refused_within_m=p['stairs_refused_within_m'],
                 final_centre_tol_m=p['final_centre_tol_m'],
-                turn_penalty_m=p['terrain_turn_penalty_m']),
+                turn_penalty_m=p['terrain_turn_penalty_m'],
+                dead_end_setback_m=p['dead_end_setback_m']),
             final_cell_override=override,
             allowed_cells=allowed)
         self._pitch = pitch

@@ -89,6 +89,9 @@ class ExploreParams:
     #                                 line-up goal was refused there: that
     #                                 side is given up at once (0: off)
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
+    dead_end_setback_m: float = 0.0     # in a dead-end cell the robot stops
+    #                                     this far short of the centre, towards
+    #                                     the way out (0: at the centre)
 
 
 @dataclass(frozen=True)
@@ -167,7 +170,41 @@ class Explorer:
         self._passable = free & ~virtual
         self._safe = free & ~virtual & ~dilate(
             occ, p.clearance_m / grid.resolution)
-        self.book.update(grid, free, self._safe, map_from_arena, window)
+        self.book.update(grid, free, self._safe, map_from_arena, window,
+                         {c: t for c in window
+                          for t in [self._dead_end_point(c)] if t is not None})
+
+    def _dead_end_point(self, cell: CellIndex) -> Optional[Point]:
+        """
+        Return where the robot stops in a dead-end cell (arena), or None.
+
+        A dead end has one side the map shows open and three it shows as
+        walls. The robot must never be so deep in one that it cannot turn
+        round (owner, 2026-11-25): its goal lies dead_end_setback_m short
+        of the centre, towards the open side, so that arriving anywhere
+        within Nav2's goal tolerance leaves it no deeper than the centre,
+        the one place with room to turn. Not the final cell: the run ends in
+        its middle, facing out.
+        """
+        p = self.params
+        if p.dead_end_setback_m <= 0.0 or self.model is None or \
+                cell == self.final_cell:
+            return None
+        closed = set(self.model.exclusions())
+        ways = []
+        for d in DIRECTIONS:
+            side = side_between(cell, (cell[0] + d[0], cell[1] + d[1]))
+            state = WALL if side in closed else \
+                self.model.states.get(side)
+            if state == OPEN:
+                ways.append(d)
+            elif state != WALL:
+                return None                 # not known yet
+        if len(ways) != 1:
+            return None
+        cx, cy = cell_centre(cell, p.cells.pitch)
+        return (cx + p.dead_end_setback_m * ways[0][0],
+                cy + p.dead_end_setback_m * ways[0][1])
 
     def observe_pose(self, x: float, y: float) -> List[CellIndex]:
         """Mark cells passed at a map position; return newly passed ones."""
@@ -540,8 +577,13 @@ class Explorer:
         for cell in sorted(self.terrain_cells):
             for d, e, rc in self._terrain_routes(grid, dist, cell):
                 far = (cell[0] + e[0], cell[1] + e[1])
-                if cell in self._terrain_done and not self._left_beyond(
-                        grid, far, frozenset({cell})):
+                # Crossed already, or walked through before it was known
+                # as terrain: not again for its own sake. (A flat cell
+                # reported as terrain led the robot into a dead end and
+                # held it there, integrated simulation 2026-11-25.)
+                if (cell in self._terrain_done or cell in self.book.passed) \
+                        and not self._left_beyond(grid, far,
+                                                  frozenset({cell})):
                     continue
                 cost = float(dist[rc]) * grid.resolution + \
                     (p.turn_penalty_m if e != d else 0.0)
@@ -552,7 +594,12 @@ class Explorer:
                 route = [self._centre_map(near)]
                 if e != d:
                     route.append(self._centre_map(cell))
-                route.append(self._centre_map(far))
+                # A crossing that ends in a dead end stops short of its
+                # centre like any other way into one.
+                end = self._dead_end_point(far)
+                route.append(self._centre_map(far) if end is None else
+                             tuple(float(v) for v in
+                                   self.map_from_arena.apply(*end)))
                 yaw = math.atan2(d[1], d[0]) + self.map_from_arena.yaw
                 best = Goal(TERRAIN, float(gx), float(gy), yaw, cell, cost,
                             tuple(route), (TERRAIN, cell, d, e))

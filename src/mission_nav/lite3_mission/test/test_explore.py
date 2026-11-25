@@ -455,9 +455,81 @@ def test_final_goal_anywhere_in_the_cell_ends_the_run_when_switched_off():
     assert ex.next_goal(short.x, short.y) is None
 
 
+# Dead ends (owner, 2026-11-25): never so deep that turning is not possible.
+
+SETBACK = replace(EP, dead_end_setback_m=0.15)
+L_SHAPE = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (1, 1), (1, 2)}),
+                    opening=('h', 1, 2))
+
+
+def test_dead_end_goal_is_set_back_towards_the_way_out():
+    # (0, 0) is closed on three sides and open towards +x; (1, 0) is a
+    # corner, (1, 1) a corridor, (1, 2) the final cell.
+    ex = Explorer(SETBACK, final_cell_override=(1, 2))
+    ex.update_map(render(L_SHAPE), Transform2D())
+    assert ex.book.goals[(0, 0)] == pytest.approx((0.15, 0.0), abs=0.03)
+    assert ex.book.goals[(1, 0)] == pytest.approx((1.02, 0.0), abs=0.03)
+    assert ex.book.goals[(1, 1)] == pytest.approx((1.02, 1.02), abs=0.03)
+    # The run ends in the middle of the final cell.
+    assert ex.book.goals[(1, 2)] == pytest.approx((1.02, 2.04), abs=0.03)
+    # Standing at the start, in that dead end, the cell counts as passed.
+    assert (0, 0) in ex.observe_pose(0.0, 0.0)
+
+
+def test_dead_end_goal_follows_the_arena_in_the_map():
+    tf = Transform2D(1.5, -0.8, math.pi / 2)
+    ex = Explorer(SETBACK, final_cell_override=(1, 2))
+    ex.update_map(render(L_SHAPE, arena_in_world=tf), tf)
+    assert ex.book.goals[(0, 0)] == pytest.approx((0.15, 0.0), abs=0.04)
+
+
+def test_dead_end_is_explored_to_the_end_with_the_setback():
+    ex, goals, pos, done = _explore_doors(
+        L_SHAPE, final_cell_override=(1, 2), params=SETBACK)
+    assert done and L_SHAPE.cells <= ex.book.passed
+    assert goals[-1].kind == FINAL
+
+
+def test_no_setback_while_a_side_is_not_mapped():
+    grid = render(L_SHAPE)
+    r, c = grid.to_pixel(-0.51, 0.0)
+    grid.data[:, :c + 3] = -1                   # the far wall not seen yet
+    ex = Explorer(SETBACK, final_cell_override=(1, 2))
+    ex.update_map(grid, Transform2D())
+    g = ex.book.goals[(0, 0)]
+    assert g is None or g[0] < 0.1
+
+
+PIPE_POCKET = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (0, 1)}),
+                        opening=('h', 0, 1))
+
+
+def test_terrain_cell_walked_through_before_is_not_crossed_for_itself():
+    # (1, 0) was walked through before it was reported as terrain, and the
+    # dead end behind it, (2, 0), has been passed: nothing to cross for.
+    ex = Explorer(SETBACK, terrain_cells=frozenset({(1, 0)}),
+                  final_cell_override=(0, 1))
+    ex.update_map(render(PIPE_POCKET), Transform2D())
+    ex.book.passed |= {(0, 0), (1, 0), (2, 0)}
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.kind == FINAL
+
+
+def test_terrain_crossing_into_a_dead_end_stops_short_of_its_centre():
+    ex = Explorer(SETBACK, terrain_cells=frozenset({(1, 0)}),
+                  final_cell_override=(0, 1))
+    ex.update_map(render(PIPE_POCKET), Transform2D())
+    ex.book.passed |= {(0, 0)}
+    g = ex.next_goal(0.0, 0.0)
+    assert g is not None and g.kind == TERRAIN
+    assert g.route[0] == pytest.approx((0.0, 0.0))
+    assert g.route[-1] == pytest.approx((2.04 - 0.15, 0.0))
+
+
 # Terrain cells and curtains (PLAN_P5_MISSION_NAV.md, P5-D3 to D5, D8).
 
-def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, **explorer_args):
+def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, params=EP,
+                   **explorer_args):
     """
     Explore with terrain cells and curtains; walk each crossing's route.
 
@@ -466,7 +538,7 @@ def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, **explorer_args):
     """
     truth = render(spec)
     known = np.zeros(truth.shape, dtype=bool)
-    ex = Explorer(EP, **explorer_args)
+    ex = Explorer(params, **explorer_args)
     pos = (0.0, 0.0)
     goals = []
     for _ in range(max_steps):
