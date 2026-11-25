@@ -36,7 +36,8 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 import launch
-from launch.actions import ExecuteProcess, IncludeLaunchDescription
+from launch.actions import (
+    ExecuteProcess, IncludeLaunchDescription, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 import launch_testing.actions
@@ -63,7 +64,10 @@ SKIP_TYPES = ('sensor_msgs/msg/Image', 'sensor_msgs/msg/CompressedImage',
 CAMERAS = {'front': '/camera/color/image_raw',
            'left': '/cam_left/image_raw', 'right': '/cam_right/image_raw'}
 FRAME_PERIOD_S = 8.0
-PERCEPTION_WAIT_S = 90.0
+PERCEPTION_WAIT_S = 120.0
+# Perception starts after mission_nav's nodes: many participants opening
+# shared-memory ports at the same moment collide (history 2026-11-25).
+PERCEPTION_DELAY_S = 12.0
 
 
 def perception_configs(out: str, vlm: str) -> dict:
@@ -108,7 +112,7 @@ def description(a, cfg: dict) -> launch.LaunchDescription:
                  '--claude', a.claude, '--port', str(VLM_PORT),
                  '--model', a.model, '--work', os.path.join(a.out, 'vlm')],
             output='screen'))
-    actions += [
+    actions += [TimerAction(period=PERCEPTION_DELAY_S, actions=[
         Node(package='lite3_perception', executable='static_frames_node',
              name='static_frames', output='screen',
              parameters=[{'extrinsics_path': cfg['extrinsics']}]),
@@ -121,7 +125,7 @@ def description(a, cfg: dict) -> launch.LaunchDescription:
                 'vlm_record_path': os.path.join(a.out, 'vlm_replies.jsonl'),
                 'dry_run': 'true',
                 'publish_debug_image': 'true'}.items()),
-    ]
+    ])]
     return launch.LaunchDescription(actions)
 
 
