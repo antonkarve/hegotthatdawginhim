@@ -7,7 +7,7 @@ frames except the last --val-fraction of each bag by time (validation, so
 near-identical neighbouring frames do not sit on both sides); test = the
 labelled 'eval' frames (walk B, never trained on). Images listed in
 <dataset>/dropped.txt are left out. Writes <dataset>/{train,val,test}.txt
-and <dataset>/p8.yaml. Plain Python (no ROS), runs in any environment.
+and <dataset>/<--yaml> (default p8.yaml). Plain Python (no ROS), runs in any environment.
 
 Usage:
   python3 tools/p8_dataset_yaml.py bags/p8_dataset [--val-fraction 0.15]
@@ -19,7 +19,10 @@ import csv
 import os
 import sys
 
-CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
+# P8b adds 'slots' (class 5); P8 labels never use it, so the P8 lists are
+# unchanged apart from the YAML's names.
+CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain',
+           'slots']
 
 
 def label_file(dataset: str, file: str) -> str:
@@ -33,6 +36,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument('dataset')
     ap.add_argument('--val-fraction', type=float, default=0.15)
+    ap.add_argument('--yaml', default='p8.yaml')
     args = ap.parse_args()
     ds = os.path.abspath(args.dataset)
     dropped = set()
@@ -72,14 +76,14 @@ def main() -> int:
                     if line.strip():
                         boxes[CLASSES[int(line.split()[0])]] += 1
         counts[name] = (len(splits[name]), dict(boxes))
-    with open(os.path.join(ds, 'p8.yaml'), 'w') as f:
+    with open(os.path.join(ds, args.yaml), 'w') as f:
         f.write(f'path: {ds}\ntrain: train.txt\nval: val.txt\n'
                 f'test: test.txt\nnames:\n')
         for i, c in enumerate(CLASSES):
             f.write(f'  {i}: {c}\n')
     for name, (n, boxes) in counts.items():
         print(f'{name}: {n} images, boxes {boxes}')
-    print(f'wrote {os.path.join(ds, "p8.yaml")}')
+    print(f'wrote {os.path.join(ds, args.yaml)}')
     return 0
 
 

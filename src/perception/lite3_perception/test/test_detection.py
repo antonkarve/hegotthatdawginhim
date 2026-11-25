@@ -308,3 +308,14 @@ def test_class_map_auto_picks_the_fitting_map():
     import pytest
     with pytest.raises(DetectionConfigError, match='auto'):
         ClassMap.build(config, 'auto', {0: 'cat'})
+
+
+def test_shipped_classes_auto_picks_p8b_for_a_slots_model():
+    """P8's map also fits the P8b model; auto must take P8b's (slots kept)."""
+    config = load_yaml(CLASSES_YAML)
+    five = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
+    p8b = ClassMap.build(config, 'auto', dict(enumerate(five + ['slots'])))
+    assert p8b.lookup(5) == 'slots'
+    p8 = ClassMap.build(config, 'auto', dict(enumerate(five)))
+    assert p8.lookup(4) == 'uneven_terrain'
+    assert p8.num_model_classes == 5

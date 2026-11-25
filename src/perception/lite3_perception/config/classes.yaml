@@ -2,11 +2,20 @@
 # Model classes not listed are dropped by the detector. Scenes, objects and
 # hazards come from the VLMs, not the detector.
 
-our_classes: [survivor, qr_code, curtain, stairs, uneven_terrain]
+our_classes: [survivor, qr_code, curtain, stairs, uneven_terrain, slots]
 
 class_maps:
   yolo11n_coco:            # COCO has no curtain, stairs, terrain or QR classes
     person: survivor
+  # class_map auto takes the first map the model fits: P8b before P8, since
+  # the P8 map also fits the P8b model and would drop slots.
+  lite3_p8b:               # P8b: P8 plus the slots obstacle
+    survivor: survivor
+    qr_code: qr_code
+    curtain: curtain
+    stairs: stairs
+    uneven_terrain: uneven_terrain
+    slots: slots
   lite3_p8:                # our fine-tuned detector (P8): its classes are ours
     survivor: survivor
     qr_code: qr_code
