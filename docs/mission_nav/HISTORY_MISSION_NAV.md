@@ -1722,7 +1722,7 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed:
   - New `lite3_locomotion/core/unstick.py` (ROS-free): `TurnStallDetector` (blocked turn: >= 0.5 rad commanded on the spot in 3 s with < 30% of it achieved on the IMU; repeated turns: 3 separate turns on the spot in 20 s with no translation), `ProgressWatch` (no progress: < 0.1 m and < 0.3 rad in 20 s), `choose_escape` (free travel of the 0.57 x 0.39 m body + 0.05 m forward, left and right from the scan; forward first), `EscapeMove` (0.2 m at 0.1 m/s; ends on odometry distance, 4 s timeout, obstacle, stale scan).
   - `locomotion_manager_node.py`: subscribes `/mission_nav/scan`, uses the IMU yaw; only in EXPLORING, APPROACHING, FINISHING; the step replaces the output (through the ToF check and limits), zero on the tick it ends, then the normal stream; 8 s cooldown. Parameters `scan_topic`, `scan_max_age_s`, `unstick_*` in `config/locomotion.yaml`. Spec 5.8 and code layout.
-  - Decision (agent, within the owner's request; for Luke to confirm): the third trigger, no progress, goes beyond "repeatedly trying to turn": in simulation Nav2 stood refusing without commanding any turn, the stall of run2's last minute. Sideways steps in REG low speed are UNVERIFIED on the robot.
+  - Decision (agent, within the owner's request; confirmed by Luke the same day, next entry): the third trigger, no progress, goes beyond "repeatedly trying to turn": in simulation Nav2 stood refusing without commanding any turn, the stall of run2's last minute. Sideways steps in REG low speed are UNVERIFIED on the robot.
   - `lite3_mission/test/fake_robot.py`: each step integrates the elapsed time (capped at 0.25 s) instead of a fixed 1/50 s. With the 3D world the step loop ran at about 9 Hz on this laptop (88 poses in 9.8 s), so the robot moved at about 18% of the commanded speed; after the fix a 0.4 rad/s command turned it at 0.400 rad/s. **All earlier 3D simulation results from a machine where the loop fell behind ran slower than commanded** (desktop runs not checked).
   - `ROBOT_GUIDE_INTEGRATED.md`: Part 6, detector on the workstation (`perception_workstation.launch.py` on the workstation, `bringup.sh up ... -- compute:=workstation` on the robot; same commit; curtain hints must stay under about 1 s old).
 - Tests: `test_unstick.py` 21 passed; new launch test `test_unstick_node.py` (stuck turn while exploring: forward step 0.2 m then the turn command again; none on terrain) passed; `test_p2_mux`, `test_manual_output`, `test_p5_behaviours`, `test_limits`, `test_straight_crossing` passed; flake8, pep257 clean.
@@ -1737,3 +1737,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - 0.3 m/s: the tight lab arena fails in 3D at 0.3 m/s and passes at 0.1, for 10 s saved; the competition arena passed at 0.3 (236 s, one escape step) and completed at 0.1 (342 s, none). Speed is the owner's decision (P5-D11).
   - The escape step on the robot (sideways in REG low speed, and whether 0.2 m frees a real robot) is UNVERIFIED; watch for `unstick:` in `rr status` and the log.
   - One passing run per arena is not a rate; flaky Nav2 start-up in `lab_real` remains.
+
+## 2026-11-25 | P5 | Owner decisions: no-progress trigger kept; exploration stays at 0.3 m/s
+- By: Luke (decision); Claude Code (agent, log).
+- Decision: "Proceed with the no progress trigger and 0.3m's speed".
+  - The no-progress escape step (`unstick_stall_s` 20, `unstick_stall_move_m` 0.1, `unstick_stall_turn_rad` 0.3; spec 5.8) stays on, with the blocked-turn and repeated-turn triggers.
+  - Exploration speed stays 0.3 m/s (`nav2.yaml` `desired_linear_vel` 0.3, velocity smoother `max_velocity` [0.3, 0.0, 0.4]; plan P5-D11), accepted against the simulation of the previous entry: the competition arena passed at 0.3 m/s (236 s, one escape step; 342 s at 0.1 m/s), while the lab arena in 3D failed twice at 0.3 m/s and passed at 0.1 m/s.
+- Changed: none in code (both were already the configured values); this entry and the previous one.
+- Tests: none new (previous entry).
+- Open: the escape step and 0.3 m/s on the robot (UNVERIFIED); deploy `mission_nav/integration-run` to the robot and the workstation before the next session; the lab arena's failures at 0.3 m/s in 3D (tight cells, rear-leg contacts) are not addressed.
