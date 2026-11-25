@@ -2106,3 +2106,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: B5 found a slots hint and an uneven_terrain hint on the slots cell (2, 1), with two hint_ids for one feature.
 - Tests: `test_hints.py` 25 passed; flake8, pep257 clean. Offline hint simulation on the P8b walk B replay records (`bag_eval.simulate_hints`, reporter parameters): (2, 1) now one hint_id. Its first 3 of 69 messages (132.4-135.1 s) are `uneven_terrain` and the rest `slots`: the first 8 sightings of the cell, from afar, were all uneven_terrain (no slots sighting yet); the final count is 230 slots to 22 terrain. So B5's "no uneven_terrain hint for (2, 1)" still fails, on those 3 messages. o5 (roller) still unhinted (3 sightings): a model miss, not a hint rule. The simulation shows 4 final_tape hints where the live replay had 1: the offline path does not model the reporter's separate tape path, so tape is not judged from it.
 - Open: Anton/Luke: whether a hint's kind may change under the same hint_id (a correction as the robot gets closer); if so B5's wording needs Anton's approval to count the hint by its kind once settled. Seed-1 model gate.
+
+## 2026-11-25 | P8b | Slots off the course; P8 stays deployed; P8b training stopped
+- By: Claude; decision by Anton (2026-11-25)
+- Changed: nothing deployed (`model_path` stays `lite3_p8_y11n_416_openvino`). The seed-1 retrain (`y11n_416_p8b_s1`) had already stopped at epoch 43 when the previous session ended; nothing to cancel.
+- Why: the organisers confirmed the slots and roller obstacles are removed from the competition course, so the slots class gains nothing. Anton: run P8 provided it is the strongest. All candidates on the walk B test set (309 images, slots scored as uneven_terrain, `--ignore-small stairs:0.02`, score 0.35), AP50:
+  | model | survivor (R / P) | qr_code | curtain | stairs | uneven_terrain |
+  |---|---|---|---|---|---|
+  | P8 (deployed) | 0.744 (0.649 / 0.787) | 0.995 | 0.738 | 0.769 | 0.745 |
+  | P8s (stairs retrain, 24 Nov) | 0.690 (0.684 / 0.886) | 0.986 | 0.767 | 0.877 | 0.755 |
+  | P8b run 1 | 0.717 (0.632 / 0.800) | 1.000 | 0.687 | 0.756 | 0.752 |
+  | P8b seed 1, epoch 43 best | 0.717 (0.667 / 0.809) | 0.972 | 0.666 | 0.794 | 0.776 |
+  P8 has the best survivor AP50 (the scored class), passed its full gate and ran on the robot today; none of the others is at least as good on every class (the 24 Nov rule). P8s has a better survivor operating point and stairs; noted for Anton, not chosen.
+- Kept from P8b (all work with P8): the tape finder and final-boundary hints, `KIND_SLOTS`/`KIND_FINAL_BOUNDARY`, one terrain hint per cell. With P8 the slots path never fires.
+- Tests: `eval_detector.py` as above. P8b phase tasks 8-10 (slots model) closed without deploying; the tape gates (T4, T5 on bags F1, F2) remain.
+- Open: bags F1/F2 for the tape.
