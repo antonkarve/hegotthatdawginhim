@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>lite3_dashboard</name>
+  <version>0.0.0</version>
+  <description>Operator dashboard for the Lite 3 run, laptop only (docs/perception/plans/PLAN_DASHBOARD_PERCEPTION.md).</description>
+  <maintainer email="antonkarve@gmail.com">Anton</maintainer>
+  <license>TODO</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>lite3_interfaces</depend>
+  <depend>lite3_perception_interfaces</depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
+  <exec_depend>openssh-client</exec_depend>
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

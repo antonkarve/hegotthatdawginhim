@@ -1,0 +1,233 @@
+# Operator dashboard settings (plan PLAN_DASHBOARD_PERCEPTION.md).
+# Laptop only. The dashboard publishes nothing on ROS; every action is an ssh
+# command to the robot computer, the same command an operator would type.
+
+hosts:
+  nuc:
+    # The NUC is 192.168.1.79 on the Ethernet cable and on the robot's Wi-Fi
+    # hotspot alike (Anton, 2026-11-25).
+    address: 192.168.1.79
+    user: user
+    workspace: ~/hegotthatdawginhim
+    ros_domain_id: 9
+    logs_dir: ~/mn_logs                # run_robot.sh MN_LOGS default
+    ai_state_file: /tmp/mn_ai_state    # run_robot.sh MN_AI_STATE default
+
+ssh:
+  control_path: ~/.ssh/cm-%r@%h:%p
+  control_persist_s: 120
+  connect_timeout_s: 5
+  server_alive_interval_s: 5
+  server_alive_count_max: 3
+
+poll:
+  fast_period_s: 5       # stacks, AI file, CPU, memory
+  fast_timeout_s: 8
+  slow_period_s: 30      # commit, course servers, scoring mode
+  slow_timeout_s: 15
+  link_lost_after_s: 12  # no successful fast probe for this long: link red
+
+servers:
+  vlm_health: http://192.168.10.141:8000/health
+  scoring_health: http://192.168.10.141:8001/health
+  health_timeout_s: 3
+
+ui:
+  refresh_period_s: 0.2
+  alerts_max: 300
+  rosout_min_level: 30   # rcl_interfaces/Log: 30 WARN, 40 ERROR, 50 FATAL
+  run_length_s: 360      # about 6 minutes per run (SPEC 1)
+
+log_dir: ~/robot_logs    # console log: <log_dir>/<date>/dashboard_<time>.log
+
+topics:
+  mission_state: /mission/state
+  mission_start: /mission/start
+  launch_status: /launch_seq/status
+  reports: /reports
+  task_status: /perception/task_status
+  alerts: /perception/alerts
+  rosout: /rosout
+
+# Commands. Tiers (plan 3.1): stop, read, stack, mode, motion, live, practice.
+# Each step is one of
+#   rr: <args>         bash src/mission_nav/tools/run_robot.sh <args>
+#   bringup: <args>    bash src/perception/lite3_perception/tools/bringup.sh <args>
+#   alias: <name>      a lab alias from the robot's ~/.bashrc, via bash -ic
+#   shell: <command>   a plain command in the workspace environment
+# {name} in a step is replaced by the operator's input for param "name"
+# (validated by its kind: word or int, then shell-quoted).
+# requires / warns: precondition names (core/preconditions.py).
+commands:
+  - id: stop
+    label: STOP (rr stop)
+    tier: stop
+    steps: [{rr: stop}]
+    timeout_s: 20
+
+  - id: rr_status
+    label: rr status
+    tier: read
+    steps: [{rr: status}]
+    timeout_s: 20
+  - id: perception_status
+    label: rr perception status
+    tier: read
+    steps: [{rr: perception status}]
+    timeout_s: 20
+  - id: bringup_status
+    label: bringup.sh status
+    tier: read
+    steps: [{bringup: status}]
+    timeout_s: 60
+  - id: bringup_check
+    label: bringup.sh check
+    tier: read
+    steps: [{bringup: check}]
+    timeout_s: 60
+  - id: cpu
+    label: rr cpu
+    tier: read
+    steps: [{rr: cpu}]
+    timeout_s: 30
+  - id: aliases
+    label: show lab aliases
+    tier: read
+    steps: [{shell: "bash -ic 'alias' 2>/dev/null | grep -i lite3 || echo 'no lite3 aliases found'"}]
+    timeout_s: 15
+  - id: robot_commit
+    label: robot commit
+    tier: read
+    steps: [{shell: "git log --oneline -1 && git status --short | grep -v '^??' || true"}]
+    timeout_s: 15
+
+  - id: bringup_up
+    label: bringup.sh up (dry run)
+    tier: stack
+    steps: [{bringup: up}]
+    timeout_s: 240
+  - id: bringup_up_no_side
+    label: bringup.sh up --no-side-cameras
+    tier: stack
+    steps: [{bringup: up --no-side-cameras}]
+    timeout_s: 240
+  - id: bringup_down
+    label: bringup.sh down
+    tier: stack
+    steps: [{bringup: down}]
+    timeout_s: 90
+  - id: rr_up
+    label: rr up
+    tier: stack
+    steps: [{rr: up}]
+    timeout_s: 150
+  - id: rr_restart
+    label: rr restart
+    tier: stack
+    steps: [{rr: restart}]
+    timeout_s: 180
+  - id: rr_down
+    label: rr down
+    tier: stack
+    steps: [{rr: down}]
+    timeout_s: 60
+  - id: perception_up
+    label: rr perception up (dry run)
+    tier: stack
+    steps: [{rr: perception up}]
+    timeout_s: 90
+  - id: perception_down
+    label: rr perception down
+    tier: stack
+    steps: [{rr: perception down}]
+    timeout_s: 60
+  - id: rec
+    label: rr rec <name>
+    tier: stack
+    params: [{name: name, kind: word, default: run1}]
+    steps: [{rr: "rec {name}"}]
+    timeout_s: 20
+  - id: recstop
+    label: rr recstop
+    tier: stack
+    steps: [{rr: recstop}]
+    timeout_s: 20
+
+  - id: auto_mode
+    label: Auto mode (pub line + lite3_auto)
+    tier: mode
+    requires: [nav_since_boot]
+    steps:
+      - shell: >-
+          ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD
+          "{cmd_code: 553716739, size: 0, type: 0}"
+      - alias: lite3_auto
+    after: Check that the App shows auto mode.
+    timeout_s: 40
+  - id: manual_takeover
+    label: Manual takeover (rr manual + lite3_manual)
+    tier: mode
+    allowed_in_run: true
+    requires: [nav_since_boot]
+    steps: [{rr: manual}, {alias: lite3_manual}]
+    after: Drive with the remote.
+    timeout_s: 40
+  - id: lite3_manual
+    label: lite3_manual
+    tier: mode
+    allowed_in_run: true
+    requires: [nav_since_boot]
+    steps: [{alias: lite3_manual}]
+    timeout_s: 20
+  - id: lite3_eai
+    label: Enter AI (lite3_eai)
+    tier: mode
+    requires: [nav_since_boot, auto_requested]
+    steps: [{alias: lite3_eai}]
+    note: >-
+      AI only from the cell before the stairs to the cell after (organiser
+      rule). rr's AI state file is not updated by the alias.
+    timeout_s: 20
+  - id: lite3_xai
+    label: Exit AI (lite3_xai)
+    tier: mode
+    requires: [nav_since_boot]
+    steps: [{alias: lite3_xai}]
+    note: >-
+      A normal gait must follow. rr's AI state file is not updated by the
+      alias.
+    timeout_s: 20
+
+  - id: go
+    label: GO (rr go)
+    tier: motion
+    requires: [nav_since_boot, nav_running, link_ok, state_startable]
+    warns: [rec_running, auto_requested]
+    steps: [{rr: go}]
+    timeout_s: 20
+
+  - id: bringup_up_live
+    label: bringup.sh up -- dry_run:=false (LIVE scoring)
+    tier: live
+    steps: [{bringup: "up -- dry_run:=false"}]
+    timeout_s: 240
+
+  - id: practice_stairs
+    label: rr stairs <i> <j>
+    tier: practice
+    params: [{name: i, kind: int}, {name: j, kind: int}]
+    steps: [{rr: "stairs {i} {j}"}]
+    timeout_s: 30
+  - id: practice_terrain
+    label: rr terrain <i> <j>
+    tier: practice
+    params: [{name: i, kind: int}, {name: j, kind: int}]
+    steps: [{rr: "terrain {i} {j}"}]
+    timeout_s: 30
+  - id: practice_curtain
+    label: rr curtain <i> <j> <k> <l>
+    tier: practice
+    params: [{name: i, kind: int}, {name: j, kind: int},
+             {name: k, kind: int}, {name: l, kind: int}]
+    steps: [{rr: "curtain {i} {j} {k} {l}"}]
+    timeout_s: 30

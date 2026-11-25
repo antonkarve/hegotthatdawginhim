@@ -1,0 +1,47 @@
+"""The window builds offscreen, refreshes, and shows probe and model data."""
+
+import os
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from python_qt_binding.QtWidgets import QApplication  # noqa: E402
+
+from lite3_dashboard.core.commands import HostEnv, load_commands  # noqa: E402
+from lite3_dashboard.core.model import RunModel  # noqa: E402
+from lite3_dashboard.core.ssh import LocalTarget  # noqa: E402
+from lite3_dashboard.ui.main_window import MainWindow  # noqa: E402
+
+FAST = ('nav=1\nperception=1\ncameras=0\nrec=1\nai=0\nnav_since_boot=1\nready=1\n'
+        'cpu=71.5\nmem=3000/5900\nload=4.2\n')
+SLOW = 'commit=abc1234\ndirty=0\nvlm=200\nscoring=000\nscoring_mode=dry\n'
+
+
+def test_window_shows_state(cfg, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    model = RunModel()
+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
+                     LocalTarget().argv, model, 'test', clock=lambda: 2000.0)
+    win._on_fast(True, FAST)
+    win._on_slow(True, SLOW)
+    model.on_mission_state(1, 2000.0)
+    model.on_mission_start(1900.0, 2000.0)
+    model.on_report('M01', 2000.0, task_type='object', label='food', status=2,
+                    cell=(1, 0))
+    model.on_alert('mission_control', 'ERROR', 'Nav2 goal failed', 2000.0)
+    win._refresh()
+    app.processEvents()
+    f = win._f
+    assert f['link'].text().startswith('NUC link ok')
+    assert f['state'].text() == 'EXPLORING'
+    assert f['clock'].text().startswith('run 01:40')
+    assert f['scoring'].text() == 'scoring DRY RUN'
+    assert 'cpu 72%' in f['cpu'].text() or 'cpu 71%' in f['cpu'].text()
+    assert f['vlm'].text() == 'VLM 200' and f['server'].text() == 'scoring srv 000'
+    assert win._tasks.rowCount() == 1 and win._tasks.item(0, 7).text() == 'ACCEPTED'
+    assert win._alerts.rowCount() == 1
+    snap = win.snapshot()
+    assert snap.run_in_progress and snap.nav_since_boot
+    assert os.listdir(tmp_path)          # console log file created
+    win.close()

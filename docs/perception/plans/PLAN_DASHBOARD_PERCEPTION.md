@@ -278,3 +278,28 @@ To Luke, for `src/mission_nav/tools/run_robot.sh`; the dashboard works without t
 - **Wi-Fi load** from the dashboard's own subscriptions (4.3). Measured in D-H2; cameras off during runs if needed.
 - **Output parsing** of `rr` and `bringup.sh` breaks if their wording changes. Parsers fail to "unknown", and the raw output is always in the console. Proposal `rr status --short` (section 9) removes the risk.
 - **Time.** Two days to the competition. Stage 1 first; the terminals remain the documented procedure in every guide.
+
+## 11. Stage 1: how to run, and HUMAN test D-H2 (stage 1 part)
+
+Built 2026-11-25 on `perception/dashboard`. On the laptop (WSL):
+
+```bash
+cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-up-to lite3_dashboard && source install/setup.bash
+export ROS_DOMAIN_ID=9
+ros2 run lite3_dashboard dashboard            # robot: ssh user@192.168.1.79
+ros2 run lite3_dashboard dashboard --local ~/hegotthatdawginhim --no-ros   # try it without the robot
+```
+
+Prerequisite, once: key login to the robot (approved): `ssh-copy-id user@192.168.1.79`, then `ssh -o BatchMode=yes user@192.168.1.79 true` must print nothing and return 0. The dashboard uses `BatchMode`, so without a key every probe fails and the link shows red.
+
+**D-H2, stage 1 part** (owner; robot standing still in `lite3_manual`, no command that moves it):
+
+1. Setup: laptop on the robot hotspot or cable; dashboard started as above; in parallel one ssh terminal as in the guide's Part 4.
+2. Before `bringup.sh up`: link green; nav, perception, rec off; the Robot mode buttons refuse with "our stack has not started since the robot booted" (if the robot was power-cycled). Press "show lab aliases": record the four `lite3_*` definitions (this verifies `lite3_eai` / `lite3_xai`).
+3. Press `bringup.sh up (dry run)`; confirm. Expect the same output as in a terminal, ending `ALL UP`; within 10 s nav and perception turn on and scoring shows DRY RUN.
+4. Compare each status field with the terminal: `rr status`, `top`, `git log -1`, the course server `curl`s. Record any mismatch.
+5. Tasks tab: rows M01-M05 from `/reports` (compare `ros2 topic echo /reports --once`). Alerts tab: WARN and ERROR lines of both stacks.
+6. Unplug or leave Wi-Fi: within 12 s the link field shows "NUC LINK DOWN: use the remote". Reconnect: it turns green again.
+7. Press `bringup.sh down`; confirm; nav and perception turn off.
+8. Pass: every field matches the terminal; commands give the same output as typed; link loss shown within 12 s. Record: the alias definitions, mismatches, the console log file (`~/robot_logs/<date>/dashboard_*.log`), the dashboard commit.
