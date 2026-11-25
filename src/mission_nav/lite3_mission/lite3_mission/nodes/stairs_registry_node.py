@@ -50,6 +50,7 @@ class StairsRegistryNode(Node):
             'terrain_min_confidence': DOUBLE,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
+            'curtain_latest_only': BOOL,
             'curtain_far_is_terrain': BOOL,
             'mission_state_topic': STRING,
             'final_boundary_topic': STRING,
@@ -100,6 +101,7 @@ class StairsRegistryNode(Node):
             Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
         self._last_cell = None          # the robot's cell at the last check
         self._pushing = False           # mission state PUSHING_CURTAIN
+        self._ignored_side = None       # logged once per push
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_state,
             contract_qos.MISSION_STATE)
@@ -135,14 +137,34 @@ class StairsRegistryNode(Node):
             return
         if msg.kind == Hint.KIND_CURTAIN:
             side = tuple(sorted([cell, far]))
-            if msg.confidence >= p['curtain_min_confidence'] and \
-                    abs(far[0] - cell[0]) + abs(far[1] - cell[1]) == 1 and \
-                    side not in self._curtains:
+            if msg.confidence < p['curtain_min_confidence'] or \
+                    abs(far[0] - cell[0]) + abs(far[1] - cell[1]) != 1 or \
+                    side in self._curtains:
+                return
+            if p['curtain_latest_only'] and self._curtains:
+                # One curtain in the course (owner, 2026-11-25): the newest
+                # hint names it. Run2 of 25 Nov had two curtain hints on
+                # adjacent sides of one cell, in alternating blocks. During
+                # a push the side being pushed is kept, so that the
+                # crossing is still recognised.
+                if self._pushing:
+                    if side != self._ignored_side:
+                        self._ignored_side = side
+                        self.get_logger().info(
+                            f'curtain hint {msg.hint_id} for {side} ignored '
+                            f'during the push through {self._curtains[0]}')
+                    return
+                self.get_logger().info(
+                    f'curtain moved from {self._curtains[0]} to {side} '
+                    f'(newest hint {msg.hint_id}, confidence '
+                    f'{msg.confidence:.2f})')
+                self._curtains = [side]
+            else:
                 self._curtains.append(side)
                 self.get_logger().info(
                     f'curtain between cells {side[0]} and {side[1]} (hint '
                     f'{msg.hint_id}, confidence {msg.confidence:.2f})')
-                self._publish_cells()
+            self._publish_cells()
             return
         if msg.kind != Hint.KIND_STAIRS or \
                 msg.confidence < p['stairs_min_confidence']:
@@ -187,6 +209,8 @@ class StairsRegistryNode(Node):
 
     def _on_state(self, msg: MissionState) -> None:
         self._pushing = msg.state == MissionState.STATE_PUSHING_CURTAIN
+        if not self._pushing:
+            self._ignored_side = None
 
     def _robot_cell(self):
         """Return the arena cell the robot stands in, or None."""
