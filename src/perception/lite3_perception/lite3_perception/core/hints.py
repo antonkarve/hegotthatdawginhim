@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Deque, Dict, List, Optional, Sequence, Tuple
 
 from lite3_perception.core.cells import (
-    cell_centre, curtain_pair, snap, terrain_cell)
+    boundary_pair, cell_centre, curtain_pair, snap, terrain_cell)
 
 Cell = Tuple[int, int]
 KINDS = ('curtain', 'stairs', 'uneven_terrain', 'slots', 'final_tape')
@@ -49,6 +49,7 @@ class FeatureSighting:
     camera: Tuple[float, float, float]
     floor: Optional[Tuple[float, float, float]] = None   # floor-ray hit
     camera_name: str = ''             # front | left | right
+    floor_yaw: Optional[float] = None   # floor lines: arena direction, rad
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,19 @@ class HintTracker:
         if s.kind == 'final_tape':
             if s.floor is None or s.score < self.tape_min:
                 return None
-            pair = curtain_pair(s.floor, s.camera, self.pitch, self.corner)
+            if s.floor_yaw is not None and math.isfinite(s.floor_yaw):
+                # A line along y lies on a boundary x = const, and so on.
+                across_x = abs(math.sin(s.floor_yaw)) >= \
+                    abs(math.cos(s.floor_yaw))
+                # The side is taken from where the camera looks from, not
+                # from the camera against the snapped boundary: the robot
+                # may stand within centimetres of the boundary.
+                back = (s.floor[0] + 10.0 * (s.camera[0] - s.floor[0]),
+                        s.floor[1] + 10.0 * (s.camera[1] - s.floor[1]))
+                pair = boundary_pair(s.floor, back, self.pitch, across_x)
+            else:
+                pair = curtain_pair(s.floor, s.camera, self.pitch,
+                                    self.corner)
             key = ('final_tape', tuple(sorted((pair.near, pair.far))))
             return key, pair.near, pair.far, pair.midpoint
         return None

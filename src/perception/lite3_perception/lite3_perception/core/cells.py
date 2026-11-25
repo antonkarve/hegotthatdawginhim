@@ -113,12 +113,27 @@ def curtain_pair(point: Sequence[float], camera: Sequence[float],
     camera-to-curtain distance.
     """
     x, y = point[0], point[1]
-    kx, dx = _nearest_boundary(x, pitch)
-    ky, dy = _nearest_boundary(y, pitch)
+    _, dx = _nearest_boundary(x, pitch)
+    _, dy = _nearest_boundary(y, pitch)
     if dx <= corner_ambiguity_m and dy <= corner_ambiguity_m:
         across_x = abs(camera[0] - x) >= abs(camera[1] - y)
     else:
         across_x = dx <= dy
+    return boundary_pair(point, camera, pitch, across_x)
+
+
+def boundary_pair(point: Sequence[float], camera: Sequence[float],
+                  pitch: float, across_x: bool) -> CurtainPair:
+    """
+    Near and far cells of a boundary through point, seen from camera.
+
+    across_x: the boundary is a line x = (k + 0.5) * pitch (the nearest one
+    to point), else a line y = (k + 0.5) * pitch. Near is the cell on the
+    camera's side; the midpoint is the shared boundary's.
+    """
+    x, y = point[0], point[1]
+    kx, _ = _nearest_boundary(x, pitch)
+    ky, _ = _nearest_boundary(y, pitch)
     if across_x:
         boundary = (kx + 0.5) * pitch
         j = _index(y, pitch)

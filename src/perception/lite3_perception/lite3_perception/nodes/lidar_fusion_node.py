@@ -379,6 +379,7 @@ class LidarFusionNode(Node):
                 ld.top_height_m = float(r.top_height_m)
                 ld.has_floor_position = r.has_floor_position
                 ld.floor_position = _point(r.floor_position)
+                ld.floor_yaw = float(r.floor_yaw)
                 ld.valid = r.valid
                 ld.reject_reason = r.reject_reason
             self._stats['positioned'] += int(ld.has_position)

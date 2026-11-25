@@ -135,7 +135,8 @@ def _record(d, bag_start: float) -> Record:
         valid=d.valid, reject_reason=d.reject_reason,
         top_height_m=float(d.top_height_m), score=float(d.score),
         floor=((d.floor_position.x, d.floor_position.y, 0.0)
-               if d.has_floor_position else None))
+               if d.has_floor_position else None),
+        floor_yaw=float(d.floor_yaw))
 
 
 def save_records(path: str, records: List[Record],

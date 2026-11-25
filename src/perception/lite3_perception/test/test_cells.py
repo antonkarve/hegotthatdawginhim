@@ -146,3 +146,13 @@ def test_curtain_away_from_corner_takes_nearest_boundary():
     """Outside the corner zone the nearer boundary is used."""
     pair = curtain_pair((0.53, 0.2), (0.3, -2.0), PITCH, CORNER)
     assert (pair.near, pair.far) == ((0, 0), (1, 0))
+
+
+def test_boundary_pair_forced_axis():
+    from lite3_perception.core.cells import boundary_pair
+    p = boundary_pair((6.0, 1.18), (5.0, 1.2), 1.02, True)
+    assert (p.near, p.far) == ((5, 1), (6, 1))
+    assert p.midpoint == pytest.approx((5.61, 1.02))
+    q = boundary_pair((6.0, 1.18), (6.0, 0.2), 1.02, False)
+    assert (q.near, q.far) == ((6, 1), (6, 2))
+    assert q.midpoint == pytest.approx((6.12, 1.53))

@@ -556,8 +556,8 @@ class ReporterNode(Node):
             cam = (d.camera_position.x, d.camera_position.y,
                    d.camera_position.z)
             hint = self._hints.add(FeatureSighting(
-                stamp, 'final_tape', d.score, floor, cam, floor, d.camera),
-                now)
+                stamp, 'final_tape', d.score, floor, cam, floor, d.camera,
+                float(d.floor_yaw)), now)
             if hint is not None:
                 self._publish_hint(hint)
 

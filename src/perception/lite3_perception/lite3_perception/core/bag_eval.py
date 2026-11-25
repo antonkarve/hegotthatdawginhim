@@ -42,6 +42,7 @@ class Record:
     top_height_m: float = float('nan')
     score: float = float('nan')   # caches before 2026-11-24 15:00: NaN
     floor: Optional[Tuple[float, float, float]] = None   # floor-ray hit
+    floor_yaw: float = float('nan')   # floor lines (final_tape), arena rad
 
 
 @dataclass

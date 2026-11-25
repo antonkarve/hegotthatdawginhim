@@ -284,3 +284,30 @@ def test_tape_without_floor_point_is_ignored():
     tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=1)
     s = FeatureSighting(0.0, 'final_tape', 0.9, None, (0, 0, 0.4), None)
     assert tr.add(s, 0.0) is None and tr.count == 0
+
+
+def test_tape_boundary_follows_the_line_direction():
+    """Walk B, 245 s: a line along y, nearer a y boundary than its x one."""
+    tr = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
+    cam = (5.60, 1.41, 0.35)
+    floor = (6.00, 1.18, 0.0)
+    s = [FeatureSighting(t, 'final_tape', 1.0, floor, cam, floor, 'front',
+                         math.pi / 2 + 0.05) for t in (0.0, 0.1)]
+    (h,) = feed(tr, s)
+    assert (h.near, h.far) == ((5, 1), (6, 1))
+    assert h.position == (5.5 * PITCH, PITCH)
+    no_yaw = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
+    (g,) = feed(no_yaw, [FeatureSighting(t, 'final_tape', 1.0, floor, cam,
+                                         floor, 'front') for t in (0.0, 0.1)])
+    assert (g.near, g.far) == ((6, 1), (6, 2))       # nearest boundary only
+
+
+def test_tape_near_side_from_the_view_not_the_camera_position():
+    """Camera 1 cm past the snapped boundary still looks across it."""
+    tr = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
+    x = 5.5 * PITCH
+    cam = (x + 0.01, 1.0, 0.35)               # pose error puts it past
+    floor = (x + 0.4, 1.0, 0.0)               # tape seen 0.4 m ahead (+x)
+    (h,) = feed(tr, [FeatureSighting(t, 'final_tape', 1.0, floor, cam, floor,
+                                     'front', math.pi / 2) for t in (0.0, 0.1)])
+    assert (h.near, h.far) == ((5, 1), (6, 1))

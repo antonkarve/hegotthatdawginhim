@@ -24,10 +24,12 @@ import numpy as np
 
 from lite3_perception.core.labels import from_yolo_lines
 
-CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
+# P8b adds 'slots' as class 5 (labels_p8b/); the P8 labels never use it.
+CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain',
+           'slots']
 COLOURS = {'survivor': (0, 0, 255), 'qr_code': (255, 0, 255),
            'curtain': (255, 255, 0), 'stairs': (0, 255, 0),
-           'uneven_terrain': (0, 165, 255)}
+           'uneven_terrain': (0, 165, 255), 'slots': (255, 0, 0)}
 TILE_W, TILE_H, COLS, ROWS = 480, 270, 4, 3
 
 
@@ -51,12 +53,14 @@ def tile(dataset: str, file: str, number: int) -> np.ndarray:
     if os.path.isfile(path):
         with open(path) as f:
             labels = from_yolo_lines(f.read().splitlines(), CLASSES)
-    for lab in labels:
+    # Box numbers are line numbers among the file's non-empty lines, as
+    # relabel_terrain.py's --overrides CSV (file,box,class) expects.
+    for i, lab in enumerate(labels):
         x1, y1, x2, y2 = lab.corners()
         p1 = (int(x1 * TILE_W), int(y1 * TILE_H))
         p2 = (int(x2 * TILE_W), int(y2 * TILE_H))
         cv2.rectangle(out, p1, p2, COLOURS[lab.cls], 2)
-        cv2.putText(out, lab.cls[:6], (p1[0] + 2, max(p1[1] + 12, 12)),
+        cv2.putText(out, f'{i}:{lab.cls[:6]}', (p1[0] + 2, max(p1[1] + 12, 12)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, COLOURS[lab.cls], 1)
     text = f'{number} {os.path.basename(file)}'
     if not os.path.isfile(path):

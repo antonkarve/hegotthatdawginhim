@@ -109,6 +109,7 @@ class Located:
     valid: bool
     reject_reason: str
     blind_zone: bool = False      # placed by the blind-zone fallback
+    floor_yaw: float = math.nan   # floor lines: direction in arena, radians
 
 
 _ZERO = (0.0, 0.0, 0.0)
@@ -131,27 +132,29 @@ def _floor_point(camera: CameraModel, t_arena_opt: np.ndarray,
 
 
 def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
-                params: FusionParams) -> Tuple[Optional[np.ndarray], str]:
-    """Floor midpoint of a line detection and '' or a reject reason."""
+                params: FusionParams
+                ) -> Tuple[Optional[np.ndarray], float, str]:
+    """Floor midpoint, arena yaw and '' or a reject reason of a line."""
     ends = []
     for u, v in box_endpoints(det.box.cx, det.box.cy, det.theta, det.box.w):
         o, d = apply_ray(t_arena_opt, np.zeros(3), camera.pixel_ray(u, v))
         hit = floor_hit(o, d)
         if hit is None:
-            return None, REJECT_LINE_OFF_FLOOR
+            return None, math.nan, REJECT_LINE_OFF_FLOOR
         ends.append(hit)
     a, b = ends
     mid = (a + b) / 2.0
     mid[2] = 0.0
     dx, dy = float(b[0] - a[0]), float(b[1] - a[1])
+    yaw = math.atan2(dy, dx)
     if math.hypot(dx, dy) < params.floor_line_min_length_m:
-        return mid, REJECT_LINE_SHORT
+        return mid, yaw, REJECT_LINE_SHORT
     if horizontal_distance(t_arena_opt[:3, 3], mid) > \
             params.floor_line_max_range_m:
-        return mid, REJECT_LINE_FAR
+        return mid, yaw, REJECT_LINE_FAR
     if axis_error_deg(dx, dy) > params.floor_line_axis_tol_deg:
-        return mid, REJECT_LINE_OFF_AXIS
-    return mid, ''
+        return mid, yaw, REJECT_LINE_OFF_AXIS
+    return mid, yaw, ''
 
 
 def _line_on_object(det: Detection, uv: np.ndarray, in_front: np.ndarray,
@@ -261,8 +264,10 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     # code ('qr:<text>') follows the rules of 'qr'.
     rule = det.class_name.split(':', 1)[0]
     line_reason = ''
+    floor_yaw = math.nan
     if rule in params.floor_line_classes:
-        floor, line_reason = _floor_line(det, camera, t_arena_opt, params)
+        floor, floor_yaw, line_reason = _floor_line(det, camera, t_arena_opt,
+                                                    params)
         if not line_reason and _line_on_object(det, uv, in_front, points_opt,
                                                t_arena_opt, params):
             line_reason = REJECT_LINE_ON_OBJECT
@@ -337,4 +342,5 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         valid=valid,
         reject_reason=reason,
         blind_zone=blind is not None,
+        floor_yaw=floor_yaw,
     )
