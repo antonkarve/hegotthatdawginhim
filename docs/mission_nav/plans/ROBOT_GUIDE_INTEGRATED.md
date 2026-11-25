@@ -1,11 +1,13 @@
 # Running the full stack on the robot (mission_nav and perception)
 
-Step by step, from a powered-off robot to an autonomous run with both stacks, and back. Connection by Ethernet cable or by Wi-Fi.
+Step by step, from a powered-off robot to an autonomous run with both stacks, and back. With or without the side cameras; by Ethernet cable or by Wi-Fi.
 
-- Code: branch `main` (both sections merged, 2026-11-25).
-- Robot computer (NUC): one workspace for everything, `~/hegotthatdawginhim`, a git clone of the repository. The old `~/mn_ws_p3` is no longer used.
-- `ROS_DOMAIN_ID=9` everywhere: the robot, the laptop, any workstation.
-- Nothing here has run as a whole on the robot yet. Steps marked **UNVERIFIED** are the first time.
+- **Code:** branch `main`, at `f22e8af` or later (perception's `bringup.sh --no-side-cameras`, 2026-11-25).
+- **Robot computer (NUC):** one workspace for both stacks, `~/hegotthatdawginhim`, a git clone of the repository. The old `~/mn_ws_p3` is no longer used.
+- **`ROS_DOMAIN_ID=9`** everywhere: the robot, the laptop, any workstation.
+- **One operator.** Only one person starts or stops the stacks in a session. Two navigation stacks would fight over the arena frame and `/cmd_vel`. If Anton and you are both logged in, agree who runs `bringup.sh`.
+- Commands marked **(laptop)** run in WSL on the laptop. Commands marked **(robot)** run in an ssh session on the robot.
+- **UNVERIFIED** marks steps that have never run on the robot.
 
 ---
 
@@ -18,78 +20,48 @@ Read this to the spotter before anything moves.
 | Anything unsafe on flat floor | Remote: stand/sit button. It works even while our software runs |
 | Anything unsafe on the stairs | `rr stop` first: the robot stops and stays standing, still in the AI gait. What stand/sit does on a step in the AI state is UNVERIFIED; the spotter decides |
 | Stop and hold still | `rr stop` |
-| You want to drive it yourself | `rr manual`, then `lite3_manual` (terminal 2), then the remote |
+| You want to drive it yourself | `rr manual` (terminal 1), then `lite3_manual` (terminal 2), then the remote |
 | The ssh session has dropped (common on Wi-Fi) | Use the remote. Both stacks keep running on the robot; reconnect and type `rr status` |
 
 While the network link is down you cannot type `rr stop`: **the remote is then the only stop.**
 
 ---
 
-## Part 1. Before you go (laptop, with internet)
+## Part 1. Laptop: update the code
 
-In WSL on the laptop:
+**(laptop)**, with internet:
 
 ```bash
 cd ~/hegotthatdawginhim
-git fetch origin
+git fetch --prune origin
 git checkout main
 git pull --ff-only
-git log --oneline -1
-```
-
-Note the commit hash. Also check that the desktop-only test setting is not set:
-
-```bash
+git log --oneline -1                      # note the hash: f22e8af or later
 echo "stagger: '${LITE3_START_STAGGER_S:-}'"
 ```
 
-Expect `stagger: ''`. If not: `unset LITE3_START_STAGGER_S`, and remove it from `~/.bashrc`.
+- Expect `stagger: ''`. If not: `unset LITE3_START_STAGGER_S`, and remove it from the laptop's `~/.bashrc`. It is a desktop-only test setting.
 
 ---
 
 ## Part 2. Connect to the robot
 
-Power-cycle the robot and wait one minute.
+Power the robot on, robot first and the NUC about a minute later (this helps the side cameras come up). Wait about one minute until ssh answers.
 
-**Until our software has started once (Part 5), do not type `lite3_auto`, `lite3_manual` or any `ros2 topic pub` line.** The lab's domain bridge takes its message settings from the first program that publishes after boot and keeps them. If an alias goes first, our commands are rejected (`requesting incompatible QoS`) and the robot ignores them. If that happens: power-cycle again.
+**After a power cycle, until `bringup.sh up` has started (Part 6), do not type `lite3_auto`, `lite3_manual` or any `ros2 topic pub` line.** The lab's domain bridge takes its message settings from the first program that publishes after boot. If one of those goes first, our commands are rejected (`requesting incompatible QoS`) and the robot ignores them. The only fix is another power cycle.
 
-Use one way per session. With both connected, check which address answers and use that one in every terminal.
+Use one way to connect per session, and the same address `R` in every terminal.
 
-### Way 1: Ethernet cable (steadier; use it if you can)
+### Way 1: Wi-Fi (RI_network)
 
-1. Cable from the robot's switch to the laptop's USB Ethernet adapter.
-2. The adapter (Windows name `Ethernet 3`) needs the fixed address `192.168.1.200/24`, and the VirtualBox Host-Only adapter must be off.
-3. In WSL:
-
-   ```bash
-   R=192.168.1.79
-   ping -c 2 $R
-   ```
-
-If the ping fails:
-
-1. Check the cable.
-2. In PowerShell, run `ipconfig` and check that `Ethernet 3` still has `192.168.1.200`.
-3. If Windows renamed the adapter (a different USB port), set the address on the new name in an **administrator PowerShell**:
-
-   ```powershell
-   Disable-NetAdapter -Name "VirtualBox Host-Only Network" -Confirm:$false
-   Set-NetIPInterface -InterfaceAlias "<adapter name>" -AddressFamily IPv4 -Dhcp Disabled
-   New-NetIPAddress -InterfaceAlias "<adapter name>" -IPAddress 192.168.1.200 -PrefixLength 24
-   ```
-
-On the cable alone, the robot may have no route to the course servers (VLM `192.168.10.141:8000`, scoring `:8001`) or to GitHub. Part 3 handles GitHub by itself. For the servers, see Part 6, step 3.
-
-### Way 2: Wi-Fi (RI_network)
-
-The laptop's built-in `Wi-Fi` joins `RI_network` (it gets a `192.168.20.x` address) and reaches the robot through the lab router. In WSL:
+The laptop's built-in `Wi-Fi` joins `RI_network` (it gets a `192.168.20.x` address). The robot then also reaches GitHub and the course servers. **(laptop):**
 
 ```bash
 R=192.168.10.79
 ping -c 2 $R
 ```
 
-If the ping fails, run this in PowerShell:
+The first ping after the robot boots can fail; try again before changing anything. If it keeps failing, in PowerShell:
 
 ```powershell
 netsh wlan show interfaces
@@ -112,211 +84,268 @@ netsh wlan show interfaces
 
 Expect drops on Wi-Fi (three on 21 Nov). A drop does not stop the robot.
 
+### Way 2: Ethernet cable
+
+1. Cable from the robot's switch to the laptop's USB Ethernet adapter (Windows name `Ethernet 3`).
+2. The adapter needs the fixed address `192.168.1.200/24`, and the VirtualBox Host-Only adapter must be off.
+3. **(laptop):**
+
+   ```bash
+   R=192.168.1.79
+   ping -c 2 $R
+   ```
+
+If the ping fails: check the cable; in PowerShell, `ipconfig` must show `192.168.1.200` on `Ethernet 3`. If Windows renamed the adapter (a different USB port), in an **administrator PowerShell**:
+
+```powershell
+Disable-NetAdapter -Name "VirtualBox Host-Only Network" -Confirm:$false
+Set-NetIPInterface -InterfaceAlias "<adapter name>" -AddressFamily IPv4 -Dhcp Disabled
+New-NetIPAddress -InterfaceAlias "<adapter name>" -IPAddress 192.168.1.200 -PrefixLength 24
+```
+
+On the cable alone the robot may have no route to GitHub (Part 3 handles that) or to the course servers (Part 6 warns).
+
+### Who else is on the robot
+
+**(laptop):**
+
+```bash
+ssh user@$R 'who; pgrep -af "ros2 launch|colcon" | grep -v pgrep'
+```
+
+- `who` lists every ssh session. A session from `192.168.1.230` was Anton's on 25 Nov.
+- If `colcon` is running, someone is building: wait until it finishes.
+- If `ros2 launch` is running, a stack is already up: agree with the other person before going on.
+
 ---
 
-## Part 3. Deploy `main` to the robot (one command)
+## Part 3. Deploy `main` to the robot
 
-From the laptop, in the repository:
+**(laptop)**, in the repository:
 
 ```bash
 cd ~/hegotthatdawginhim
 ROBOT=user@$R bash src/mission_nav/tools/deploy_robot.sh
 ```
 
-The script does five steps, numbered `1/5` to `5/5`:
+Five steps, `1/5` to `5/5`:
 
-1. Names the commit it deploys (it must match Part 1).
-2. Gets the code onto the robot. The robot pulls from GitHub if it can; otherwise the laptop sends it over ssh. Either way, the line says which.
+1. Names the commit it deploys; it must match Part 1.
+2. Gets the code onto the robot: `the robot fetched from GitHub`, or `sending a bundle` if the robot has no route to GitHub.
 3. Moves the robot's `~/hegotthatdawginhim` to that commit on `main`.
 4. Builds mission_nav and perception there.
 5. Runs the robot checks.
 
-**Pass:** `ALL PASS` above the `5/5` line.
+**Pass:** `Result: ALL PASS` above the `5/5` line. The script shows only the last lines, so the list of topics hides the check table. To see every check **(laptop)**:
+
+```bash
+ssh user@$R 'grep -v "^/" ~/session_$(date +%Y%m%d)/checks/checks.txt'
+```
+
+Expect PASS for: ROS_DISTRO, ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY, the topics `/livox/points`, `/livox/imu`, `/imu/data`, `/leg_odom2`, `/tf_static`, `/joint_states`, the packages, perception's Python modules, Nav2, the MotionSimpleCMD fields and free disk. `/cmd_vel` and `/simple_cmd` show INFO `absent`: normal before we publish.
 
 | The script stops with | Do this |
 |---|---|
 | `no clone at ~/hegotthatdawginhim` | Once, on the robot, with internet: `git clone https://github.com/antonkarve/hegotthatdawginhim.git ~/hegotthatdawginhim`, then deploy again |
-| `STOP: tracked files changed on the robot` | Someone edited files on the robot. Do not discard them: send the list to the owner of those files (Anton for `src/perception`, Luke for `src/mission_nav`) |
+| `STOP: tracked files changed on the robot` | Someone edited files on the robot. Do not discard them: send the list to the owner (Anton for `src/perception`, Luke for `src/mission_nav`) |
 | `COPY FAILED` | The network: Part 2 |
-| A FAIL for `perception Python modules` | On the robot: `python3 -m pip install --user -r ~/hegotthatdawginhim/src/perception/lite3_perception/requirements.txt` (needs internet; ask Anton first if numpy or cv2 is the problem, not openvino or zxingcpp) |
-| A FAIL for a topic (`/livox/points`, `/imu/data`, `/leg_odom2`) | The robot's own drivers are not up: wait one more minute after the power cycle and deploy again |
-| An error about a message type in the build | Clean build: Part 9 |
+| A FAIL for `perception Python modules` | Ask Anton before installing anything |
+| A FAIL for a topic (`/livox/points`, `/imu/data`, `/leg_odom2`) | The robot's own drivers are not up yet: wait one more minute and deploy again |
+| An error about a message type in the build | Clean build: Part 10 |
 
-The first deploy after this guide builds everything from scratch in the new folder: allow several minutes.
+If the robot is already at the commit (someone deployed it), the script only rebuilds what changed and runs the checks: a few seconds.
 
 ---
 
 ## Part 4. Robot terminals
 
-Open **three** terminals on the laptop. In each, log in to the robot. Paste the ssh line alone and wait for the prompt `user@group9`:
+Open **three** terminals on the laptop. In each, set `R` as in Part 2 and log in. Paste the ssh line alone and wait for the prompt `user@group9`:
 
 ```bash
+R=192.168.10.79          # or 192.168.1.79 on the cable
 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=12 user@$R
 ```
 
-Then, in each:
+Then, in each **(robot)**:
 
 ```bash
-export ROS_DOMAIN_ID=9
-cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
+cd ~/hegotthatdawginhim && export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash && source install/setup.bash
 alias rr='bash src/mission_nav/tools/run_robot.sh'
-grep -n "mn_ws_p3\|install/setup" ~/.bashrc
 rr status
 ```
 
-- **Expect:** `stack NOT running`.
-- If the `grep` shows a line that sources `~/mn_ws_p3/install/setup.bash` or `~/install/setup.bash`, comment it out (`nano ~/.bashrc`, put `#` in front) and open the terminal again. An old overlay quietly supplies stale packages.
-- Perception's own guide adds a `lite3` shell function to `~/.bashrc`. On the robot it does the same as the lines above, so you can type `lite3` instead of the first two lines (the alias is still needed).
+- **Expect:** `stack NOT running`. Older log lines may follow; they are from the last run.
+
+Once per robot, check `~/.bashrc` **(robot)**:
+
+```bash
+grep -n "source\|ROS_DOMAIN_ID\|LITE3_START_STAGGER_S" ~/.bashrc
+```
+
+- **Keep** these lines (as on 25 Nov): `/opt/ros/humble/setup.bash`, `~/lite3_ws/install/local_setup.bash` and `~/ros2_ws/install/local_setup.bash` (the lab's drivers), `~/hegotthatdawginhim/install/setup.bash` (ours, last), `export ROS_DOMAIN_ID=9`.
+- **Comment out** (`nano ~/.bashrc`, `#` in front) any line that sources `~/mn_ws_p3/install/setup.bash` or `~/install/setup.bash`, and remove `LITE3_START_STAGGER_S`. Then log in again.
 
 Terminal roles:
-1. Our stack (`rr`).
+
+1. The stacks (`bringup.sh`, `rr up/go/stop/down`, `rr rec`).
 2. The robot's mode commands (`lite3_auto`, `lite3_manual`).
-3. Watching (`rr status`, `rr perception status`, `rr cpu`).
+3. Watching (`rr status`, `rr perception status`, `rr cpu`, `ros2 topic hz`).
 
 ---
 
-## Part 5. Start the navigation stack
+## Part 5. Side cameras: with or without
+
+Terminal 3 **(robot)**:
+
+```bash
+ls -l /dev/camera1 /dev/camera2
+lsusb | grep -c 0bda:5883
+```
+
+| You see | Meaning | Start with |
+|---|---|---|
+| Both `crw-rw-rw-`, and `2` | Both side cameras up | `bringup.sh up` (Part 6) |
+| `----------` (an empty file) or `c---------` (mode 000), or fewer than `2` | A side camera is missing or its device has died | Fix it (below), or `bringup.sh up --no-side-cameras` |
+
+To fix the side cameras: turn off the whole robot, not just the NUC; check both camera cables at the NUC and the cameras; turn the robot on, then the NUC about a minute later; check again. On 25 Nov this failed three times: the cameras disconnected from the NUC by themselves, minutes after boot, with nothing running (mission_nav history, 2026-11-25). If they do not come up after one try, run without them.
+
+**Without side cameras:** the front camera (Orbbec) does all the detection. Perception asks the robot to look again at the sides it could not see (attention requests), so expect more detours and fewer scenes and survivors resolved.
+
+---
+
+## Part 6. Bring up both stacks
 
 1. With the remote (manual mode), put the robot **on the start cell, facing the opening of that cell, square to the walls, standing up and still**. Where it stands now becomes cell (0, 0) and the arena frame.
-2. Terminal 1:
+2. Terminal 1 **(robot)**, one of:
 
    ```bash
-   rr up
+   bash src/perception/lite3_perception/tools/bringup.sh up                     # both side cameras up
+   bash src/perception/lite3_perception/tools/bringup.sh up --no-side-cameras   # side cameras missing
    ```
 
-   **Expect** `READY after N s` with:
-   - `robot output ENABLED`
-   - `arena frame published`
-   - `Nav2 active`
+   Perception starts in **dry run**: nothing is sent to the scoring server. To score for real, add `-- dry_run:=false` at the end, and only when Anton and you agree.
 
-   If you see `NOT READY`, the robot moved: keep it completely still and run `rr restart`.
+`bringup.sh` runs, in order:
 
-This is the first program publishing commands after the power cycle, so the bridge is now set right for the aliases too.
+1. **Preflight:** `ROS_DOMAIN_ID 9`, only this workspace sourced, the new hint kinds built, the side cameras. With `--no-side-cameras` a missing camera is a WARN, not a FAIL. Any FAIL: nothing is started.
+2. **Course servers:** the VLM server (`192.168.10.141:8000`), the scoring server (`:8001`), the cloud VLM key. These are WARNs only. On the cable alone the servers are expected to be unreachable; perception then runs without scene queries.
+3. **Navigation** (`rr up`). **Expect** `READY after N s` with `robot output ENABLED`, `arena frame published` and `Nav2 active`.
+4. **Perception.** With `--no-side-cameras`, only the side cameras' frames are published, no drivers.
+5. **Output checks:** `/perception/located` publishing, `arena -> base_link` available, `/perception/hints` has our subscriber.
+
+**Pass:** `ALL UP` (with `--no-side-cameras`, also `NOTE: front camera only`).
+
+| You see | Do this |
+|---|---|
+| `NOT READY` or `STOP: navigation not ready` | The robot moved or sat during start-up. Terminal 1: `bash src/perception/lite3_perception/tools/bringup.sh down`; stand the robot up, keep it completely still, `up` again |
+| `STOP: N preflight check(s) failed` | Read the FAIL lines. For the cameras: Part 5 |
+| `UP WITH N FAILURE(S)` | Read the FAIL lines before the run. `/perception/located silent`: `rr perception status`, send the newest `~/mn_logs/perception_*.log` to Anton |
+
+Bringing up navigation is the first command publishing after the power cycle, so the domain bridge is now set up right for `lite3_auto` too.
 
 ---
 
-## Part 6. Start perception
+## Part 7. Checks before the run
 
-**UNVERIFIED:** both stacks together on the robot have not run before.
+Terminal 3 **(robot)**:
 
-1. Terminal 3:
+```bash
+rr status
+rr perception status
+timeout 8 ros2 topic hz /camera/color/image_raw/compressed     # front camera: about 30 Hz
+timeout 10 ros2 topic hz /perception/located                   # perception output: a rate
+ros2 topic info /perception/hints                              # Subscription count: 1 or more
+ros2 topic info /perception/attention                          # Subscription count: 1 or more
+```
 
-   ```bash
-   rr perception up
-   ```
+- `rr status`: `stack running`, `state: PAUSED` (the state until `rr go`), no `ERROR`.
+- `rr perception status`: `perception running`; a `static_frames: 4 transforms` line. Without side cameras there is no `side cameras running` line, and no `/cam_left` or `/cam_right` images: expected.
+- The course VLM server, if the preflight warned **(robot)**:
 
-   This starts perception's side cameras, with the camera frames from its calibration, and `perception.launch.py` with **`dry_run:=true`**, so nothing is sent to the scoring server. It deliberately does **not** start the robot's own SLAM (`lite3_launcher ... slam:=True`) or perception's `tools/arena_frame.py`, which perception's recording guide uses. Our stack already publishes `/map` and the arena frame, and two of either would fight.
+  ```bash
+  curl -s -m 5 http://192.168.10.141:8000/health; echo
+  ```
 
-2. After about 25 s it prints `perception status`. **Expect:**
-   - `perception running`;
-   - `side cameras running`;
-   - a `static_frames: 4 transforms ... measured: left, right` line;
-   - no `process has died`.
+  An empty answer means scene queries fail; perception carries on without scenes.
 
-   If a side camera fails to open (`/dev/camera1` or `/dev/camera2`), turn off the whole robot, not just the NUC, and start again from Part 2 (perception note `2026-11-17_side_camera_integration.md`).
+**The link between the stacks** (UNVERIFIED on the robot): hold something perception knows in front of the front camera (a survivor print, a QR code, the curtain or the stairs) and watch terminal 3:
 
-3. **Check that the course VLM server is reachable** (terminal 3):
+```bash
+timeout 15 ros2 topic echo /perception/hints | grep -E "^kind|near_cell|confidence"
+rr status
+```
 
-   ```bash
-   curl -s -m 5 http://192.168.10.141:8000/health; echo
-   ```
-
-   An empty answer means perception's scene queries fail (it carries on without scenes). On the cable alone this is expected. Tell Anton whether you want the robot on RI_network as well.
-
-4. **Check the link between the stacks** (terminal 3), with something perception can see in front of the robot: a survivor print, a QR code, the curtain or the stairs.
-
-   ```bash
-   timeout 10 ros2 topic hz /perception/located
-   rr status
-   ```
-
-   **Expect:**
-   - a rate from `ros2 topic hz`;
-   - lines such as `hint 3 kind 2 at cell (2, 1)` in `rr status` once a feature is seen (kinds: 1 curtain, 2 stairs, 3 uneven terrain, 4 slots, 5 final-cell tape).
-
-   **None of these is acted on below confidence 0.6.** `ignored: unknown kind` must not appear.
-
-5. To score for real later: `rr perception down`, then `rr perception up dry_run:=false`. Only when Anton and you agree.
+- `rr status` shows lines like `hint 3 kind 2 at cell (2, 1)` once a feature is seen. Kinds: 1 curtain, 2 stairs, 3 uneven terrain, 4 slots, 5 final-cell tape.
+- **None is acted on below confidence 0.6.** `ignored: unknown kind` must not appear.
 
 ---
 
-## Part 7. The run
+## Part 8. The run
 
-1. Terminal 2, auto mode. Check the App shows auto.
+1. Terminal 2 **(robot)**, auto mode. Check the App shows auto:
 
    ```bash
    ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
    lite3_auto
    ```
 
-2. Terminal 1, record:
+2. Terminal 1 **(robot)**, record, then start:
 
    ```bash
    rr rec run1
-   ```
-
-   The bag holds our topics and perception's hints, attention requests, task submissions, alerts, scene results and QR texts.
-
-3. Optional: RViz on the laptop.
-   - Run `export ROS_DOMAIN_ID=9` first.
-   - Fixed Frame `arena`.
-   - Map `/map`, with Durability Transient Local.
-   - Markers `/mission_nav/exploration/markers` and `/reports/markers`.
-   - TF.
-
-4. Start, in terminal 1:
-
-   ```bash
    rr go
    ```
 
-   **Expect** `success=True` (or a blank line). The robot stands about 3 s in REG low speed, then explores at **0.3 m/s**. That speed is new on 25 Nov and not yet run on the robot, so stand closer with the remote.
+   - Use a new name for each run (`run2`, ...).
+   - The bag holds our topics and perception's hints, attention requests, alerts, scene results, QR texts and task submissions.
+   - **Expect** `success=True` (or a blank line) from `rr go`. The robot stands about 3 s in the REG low-speed gait, then explores at **0.3 m/s**. That speed has not run on the robot before (UNVERIFIED): stand closer with the remote.
 
-5. Watch from terminal 3: `rr status` and `rr perception status`. Once in the run, on the flat: `rr cpu`. Both stacks on the NUC at once are the biggest unknown: the load average reached 9 with our stack alone on 25 Nov, and timing warnings followed (`Transform data too old`). If `rr cpu` shows the CPU saturated, tell Anton: perception can move its detector to a workstation (`compute:=workstation`, its plan P7).
+3. Terminal 3 **(robot)**, watching:
 
-What to expect from perception's side, from the simulation of 25 Nov (not yet seen on the robot):
-- **Attention requests.** Perception asks the robot to look at a cell again. `rr status` shows `attention N ...: accept`, then `detour_accepted`. At most 20 s each, 100 s in all.
-- **Hints.**
-  - A stairs, terrain or slots hint closes that cell to normal driving.
-  - A curtain hint lets the robot push through that side, once nothing else is left.
-  - A final-cell tape hint names the final cell. The run then ends 0.51 m short of the tape, facing it.
-- **False hints.** In simulation, plain walls were taken for curtains. A false curtain costs one failed push (the robot backs off). A false terrain cell is crossed slowly in the high-step gait.
+   ```bash
+   rr status
+   rr perception status
+   rr cpu                   # once on the flat, mid-run; saved to ~/mn_logs/cpu_*.txt
+   ```
 
-What the robot does at the stairs, terrain and curtains is in the stairs session guide (`SESSION_GUIDE_STAIRS.md`, Part C2) and the competition guide (`SESSION_GUIDE_V63.md`). The stop rules there apply.
+   - **CPU:** both stacks on the NUC at once is the biggest unknown (UNVERIFIED). The load average reached 9 with our stack alone on 25 Nov, and timing warnings followed (`Transform data too old`). If `rr cpu` shows the CPU saturated, tell Anton: perception can move its detector to a workstation (`compute:=workstation`).
+   - **Attention requests:** `rr status` shows `attention N ...: accept`, then `detour_accepted`. At most 20 s each, 100 s in all. Expect more without side cameras.
+   - **Hints:** a stairs, terrain or slots hint closes that cell to normal driving. A curtain hint lets the robot push through that side once nothing else is left. A final-cell tape hint names the final cell; the run then ends 0.51 m short of the tape, facing it.
+   - **False hints:** in simulation, plain walls were taken for curtains. A false curtain costs one failed push (the robot backs off). A false terrain cell is crossed slowly in the high-step gait.
+
+4. Optional: RViz on the laptop **(laptop)**: `export ROS_DOMAIN_ID=9`, then `rviz2`. Fixed Frame `arena`; Map `/map` with Durability Transient Local; Markers `/mission_nav/exploration/markers` and `/reports/markers`; TF.
+
+What the robot does at the stairs, terrain and curtains is in `SESSION_GUIDE_STAIRS.md` (Part C2) and `SESSION_GUIDE_V63.md`. Their stop rules apply.
+
+**A new attempt** in the same session (robot back on the start cell, standing, still): terminal 1, `rr recstop`, then `bash src/perception/lite3_perception/tools/bringup.sh down`, then `up` (with `--no-side-cameras` if used before). `rr restart` restarts navigation only, so do not use it while perception runs.
 
 ---
 
-## Part 8. After the run
+## Part 9. After the run
 
-Terminal 1, then terminal 3:
+Terminal 1 **(robot)**:
 
 ```bash
+rr stop                                                        # if still moving
+rr status                                                      # note the last lines
 rr recstop
-rr status
+bash src/perception/lite3_perception/tools/bringup.sh down     # perception, then navigation
 ```
 
-```bash
-rr perception down
-```
+Terminal 2 **(robot)**: `lite3_manual`, so the robot ends in manual mode.
 
-Terminal 1, when you are done with the robot:
-
-```bash
-rr down
-```
-
-Copy the logs to the laptop (in WSL; use the same `R` as before):
+Copy the logs and bags to the laptop **(laptop)**, with the same `R`:
 
 ```bash
 mkdir -p ~/robot_logs/$(date +%Y%m%d)
 rsync -a --info=progress2 user@$R:~/mn_logs/ ~/robot_logs/$(date +%Y%m%d)/mn_logs/
 ```
 
-The bags are in `~/mn_logs/` on the robot too (zstd-compressed). Over Wi-Fi, 1 GB took about 6 minutes on 25 Nov.
+The bags are zstd-compressed. Over Wi-Fi, 1 GB took about 6 minutes on 25 Nov.
 
 Tell us afterwards:
-- the commit (Part 3);
-- the way you connected;
+
+- the commit (Part 1), the way you connected, with or without side cameras;
 - `rr status` at the end;
 - what `rr cpu` showed;
 - which hints appeared (`rr status` lines with `hint`);
@@ -324,17 +353,20 @@ Tell us afterwards:
 
 ---
 
-## Part 9. If something goes wrong
+## Part 10. If something goes wrong
 
 | Symptom | Do this |
 |---|---|
-| The build or `rr up` complains about a message type (`Hint`, `CrossTerrain`, `NextGoal`, "type support", "has no attribute") | Clean build. On the robot, with both stacks down (`rr perception down`, `rr down`): `cd ~/hegotthatdawginhim && rm -rf build install log`. Then deploy again from the laptop (Part 3) and `source install/setup.bash` again in every robot terminal |
-| `rr up` prints `NOT READY` | The robot moved or sat during start-up: stand it up, keep it still, `rr restart` |
-| Our commands do nothing in auto mode; `requesting incompatible QoS` in a log | An alias went first after boot: `rr down`, power-cycle, start again from Part 2 |
-| `rr status` shows `detected collision ahead` again and again, with the robot standing still | Nav2 refuses to move from where the robot stands (seen in the cells next to the stairs on 25 Nov). Note where it stands (distance to each wall), `rr stop`, and tell us |
-| `perception NOT running` after `rr perception up` | `rr perception status` shows the last errors; the full log is `~/mn_logs/perception_<time>.log`. Send it to Anton |
-| A stairs, terrain or curtain hint never appears, though the feature is in view | Perception may not see it, or its confidence may be under 0.6. For practice only (not allowed in competition): `rr stairs <i> <j>`, `rr terrain <i> <j>`, `rr curtain <i> <j> <k> <l>` |
-| The robot heads for a dead end and cannot turn round | Should not happen from 25 Nov: goals in a dead-end cell stop 0.15 m short of its centre. `rr stop`, drive it out with the remote (`rr manual`, `lite3_manual`), and tell us where it was |
+| The build or `rr up` complains about a message type (`Hint`, `CrossTerrain`, `NextGoal`, "type support", "has no attribute"), or `Hint lacks KIND_FINAL_BOUNDARY` | Clean build. On the robot, with both stacks down (`bringup.sh down`): `cd ~/hegotthatdawginhim && rm -rf build install log`. Then deploy again from the laptop (Part 3), and `source install/setup.bash` again in every robot terminal |
+| `an old workspace is sourced` | Fix `~/.bashrc` (Part 4), log in again |
+| `/dev/cameraN does not open read-write` | Part 5: fix the cameras, or `--no-side-cameras` |
+| `NOT READY` | The robot moved or sat during start-up: `bringup.sh down`, stand it up, keep it still, `bringup.sh up` again |
+| Our commands do nothing in auto mode; `requesting incompatible QoS` in a log | Something published before navigation started: `bringup.sh down`, power-cycle, start again from Part 2 |
+| `rr status` shows `detected collision ahead` again and again, with the robot standing still | Nav2 refuses to move from where the robot stands (seen beside the stairs on 25 Nov). Note where it stands (distance to each wall), `rr stop`, and tell us |
+| `perception NOT running`, or `/perception/located silent` | `rr perception status` shows the last errors; the full log is the newest `~/mn_logs/perception_*.log`. Send it to Anton |
+| A stairs, terrain or curtain hint never appears, though the feature is in view | Perception may not see it, or its confidence is under 0.6. For practice only (not allowed in competition): `rr stairs <i> <j>`, `rr terrain <i> <j>`, `rr curtain <i> <j> <k> <l>` |
+| The robot heads for a dead end and cannot turn round | Should not happen from 25 Nov: goals in a dead-end cell stop 0.15 m short of its centre. `rr stop`, drive it out (`rr manual`, `lite3_manual`, remote), and tell us where it was |
+| The ssh session dropped | The stacks keep running. Reconnect (Part 4) and `rr status`. Until then, the remote is the only stop |
 
 ---
 
@@ -342,9 +374,11 @@ Tell us afterwards:
 
 | Item | Status |
 |---|---|
-| Both stacks together on the NUC: start-up order, CPU and memory | Never run on the robot |
-| The deploy script's GitHub pull and bundle fallback | Written 25 Nov, not yet run against the robot |
-| Course VLM server reachable from the robot on the cable alone | Unknown; probably not |
+| Both stacks together on the NUC: start-up, CPU and memory | Never run on the robot |
+| `bringup.sh up --no-side-cameras` on the robot | Merged 25 Nov (`bea1ec9`), not yet run on the robot |
+| Side cameras staying connected | Dropped out by themselves on 25 Nov; cause not found (cable, port or power suspected) |
+| The deploy script's bundle fallback | Not yet run (the GitHub pull worked on 25 Nov over Wi-Fi) |
+| Course VLM server reachable from the robot on the cable alone | Unknown; reachable over Wi-Fi on 25 Nov |
 | Final-cell tape hints from a real tape reaching the robot | Perception has them on walks A and B; our side tested with sent messages only |
 | Exploration at 0.3 m/s | Not simulated, not run on the robot |
 | Rail centring at the stairs (sidestep to the middle between the rails) | Simulated only |
