@@ -94,7 +94,7 @@ Task 1 is the contract proposal above. Task order puts the final-cell tape first
 8. **Train P8b** (`~/venvs/lite3-train`, GTX 980). YOLO11n at imgsz 416 from the deployed P8 weights, the same hyperparameters, six classes. About 1.7 h if from scratch, less from P8. Then export FP32 and INT8, `check_parity.py`, `models.yaml` checksums, and a new `lite3_p8b` class map in `classes.yaml` (`our_classes` gains `slots`). `class_map: auto` selects it.
 9. **Slots in the pipeline.**
    - `floor_ray_classes: [uneven_terrain, slots]`; `slots_hint_min_score` (start at `terrain_hint_min_score`, tuned on walk A).
-   - `hints.py`: `slots` placed as terrain, keyed separately. `KINDS`, `reporter_node.py` (`Hint.KIND_SLOTS` after task 1), `replay.py`, and the `bag_eval` truth kinds (the truth sheets' `notes: slots` maps to `slots`).
+   - `hints.py`: `slots` placed as terrain. A cell is one terrain feature whichever terrain kind sees it (one `hint_id`); its kind is the majority of its sightings, a tie keeping the current kind (changed 2026-11-25 after B5). `KINDS`, `reporter_node.py` (`Hint.KIND_SLOTS` after task 1), `replay.py`, and the `bag_eval` truth kinds (the truth sheets' `notes: slots` maps to `slots`).
    - Mission-state handling unchanged (`ON_TERRAIN`).
 10. **Evaluate and deploy.** `eval_detector.py` on the walk B test set with the relabelled walk B labels: AP per class, and the confusion between slots, uneven_terrain and stairs at the deployed threshold. Compared with the deployed P8 model on the five old classes (P8's slots boxes count as uneven_terrain). The model is deployed only if the gate passes.
 

@@ -76,6 +76,7 @@ class _Feature:
     position: Tuple[float, float] = (0.0, 0.0)
     near: Cell = (0, 0)
     far: Cell = (0, 0)
+    votes: Dict[str, int] = field(default_factory=dict)   # terrain: per kind
 
 
 class HintTracker:
@@ -151,7 +152,10 @@ class HintTracker:
             if s.floor is None or s.score < floor_score:
                 return None
             cell = terrain_cell(s.floor, self.pitch)
-            return ((s.kind, cell), cell, cell,
+            # One feature per terrain cell, whichever terrain kind sees it:
+            # its kind is the majority of its sightings (add()), so a slots
+            # cell partly seen as uneven_terrain gets one hint, not two.
+            return (('terrain', cell), cell, cell,
                     cell_centre(cell[0], cell[1], self.pitch))
         if s.kind == 'final_tape':
             if s.floor is None or s.score < self.tape_min:
@@ -183,8 +187,12 @@ class HintTracker:
         key, near, far, position = placed
         f = self._features.get(key)
         if f is None:
-            f = self._features[key] = _Feature(self._next_id, key[0])
+            f = self._features[key] = _Feature(self._next_id, s.kind)
             self._next_id += 1
+        if s.kind in TERRAIN_KINDS:
+            f.votes[s.kind] = f.votes.get(s.kind, 0) + 1
+            lead = max(f.votes, key=lambda k: (f.votes[k], k == f.kind))
+            f.kind = lead                     # a tie keeps the current kind
         f.hits.append(s.t)
         while f.hits and f.hits[0] < s.t - self.window:
             f.hits.popleft()

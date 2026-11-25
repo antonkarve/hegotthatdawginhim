@@ -206,22 +206,38 @@ def _tape(t, floor, camera, score=0.9):
                            'front')
 
 
-def test_slots_placed_as_terrain_and_kept_apart_from_it():
+def test_slots_and_terrain_in_one_cell_are_one_hint_of_the_majority_kind():
+    """A cell is one terrain feature: one hint_id, kind by majority (B5)."""
     tr = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, terrain_min_score=0.55,
                      slots_min_score=0.7)
-    slots = [FeatureSighting(t, 'slots', 0.8, None, (0.0, 0.0, 0.4),
-                             (2.1, 1.0, 0.0)) for t in (0.0, 0.1, 0.2)]
-    terrain = [FeatureSighting(t, 'uneven_terrain', 0.8, None,
-                               (0.0, 0.0, 0.4), (2.1, 1.0, 0.0))
-               for t in (0.3, 0.4, 0.5)]
-    (a,) = feed(tr, slots)
-    (b,) = feed(tr, terrain)
+
+    def at(kind, t, xy=(2.1, 1.0)):
+        return FeatureSighting(t, kind, 0.8, None, (0.0, 0.0, 0.4),
+                               (xy[0], xy[1], 0.0))
+    (a,) = feed(tr, [at('slots', t) for t in (0.0, 0.1, 0.2)])
     assert a.kind == 'slots' and a.near == a.far == (2, 1)
     assert a.position == (2 * PITCH, PITCH)
-    assert b.kind == 'uneven_terrain' and b.hint_id != a.hint_id
+    # Two terrain sightings: slots still leads (3 to 2), same hint.
+    (b,) = feed(tr, [at('uneven_terrain', t) for t in (0.8, 0.9)])
+    assert b.kind == 'slots' and b.hint_id == a.hint_id
+    # A tie (3 to 3) keeps slots; terrain then leads (3 to 4): same
+    # hint_id, the kind follows.
+    (c,) = feed(tr, [at('uneven_terrain', 1.6)])
+    assert c.kind == 'slots'
+    (d,) = feed(tr, [at('uneven_terrain', 2.2)])
+    assert d.kind == 'uneven_terrain' and d.hint_id == a.hint_id
+    assert tr.count == 1
     weak = [FeatureSighting(t, 'slots', 0.65, None, (0.0, 0.0, 0.4),
-                            (3.1, 0.0, 0.0)) for t in (1.0, 1.1, 1.2)]
+                            (3.1, 0.0, 0.0)) for t in (3.0, 3.1, 3.2)]
     assert feed(tr, weak) == []
+
+
+def test_terrain_kind_tie_keeps_the_current_kind():
+    tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15)
+    s = [FeatureSighting(t, k, 0.8, None, (0, 0, 0.4), (1.0, 0.0, 0.0))
+         for t, k in ((0.0, 'uneven_terrain'), (0.1, 'slots'))]
+    (h,) = feed(tr, s)
+    assert h.kind == 'uneven_terrain'
 
 
 def test_slots_min_score_defaults_to_terrain():
