@@ -671,11 +671,11 @@ Height slice, SLAM and odometry choice (section 9), compute budget. Plan: `plans
 | AUTO | `pytest` for curtain trigger rules and terrain speed limit | All pass |
 | HUMAN | Curtain mock-up | Pushes through in at least 3 of 3 attempts without leaving the line |
 | HUMAN | Terrain mock-up | Crosses at reduced speed without falling, 3 of 3 attempts |
-| AUTO (added in P5 plan) | `test_pipe_geometry.py` | Slice, ToF and depth camera see the pipe cell as the plan's table says |
+| dropped 2026-11-25 (pipe off the course) | ~~`test_pipe_geometry.py`~~ | ~~Slice, ToF and depth camera see the pipe cell as the plan's table says~~ |
 | AUTO (added in P5 plan) | `test_p5_behaviours.py`: `curtain_behaviour` against stand-ins | Terrain straight and with a turn, curtain, a wall taken for a curtain, covered lidar cleared and not cleared |
-| AUTO (added in P5 plan) | `test_p5_sim_pipe.py` | Pipe cell crossed in the high-step gait, 0 pipe faults, 0 collisions, run ends in the final cell |
+| dropped 2026-11-25 (pipe off the course) | ~~`test_p5_sim_pipe.py`~~ | ~~Pipe cell crossed in the high-step gait, 0 pipe faults, 0 collisions, run ends in the final cell~~ |
 | AUTO (added in P5 plan) | `test_p5_sim_curtain.py` | Curtain passed once; covered lidar detected and cleared; no wall mapped while covered; run completes |
-| HUMAN (added in P5 plan) | Pipe obstacle, spotter present | Steps over the pipe 3 of 3, no foot on the pipe |
+| dropped 2026-11-25 (pipe off the course) | ~~Pipe obstacle, spotter present~~ | ~~Steps over the pipe 3 of 3, no foot on the pipe~~ |
 | HUMAN (added in P5 plan) | Sheet over the lidar during a run | Stops, turns, carries on once the sheet is off; map unchanged |
 
 ### P6. Attention requests and finishing (21-23 Nov; with perception P6 integration)
