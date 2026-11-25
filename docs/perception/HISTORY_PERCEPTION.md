@@ -2048,3 +2048,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the integration test needs the current stack and the new `Hint` kinds. Override of AGENTS 4.3: P8b is not gated (training running; T4/T5 need bags F1/F2), and open items from the 24 Nov gate status remain (P2 H2 6/8, P6 R5 coverage, P8 extra hints, P8 debug-image review). Deployed detector unchanged (`lite3_p8_y11n_416_openvino`; `class_map: auto` picks `lite3_p8`), so no slots detections yet; final-boundary hints (kind 5) are published when the tape is seen. mission_nav's latest branch (`mission-start`) rejects kinds 4 and 5 as unknown, so they are ignored until it handles them.
 - Tests: `colcon test --packages-select lite3_interfaces lite3_perception lite3_perception_interfaces` (domain 83, localhost only): 764 tests, 1 failure (pep257 D401 in `core/labels.py`, fixed in `fb33b99`; `ament_pep257` and `ament_flake8` then clean), 10 skipped (bag and network tests). `main` had not moved, so no rebase.
 - Open: Luke needs a clean build after pulling (`lite3_interfaces` changed). The P8b model merges later, once its gate passes.
+
+## 2026-11-25 | P7 | One-command bring-up of both stacks
+- By: Claude (Anton asked for a consolidated bring-up)
+- Changed: `tools/bringup.sh` (new). It wraps mission_nav's `run_robot.sh` (`rr`) in the order of `docs/mission_nav/plans/ROBOT_GUIDE_INTEGRATED.md`: navigation first (`rr up`, which publishes `/map` and the arena frame), then perception (`rr perception up`, side cameras and `perception.launch.py`, dry run by default). Perception's additions:
+  - preflight before anything starts: domain 9, no stale overlay, `Hint` with kind 5, both side-camera devices read-write;
+  - the cloud VLM key loaded from `~/.config/lite3/cloud_vlm.env` into rr's environment (rr does not load it);
+  - course VLM and scoring server health;
+  - after start: `/perception/located` rate, `arena -> base_link`, and a mission_nav subscriber on `/perception/hints`.
+  It never starts the run: auto mode, `rr rec` and `rr go` stay with the operator.
+- Why: a wrapper, not a change to `run_robot.sh` (mission_nav's file).
+- Tests: `bash -n`; `bringup.sh check` on the dev machine (domain 83, localhost): runs end to end; the expected failures are the robot-only ones (no `/dev/camera*`, no stacks). `up` not run here, since it starts navigation with robot output enabled. UNVERIFIED on the robot.
+- Open: run on the NUC at the integration test.

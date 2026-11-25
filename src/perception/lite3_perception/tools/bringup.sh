@@ -1,0 +1,126 @@
+#!/bin/bash
+# Full bring-up of both stacks on the robot computer (NUC), in the order of
+# mission_nav's ROBOT_GUIDE_INTEGRATED.md: navigation first (it publishes
+# /map and the arena frame from where the robot stands), then perception.
+# A wrapper around mission_nav's run_robot.sh ("rr"), adding the perception
+# checks: side-camera device permissions, the cloud VLM key, the course
+# servers, and that perception produces output.
+#
+# Run from the workspace root (~/hegotthatdawginhim), robot standing still on
+# the start cell. Nothing here starts the run: after "up", the operator sets
+# auto mode and types "rr go" (guide, Part 7).
+#
+#   bringup.sh up [nav args] [-- perception args]
+#       e.g. bringup.sh up                  (perception in dry run)
+#            bringup.sh up -- dry_run:=false   (scores for real)
+#   bringup.sh down       stop perception, then navigation
+#   bringup.sh status     both stacks, then perception's output rates
+#   bringup.sh check      the perception checks only (stacks already up)
+set -u
+WS=$PWD
+RR="bash $WS/src/mission_nav/tools/run_robot.sh"
+KEYFILE=${LITE3_VLM_KEYFILE:-$HOME/.config/lite3/cloud_vlm.env}
+VLM_URL=${LITE3_VLM_URL:-http://192.168.10.141:8000}
+SCORING_URL=${LITE3_SCORING_URL:-http://192.168.10.141:8001}
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
+
+[ -f "$WS/install/setup.bash" ] && [ -f "$WS/src/mission_nav/tools/run_robot.sh" ] || {
+  echo "run from the workspace root (~/hegotthatdawginhim), after the build"; exit 2; }
+set +u
+# shellcheck disable=SC1091
+source /opt/ros/humble/setup.bash
+# shellcheck disable=SC1091
+source "$WS/install/setup.bash"
+set -u
+
+ok() { echo "  PASS  $*"; }
+bad() { echo "  FAIL  $*"; FAILS=$((FAILS + 1)); }
+warn() { echo "  WARN  $*"; }
+FAILS=0
+
+preflight() {
+  echo "== preflight"
+  [ "$ROS_DOMAIN_ID" = 9 ] && ok "ROS_DOMAIN_ID 9" || bad "ROS_DOMAIN_ID is $ROS_DOMAIN_ID, not 9"
+  # A stale overlay (the old ~/mn_ws_p3 or ~/install) would supply old packages.
+  if echo "${AMENT_PREFIX_PATH:-}" | tr ':' '\n' | grep -v "^$WS/install" | grep -q "mn_ws_p3\|$HOME/install"; then
+    bad "an old workspace is sourced (AMENT_PREFIX_PATH has mn_ws_p3 or ~/install): fix ~/.bashrc, open a new terminal"
+  else
+    ok "only this workspace sourced"
+  fi
+  python3 -c "from lite3_interfaces.msg import Hint; assert Hint.KIND_FINAL_BOUNDARY == 5" 2>/dev/null \
+    && ok "Hint has the slots and final-boundary kinds" \
+    || bad "Hint lacks KIND_FINAL_BOUNDARY: clean build (rm -rf build install log, then build)"
+  # Side cameras: both device nodes must be read-write. If one is c---------,
+  # power-cycle the whole robot, not just the NUC (perception note
+  # 2026-11-17_side_camera_integration.md, section 2).
+  for c in 1 2; do
+    if python3 -c "import os; os.close(os.open('/dev/camera$c', os.O_RDWR))" 2>/dev/null; then
+      ok "/dev/camera$c opens read-write"
+    else
+      bad "/dev/camera$c does not open read-write ($(ls -l /dev/camera$c 2>&1 | cut -c1-60)): power-cycle the whole robot"
+    fi
+  done
+}
+
+servers() {
+  echo "== course servers (5 s each)"
+  local h
+  h=$(curl -s -m 5 "$VLM_URL/health")
+  [ -n "$h" ] && ok "course VLM $VLM_URL: $h" \
+    || warn "course VLM $VLM_URL not reachable: scene queries fail over to the cloud VLM or go without scenes (expected on the cable alone)"
+  h=$(curl -s -m 5 "$SCORING_URL/health")
+  [ -n "$h" ] && ok "scoring server $SCORING_URL: $h" \
+    || warn "scoring server $SCORING_URL not reachable: submissions are only logged"
+  if [ -n "${CLOUD_VLM_API_KEY:-}" ]; then ok "cloud VLM key loaded"; else warn "no cloud VLM key ($KEYFILE missing): no cloud fallback"; fi
+}
+
+outputs() {
+  echo "== perception output (about 15 s)"
+  local r
+  r=$(timeout 8 ros2 topic hz /perception/located 2>/dev/null | grep -m1 "average rate" | awk '{print $3}')
+  [ -n "$r" ] && ok "/perception/located at $r Hz" \
+    || bad "/perception/located silent: rr perception status, log in ~/mn_logs/perception_*.log"
+  if timeout 6 ros2 run tf2_ros tf2_echo arena base_link 2>/dev/null | grep -q "Translation"; then
+    ok "arena -> base_link available"
+  else
+    bad "no arena -> base_link: navigation's arena frame is missing (rr status)"
+  fi
+  ros2 topic info /perception/hints 2>/dev/null | grep -q "Subscription count: [1-9]" \
+    && ok "/perception/hints has a subscriber (mission_nav)" \
+    || bad "/perception/hints has no subscriber: navigation is not listening"
+}
+
+up() {
+  local nav=() per=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do nav+=("$1"); shift; done
+  [ "${1:-}" = "--" ] && shift
+  per=("$@")
+  preflight
+  if [ "$FAILS" -gt 0 ]; then echo "STOP: $FAILS preflight check(s) failed; nothing started"; return 1; fi
+  # The key must be in the environment of rr, which starts perception.
+  if [ -f "$KEYFILE" ]; then
+    # shellcheck disable=SC1090
+    . "$KEYFILE"
+  fi
+  servers
+  echo "== navigation (rr up): robot standing still on the start cell"
+  $RR up "${nav[@]}" || { echo "STOP: navigation not ready; perception not started"; return 1; }
+  echo "== perception (rr perception up ${per[*]})"
+  $RR perception up "${per[@]}" || { echo "STOP: perception did not start"; return 1; }
+  outputs
+  echo
+  if [ "$FAILS" -gt 0 ]; then
+    echo "UP WITH $FAILS FAILURE(S): see above before the run"
+  else
+    echo "ALL UP. Next (guide Part 7, by the operator): auto mode, rr rec <name>, rr go"
+  fi
+  [ "$FAILS" -eq 0 ]
+}
+
+case "${1:-}" in
+  up) shift; up "$@" ;;
+  down) $RR perception down; $RR down ;;
+  status) $RR status; $RR perception status; outputs ;;
+  check) preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
+esac
