@@ -1945,3 +1945,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton approved `PLAN_P8b_PERCEPTION.md` with its proposed gate thresholds (B2 slots recall >= 0.6 and at most 20% confused; B3 old classes within 0.05 AP50; T4 position within 0.15 m and first hint at >= 1.0 m; T6 tape step under 5 ms). Work starts on the tape finder (task 2) and the slots relabelling (task 6).
 - Tests: none
 - Open: contract proposal to Luke; bags F1 and F2 on 26 Nov.
+
+## 2026-11-25 | P8b | Tape finder (task 2) and terrain relabel tool (task 6, part)
+- By: Claude
+- Changed: `core/tape.py`, `test/test_tape.py`, `test/fixtures/tape/` (Anton's two photos, cropped and scaled to 640 x 480); `tools/relabel_terrain.py`; `core/labels.py` (`terrain_relabel`) and its tests.
+- Why:
+  - Tape: the red mask on the photos is clean against the grey floor (tape HSV median about (175, 185, 168)). OSB specks are removed by the shape checks. One line per photo, post to post. `cv2.inRange` and a box-based elongation pre-check bring a 640 x 480 frame to about 4-5 ms on the dev machine (3.5 ms with the lower 60% only). The NUC and real-frame timing are T6.
+  - Relabel, `geom`: the floor-ray cells of terrain boxes cluster on the truth's terrain cells (walk B: 37 each on blocks (1, 0), slots (2, 1), slants (1, 1)). By the floor ray, 53 (A 20 Nov), 66 (A 23 Nov) and 43 (B) boxes are on the slots cell. Of the walk frames where the projected slots footprint is in view, those with no terrain box on it are almost all views blocked by walls, the stairs or the curtain (checked on 6), so few boxes are missing (task 7 is small).
+  - Relabel, Gemini pilot (40 walk A boxes, gemini-3.5-flash, US$0.06): agrees with the floor ray on 32 of 33 boxes that both placed. It also calls distant, unplaceable boxes slots when the slots is elsewhere in the frame, so every Gemini-only slots answer goes to review (as `terrain_relabel` already does).
+- Tests: `pytest test/test_tape.py test/test_labels.py`: 32 passed; flake8 and pep257 pass.
+- Open:
+  - Full Gemini pass costs about US$0.0015 per box (about US$1.1 for all 764 left; the plan estimated US$0.2). Waiting for Anton's choice.
+  - About 119 training slots boxes from the walks: below the plan's 200, so bag S1 is likely needed.
