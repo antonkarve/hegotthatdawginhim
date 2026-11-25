@@ -86,6 +86,8 @@ exploration:
     curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
     stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
+    stairs_walled_sides: false      # false: a stairs side with a wall on its line or on the opposite side (the way out) in the map is never offered. Without the ToF the crossing's wall check cannot see a wall nearer than 0.45 m, and a wall at the cell side is 0.46-0.48 m from the line-up point (history 2026-11-25). true: such sides are offered last (as before)
+    stairs_refused_within_m: 0.25   # a stairs goal that fails with the robot this near its line-up goal was refused by the crossing (wall ahead, could not square up): that side is not offered again. Farther away the approach failed, and the side is tried again up to max_attempts. 0: off
     min_frontier_size_m: 0.3
     frontier_search_m: 0.5          # goal search radius around a frontier
     frontier_penalty_m: 0.3         # added to frontier cost so cells win near-ties
