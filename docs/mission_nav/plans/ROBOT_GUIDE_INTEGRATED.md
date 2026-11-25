@@ -235,6 +235,31 @@ To fix the side cameras: turn off the whole robot, not just the NUC; check both 
 
 **Pass:** `ALL UP` (with `--no-side-cameras`, also `NOTE: front camera only`).
 
+### Detector on the workstation (`compute:=workstation`)
+
+On 25 Nov the load average reached 18 with both stacks on the NUC, and perception's detector alone took about 120% of a core. To move only the detector to a workstation on RI_network (perception spec 6.8; Anton's section):
+
+1. **Workstation** (on RI_network, the same commit as the robot, built), in its own terminal, **before** step 2 below:
+
+   ```bash
+   cd ~/hegotthatdawginhim && export ROS_DOMAIN_ID=9 && source /opt/ros/humble/setup.bash && source install/setup.bash
+   git log --oneline -1          # must match the robot (Part 3)
+   ros2 launch lite3_perception perception_workstation.launch.py
+   ```
+
+2. **Robot**, terminal 1, instead of the commands above:
+
+   ```bash
+   bash src/perception/lite3_perception/tools/bringup.sh up --no-side-cameras -- compute:=workstation
+   ```
+
+   (Without `--no-side-cameras` if both side cameras are up.) The NUC then runs `image_relay` in place of the detector, which sends the workstation compressed frames.
+
+- `/perception/located` publishes only while the workstation detector runs; if `bringup.sh` reports it silent, check the workstation terminal.
+- A commit mismatch between the two machines raises an alert on `/perception/alerts`.
+- If the link drops, detections stop (no hints, no survivor votes); the robot keeps exploring. QR codes and scene queries continue on the NUC.
+- Hints arrive later by the network delay. mission_nav acts on a curtain hint only while it is under about 1 s old (`docs/SPEC.md` 7.3), so a slow link can cost curtain hints.
+
 | You see | Do this |
 |---|---|
 | `NOT READY` or `STOP: navigation not ready` | The robot moved or sat during start-up. Terminal 1: `bash src/perception/lite3_perception/tools/bringup.sh down`; stand the robot up, keep it completely still, `up` again |
