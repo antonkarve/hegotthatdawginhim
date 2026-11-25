@@ -93,7 +93,7 @@ lidar_fusion:
     scene_box_max_delay_s: 5.0                        # scans kept this long for boxes that come back late (box replies: median 2.1 s, p95 2.9 s, walks A and B)
     survivor_top_edge_px: 8.0                         # box top this close to the image top: rejected, height unknown (0: off; spec 9.3)
     height_check_classes: [survivor]                  # spec 9.3
-    floor_ray_classes: [uneven_terrain]               # position from the floor ray (spec 8.4)
+    floor_ray_classes: [uneven_terrain, slots]        # position from the floor ray (spec 8.4)
     floor_point_classes: [stairs]                     # lidar position plus the floor point (spec 8.3)
     floor_line_classes: [final_tape]                  # both ends of the rotated box floor-rayed (spec 8.6)
     floor_line_axis_tol_deg: 15.0                     # line must run within this of an arena axis
@@ -263,6 +263,10 @@ reporter:
     hint_persist_frames: 4                            # sightings of one feature (any camera) within persist_window_s before it is hinted; 3 -> 4 tuned on walks A and B 2026-11-24
     curtain_hint_min_score: 0.6
     terrain_hint_min_score: 0.55                      # walk B's weakest true terrain cell scores 0.62
+    slots_hint_min_score: 0.55                        # P8b: starts at the terrain value; tune on walk A
+    tape_class: final_tape                            # detector's tape class (spec 8.6)
+    tape_hint_min_score: 0.5                          # tape line coverage below this does not count
+    tape_hint_persist_frames: 3                       # tape sightings of one boundary within persist_window_s; tune on bag F1
     # Stairs hints are for switching gaits one cell before the stairs, so
     # the head-on front view is what counts (Anton, 2026-11-24); side views
     # placed the stairs in neighbouring cells. The nearest lidar cluster is

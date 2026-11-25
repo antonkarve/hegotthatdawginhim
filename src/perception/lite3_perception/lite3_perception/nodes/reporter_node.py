@@ -15,7 +15,8 @@ The decision-maker of the section. It holds the per-cell map
   - SceneResults, persistent valid survivor detections and QR decodes are
     votes; after each, the task book decides what to submit
     (TaskSubmission); TaskStatus updates the reports;
-  - persistent stairs, terrain and curtain detections become hints;
+  - persistent stairs, terrain, slots, curtain and final-cell tape
+    detections become hints;
     cells left with votes but no scene get SECOND_VIEW requests, and so
     does the side of a queried cell that a lost camera would have seen;
   - a camera whose detections stop for detections_timeout_s raises an
@@ -82,7 +83,11 @@ NO_QUERY_STATES = (MissionState.STATE_ON_STAIRS,
                    MissionState.STATE_ON_TERRAIN,
                    MissionState.STATE_PUSHING_CURTAIN)
 HINT_KINDS = {'curtain': Hint.KIND_CURTAIN, 'stairs': Hint.KIND_STAIRS,
-              'uneven_terrain': Hint.KIND_UNEVEN_TERRAIN}
+              'uneven_terrain': Hint.KIND_UNEVEN_TERRAIN,
+              # Proposed contract kinds (PLAN_P8b task 1): None until
+              # Hint.msg has them; such hints are logged, not published.
+              'slots': getattr(Hint, 'KIND_SLOTS', None),
+              'final_tape': getattr(Hint, 'KIND_FINAL_BOUNDARY', None)}
 STATUS_NAMES = {
     Report.STATUS_NONE: 'none',
     Report.STATUS_PENDING: 'pending',
@@ -128,7 +133,7 @@ class ReporterNode(Node):
             'competition_path', 'arena_path', 'mosaic_layout',
             'fake_report_task_id', 'fake_report_scene_type', 'scene_source',
             'scene_box_requests_topic', 'scene_class_prefix',
-            'qr_class_prefix', 'qr_code_class')}
+            'qr_class_prefix', 'qr_code_class', 'tape_class')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -140,6 +145,7 @@ class ReporterNode(Node):
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
             'terrain_hint_min_score', 'stairs_depth_bias_m',
+            'slots_hint_min_score', 'tape_hint_min_score',
             'request_ttl_s', 'item_min_score', 'submit_threshold',
             'finishing_min_score', 'detections_timeout_s',
             'detections_startup_s', 'pose_max_speed_mps', 'pose_jump_min_m',
@@ -152,7 +158,7 @@ class ReporterNode(Node):
             'max_queries_per_cell', 'map_max_cells', 'scene_min_requests',
             'mosaic_max_width_px',
             'mosaic_max_height_px', 'mosaic_jpeg_quality', 'persist_frames',
-            'hint_persist_frames',
+            'hint_persist_frames', 'tape_hint_persist_frames',
             'qr_approach_after', 'approach_priority',
             'second_view_priority', 'blind_view_priority',
             'scene_box_max_width_px', 'scene_box_max_height_px',
@@ -214,7 +220,10 @@ class ReporterNode(Node):
             self._pitch, p['hint_persist_frames'], p['persist_window_s'],
             p['hint_rate_hz'], p['curtain_hint_min_score'],
             p['corner_ambiguity_m'], p['stairs_hint_cameras'],
-            p['stairs_depth_bias_m'], p['terrain_hint_min_score'])
+            p['stairs_depth_bias_m'], p['terrain_hint_min_score'],
+            slots_min_score=p['slots_hint_min_score'],
+            tape_min_score=p['tape_hint_min_score'],
+            tape_persist_frames=p['tape_hint_persist_frames'])
         self._requests = Requests(p['request_ttl_s'], p['approach_priority'],
                                   p['second_view_priority'],
                                   p['blind_view_priority'])
@@ -309,6 +318,8 @@ class ReporterNode(Node):
                              name='scene_box_requests').start()
         self.create_timer(1.0 / p['pose_rate_hz'], self._on_pose_timer)
         self.create_timer(1.0, self._on_watchdog)
+        if p['hint_rate_hz'] > 0:
+            self.create_timer(1.0 / p['hint_rate_hz'], self._on_hint_timer)
         self.create_timer(1.0, self._on_deadline_timer)
 
         if self._fake:
@@ -478,6 +489,14 @@ class ReporterNode(Node):
         if tracker is None:
             return
         stamp = _stamp(msg.header)
+        # The tape is a thin rotated box whose overlap across frames says
+        # little; the hint tracker's own persistence per boundary applies.
+        tape = self._params['tape_class']
+        if any(d.class_name == tape for d in dets):
+            self._on_tape(stamp, [d for d in dets if d.class_name == tape])
+            dets = [d for d in dets if d.class_name != tape]
+            if not dets:
+                return
         boxes = [(d.class_name, Box(d.bbox.center.position.x,
                                     d.bbox.center.position.y,
                                     d.bbox.size_x, d.bbox.size_y))
@@ -524,6 +543,29 @@ class ReporterNode(Node):
                     self._publish_hint(hint)
         if changed:
             self._decide()
+
+    def _on_tape(self, stamp: float, dets) -> None:
+        """Feed valid final-cell tape lines to the hint tracker (8.6)."""
+        if not self._pose_guard.trusted:
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        for d in dets:
+            if not (d.valid and d.has_floor_position):
+                continue
+            floor = (d.floor_position.x, d.floor_position.y, 0.0)
+            cam = (d.camera_position.x, d.camera_position.y,
+                   d.camera_position.z)
+            hint = self._hints.add(FeatureSighting(
+                stamp, 'final_tape', d.score, floor, cam, floor, d.camera),
+                now)
+            if hint is not None:
+                self._publish_hint(hint)
+
+    def _on_hint_timer(self) -> None:
+        """Republish sticky hints (the final-cell tape) out of view."""
+        now = self.get_clock().now().nanoseconds * 1e-9
+        for hint in self._hints.due(now):
+            self._publish_hint(hint)
 
     def _on_qr_located(self, msg: LocatedDetectionArray) -> None:
         """Record where decoded QR codes are (11.2, the M03 link)."""
@@ -999,8 +1041,16 @@ class ReporterNode(Node):
         msg = Hint()
         msg.header.frame_id = self._params['arena_frame']
         msg.header.stamp = Time(seconds=h.stamp).to_msg()
+        kind = HINT_KINDS.get(h.kind)
+        if kind is None:
+            self.get_logger().info(
+                f'{h.kind} hint {h.hint_id}: near {h.near} far {h.far} at '
+                f'({h.position[0]:.2f}, {h.position[1]:.2f}), confidence '
+                f'{h.confidence:.2f}; not published, Hint.msg has no kind '
+                f'for it yet', throttle_duration_sec=2.0)
+            return
         msg.hint_id = h.hint_id
-        msg.kind = HINT_KINDS[h.kind]
+        msg.kind = kind
         msg.near_cell_x, msg.near_cell_y = h.near
         msg.far_cell_x, msg.far_cell_y = h.far
         msg.position = Point(x=float(h.position[0]), y=float(h.position[1]),

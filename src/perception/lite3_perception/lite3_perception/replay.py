@@ -47,6 +47,11 @@ STATIC_QOS = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL,
 BAG_STATIC = '/bag_tf_static'
 HINT_KINDS = {Hint.KIND_CURTAIN: 'curtain', Hint.KIND_STAIRS: 'stairs',
               Hint.KIND_UNEVEN_TERRAIN: 'uneven_terrain'}
+# Proposed kinds (PLAN_P8b task 1), once Hint.msg has them.
+for _const, _name in (('KIND_SLOTS', 'slots'),
+                      ('KIND_FINAL_BOUNDARY', 'final_tape')):
+    if hasattr(Hint, _const):
+        HINT_KINDS[getattr(Hint, _const)] = _name
 
 
 def mount_statics(path: str) -> dict:

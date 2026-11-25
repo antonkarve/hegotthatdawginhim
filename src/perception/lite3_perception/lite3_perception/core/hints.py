@@ -3,7 +3,8 @@ Hints and attention requests (spec 10.6, 10.7).
 
 ROS-free.
 
-HintTracker turns located stairs, terrain and curtain detections into hints.
+HintTracker turns located stairs, terrain, slots, curtain and final-cell
+tape detections into hints.
 A physical feature is keyed by its kind and cells (stairs and terrain: the
 cell; curtain: the unordered near/far pair; stairs only from
 stairs_cameras, moved stairs_depth_bias_m away from the camera before
@@ -12,7 +13,12 @@ hint_id across cameras and republishes. A feature is hinted once it is
 persistent (persist_frames detections within persist_window_s), at most
 hint_rate_hz, stamped with the newest frame that saw it. Curtain detections
 below curtain_hint_min_score and terrain detections below
-terrain_hint_min_score do not count.
+terrain_hint_min_score do not count. Slots are placed as terrain (spec 8.4).
+The final-cell tape (spec 8.6) is placed on a cell boundary from its floor
+midpoint, as a curtain; it has its own score floor and persistence, and
+once hinted it stays hinted: due() republishes it at hint_rate_hz after it
+leaves the view, because the tape drops below the front camera before the
+robot reaches it.
 
 Requests issues SECOND_VIEW requests for cells left with votes but no
 resolved scene, and APPROACH requests (fed from P8, when the detector has a
@@ -28,7 +34,8 @@ from lite3_perception.core.cells import (
     cell_centre, curtain_pair, snap, terrain_cell)
 
 Cell = Tuple[int, int]
-KINDS = ('curtain', 'stairs', 'uneven_terrain')
+KINDS = ('curtain', 'stairs', 'uneven_terrain', 'slots', 'final_tape')
+TERRAIN_KINDS = ('uneven_terrain', 'slots')
 
 
 @dataclass(frozen=True)
@@ -36,7 +43,7 @@ class FeatureSighting:
     """One located detection of a feature class (arena frame)."""
 
     t: float                          # image stamp
-    kind: str                         # curtain | stairs | uneven_terrain
+    kind: str                         # one of KINDS
     score: float
     position: Optional[Tuple[float, float, float]]   # lidar
     camera: Tuple[float, float, float]
@@ -60,6 +67,7 @@ class HintOut:
 @dataclass
 class _Feature:
     hint_id: int
+    kind: str
     hits: Deque[float] = field(default_factory=deque)
     last_sent: float = -math.inf
     newest: float = -math.inf
@@ -77,7 +85,11 @@ class HintTracker:
                  curtain_min_score: float, corner_ambiguity_m: float,
                  stairs_cameras: Sequence[str] = (),
                  stairs_depth_bias_m: float = 0.0,
-                 terrain_min_score: float = 0.0) -> None:
+                 terrain_min_score: float = 0.0,
+                 slots_min_score: Optional[float] = None,
+                 tape_min_score: float = 0.0,
+                 tape_persist_frames: Optional[int] = None,
+                 sticky_kinds: Sequence[str] = ('final_tape',)) -> None:
         """
         Set the rules.
 
@@ -89,6 +101,10 @@ class HintTracker:
         camera before snapping, since the nearest lidar cluster is the
         first step's front edge, on the boundary with the cell before.
         terrain_min_score: uneven_terrain sightings below it do not count.
+        slots_min_score: the same for slots (None: terrain_min_score).
+        tape_min_score, tape_persist_frames: the final-cell tape's score
+        floor and persistence (None: persist_frames).
+        sticky_kinds: kinds republished by due() once hinted.
         """
         self.pitch = pitch
         self.persist = persist_frames
@@ -99,6 +115,12 @@ class HintTracker:
         self.stairs_cameras = tuple(stairs_cameras)
         self.stairs_bias = stairs_depth_bias_m
         self.terrain_min = terrain_min_score
+        self.slots_min = terrain_min_score if slots_min_score is None \
+            else slots_min_score
+        self.tape_min = tape_min_score
+        self.tape_persist = persist_frames if tape_persist_frames is None \
+            else tape_persist_frames
+        self.sticky = frozenset(sticky_kinds)
         self._features: Dict[tuple, _Feature] = {}
         self._next_id = 1
 
@@ -122,12 +144,20 @@ class HintTracker:
                         self.pitch)
             where = s.floor or s.position
             return ('stairs', cell), cell, cell, (where[0], where[1])
-        if s.kind == 'uneven_terrain':
-            if s.floor is None or s.score < self.terrain_min:
+        if s.kind in TERRAIN_KINDS:
+            floor_score = self.terrain_min if s.kind == 'uneven_terrain' \
+                else self.slots_min
+            if s.floor is None or s.score < floor_score:
                 return None
             cell = terrain_cell(s.floor, self.pitch)
-            return (('uneven_terrain', cell), cell, cell,
+            return ((s.kind, cell), cell, cell,
                     cell_centre(cell[0], cell[1], self.pitch))
+        if s.kind == 'final_tape':
+            if s.floor is None or s.score < self.tape_min:
+                return None
+            pair = curtain_pair(s.floor, s.camera, self.pitch, self.corner)
+            key = ('final_tape', tuple(sorted((pair.near, pair.far))))
+            return key, pair.near, pair.far, pair.midpoint
         return None
 
     def add(self, s: FeatureSighting, now: float) -> Optional[HintOut]:
@@ -138,7 +168,7 @@ class HintTracker:
         key, near, far, position = placed
         f = self._features.get(key)
         if f is None:
-            f = self._features[key] = _Feature(self._next_id)
+            f = self._features[key] = _Feature(self._next_id, key[0])
             self._next_id += 1
         f.hits.append(s.t)
         while f.hits and f.hits[0] < s.t - self.window:
@@ -146,11 +176,21 @@ class HintTracker:
         if s.t >= f.newest:
             f.newest = s.t
             f.near, f.far, f.position, f.score = near, far, position, s.score
-        if len(f.hits) < self.persist or now - f.last_sent < self.period:
+        need = self.tape_persist if f.kind == 'final_tape' else self.persist
+        if len(f.hits) < need or now - f.last_sent < self.period:
             return None
+        return self._send(f, now)
+
+    def _send(self, f: _Feature, now: float) -> HintOut:
         f.last_sent = now
-        return HintOut(f.hint_id, key[0], f.near, f.far, f.position,
+        return HintOut(f.hint_id, f.kind, f.near, f.far, f.position,
                        f.newest, max(0.0, min(1.0, f.score)))
+
+    def due(self, now: float) -> List[HintOut]:
+        """Republish sticky features already hinted, at most hint_rate_hz."""
+        return [self._send(f, now) for f in self._features.values()
+                if f.kind in self.sticky and math.isfinite(f.last_sent)
+                and now - f.last_sent >= self.period]
 
     @property
     def count(self) -> int:

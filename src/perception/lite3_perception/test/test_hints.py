@@ -197,3 +197,90 @@ def test_terrain_below_min_score_does_not_count():
     assert seen(0.2, 0.7) is None
     hint = seen(0.3, 0.7)
     assert hint is not None and hint.near == (1, 0)
+
+
+# ------------------------------------------------------------ P8b
+
+def _tape(t, floor, camera, score=0.9):
+    return FeatureSighting(t, 'final_tape', score, floor, camera, floor,
+                           'front')
+
+
+def test_slots_placed_as_terrain_and_kept_apart_from_it():
+    tr = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, terrain_min_score=0.55,
+                     slots_min_score=0.7)
+    slots = [FeatureSighting(t, 'slots', 0.8, None, (0.0, 0.0, 0.4),
+                             (2.1, 1.0, 0.0)) for t in (0.0, 0.1, 0.2)]
+    terrain = [FeatureSighting(t, 'uneven_terrain', 0.8, None,
+                               (0.0, 0.0, 0.4), (2.1, 1.0, 0.0))
+               for t in (0.3, 0.4, 0.5)]
+    (a,) = feed(tr, slots)
+    (b,) = feed(tr, terrain)
+    assert a.kind == 'slots' and a.near == a.far == (2, 1)
+    assert a.position == (2 * PITCH, PITCH)
+    assert b.kind == 'uneven_terrain' and b.hint_id != a.hint_id
+    weak = [FeatureSighting(t, 'slots', 0.65, None, (0.0, 0.0, 0.4),
+                            (3.1, 0.0, 0.0)) for t in (1.0, 1.1, 1.2)]
+    assert feed(tr, weak) == []
+
+
+def test_slots_min_score_defaults_to_terrain():
+    tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15, terrain_min_score=0.55)
+    s = [FeatureSighting(t, 'slots', 0.5, None, (0, 0, 0.4), (1.0, 0, 0))
+         for t in (0.0, 0.1)]
+    assert feed(tr, s) == []
+
+
+def test_tape_boundary_near_is_the_cell_on_the_camera_side():
+    """Final cell (3, 1); its opening is the +x boundary at x = 3.5 pitch."""
+    tr = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
+    x = 3.5 * PITCH
+    for camera in ((3.0 * PITCH, PITCH, 0.4),          # inside the final cell
+                   (2.0 * PITCH, PITCH, 0.4),          # one cell back
+                   (2.0 * PITCH, 0.0, 0.4)):           # diagonal neighbour
+        tr2 = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15,
+                          tape_persist_frames=2)
+        (h,) = feed(tr2, [_tape(t, (x + 0.03, PITCH + 0.1, 0.0), camera)
+                          for t in (0.0, 0.1)])
+        assert h.kind == 'final_tape'
+        assert (h.near, h.far) == ((3, 1), (4, 1)), camera
+        assert h.position == (x, PITCH)
+    assert tr.count == 0
+
+
+def test_tape_persistence_and_min_score():
+    tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15, tape_min_score=0.6,
+                     tape_persist_frames=4)
+    cam = (0.0, 0.0, 0.4)
+    floor = (0.0, 0.5 * PITCH, 0.0)
+    assert feed(tr, [_tape(t, floor, cam) for t in (0.0, 0.1, 0.2)]) == []
+    assert feed(tr, [_tape(0.3, floor, cam, score=0.5)]) == []
+    (h,) = feed(tr, [_tape(0.4, floor, cam)])
+    assert (h.near, h.far) == ((0, 0), (0, 1))
+
+
+def test_tape_hint_stays_after_the_tape_leaves_the_view():
+    tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
+    cam = (0.0, 0.0, 0.4)
+    floor = (0.5 * PITCH, 0.0, 0.0)
+    assert tr.due(0.0) == []
+    (h,) = feed(tr, [_tape(t, floor, cam) for t in (0.0, 0.1)])
+    assert tr.due(0.2) == []                           # 2 Hz limit
+    later = tr.due(5.0)
+    assert len(later) == 1
+    assert later[0].hint_id == h.hint_id and later[0].stamp == 0.1
+    assert tr.due(5.1) == [] and len(tr.due(5.6)) == 1
+
+
+def test_only_sticky_kinds_are_republished():
+    tr = tracker()
+    s = [FeatureSighting(t, 'uneven_terrain', 0.7, None, (0.0, 0.0, 0.4),
+                         (1.1, 0.1, 0.0)) for t in (0.0, 0.1, 0.2)]
+    assert len(feed(tr, s)) == 1
+    assert tr.due(10.0) == []
+
+
+def test_tape_without_floor_point_is_ignored():
+    tr = HintTracker(PITCH, 2, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=1)
+    s = FeatureSighting(0.0, 'final_tape', 0.9, None, (0, 0, 0.4), None)
+    assert tr.add(s, 0.0) is None and tr.count == 0
