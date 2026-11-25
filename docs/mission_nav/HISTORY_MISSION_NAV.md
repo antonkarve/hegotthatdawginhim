@@ -1396,3 +1396,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Fact verified on the desktop: `ros2 topic pub` on Humble fills `stamp: now` with the time of each message (read in the installed `ros2topic/verb/pub.py`).
 - Tests: `bash -n run_robot.sh`; `test_session_tools_c1` passes. The two new `rr` commands were not run against a live stack.
 - Open: the robot tests of the hand-over document, section 4.
+
+## 2026-11-25 | P3 | Experiment: a planner that does not turn on the spot (Smac Hybrid with reversing). Not adopted
+- By: Claude Code (agent), desktop, on Luke's instruction ("Proceed with the full suite, then the Smac experiment"). Nothing of it is in the tree: the settings variant, the goal-heading patch and the logs are on the desktop in `~/mn_sim_logs/20261125_smac/`.
+- What was tried: Nav2's `SmacPlannerHybrid` with Reeds-Shepp paths (minimum turning radius 0.30 m, reversing allowed) in place of NavFn, and the path follower with turning on the spot off and reversing on (the follower allows only one of the two). Parameter names and the plugin were checked in the installed Nav2 1.1.20 library. The simulated robot is stopped by its 0.57 m body and counts leg-zone contact.
+- Results (`arena_c` has 14 cells, open layout; `arena_a` has a start cell with walls ahead and behind):
+
+  | Run | Footprint | Goal heading | `arena_c` | `arena_a` |
+  |---|---|---|---|---|
+  | S1b | 0.72 m | bearing (as now) | not run | 1 cell: the robot never leaves the start, 512 refusals |
+  | S2 | 0.645 m | bearing | 8 cells, 377 refusals, 12 failed goals | 2 cells, 697 refusals |
+  | S3 | 0.645 m | direction of arrival, tail first when the way leaves behind the robot | **all 14 cells in 172 s, 1 refusal, 0 failed goals, leg contact 0.3 s** | not finished in 360 s: 3 failed goals at the start, 233 refusals, and the robot left the arena |
+  | for comparison, NavFn with turns on the spot (committed planner) | 0.645 m | | all 14 cells in 253 s, 161 refusals, 4 failed goals | all, 22 refusals |
+
+  (The first S1 runs overlapped with another session's simulations on the same ROS domain and were thrown away; S1b is the repeat.)
+- Findings:
+  1. **The full 0.72 m footprint cannot work in Nav2 with this map, whatever the planner.** Standing at a cell centre with a wall behind, the footprint's rear edge is 0.445 m back (with Nav2's padding) and the mapped wall begins at about 0.425 m: the robot counts as in collision where it stands, and the follower refuses every command.
+  2. This planner keeps to the goal's heading, so exploration's bearing-from-the-robot heading asks for a turn-around at every goal behind the robot. With the heading taken from the way there, and tail first when the way leaves behind the robot (patch, with 2 unit tests), the open arena is covered faster and almost without refusals: corners are driven as arcs and dead ends are left backwards.
+  3. In a cell with walls ahead and behind, neither an arc forwards nor one backwards fits, and with turning on the spot switched off the robot has no way to start (`arena_a`: the first three goals failed).
+  4. In the same run the robot left the arena through the opening of the final cell. Cause: exploration gave a goal in the position outside the opening before the opening had been detected. The order of visits, changed by the failed first goals, exposed it; the committed planner and visiting order pass the same arena. The competition arena is covered by the shape rule, the lab arenas by this known limit of opening detection (spec 2.6).
+- Why not adopted: the suite would not pass (`arena_a`), and reversing is blind on the robot (the lidar sees nothing behind). Whether `nav2_smac_planner` is installed on the robot is UNVERIFIED.
+- Tests: the two experiment runs above; the tree was restored after each (`git status` clean).
+- Open (owner decision): whether to go on with it. It would need a way to turn in a closed cell (the follower cannot both reverse and turn on the spot), exploration's openings in Nav2's keepout, and a robot check of reversing.
