@@ -362,7 +362,7 @@ An attempt you stopped, or that aborted, counts as failed; record the reason. Th
 - The position shift when mapping resumes (about 0.2 m in simulation): the final cell after the stairs was reached only in some simulated runs, and the simulated robot stopped 0.10 m short of the final cell's edge.
 - Nav2's back-up recovery still reverses 0.15 m without seeing behind when a goal fails.
 - The stairs are crossed once, one way. A hint for a cell the robot already stands in is not tested.
-- `tof_node` is still started, for a sensor that is not there (one more process on the NUC).
+- New since the guide was first written (desktop, 2026-11-25; simulated only): `tof_node` is no longer started; in the final cell the robot turns to face the opening before it stops; the cell behind a curtain is treated as terrain. None of it should show before the stairs.
 - Terrain, pipe, curtain and covered lidar need hints and have their own procedures (G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`): not part of this run unless you say so. Without a hint an unhinted terrain cell is walked onto in REG low speed: `rr stop` before the robot steps onto terrain.
 
 ## What to tell me afterwards
