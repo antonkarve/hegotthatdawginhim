@@ -2182,3 +2182,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The R5 gate itself passed in run 1 and failed in runs 2 and 3 only on the known stairs-window race (query of (4, 0) at 215.0-215.1 s, just after the injected ON_STAIRS at 215.0 s; open item of 2026-11-25). Scenes 4 of 4 and all final tasks right in all three.
   - Evidence: `~/perception_logs/2026-11-25_D-H1_dashboard_walkB/` (screenshots `shot_*.png`, `final_cell_3_2.png`, `final_hints.png`, `final_scenes.png`, `states.jsonl`, `replay.txt`, the recorder script).
 - Open: owner's judgement of D-H1 from the screenshots (RViz comparison not done: the agent cannot view RViz); the stairs-window race at (4, 0) (perception, pre-existing); D-H2 on the robot
+
+## 2026-11-25 | tooling | perception/dashboard-dh1 merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: fast-forward of main to the D-H1 fixes (9ad8d20 plus this entry); main had not moved, so the AUTO tests run on 9ad8d20 (dashboard 77, 0 failures) stand, not re-run
+- Why: owner asked to merge after the agent-run D-H1 replay; the owner's D-H1 judgement and D-H2 are still open
+- Tests: as above
+- Open: D-H1 judgement, D-H2 on the robot
