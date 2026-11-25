@@ -413,3 +413,46 @@ def test_floor_line_with_only_floor_points_is_kept():
     cloud = apply(invert(t), np.vstack([floor, wall_beyond]))
     r = locate_frame([det], CAMERA, t, cloud, params)[0]
     assert r.valid, r.reject_reason
+
+
+def test_red_strip_under_a_wall_is_rejected():
+    """Walk B, 245 s: a red strip along the base of a wall panel."""
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    wall = plane(1.52, (-0.6, 0.6), (0.0, 0.55))
+    r = locate_frame([det], CAMERA, t, apply(invert(t), wall), params)[0]
+    assert not r.valid and r.reject_reason == 'line_under_wall'
+
+
+def test_red_strip_floor_rayed_behind_its_wall_is_rejected():
+    """The strip is not on the floor, so its floor ray lands past the wall."""
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    wall = plane(1.3, (-0.6, 0.6), (0.0, 0.55))       # 0.2 m before it
+    r = locate_frame([det], CAMERA, t, apply(invert(t), wall), params)[0]
+    assert not r.valid and r.reject_reason == 'line_under_wall'
+
+
+def test_low_prop_before_the_tape_does_not_reject_it():
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    slots = np.array([(x, y, 0.12) for x in np.arange(0.8, 1.2, 0.02)
+                      for y in np.arange(-0.4, 0.4, 0.02)])
+    r = locate_frame([det], CAMERA, t, apply(invert(t), slots), params)[0]
+    assert r.valid, r.reject_reason
+
+
+def test_tape_across_an_opening_with_posts_is_kept():
+    """Posts at the tape's ends and a wall 0.5 m beyond do not reject it."""
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    posts = np.vstack([plane(1.5, (y - 0.02, y + 0.02), (0.0, 0.55))
+                       for y in (-0.5, 0.5)])
+    beyond = plane(2.0, (-1.0, 1.0), (0.0, 0.55))
+    r = locate_frame([det], CAMERA, t,
+                     apply(invert(t), np.vstack([posts, beyond])), params)[0]
+    assert r.valid, r.reject_reason

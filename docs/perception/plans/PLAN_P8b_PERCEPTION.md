@@ -162,3 +162,45 @@ Procedures for the HUMAN and ROBOT items (bags F1, F2, S1; T7; B8) will be writt
 - **Slots vs stairs at low viewing angles.** The front camera sees the slots edge-on as parallel ridges. B2's confusion bound is the guard. If it fails, the fallback is to keep P8 deployed and publish slots only from cells mission_nav already knows.
 - **Retraining moves the other classes.** B3 guards this. The P8 model stays deployed until P8b passes.
 - **The P6 gate is still open** (R5 approval, H2, R6, R10), and this work stacks on its branch. Anton asked for this work on 2026-11-25 (an override of AGENTS 4.3.5, to be logged).
+
+## HUMAN procedures
+
+### Bags F1, F2 (final-cell tape) and S1 (slots), practice arena
+
+The 23 Nov walks have no tape: their end cell had a wall (Anton, 2026-11-25), so these bags are the only positive tape data.
+
+**Setup:** as `RECORDING_DAY_2026-11-23.md` sections 4.2-4.3: robot, SLAM, the side-image throttle (T4) and the pre-recording check. Perception does not run during recording.
+- ROS_DOMAIN_ID 9.
+- Branch `perception/p8b-slots-tape` at the commit given when the procedure is handed over. The commit matters only for the tools; the bags are raw topics.
+- The robot is walked by remote by Anton. No autonomous motion.
+
+**Record** (one bag per item, the same topics as the 23 Nov walks):
+
+```bash
+NAME=final_tape_F1_2026-11-26        # then final_tape_F2_..., slots_S1_...
+EXTRA="/leg_odom2 /livox/imu /joint_states"
+ros2 bag record -o ~/bags/$NAME \
+  /camera/color/image_raw/compressed /camera/color/camera_info \
+  /bag/cam_left/image_raw/compressed /cam_left/camera_info \
+  /bag/cam_right/image_raw/compressed /cam_right/camera_info \
+  /livox/points /tf /tf_static /imu/data /map /fastlio/odometry /leg_odom $EXTRA
+```
+
+**Steps.** Every bag starts with 20 s still on the start pose; that pose defines `arena`. The helper notes the time of each step.
+- **F1, the tape:** from the start, walk to a cell two or three cells from the final cell. Then do these approaches, each one ending about 0.3 m short of the tape and backing off one cell:
+  1. straight towards the tape from the cell in front of it (along the final cell's axis);
+  2. at about 45 degrees from each neighbouring cell that is open to the final cell;
+  3. from two cells back, straight on;
+  4. finally, walk into the final cell, stop at its centre, and turn slowly through 360 degrees.
+  
+  Also note:
+  - the cell where the yellow-and-black stripe is visible;
+  - a photo of the tape and of the final cell's opening.
+- **F2, no tape:** a normal 3-minute walk through the rest of the arena, including near red props, scene props and wall bases, without looking at the final cell's tape.
+- **S1, slots** (only if training slots boxes stay under 200 after the review): approach the slots from each open side, straight on and at 45 degrees, stopping 0.5 m short; walk past it along each side; cross it once.
+
+**Truth** (helper, in `docs/perception/truth/<bag>/`): `items.csv` with the final cell, the tape's boundary (the two cells either side) and the slots cell; `stops.csv` with the steps above and their times; photographs. Same columns as the 23 Nov walks.
+
+**Pass criteria** are T4 and T5 (and B1-B8 for S1), run on the bags by Claude.
+
+**Record and report:** the bag names, `ros2 bag info` of each, the truth files and the photos.

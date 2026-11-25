@@ -13,9 +13,15 @@ ask    Asks Gemini, for every uneven_terrain box, whether it is the slots
        slots above, the frame with the box outlined below). Priced into the
        spend ledger; stops before --budget-usd. Resumable. Writes
        <dataset>/p8b_terrain_gemini.jsonl.
+boxes  Asks Gemini to box the slots obstacle in walk frames where its
+       footprint projects into view (p8b_slots_view.csv, within
+       --max-range-m), for slots views the P8 labels never boxed. Priced
+       and resumable. Writes <dataset>/p8b_slots_boxes.jsonl.
 merge  Combines both sources (core/labels.py terrain_relabel) into
        <dataset>/labels_p8b/ (class 5 = slots; the P8 labels are kept) and
        <dataset>/p8b_review.txt, the images whose decision needs a human.
+       Slots boxes from 'boxes' that overlap no box already in the image
+       (IoU < 0.3) are added, and their images go to review.
 
 Usage (workspace sourced):
   python3 tools/relabel_terrain.py geom bags/p8_dataset \
@@ -433,11 +439,134 @@ def cmd_ask(args) -> int:
     return 0
 
 
+BOX_PROMPT = """\
+This image is from a camera on a quadruped robot in an indoor robotics
+competition arena (grey wall panels on aluminium frames, about 1 m cells).
+Find the "slots" obstacle if it is visible: a raised rectangular frame of
+OSB wood board, about 1 m long, lying on the floor of one arena cell, with
+four long, parallel, recessed troughs (slots) running across it, like a
+shallow wooden ladder laid on the floor. From a low camera it looks like a
+row of parallel wooden bars or ridges with dark gaps between them.
+
+NOT slots: loose wooden blocks or a checkerboard of wooden cubes, slanted
+boards or ramps, rollers, steel staircases, upright wooden wall panels
+with hand-hole cut-outs, flat boards or platforms outside the arena.
+
+Return one tight box around the visible part of the slots obstacle (even
+if partly hidden or cut off by the image edge), or an empty list if it is
+not visible. Coordinates: box_2d = [ymin, xmin, ymax, xmax], each an
+integer from 0 to 1000, relative to the image height (y) and width (x).
+"""
+
+BOX_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'boxes': {'type': 'array', 'items': {
+            'type': 'array', 'items': {'type': 'integer'},
+            'minItems': 4, 'maxItems': 4}},
+    },
+    'required': ['boxes'],
+}
+
+
+def cmd_boxes(args) -> int:
+    """Gemini slots boxes on walk frames with the slots in view."""
+    from lite3_perception.core import vlm_backends as vb
+    from lite3_perception.core.competition import load_competition
+    from lite3_perception.core.labels import from_box_2d
+    sys.path.insert(0, HERE)
+    from vlm_eval import CONFIG, ledger_total
+
+    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
+    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    if not key:
+        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        return 1
+    files = []
+    with open(os.path.join(args.dataset, 'p8b_slots_view.csv')) as f:
+        for r in csv.DictReader(f):
+            if float(r['range_m']) <= args.max_range_m and \
+                    r['file'] not in files:
+                files.append(r['file'])
+    out_path = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
+    done = set()
+    if os.path.isfile(out_path):
+        with open(out_path) as f:
+            done = {json.loads(line)['file'] for line in f
+                    if json.loads(line).get('ok')}
+    todo = [f for f in files if f not in done]
+    if args.limit:
+        todo = todo[:args.limit]
+    backend = vb.GeminiBackend(args.model, key, BOX_SCHEMA,
+                               args.thinking_level)
+    spent = ledger_total(args.ledger)
+    print(f'{len(todo)} frames to ask of {len(files)}; ledger '
+          f'US${spent:.4f} of US${args.budget_usd:.2f}')
+    period = 60.0 / args.rpm
+    last_call, last_cost, run_cost, n_boxes = 0.0, 0.002, 0.0, 0
+    with open(out_path, 'a') as out:
+        for n, file in enumerate(todo, start=1):
+            if spent + last_cost > args.budget_usd:
+                print(f'budget: US${spent:.4f} spent; stopping')
+                break
+            img = cv2.imread(os.path.join(args.dataset, file))
+            if img is None:
+                continue
+            scale = min(1.0, 1280 / max(img.shape[:2]))
+            if scale < 1.0:
+                img = cv2.resize(img, None, fx=scale, fy=scale,
+                                 interpolation=cv2.INTER_AREA)
+            jpeg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY,
+                                              90])[1].tobytes()
+            reply = None
+            for attempt in range(args.retries + 1):
+                wait = last_call + period - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                last_call = time.monotonic()
+                reply = backend.query(jpeg, BOX_PROMPT, args.timeout)
+                cost = vb.estimate_cost_usd(reply.usage, args.price_in,
+                                            args.price_out)
+                if reply.usage:
+                    last_cost = cost
+                spent += cost
+                run_cost += cost
+                with open(args.ledger, 'a') as led:
+                    led.write(json.dumps({
+                        't': time.time(), 'model': args.model,
+                        'usage': reply.usage, 'cost_usd': cost,
+                        'run': 'relabel_terrain_boxes'}) + '\n')
+                if reply.ok:
+                    break
+                time.sleep(reply.retry_after_s or min(60.0, 5.0 * 2 ** attempt))
+            boxes, err = [], reply.error if reply else 'no reply'
+            if reply is not None and reply.ok:
+                try:
+                    raw = json.loads(reply.text)['boxes']
+                    labs = [from_box_2d('slots', b) for b in raw]
+                    boxes = [[lab.cx, lab.cy, lab.w, lab.h]
+                             for lab in labs if lab is not None]
+                    err = ''
+                except (ValueError, KeyError, TypeError) as e:
+                    err = f'bad reply: {type(e).__name__}'
+            n_boxes += len(boxes)
+            out.write(json.dumps({'file': file, 'ok': not err,
+                                  'boxes': boxes, 'error': err}) + '\n')
+            out.flush()
+            if n % 25 == 0:
+                print(f'{n}/{len(todo)}: {n_boxes} boxes, US${run_cost:.4f}',
+                      flush=True)
+    print(f'done: {n_boxes} boxes; US${run_cost:.4f} this run, ledger '
+          f'US${spent:.4f}')
+    return 0
+
+
 # ---------------------------------------------------------------- merge
 
 def cmd_merge(args) -> int:
     """Write labels_p8b/ and the review list."""
-    from lite3_perception.core.labels import terrain_relabel
+    from lite3_perception.core.labels import (
+        from_yolo_lines, iou, Label, terrain_relabel)
 
     geom = {}
     gpath = os.path.join(args.dataset, 'p8b_terrain_geom.csv')
@@ -458,6 +587,15 @@ def cmd_merge(args) -> int:
         with open(args.overrides) as f:
             for r in csv.DictReader(f):
                 overrides[(r['file'], int(r['box']))] = r['class']
+    added = defaultdict(list)
+    bpath = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
+    if os.path.isfile(bpath):
+        with open(bpath) as f:
+            for line in f:
+                r = json.loads(line)
+                if r.get('ok'):
+                    added[r['file']] = [Label('slots', *b)
+                                        for b in r['boxes']]
     review, tally = set(), defaultdict(int)
     for row in _rows(args.dataset):
         src = _label_path(args.dataset, row['file'])
@@ -481,6 +619,13 @@ def cmd_merge(args) -> int:
                     continue
                 parts[0] = str(NEW_CLASSES.index(cls))
             new.append(' '.join(parts))
+        have = from_yolo_lines(lines, OLD_CLASSES)
+        for lab in added.get(row['file'], []):
+            if all(iou(lab, h) < 0.3 for h in have):
+                new.append(f'{NEW_CLASSES.index("slots")} {lab.cx:.6f} '
+                           f'{lab.cy:.6f} {lab.w:.6f} {lab.h:.6f}')
+                tally[('slots added', True)] += 1
+                review.add(row['file'])
         dst = _label_path(args.dataset, row['file'], 'labels_p8b')
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, 'w') as f:
@@ -518,13 +663,28 @@ def main() -> int:
     a.add_argument('--budget-usd', type=float, default=5.0)
     a.add_argument('--ledger', default=os.path.expanduser(
         '~/perception_logs/vlm_spend.jsonl'))
+    b = sub.add_parser('boxes')
+    b.add_argument('dataset')
+    b.add_argument('--model', required=True)
+    b.add_argument('--thinking-level', default='MINIMAL')
+    b.add_argument('--price-in', type=float, required=True)
+    b.add_argument('--price-out', type=float, required=True)
+    b.add_argument('--max-range-m', type=float, default=4.0)
+    b.add_argument('--limit', type=int, default=0)
+    b.add_argument('--rpm', type=float, default=30.0)
+    b.add_argument('--timeout', type=float, default=30.0)
+    b.add_argument('--retries', type=int, default=3)
+    b.add_argument('--budget-usd', type=float, default=5.0)
+    b.add_argument('--ledger', default=os.path.expanduser(
+        '~/perception_logs/vlm_spend.jsonl'))
     m = sub.add_parser('merge')
     m.add_argument('dataset')
     m.add_argument('--overrides', default='',
                    help='CSV of file,box,class decided by hand; class is '
                    'slots, uneven_terrain or drop (not terrain)')
     args = ap.parse_args()
-    return {'geom': cmd_geom, 'ask': cmd_ask, 'merge': cmd_merge}[args.cmd](args)
+    return {'geom': cmd_geom, 'ask': cmd_ask, 'boxes': cmd_boxes,
+            'merge': cmd_merge}[args.cmd](args)
 
 
 if __name__ == '__main__':

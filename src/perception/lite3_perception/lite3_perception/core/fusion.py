@@ -82,6 +82,18 @@ class FusionParams:
     floor_line_point_px: float = 6.0
     floor_line_object_z_m: float = 0.15
     floor_line_object_points: int = 0
+    # A wall on or in front of the line (a red strip along a wall's base,
+    # walk B 2026-11-23, floor-rayed 0.19 m behind the wall face because
+    # the strip is not on the floor): lidar points between
+    # floor_line_wall_min_z_m and floor_line_wall_max_z_m high, in front of
+    # the line's middle 80%, from 0.1 m ahead of the camera to
+    # floor_line_wall_band_m beyond the line. floor_line_wall_points or
+    # more reject the line: a floor tape across an opening is seen over
+    # open floor, with posts only at its ends. 0 turns the check off.
+    floor_line_wall_band_m: float = 0.15
+    floor_line_wall_min_z_m: float = 0.2
+    floor_line_wall_max_z_m: float = 0.6
+    floor_line_wall_points: int = 0
 
 
 @dataclass(frozen=True)
@@ -118,6 +130,7 @@ REJECT_LINE_OFF_AXIS = 'line_off_axis'
 REJECT_LINE_SHORT = 'line_short'
 REJECT_LINE_FAR = 'line_far'
 REJECT_LINE_ON_OBJECT = 'line_on_object'
+REJECT_LINE_UNDER_WALL = 'line_under_wall'
 
 
 def _xyz(p: np.ndarray) -> Point3:
@@ -131,17 +144,54 @@ def _floor_point(camera: CameraModel, t_arena_opt: np.ndarray,
     return floor_hit(origin, direction)
 
 
-def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
-                params: FusionParams
-                ) -> Tuple[Optional[np.ndarray], float, str]:
-    """Floor midpoint, arena yaw and '' or a reject reason of a line."""
+def _floor_ends(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray
+                ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """Floor hits of a line detection's two ends, or None."""
     ends = []
     for u, v in box_endpoints(det.box.cx, det.box.cy, det.theta, det.box.w):
         o, d = apply_ray(t_arena_opt, np.zeros(3), camera.pixel_ray(u, v))
         hit = floor_hit(o, d)
         if hit is None:
-            return None, math.nan, REJECT_LINE_OFF_FLOOR
+            return None
         ends.append(hit)
+    return ends[0], ends[1]
+
+
+def _wall_on_line(a: np.ndarray, b: np.ndarray, points_opt: np.ndarray,
+                  t_arena_opt: np.ndarray, params: FusionParams) -> bool:
+    """Return True if lidar shows a wall on floor line a-b or before it."""
+    if params.floor_line_wall_points <= 0 or not points_opt.shape[0]:
+        return False
+    pts = apply(t_arena_opt, points_opt)
+    z = pts[:, 2]
+    tall = (z >= params.floor_line_wall_min_z_m) & \
+        (z <= params.floor_line_wall_max_z_m)
+    if not tall.any():
+        return False
+    seg = (b - a)[:2]
+    length2 = float(seg @ seg)
+    if length2 <= 0.0:
+        return False
+    normal = np.array([-seg[1], seg[0]]) / math.sqrt(length2)
+    camera = t_arena_opt[:2, 3]
+    cam_off = float((camera - a[:2]) @ normal)
+    if cam_off < 0.0:                 # normal towards the camera
+        normal, cam_off = -normal, -cam_off
+    rel = pts[tall, :2] - a[:2]
+    s = rel @ seg / length2
+    off = rel @ normal
+    near = (s >= 0.1) & (s <= 0.9) & \
+        (off >= -params.floor_line_wall_band_m) & (off <= cam_off - 0.1)
+    return int(near.sum()) >= params.floor_line_wall_points
+
+
+def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
+                params: FusionParams, points_opt: Optional[np.ndarray] = None
+                ) -> Tuple[Optional[np.ndarray], float, str]:
+    """Floor midpoint, arena yaw and '' or a reject reason of a line."""
+    ends = _floor_ends(det, camera, t_arena_opt)
+    if ends is None:
+        return None, math.nan, REJECT_LINE_OFF_FLOOR
     a, b = ends
     mid = (a + b) / 2.0
     mid[2] = 0.0
@@ -154,6 +204,9 @@ def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         return mid, yaw, REJECT_LINE_FAR
     if axis_error_deg(dx, dy) > params.floor_line_axis_tol_deg:
         return mid, yaw, REJECT_LINE_OFF_AXIS
+    if points_opt is not None and _wall_on_line(a, b, points_opt,
+                                                t_arena_opt, params):
+        return mid, yaw, REJECT_LINE_UNDER_WALL
     return mid, yaw, ''
 
 
@@ -267,7 +320,7 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     floor_yaw = math.nan
     if rule in params.floor_line_classes:
         floor, floor_yaw, line_reason = _floor_line(det, camera, t_arena_opt,
-                                                    params)
+                                                    params, points_opt)
         if not line_reason and _line_on_object(det, uv, in_front, points_opt,
                                                t_arena_opt, params):
             line_reason = REJECT_LINE_ON_OBJECT
