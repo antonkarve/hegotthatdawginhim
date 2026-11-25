@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Fast DDS profile for our stacks on the robot computer (NUC), so a slow
+  reliable reader (the laptop dashboard subscribing to /tf and /map over
+  Wi-Fi) cannot stall our nodes.
+
+  Cause (reproduced on the laptop, 26 Nov, test_tf_slow_subscriber.py): when
+  the link to one reader is slow, packets queue in the kernel, the sending
+  socket's buffer fills and sendto() blocks; every write of that participant
+  then waits, for all readers. odom_bridge's odom -> base_footprint was seen
+  8-9 s old at about 4 Hz by a local listener (run6/run7 on the robot: 7-14 s
+  at about 3 Hz with the dashboard connected).
+
+  Fix: UDPv4 with non_blocking_send. A send that would block is dropped
+  instead; reliable readers get it again through the normal repair, so only
+  the slow reader loses throughput. Measured: median age 0.003 s, 18 Hz.
+  Asynchronous publishing (data_writer publishMode ASYNCHRONOUS, with
+  RMW_FASTRTPS_PUBLICATION_MODE=AUTO or ASYNCHRONOUS) was tried first and does
+  not help: the participant's single send thread blocks the same way (median
+  age 8.5-9.1 s). Publishing stays synchronous (rmw_fastrtps default).
+
+  Transports: the same two as Fast DDS's built-in set (shared memory and
+  UDPv4, multicast discovery), listed explicitly only because a transport
+  option needs a user transport; traffic between processes on the NUC still
+  goes over shared memory.
+
+  Use: run_robot.sh exports it for the stacks it starts (up, perception up,
+  rec) unless FASTRTPS_DEFAULT_PROFILES_FILE is already set. Not for the
+  laptop (fastdds_wifi_peers.xml) or local tests (fastdds_shm_only.xml).
+-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>robot_shm</transport_id>
+      <type>SHM</type>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>robot_udp</transport_id>
+      <type>UDPv4</type>
+      <non_blocking_send>true</non_blocking_send>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="lite3_robot" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>robot_shm</transport_id>
+        <transport_id>robot_udp</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

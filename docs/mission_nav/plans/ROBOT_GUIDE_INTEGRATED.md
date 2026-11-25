@@ -282,6 +282,10 @@ On 25 Nov the load average reached 18 with both stacks on the NUC, and perceptio
 
 Bringing up navigation is the first command publishing after the power cycle, so the domain bridge is now set up right for `lite3_auto` too.
 
+**Robot Fast DDS profile (from 27 Nov, branch `mission_nav/async-dds`):** `rr up`, `rr perception up` and `rr rec` (and so `bringup.sh up`) start our stacks with `src/mission_nav/tools/fastdds_robot.xml` (`Fast DDS profile: ...` in the output). Its UDP sends never block, so a slow reader on the laptop (the dashboard over Wi-Fi) cannot stall our nodes; in run6 and run7 (26 Nov) `odom -> base_footprint` was 7-14 s old and Nav2 failed every goal. `ROBOT_DDS_PROFILE=none rr up` starts without it. Exception: `bringup.sh up --no-side-cameras` starts perception itself, without the profile (proposal sent to Anton).
+
+**Until morning test H1 has passed** (the profile checked on the robot with `tools/tf_age.py`), during runs over Wi-Fi **close the dashboard or start it with `--no-ros`** (`ros2 run lite3_dashboard dashboard --no-ros`): its buttons still work over ssh; its map, state and camera views stay empty.
+
 ---
 
 ## Part 7. Checks before the run
@@ -298,6 +302,7 @@ ros2 topic info /perception/attention                          # Subscription co
 ```
 
 - `rr status`: `stack running`, `state: PAUSED` (the state until `rr go`), no `ERROR`.
+- Transform ages (terminal 3, robot, 20 s): `python3 src/mission_nav/tools/tf_age.py --for 20`. `odom->base_footprint` about 16/s with an age under 0.1 s every second. An age of seconds or a rate of a few per second: a slow reader is stalling the stack; close the dashboard on the laptop (or restart it with `--no-ros`) and check again before `rr go`.
 - `rr perception status`: `perception running`; a `static_frames: 4 transforms` line. Without side cameras there is no `side cameras running` line, and no `/cam_left` or `/cam_right` images: expected.
 - The course VLM server, if the preflight warned **(robot)**:
 

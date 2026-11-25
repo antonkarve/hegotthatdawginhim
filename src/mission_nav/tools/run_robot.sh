@@ -52,6 +52,11 @@ CAMPID=$LOGS/side_cameras.pid
 # UNVERIFIED).
 AISTATE=${MN_AI_STATE:-/tmp/mn_ai_state}
 READY_TIMEOUT_S=${MN_READY_TIMEOUT_S:-120}
+# Fast DDS profile for the stacks started here (up, perception up, rec): a
+# slow remote reader (the laptop dashboard over Wi-Fi) must not block our
+# writers (fastdds_robot.xml; run6/run7, 26 Nov). An operator's own
+# FASTRTPS_DEFAULT_PROFILES_FILE is kept. ROBOT_DDS_PROFILE=none: no profile.
+ROBOT_DDS_PROFILE=${ROBOT_DDS_PROFILE:-$WS/src/mission_nav/tools/fastdds_robot.xml}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
 
 [ -f "$WS/install/setup.bash" ] || { echo "run from the workspace root (no install/setup.bash in $WS)"; exit 2; }
@@ -68,10 +73,21 @@ running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 in_ai() { [ "$(cat "$AISTATE" 2>/dev/null)" = 1 ]; }
 call() { timeout 10 ros2 service call "/mission_nav/$1" std_srvs/srv/Trigger "{}" 2>&1 | tail -1; }
 log() { ls -t "$LOGS"/launch_*.log 2>/dev/null | head -1; }
+robot_profile() {
+  if [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ]; then
+    echo "Fast DDS profile: $FASTRTPS_DEFAULT_PROFILES_FILE (already set, kept)"
+  elif [ "$ROBOT_DDS_PROFILE" != none ] && [ -f "$ROBOT_DDS_PROFILE" ]; then
+    export FASTRTPS_DEFAULT_PROFILES_FILE=$ROBOT_DDS_PROFILE
+    echo "Fast DDS profile: $ROBOT_DDS_PROFILE"
+  else
+    echo "Fast DDS profile: none (Fast DDS defaults)"
+  fi
+}
 
 up() {
   if running "$PIDFILE"; then echo "already running (pid $(cat "$PIDFILE")); use restart"; return 1; fi
   local out="$LOGS/launch_$(date +%Y%m%d_%H%M%S).log"
+  robot_profile
   in_ai && echo "NOTE: the robot was left in the AI state; the next rr go sends exit AI before the normal gait"
   setsid nohup ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
     "ai_state_file:=$AISTATE" "$@" \
@@ -110,6 +126,7 @@ down() {
 rec() {
   local name=${1:?name the recording, e.g. run_1}
   if running "$RECPID"; then echo "already recording"; return 1; fi
+  robot_profile
   setsid nohup ros2 bag record -o "$LOGS/${name}_$(date +%H%M%S)" \
     --compression-mode file --compression-format zstd \
     /mission/state /mission/start /mission_nav/exploration/markers /map /tf /tf_static \
@@ -192,6 +209,7 @@ perception() {
   case "$sub" in
     up)
       if running "$PERCPID"; then echo "perception already running"; return 1; fi
+      robot_profile
       local stamp; stamp=$(date +%Y%m%d_%H%M%S)
       # Side cameras and their frames (perception's static_frames, the only
       # source of the cam_* frames, docs/SPEC.md 6.3).
