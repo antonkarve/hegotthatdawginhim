@@ -164,3 +164,32 @@ def test_box_round_trip_and_scaling():
 ])
 def test_axis_error(dx, dy, err):
     assert axis_error_deg(dx, dy) == pytest.approx(err, abs=1e-6)
+
+
+# Robot front camera, walk A (23 Nov), approaching the final cell: the tape
+# is washed out (S 31-53) and thin. Ends marked by eye on a gridded view;
+# at 267.8 s the left end fades out, so only the post end is checked.
+WALK_A = os.path.join(FIXTURES, 'walkA_end_tape_265.jpg')
+WALK_A_CLOSE = os.path.join(FIXTURES, 'walkA_end_tape_267.jpg')
+WALK_A_NONE = os.path.join(FIXTURES, 'walkA_end_no_tape_275.jpg')
+
+
+def test_walk_a_tape_between_the_posts():
+    lines = find_lines(cv2.imread(WALK_A), TapeParams(roi_top=0.3))
+    assert len(lines) == 1
+    line = lines[0]
+    a, b = (185.0, 573.0), (730.0, 520.0)
+    assert abs(math.degrees(line.angle) - _angle_deg(a, b)) <= 3.0
+    assert math.dist(line.p0, a) <= 20.0 and math.dist(line.p1, b) <= 20.0
+
+
+def test_walk_a_tape_close_up():
+    line = find_tape(cv2.imread(WALK_A_CLOSE), TapeParams(roi_top=0.3))
+    assert line is not None
+    a, b = (100.0, 305.0), (780.0, 346.0)
+    assert abs(math.degrees(line.angle) - _angle_deg(a, b)) <= 3.0
+    assert math.dist(line.p1, b) <= 20.0 and line.p0[0] <= 110.0
+
+
+def test_walk_a_people_and_toys_without_tape():
+    assert find_tape(cv2.imread(WALK_A_NONE), TapeParams(roi_top=0.3)) is None

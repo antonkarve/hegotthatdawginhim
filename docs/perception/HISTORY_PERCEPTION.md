@@ -1983,3 +1983,33 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Review of 233 images.
   - Task 7 (slots views with no box): Gemini box pass needed.
   - Contract proposal to Luke.
+
+## 2026-11-25 | P8b | Walks A and B have the tape; saturation 35; wall check reworked; task 7 boxes
+- By: Claude (Anton, 2026-11-25: the 23 Nov walks have the red tape at the end cell (5, 2), under a wall in walk B; wall check off as first proposed, then reworked here; Gemini box pass approved)
+- Changed:
+  - `tape_sat_min` 100 -> 35 (config and `TapeParams` default).
+  - Fusion: `floor_line_wall_*` reworked (gap 0.3 m, skipped close to the line), reject reason `line_behind_wall`.
+  - `LocatedDetection.floor_yaw` in spec 4 and `test_interfaces.py`.
+  - Tape fixtures from walk A (265.2 s, 267.8 s with tape; 275.3 s without) and their tests.
+  - `relabel_terrain.py boxes`.
+  - Plan: F1/F2/S1 procedures.
+- Why:
+  - Correction to the entries above: walk B's end-cell detections (242.8-252.7 s) are the real final-cell tape, lying under the end wall's panel. They are not a false positive. The 23 Nov layouts closed the final cell with a wall; the competition leaves it open (booklet p. 8).
+  - Map offset at the end of walk B: the lidar at 244-248 s puts the end cell's side walls at y 1.08 and 2.06 and its end wall at x 5.84. The grid has cell (5, 2) at y 1.53-2.55 and the boundary at x 5.61. So by then the map is about 0.47 m off in -y and 0.23 m off in +x, and the hint names (5, 1) for the true (5, 2). Mid-walk the terrain boxes landed on the right cells; the stairs crossing (215-230 s, SLAM mapping paused) is the likely cause. Mission_nav shares the map, so its stop is consistent with the hint, but cell-centre stops carry this error.
+  - Saturation: in walk A (23 Nov) the tape under the hall lighting and blur is H 0-11, S 31-53 (median 40), V about 126; the floor is S <= 21. With S >= 100 the finder missed it from about 2 m and in most frames of the approach. With S >= 35, 260-268 s (approach to the open final cell, tape across its opening): found in nearly every frame from about 1 m (265 s on), about a third of the frames at 2 m; none once the robot is past the tape (269-281 s). Image-level candidates rise (walk B 127 -> 242, walk A 23 Nov 32 -> 125, A 20 Nov 13 -> 79, HAZARDS 11 -> 12).
+  - Wall check:
+    - As first written (wall on or before the line), it rejected all 92 real detections on walk B, so it was turned off (Anton).
+    - With S >= 35 a false hint appeared, near (-1, 1) far (-2, 1) at 94 s: red on a toolbox prop seen over the arena's wall.
+    - Reworked: lidar points 0.2-0.6 m high count only from 0.1 m past the camera to 0.3 m short of the line, so a panel standing on the tape does not count. The check is skipped when that band is under 0.2 m.
+- Tests:
+  - Walk B replays (`~/perception_logs/2026-11-25_P8b_tape_B5` to `_B8`):
+    - S 100, wall check off: one hint, near (5, 1) far (6, 1).
+    - S 35, wall check off: that hint plus the false (-1, 1).
+    - S 35, reworked check (B8): one hint, near (5, 1) far (6, 1). 95 valid detections, all at 231-253 s. `line_behind_wall` only at 59 s and 94 s.
+  - `pytest --ignore-glob='test/test_bag_*' test/`: 735 passed, 1 failed (`test_interfaces`, `floor_yaw` missing from the spec), fixed and re-run: pass.
+  - Task 7: Gemini boxes on 203 walk frames with the slots in view (US$0.28, ledger US$5.69). 129 boxes, 15 not overlapping an existing box, added for review. Review set: 243 images, 21 sheets.
+- Open:
+  - Fusion on walk A (23 Nov) is impossible: poses are invalid from 92 s.
+  - T4/T5 still need bags F1 (open final cell, as in competition) and F2.
+  - Review of 243 images (Anton).
+  - Contract proposal to Luke, now with the map offset: mission_nav should stop relative to the measured tape, not only the cell centre.

@@ -38,7 +38,7 @@ detector:
     tape_class: final_tape
     tape_hue_low_max: 10                              # red: hue <= this ...
     tape_hue_high_min: 165                            # ... or >= this
-    tape_sat_min: 100
+    tape_sat_min: 35                                  # walk A (23 Nov): the tape under hall lighting is S 31-53 (median 40); the floor is S <= 21
     tape_val_min: 70
     tape_roi_top: 0.3                                 # ignore red above this fraction of the height
     tape_min_length_px: 80.0
@@ -102,10 +102,10 @@ lidar_fusion:
     floor_line_point_px: 6.0                          # lidar points this close to the line's middle 80% ...
     floor_line_object_z_m: 0.15                       # ... and higher than this above the floor ...
     floor_line_object_points: 5                       # ... this many or more: red on an object, rejected (0: off)
-    floor_line_wall_band_m: 0.15                      # lidar points in front of the floor line's middle 80% (0.1 m past the camera to this far beyond the line) ...
+    floor_line_wall_gap_m: 0.3                        # lidar points in front of the floor line's middle 80%, from 0.1 m past the camera to this far short of the line ...
     floor_line_wall_min_z_m: 0.2                      # ... between these heights (above low props and the robot's body top) ...
     floor_line_wall_max_z_m: 0.6
-    floor_line_wall_points: 10                        # ... this many or more: a wall on or before the line (red wall base, walk B), rejected (0: off)
+    floor_line_wall_points: 10                        # ... this many or more: red seen over a wall (walk B 94 s, prop outside the arena), rejected (0: off). A wall within the gap (tape under a panel, walk B 245 s) does not count
     # Blind-zone fallback (spec 9.4): a survivor with no lidar cluster whose
     # box bottom meets the floor within blind_zone_max_range_m is placed on
     # the first map wall along its bearing. Tuned on walk A (2026-11-21).

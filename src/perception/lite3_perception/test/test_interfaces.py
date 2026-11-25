@@ -21,6 +21,7 @@ EXPECTED = {
         'top_height_m': 'float',
         'has_floor_position': 'boolean',
         'floor_position': 'geometry_msgs/Point',
+        'floor_yaw': 'float',
         'valid': 'boolean',
         'reject_reason': 'string',
     },

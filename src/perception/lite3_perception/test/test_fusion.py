@@ -415,24 +415,25 @@ def test_floor_line_with_only_floor_points_is_kept():
     assert r.valid, r.reject_reason
 
 
-def test_red_strip_under_a_wall_is_rejected():
-    """Walk B, 245 s: a red strip along the base of a wall panel."""
+def test_tape_under_a_wall_panel_is_kept():
+    """Walk B, 245 s: the tape lies under the end wall's panel."""
     t = camera_to_arena(pitch_deg=20.0)
     params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
     det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
-    wall = plane(1.52, (-0.6, 0.6), (0.0, 0.55))
-    r = locate_frame([det], CAMERA, t, apply(invert(t), wall), params)[0]
-    assert not r.valid and r.reject_reason == 'line_under_wall'
+    for wall_x in (1.52, 1.3):        # on the line; 0.2 m before it
+        wall = plane(wall_x, (-0.6, 0.6), (0.0, 0.55))
+        r = locate_frame([det], CAMERA, t, apply(invert(t), wall), params)[0]
+        assert r.valid, (wall_x, r.reject_reason)
 
 
-def test_red_strip_floor_rayed_behind_its_wall_is_rejected():
-    """The strip is not on the floor, so its floor ray lands past the wall."""
+def test_red_seen_over_a_wall_is_rejected():
+    """Walk B, 94 s: red on a prop beyond the arena wall."""
     t = camera_to_arena(pitch_deg=20.0)
     params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
-    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
-    wall = plane(1.3, (-0.6, 0.6), (0.0, 0.55))       # 0.2 m before it
+    det = _line_detection((2.0, -0.5, 0.0), (2.0, 0.5, 0.0), t)
+    wall = plane(1.0, (-0.6, 0.6), (0.0, 0.55))
     r = locate_frame([det], CAMERA, t, apply(invert(t), wall), params)[0]
-    assert not r.valid and r.reject_reason == 'line_under_wall'
+    assert not r.valid and r.reject_reason == 'line_behind_wall'
 
 
 def test_low_prop_before_the_tape_does_not_reject_it():
@@ -455,4 +456,14 @@ def test_tape_across_an_opening_with_posts_is_kept():
     beyond = plane(2.0, (-1.0, 1.0), (0.0, 0.55))
     r = locate_frame([det], CAMERA, t,
                      apply(invert(t), np.vstack([posts, beyond])), params)[0]
+    assert r.valid, r.reject_reason
+
+
+def test_wall_check_skipped_when_the_camera_is_close():
+    """0.45 m from the line, the band between camera and gap is too thin."""
+    t = camera_to_arena(height=0.35, pitch_deg=35.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_wall_points=10)
+    det = _line_detection((0.45, -0.3, 0.0), (0.45, 0.3, 0.0), t)
+    junk = plane(0.12, (-0.3, 0.3), (0.2, 0.5))      # 0.33 m before it
+    r = locate_frame([det], CAMERA, t, apply(invert(t), junk), params)[0]
     assert r.valid, r.reject_reason

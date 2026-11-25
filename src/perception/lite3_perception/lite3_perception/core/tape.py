@@ -24,7 +24,7 @@ class TapeParams:
 
     hue_low_max: int = 10             # red hue bands: [0, hue_low_max] ...
     hue_high_min: int = 165           # ... and [hue_high_min, 179] (OpenCV)
-    sat_min: int = 100
+    sat_min: int = 35                 # walk A: washed-out tape at S 31-53
     val_min: int = 70
     roi_top: float = 0.0              # fraction of height above which red is ignored
     open_px: int = 3                  # morphological open kernel (0: none)

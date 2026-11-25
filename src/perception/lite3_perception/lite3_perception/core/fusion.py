@@ -82,15 +82,15 @@ class FusionParams:
     floor_line_point_px: float = 6.0
     floor_line_object_z_m: float = 0.15
     floor_line_object_points: int = 0
-    # A wall on or in front of the line (a red strip along a wall's base,
-    # walk B 2026-11-23, floor-rayed 0.19 m behind the wall face because
-    # the strip is not on the floor): lidar points between
-    # floor_line_wall_min_z_m and floor_line_wall_max_z_m high, in front of
-    # the line's middle 80%, from 0.1 m ahead of the camera to
-    # floor_line_wall_band_m beyond the line. floor_line_wall_points or
-    # more reject the line: a floor tape across an opening is seen over
-    # open floor, with posts only at its ends. 0 turns the check off.
-    floor_line_wall_band_m: float = 0.15
+    # A wall between the camera and the line (red seen over or through a
+    # wall, such as a prop outside the arena, walk B 94 s): lidar points
+    # between floor_line_wall_min_z_m and floor_line_wall_max_z_m high, in
+    # front of the line's middle 80%, from 0.1 m ahead of the camera to
+    # floor_line_wall_gap_m short of the line. A wall closer to the line
+    # than the gap does not count: the final-cell tape may lie under a
+    # wall panel, floor-rayed about 0.2 m behind its face (walk B, 245 s).
+    # floor_line_wall_points or more reject the line; 0 turns it off.
+    floor_line_wall_gap_m: float = 0.3
     floor_line_wall_min_z_m: float = 0.2
     floor_line_wall_max_z_m: float = 0.6
     floor_line_wall_points: int = 0
@@ -130,7 +130,7 @@ REJECT_LINE_OFF_AXIS = 'line_off_axis'
 REJECT_LINE_SHORT = 'line_short'
 REJECT_LINE_FAR = 'line_far'
 REJECT_LINE_ON_OBJECT = 'line_on_object'
-REJECT_LINE_UNDER_WALL = 'line_under_wall'
+REJECT_LINE_BEHIND_WALL = 'line_behind_wall'
 
 
 def _xyz(p: np.ndarray) -> Point3:
@@ -159,7 +159,7 @@ def _floor_ends(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray
 
 def _wall_on_line(a: np.ndarray, b: np.ndarray, points_opt: np.ndarray,
                   t_arena_opt: np.ndarray, params: FusionParams) -> bool:
-    """Return True if lidar shows a wall on floor line a-b or before it."""
+    """Return True if lidar shows a wall between the camera and line a-b."""
     if params.floor_line_wall_points <= 0 or not points_opt.shape[0]:
         return False
     pts = apply(t_arena_opt, points_opt)
@@ -177,11 +177,15 @@ def _wall_on_line(a: np.ndarray, b: np.ndarray, points_opt: np.ndarray,
     cam_off = float((camera - a[:2]) @ normal)
     if cam_off < 0.0:                 # normal towards the camera
         normal, cam_off = -normal, -cam_off
+    # Close to the line the band is too shallow to hold a wall, and the
+    # line's direction error alone would put the wall under it in the band.
+    if cam_off - 0.1 - params.floor_line_wall_gap_m < 0.2:
+        return False
     rel = pts[tall, :2] - a[:2]
     s = rel @ seg / length2
     off = rel @ normal
     near = (s >= 0.1) & (s <= 0.9) & \
-        (off >= -params.floor_line_wall_band_m) & (off <= cam_off - 0.1)
+        (off >= params.floor_line_wall_gap_m) & (off <= cam_off - 0.1)
     return int(near.sum()) >= params.floor_line_wall_points
 
 
@@ -206,7 +210,7 @@ def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
         return mid, yaw, REJECT_LINE_OFF_AXIS
     if points_opt is not None and _wall_on_line(a, b, points_opt,
                                                 t_arena_opt, params):
-        return mid, yaw, REJECT_LINE_UNDER_WALL
+        return mid, yaw, REJECT_LINE_BEHIND_WALL
     return mid, yaw, ''
 
 
