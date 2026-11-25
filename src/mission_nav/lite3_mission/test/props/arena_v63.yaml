@@ -1,0 +1,33 @@
+# Props for the competition-shaped arena (arenas.arena_v63), for the
+# simulation run with perception (integrated_sim.py). A made-up layout that
+# gives each of perception's five tasks something to find (its
+# competition.yaml, booklet v6.4 p. 14): hand tools (M01), a hazard sign
+# (M02), a survivor with a QR message naming a scene (M03, M04), and a
+# second survivor without a QR code in that scene (M05). Two cells are set
+# up as scenes with a drawn front on the wall (placeholders, make_textures.py).
+# Sizes as in arena_lab.yaml. Format: test/sim_props.py.
+prints:
+  # (0, 1): a pocket open only towards +x. Survivor and QR code side by side.
+  - {name: survivor_a, cell: [0, 1], side: -x, offset: -0.14, z: 0.30,
+     size: [0.20, 0.43], texture: survivor_a.png}
+  - {name: qr_market, cell: [0, 1], side: -x, offset: 0.14, z: 0.30,
+     size: [0.12, 0.12], texture: qr_market.png}
+  # (0, 2): kitchen.
+  - {name: scene_kitchen, cell: [0, 2], side: +y, offset: 0.0, z: 0.28,
+     size: [0.50, 0.50], texture: scene_kitchen.png}
+  # (2, 2): market, with the second survivor.
+  - {name: scene_market, cell: [2, 2], side: +y, offset: -0.22, z: 0.28,
+     size: [0.45, 0.45], texture: scene_market.png}
+  - {name: survivor_b, cell: [2, 2], side: +y, offset: 0.30, z: 0.30,
+     size: [0.20, 0.39], texture: survivor_b.png}
+  - {name: hazard_radioactive, cell: [3, 0], side: -y, offset: 0.0, z: 0.30,
+     size: [0.20, 0.245], texture: hazard_radioactive.png}
+objects:
+  - {name: hand_tools, cell: [2, 0], offset: [-0.32, -0.34],
+     size: [0.20, 0.14, 0.10], texture: object_hand_tools.png}
+  - {name: utensils, cell: [0, 2], offset: [-0.34, -0.32],
+     size: [0.14, 0.14, 0.10], texture: object_utensils.png}
+  - {name: food, cell: [1, 2], offset: [0.0, 0.38],
+     size: [0.20, 0.14, 0.10], texture: object_food.png}
+  - {name: water, cell: [4, 0], offset: [0.34, -0.34],
+     size: [0.12, 0.12, 0.22], texture: object_water.png}

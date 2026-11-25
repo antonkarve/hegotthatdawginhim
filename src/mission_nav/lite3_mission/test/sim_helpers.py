@@ -44,7 +44,8 @@ def sim_description(arena: str,
                     slice_on: bool = False,
                     gz: bool = False,
                     gz_camera: bool = False,
-                    competition: bool = False
+                    competition: bool = False,
+                    gz_side_cameras: str = ''
                     ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
@@ -57,7 +58,8 @@ def sim_description(arena: str,
     slice_on runs the height slice (with the fake robot's 3D cloud,
     FAKE_ROBOT_3D) instead of taking its 2D scan; gz renders the sensors
     in Gazebo (gz_world.py; needs FAKE_ROBOT_3D in robot_env), gz_camera
-    adds the front camera.
+    adds the front camera, gz_side_cameras (a mount file in perception's
+    extrinsics format) the side cameras.
 
     competition=True is a competition run on a competition-shaped arena
     (3 x 5 cells plus the final cell): nothing about the layout is
@@ -95,6 +97,8 @@ def sim_description(arena: str,
     robot_env = dict(robot_env or {}, FAKE_ROBOT_HEARTBEAT='1')
     gz_actions = []
     if gz:
+        if gz_side_cameras:
+            robot_env['FAKE_ROBOT_SIDE_CAMERAS'] = gz_side_cameras
         gz_actions, extra = _gazebo(arena, robot_env, gz_camera,
                                     os.path.dirname(overrides))
         robot_env.update(extra)
@@ -118,9 +122,11 @@ def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
     """Return (Gazebo server and bridge actions, fake robot env additions)."""
     import gz_world
     from launch_ros.actions import Node
+    side = gz_world.side_mounts_from_env(robot_env)
     sdf = gz_world.write_world(out_dir, gz_world.world_from_env(
         arena, robot_env), camera=camera,
-        props=gz_world.props_from_env(robot_env))
+        props=gz_world.props_from_env(robot_env), side=side,
+        wall_rgb=robot_env.get('FAKE_ROBOT_WALL_RGB', gz_world.WALL_RGB))
     env = gz_world.gz_env(
         os.path.join(get_package_prefix('lite3_sim'), 'lib', 'lite3_sim'),
         f'lite3_sim_{os.getpid()}')
@@ -129,7 +135,7 @@ def _gazebo(arena: str, robot_env: dict, camera: bool, out_dir: str):
                        output='screen', additional_env=env,
                        sigterm_timeout='5'),
         Node(package='ros_gz_bridge', executable='parameter_bridge',
-             arguments=gz_world.bridge_args(camera), output='screen',
+             arguments=gz_world.bridge_args(camera, side), output='screen',
              additional_env=env),
     ]
     extra = {'FAKE_ROBOT_GZ': '1'}

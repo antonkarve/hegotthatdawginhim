@@ -16,7 +16,7 @@ from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER_ARRAY, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
-from lite3_interfaces.msg import Hint
+from lite3_interfaces.msg import Hint, MissionState
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from std_msgs.msg import Int32MultiArray
@@ -51,6 +51,7 @@ class StairsRegistryNode(Node):
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
             'curtain_far_is_terrain': BOOL,
+            'mission_state_topic': STRING,
             'lab_keepout_set': BOOL,
             'lab_keepout_cells': INTEGER_ARRAY,
             'arena_check_period_s': DOUBLE,
@@ -89,6 +90,11 @@ class StairsRegistryNode(Node):
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._hints_sub = self.create_subscription(
             Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
+        self._last_cell = None          # the robot's cell at the last check
+        self._pushing = False           # mission state PUSHING_CURTAIN
+        self._state_sub = self.create_subscription(
+            MissionState, p['mission_state_topic'], self._on_state,
+            contract_qos.MISSION_STATE)
         self._timer = self.create_timer(
             p['arena_check_period_s'], self._on_timer)
         self.get_logger().info('stairs_registry started')
@@ -124,14 +130,6 @@ class StairsRegistryNode(Node):
                 self.get_logger().info(
                     f'curtain between cells {side[0]} and {side[1]} (hint '
                     f'{msg.hint_id}, confidence {msg.confidence:.2f})')
-                # The cell beyond a curtain, as first seen, is taken as a
-                # terrain cell (owner, 2026-11-25).
-                if p['curtain_far_is_terrain'] and far not in self._terrain \
-                        and far not in self._cells \
-                        and self._robot_cell() != far:
-                    self._terrain.append(far)
-                    self.get_logger().info(
-                        f'cell {far} behind the curtain taken as terrain')
                 self._publish_cells()
             return
         if msg.kind != Hint.KIND_STAIRS or \
@@ -144,6 +142,9 @@ class StairsRegistryNode(Node):
             f'stairs in cell {cell} (hint {msg.hint_id}, confidence '
             f'{msg.confidence:.2f})')
         self._publish_cells()
+
+    def _on_state(self, msg: MissionState) -> None:
+        self._pushing = msg.state == MissionState.STATE_PUSHING_CURTAIN
 
     def _robot_cell(self):
         """Return the arena cell the robot stands in, or None."""
@@ -167,8 +168,33 @@ class StairsRegistryNode(Node):
                     for v in c]
         self._curtain_pub.publish(msg)
 
+    def _note_curtain_passed(self) -> None:
+        """
+        Take the cell behind a curtain as terrain once the robot is in it.
+
+        Owner, 2026-11-25: "assume there is a terrain cell behind the
+        curtain when passing through it". Only when the robot crosses a
+        reported curtain side during the push (PUSHING_CURTAIN), not when
+        the curtain is reported: a false curtain hint on a wall must not
+        close the cell behind it (integrated simulation, 2026-11-25).
+        """
+        cell = self._robot_cell()
+        if cell is None:
+            return
+        prev, self._last_cell = self._last_cell, cell
+        if not self._params['curtain_far_is_terrain'] or prev is None or \
+                prev == cell or not self._pushing:
+            return
+        if tuple(sorted([prev, cell])) in self._curtains and \
+                cell not in self._terrain and cell not in self._cells:
+            self._terrain.append(cell)
+            self.get_logger().info(
+                f'through the curtain: cell {cell} taken as terrain')
+            self._publish_cells()
+
     def _on_timer(self) -> None:
         p = self._params
+        self._note_curtain_passed()
         cells = self._lab_cells + self._cells + self._terrain
         if cells == self._mask_cells:
             return
