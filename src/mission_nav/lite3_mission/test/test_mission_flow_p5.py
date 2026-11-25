@@ -29,6 +29,10 @@ TF (map = arena; the robot at the origin).
 9. Exploration ended short (cells seen but not reached): the next start
    asks exploration to retry the cells written off (OUTCOME_RETRY), once;
    a start after a complete exploration does not (owner, 2026-11-26).
+9b. Manual takeover during a goal (rr manual-mode, overnight plan L3):
+    MANUAL with the lock set and the goal cancelled; the next start explores
+    on with the gait requested again and no outcome for the cancelled goal,
+    so exploration does not count it against the cell.
 """
 
 import os
@@ -156,6 +160,8 @@ class Stubs:
                                      callback_group=cb)
         self.stop = n.create_client(Trigger, '/mission_nav/stop',
                                     callback_group=cb)
+        self.manual = n.create_client(Trigger, '/mission_nav/manual',
+                                      callback_group=cb)
         self.executor = MultiThreadedExecutor(num_threads=8)
         self.executor.add_node(n)
         self.thread = threading.Thread(target=self.executor.spin, daemon=True)
@@ -501,6 +507,30 @@ class TestFlowP5(unittest.TestCase):
             self.assertTrue(s.wait(lambda: len(s.outcomes) > asked))
             self.assertEqual(s.outcomes[asked], expected)
             self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+
+    def test_9b_manual_during_a_goal_then_go(self):
+        """Manual cancels the goal; go explores on with nothing stale."""
+        s = self.s
+        goals = len(s.nav_goals)
+        self.assertTrue(s.restart([R.KIND_CELL, R.KIND_CELL]))
+        s.hold_nav.set()
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) > goals))
+        cancelled = s.nav_cancelled
+        gaits = len(s.gaits)
+        res = s.call(s.manual)
+        self.assertTrue(res is not None and res.success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_MANUAL))
+        self.assertTrue(s.wait(lambda: s.locks[-1]))
+        self.assertTrue(s.wait(lambda: s.nav_cancelled > cancelled))
+        s.hold_nav.clear()
+        asked = len(s.outcomes)
+        s.script = [R.KIND_CELL]
+        self.assertTrue(s.begin(), 'start refused after manual')
+        self.assertTrue(s.wait(lambda: len(s.outcomes) > asked))
+        self.assertEqual(s.outcomes[asked], Q.OUTCOME_NONE)
+        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
+        self.assertEqual(len(s.gaits), gaits + 1, 'gait not requested again')
+        self.assertFalse(s.locks[-1])
 
 
 @launch_testing.post_shutdown_test()

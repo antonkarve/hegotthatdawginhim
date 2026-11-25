@@ -19,7 +19,10 @@
 #                                   Both refuse until our stack has started since
 #                                   the robot booted (domain bridge QoS, guide Part 2).
 #   run_robot.sh stop               pause: robot held still by our stack
-#   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared)
+#   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared;
+#                                   where the robot stands becomes the start cell:
+#                                   after a run has begun, warns and waits 10 s
+#                                   at a terminal; mid-run use stop and go instead)
 #   run_robot.sh down               stop the stack
 #   run_robot.sh status             mission state and the last log lines
 #   run_robot.sh perception up [args]   start perception: side cameras (with
@@ -179,6 +182,22 @@ mode() {
   echo "Check that the App shows $which mode."
 }
 
+# rr restart takes the pose where the robot stands as the new start cell
+# (0, 0) and drops the map (run3, 25 Nov). Once a run has begun that is
+# almost always wrong mid-run: say so, and at a terminal give 10 s to cancel.
+restart_warning() {
+  local f; f=$(log)
+  [ -n "$f" ] && grep -q "mission start announced" "$f" || return 0
+  echo "WARNING: a run has begun in this stack. rr restart drops the map and makes"
+  echo "  the pose where the robot stands now the start cell (0, 0). Mid-run, after a"
+  echo "  stop or manual driving, use rr go instead (CONTINGENCIES.md). Only restart"
+  echo "  with the robot back on the start cell, standing still."
+  if [ -t 0 ]; then
+    echo "Ctrl-C within 10 s to cancel."
+    sleep 10
+  fi
+}
+
 rec() {
   local name=${1:?name the recording, e.g. run_1}
   if running "$RECPID"; then echo "already recording"; return 1; fi
@@ -318,7 +337,7 @@ case "$cmd" in
   manual-mode) mode manual ;;
   auto-mode) mode auto ;;
   stop) call stop ;;
-  restart) down; up "$@" ;;
+  restart) restart_warning; down; up "$@" ;;
   down) down ;;
   status) status ;;
   rec) rec "$@" ;;
@@ -328,5 +347,5 @@ case "$cmd" in
   curtain) curtain "$@" ;;
   cpu) cpu ;;
   perception) perception "$@" ;;
-  *) sed -n '2,49p' "$0"; exit 2 ;;
+  *) sed -n '2,52p' "$0"; exit 2 ;;
 esac

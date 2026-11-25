@@ -7,7 +7,7 @@ For the operator and the spotter on competition day. One section per case: how y
 Rules that hold in every case:
 
 - **The remote's stand/sit button is always the first stop.** It works even while our software runs and when the link is down.
-- **Use `rr stop` and `rr go`, never `rr restart`, once the run has begun.** `rr restart` throws the map away and takes the pose where the robot stands **as the new start cell (0, 0)**. Away from the start cell, every cell after that is wrong (run3, 25 Nov). It is only for a new attempt with the robot back on the start cell, and only with perception down (guide Part 8).
+- **Use `rr stop` and `rr go`, never `rr restart`, once the run has begun.** `rr restart` throws the map away and takes the pose where the robot stands **as the new start cell (0, 0)**. Away from the start cell, every cell after that is wrong (run3, 25 Nov). It is only for a new attempt with the robot back on the start cell, and only with perception down (guide Part 8). Once a run has begun, `rr restart` prints a warning and, at a terminal, waits 10 s so you can press Ctrl-C.
 - Every `rr go` asks again for the run's ordinary gait and gives it about 3 s to settle before the first goal. The map, the cells already passed and the hints are kept across `rr stop` / `rr go` and across manual driving: SLAM keeps running the whole time.
 
 ---
@@ -84,8 +84,10 @@ Rules that hold in every case:
 
 **If exploration ended short** (state `PAUSED` by itself with cells left, as in run4 and run7): **`rr go` once more.** It asks exploration to retry the cells it wrote off: their failure counts are cleared and exploration resumes (owner's decision, 26 Nov). If they are really blocked, it ends short again after two more tries per cell. Then decide yourself: drive the robot nearer (case 3) and `rr go`, or accept.
 
-- Status (27 Nov, morning): mission control sends the retry request on that `rr go` (branch `mission_nav/contingencies`). Exploration acts on it **only once the desktop's exploration changes are merged** (plan D2), or the proposal in the overnight summary. Until then, that `rr go` ends short again at once.
+- Status (27 Nov, morning): mission control sends the retry request on that `rr go` (branch `mission_nav/contingencies`). Exploration acts on it **only once the exploration half is merged**: `plans/PROPOSAL_L3_RETRY_EXPLORATION.patch`, or the desktop's own version (plan D2). Until then, that `rr go` ends short again at once.
+- If the robot instead **stopped in the final cell** (state `FINISHING`, lock on) with cells left, the run has ended by design. `rr go` is refused there, and nothing is retried (open question for Luke).
+- **A way blocked by something that has since moved** (a person, a fallen prop) stays blocked in the map for a while. SLAM adds a scan only after 0.1 m or 0.2 rad of motion, and a spot seen as occupied many times needs many new views to clear. In simulation, `rr go` with the robot standing still, or after a 23-degree turn, still ended short. Drive the robot through the cleared spot with the remote (case 3). The cells it passes count, and the map along the way updates. Then `rr go`.
 
 **Before suspecting the map,** check the transform age: `python3 src/mission_nav/tools/tf_age.py --for 10` (terminal 3). An `odom->base_footprint` age of seconds means a slow reader is stalling the stack (run6, run7). Close the dashboard on the laptop, or restart it with `--no-ros`, then `rr go`.
 
-**Tested:** the retry request on `rr go` after an ended-short exploration, and only then (`test_mission_flow_p5.py` test 9). The whole retry (corridor blocked, exploration ends short, corridor opened, `rr go`, cells reached) needs the exploration change: see the overnight summary.
+**Tested:** the retry request on `rr go` after an ended-short exploration, and only then (`test_mission_flow_p5.py` test 9). The exploration half: written-off cells become goals again, with two new tries each (unit test in the patch; `test_explore.py` 67 passed with it applied). Not tested end to end in simulation. A blocked corridor does not give written-off cells (it gives "no safe path", from the map). In arena_a, a run with written-off cells ends in the final cell, not `PAUSED`. See the overnight summary.

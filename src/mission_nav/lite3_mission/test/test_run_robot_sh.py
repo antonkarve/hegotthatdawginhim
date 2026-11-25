@@ -179,3 +179,19 @@ def test_mode_allowed_by_running_stack_started_after_boot(ws):
         assert rc == 0 and 'alias lite3_auto' in calls(ws), out
     finally:
         rr(ws, 'down')
+
+
+def test_restart_warns_once_a_run_has_begun(ws):
+    rc, out = rr(ws, 'up')
+    assert rc == 0, out
+    try:
+        rc, out = rr(ws, 'restart')
+        assert rc == 0 and 'WARNING' not in out, out
+        log = sorted(Path(ws[1]['MN_LOGS']).glob('launch_*.log'))[-1]
+        with open(log, 'a') as f:
+            f.write('[mission_control]: mission start announced\n')
+        rc, out = rr(ws, 'restart')
+        assert rc == 0, out
+        assert 'WARNING: a run has begun' in out and 'READY' in out, out
+    finally:
+        rr(ws, 'down')
