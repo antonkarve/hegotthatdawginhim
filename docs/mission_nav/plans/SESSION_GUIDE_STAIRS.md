@@ -80,6 +80,35 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
 
    then run the deploy line of step 3 again from the laptop, and `source install/setup.bash` again in both robot terminals.
 
+## Part A2. Auto-mode command test (flat floor, 5 minutes)
+
+**Why:** everything after this needs the robot to obey our velocity commands in auto mode, and this is the first run of the newly deployed build. It is the same test as Part 2, run B, of 24 Nov (the script's part D), which passed then: the 2 s probe moved the robot 0.18 m. It sends no gait code and does not enter the AI state.
+
+Robot standing on the flat floor, 2 m clear ahead, App connected, remote in hand. In terminal 1:
+
+```bash
+python3 src/mission_nav/tools/sim_data_session.py --out ~/session_auto_stairs --parts D
+```
+
+The script takes the robot through **manual, auto, manual**. At each step it waits for you to switch the mode, asks what the App shows and whether the sticks drive, then sends a 2 s pulse of 0.1 m/s by itself and measures whether the robot moved.
+
+- When it says "Run lite3_manual": type `lite3_manual` in terminal 2, then press Enter in terminal 1.
+- When it says "Run lite3_auto": in terminal 2 run the line below, wait for it to finish (3 s), then press Enter in terminal 1.
+
+  ```bash
+  ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
+  ```
+
+**Pass:** the table ends `AUTO MODE WORKED` (the pulse moved the robot about 0.2 m in auto, and not in manual), with the sticks not driving in auto. Write down the table.
+
+| Result | Do this |
+|---|---|
+| `AUTO MODE WORKED` | Go on to Part C |
+| `AUTO MODE DID NOT WORK` | **Stop here** and send me the table. The stairs run cannot work |
+| The script stops with an error about a message type or the launch | Part A step 5, then run it again with a new `--out` folder (it refuses a folder that already has files) |
+
+Not tested here: velocity commands in the AI state. That first happens on the stairs (Part F).
+
 ## Part B. What is different from 24 Nov
 
 | You will notice | Why |
@@ -249,6 +278,7 @@ Bring back (laptop, WSL; run again until it finishes):
 ```bash
 mkdir -p ~/bags/robot_session_stairs
 rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_stairs/
+rsync -avP user@192.168.1.79:session_auto_stairs ~/bags/robot_session_stairs/
 ```
 
 That holds a bag for every attempt, the `rr cpu` file and the launch logs. If the link is slow, logs first:
@@ -288,7 +318,7 @@ An attempt you stopped, or that aborted, counts as failed; record the reason. Th
 
 ## What to tell me afterwards
 
-1. The commit from the deploy step, and whether Part A step 5 was needed.
+1. The commit from the deploy step, whether Part A step 5 was needed, and the Part A2 table.
 2. The Part D measurements and the table.
 3. Every stop, refusal or abort line, in the order they happened.
 4. Anything that looked wrong, in your own words.
