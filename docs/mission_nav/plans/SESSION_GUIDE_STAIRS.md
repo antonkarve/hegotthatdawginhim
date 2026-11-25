@@ -1,0 +1,290 @@
+# Robot session guide: stairs crossing without the ToF
+
+For Luke. Work through the parts in order. You run every step that moves the robot; I read the logs with you.
+
+- **Branch:** `mission_nav/mission-start`, head `89093bb` or later. The commit is printed by the deploy step; write it down.
+- **Goal:** three stairs crossings on the real robot with no ToF sensor, the stairs marked by hand (`rr stairs <i> <j>`; practice only, not allowed in competition).
+- **You need:** the remote, a spotter, a tape measure, the practice arena with the stairs, RViz on the laptop.
+- **Nothing in this guide has run on the robot.** The crossing was tested on the desktop only, in simulation and against stand-ins (history 2026-11-25). Numbers below are from the config and those tests; `UNVERIFIED` marks what the robot has still to show.
+- **Not in this session** unless you say so: terrain, pipe, curtain and covered-lidar tests (G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`).
+
+Connecting, the two robot terminals, auto and manual mode, and the `rr` table are as in `SESSION_GUIDE_V63.md` ("Quick reference"). The lines you need are repeated here.
+
+## Stopping the robot
+
+| Situation | Do this |
+|---|---|
+| Anything unsafe on flat floor | Remote: stand/sit button. It works even while our software runs |
+| Anything unsafe **on the stairs** | `rr stop` first: the robot stops and stays standing, still in the AI gait. What stand/sit does on a step in the AI state is UNVERIFIED; the spotter decides |
+| Stop and hold still | `rr stop` |
+| You want to drive it yourself | `rr manual`, then `lite3_manual` (terminal 2), then the remote |
+| SSH has dropped | Use the remote. The software keeps running on the robot; reconnect and type `rr status` |
+
+---
+
+## Part A. Deploy
+
+1. On the laptop, in WSL (needs internet, so do it before you go):
+
+   ```bash
+   cd ~/hegotthatdawginhim
+   git fetch origin
+   git checkout mission_nav/mission-start
+   git pull --ff-only
+   git log --oneline -1
+   ```
+
+   Expect `89093bb` or a later commit.
+
+2. Check that this is not set on the laptop (it is for desktop test runs only):
+
+   ```bash
+   echo "stagger: '${LITE3_START_STAGGER_S:-}'"
+   ```
+
+   Expect `stagger: ''`. If it shows a value: `unset LITE3_START_STAGGER_S`, and remove it from `~/.bashrc` if it is there.
+
+3. Power-cycle the robot, wait one minute, cable as on 24 Nov, then:
+
+   ```bash
+   ping -c 2 192.168.1.79
+   cd ~/hegotthatdawginhim
+   ROBOT=user@192.168.1.79 bash src/mission_nav/tools/deploy_robot.sh
+   ```
+
+   Expect four lines `1/4` to `4/4`, and `ALL PASS` above the last one. Note the commit shown after `1/4 archive`.
+
+   The build takes longer than on 24 Nov: the internal interfaces changed (`CrossTerrain.action`, `ClearLidar.action`, new fields in `NextGoal.srv`) and are rebuilt on the robot.
+
+4. Open two robot terminals. In each (paste the ssh line alone and wait for the prompt `user@group9`):
+
+   ```bash
+   ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=12 user@192.168.1.79
+   ```
+
+   ```bash
+   cd ~/mn_ws_p3 && source install/setup.bash
+   alias rr='bash src/mission_nav/tools/run_robot.sh'
+   echo "stagger: '${LITE3_START_STAGGER_S:-}'"
+   rr status
+   ```
+
+   Expect `stagger: ''` and `stack NOT running`.
+
+5. **If the build, or the first `rr up`, complains about a message type** (for example `CrossTerrain`, `ClearLidar`, `NextGoal`, "type support", "has no attribute"): in a robot terminal, with the stack down,
+
+   ```bash
+   rr down
+   cd ~/mn_ws_p3 && rm -rf build install log
+   ```
+
+   then run the deploy line of step 3 again from the laptop, and `source install/setup.bash` again in both robot terminals.
+
+## Part B. What is different from 24 Nov
+
+| You will notice | Why |
+|---|---|
+| At `rr go` the App shows REG low speed and the robot stands about 3 s before it moves | The software requests the ordinary gait itself at every `rr go`. A gait set by hand before is overwritten. Do not send `set_gait` before a run |
+| `{gait: 2}` is now **high step**, not the obstacle gait of 24 Nov | Used by the software only for terrain cells. Not needed today |
+| `rr up` may take up to 5 s longer | Nav2 start-up waits for its lifecycle manager |
+| The rear legs may still brush walls on tight turns; `detected collision ahead` warnings as before | Nav2's footprint is 0.585 m long; the rear legs' reach is not in it |
+| A run ends `exploration ended short: N cells seen but not reached ...` | Replaces `exploration complete` when cells are left; each cell is listed |
+| At the stairs the robot no longer ends `no ToF data`: it tries to cross | Part C |
+
+## Part C. The stairs run
+
+### Safety and stop rules (read these to the spotter)
+
+1. **Spotter at the stairs, one hand on the remote, for every attempt.** A second person at the laptop with `rr stop` typed and ready.
+2. **KNOWN BLIND SPOT: the robot cannot always tell a wall from the stairs.** Its wall check cannot see anything nearer than 0.45 m, and a wall at the side of the cell is only 0.46 to 0.48 m from where the robot lines up. If the robot stands a few centimetres too near, it sees no wall and walks into it in the AI gait. So:
+   - give the stairs hint **only for the true stairs cell**; count the cells twice;
+   - before the run reaches the stairs, check in RViz that the side the robot will line up at shows no wall;
+   - **stop at once (`rr stop` or the remote) if the robot lines up facing a wall.**
+3. **After a refusal the robot may try another side.** If it refuses to climb (`wall ahead, not a step`, `no scan to confirm the step`, `could not turn to the stairs`, `could not square up`), it goes back to exploring and may line up again, at the same side or at another side of the stairs cell, walled or not. After any refusal: `rr stop`, and tell me the line.
+4. **Stop at once if the robot drifts towards an edge of the stairs or the platform, or pitches hard.** It rolled over at 69 degrees on 20 Nov; the software stops by itself only at 46 degrees (0.8 rad), and climbing was measured at 33 to 38 degrees.
+5. **Stop at once if the robot is down the stairs, level, and walks past the middle of the cell after the stairs.** The end of the stairs is judged from body pitch alone, with no check ahead. If that fails, the robot keeps walking at 0.1 m/s until the 30 s limit, which is about 1 m beyond that cell's centre.
+6. **The AI gait is allowed only from the cell before the stairs to the cell after.** Note where it switches on and where it switches off (App, and the spotter's eye) on every attempt.
+
+### C1. Place, start, mark the stairs
+
+1. Place the robot on the start cell, facing the marked direction, square to the walls, **standing up and still**.
+2. Auto mode (terminal 2). Check the App shows auto.
+
+   ```bash
+   ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
+   lite3_auto
+   ```
+
+3. Find the stairs cell's numbers. Cells count from the start cell `(0, 0)`: the first number goes up one per cell **forward** of the start pose, the second one per cell to the **left** (negative to the right). Stairs two cells ahead and one to the left are `2 1`. Write down the stairs cell and the cell you expect the robot to climb from.
+4. Start and record (terminal 1):
+
+   ```bash
+   rr up
+   rr rec stairs1
+   ```
+
+   Expect `READY` with `robot output ENABLED`, `arena frame published`, `Nav2 active`. If `NOT READY`: the robot must stand completely still; `rr restart`.
+
+5. Mark the stairs (your own two numbers):
+
+   ```bash
+   rr stairs 2 1
+   ```
+
+   Expect `stairs in cell (2, 1)` and `keepout mask published: cells [(2, 1)]`. **Do not start if the keepout line is missing.**
+
+   The hint may be sent any time after `rr up`, before or during the run. Send it before `rr go`: until it arrives the robot treats the stairs cell as an ordinary cell and may walk onto the first step in REG low speed.
+
+6. RViz on the laptop (Fixed Frame `map`; Map `/map` with Durability Transient Local; LaserScan `/mission_nav/scan`; TF). Keep it open for the run.
+7. Start:
+
+   ```bash
+   rr go
+   ```
+
+   Expect `success=True` or a blank line; `rr status` shows `EXPLORING`. The robot stands about 3 s, then walks at 0.1 m/s.
+
+### C2. What the robot does, stage by stage
+
+The robot keeps out of the stairs cell and explores everything else on its side first. It goes to the stairs **only when nothing else is left on its side**. `rr status` shows the last log lines; the lines to look for are below. The stages inside the crossing are not logged one by one: recognise them by what the robot does.
+
+| Stage | What you see | Log line (`rr status`) | If not |
+|---|---|---|---|
+| 1. Approach | Nav2 walks it to the centre of the cell before the stairs | `next goal: line up ... m away to cross the stairs in cell (2, 1)`, `lining up for the stairs in cell (2, 1)` | `stairs stairs_approach failed for cell (2, 1)` (Nav2 could not get there; it may try again), or it never goes: `rr status`, tell me |
+| 2. Line up | Turns to the crossing direction; sidesteps onto the centre line and shuffles forward or back along it (at most 0.08 m/s) until it stands on the line-up point, to 0.03 m; then squares up on the map heading, to 0.03 rad (1.7 degrees) | `stairs_start: crossing the stairs in (2, 1)`, state `ON_STAIRS`, `stairs crossing started` | Takes over 15 s: ends `could not turn to the stairs` or `could not square up`. **Now look: is it facing the stairs, and no wall? If not, `rr stop`** |
+| 3. Wall check | Stands still for about 0.3 s: three clear readings of the lidar slice, no wall within 0.63 m straight ahead | none if it passes | `stairs crossing ended: wall ahead, not a step`, or after 3 s `no scan to confirm the step`. No gait change happened. Then stop rule 3 |
+| 4. Gait switch | Stands 1.5 s; App changes to the AI gait (enter AI, then AI basic gait one second later); SLAM is paused; stands 2.5 s more | `set_gait 1: sent` | `stairs_gait refused: ...`, `stairs_gait: no reply`, `pause_slam refused: ...`: ends `PAUSED`, possibly already in AI. See C3 |
+| 5. Climb | Walks straight at 0.1 m/s holding its heading: three steps up, the platform, three steps down. It does **not** stop on the platform. The end is judged from pitch alone: tilted one way (up), then the other way (down), then level for 0.5 s | none while climbing | Aborts: `heading error N deg` (over 0.2 rad, 11 degrees), `pitch N deg` (over 0.8 rad), `timeout after 30 s`. See C3. Stop rules 4 and 5 |
+| 6. Finish | Walks on 0.20 m, stands 1.5 s; App back to REG low speed (exit AI, then REG low); SLAM resumed; stands 2.5 s; then explores on from the cell after the stairs | `set_gait 0: sent`, `stairs crossing done: success`, `stairs_done: stairs in (2, 1) crossed`, state `EXPLORING` | `normal_gait refused: ...`, `normal_gait: no reply` (after 10 s), `resume_slam refused: ...`: ends `PAUSED`, possibly still in AI. C3 step 3 |
+
+In simulation the climb (stage 5) took about 18 s and the robot stopped 0.04 m short of the next cell's centre and 0.13 m to the side.
+
+After the crossing let it explore on until it stops by itself (`exploration ended short ...`, `final cell reached: stopped`, or `PAUSED`), unless a stop rule applies. Then:
+
+```bash
+rr status
+rr recstop
+```
+
+Once in the session, while the robot is walking on the flat: `rr cpu`.
+
+### C3. If the climb aborts, or you stopped it on the stairs
+
+The robot stops where it is, **stays in the AI gait**, and the run ends `PAUSED` with `fault: stairs crossing in (2, 1) failed: <reason>`. Our software holds it still. The same holds after `rr stop` during the climb. SLAM mapping may still be paused.
+
+1. Spotter steadies the situation first. Write down the reason line and where the robot stands.
+2. Take over (as found on 24 Nov: `rr manual` alone does not give the sticks back):
+
+   ```bash
+   rr manual
+   ```
+
+   then in terminal 2:
+
+   ```bash
+   lite3_manual
+   ```
+
+   then drive it off the stairs with the remote, in the AI gait, to a flat cell. On 21 Nov the sticks drove the robot in the AI state; switching from auto to manual while in AI is UNVERIFIED. If the sticks do nothing, the spotter lifts the robot off or uses stand/sit.
+
+3. **Leave the AI state before `rr down` or `rr restart`.** The software remembers that the robot is in AI only while it runs; after a restart it would send REG low speed without leaving AI first. Robot standing still on the flat:
+
+   ```bash
+   rr stop
+   ros2 service call /mission_nav/set_gait lite3_mission_nav_interfaces/srv/SetGait "{gait: 0}"
+   ```
+
+   Expect `success=True` and the App no longer showing AI (it is refused with `error='manual'` until `rr stop`). If the App still shows AI, tell me before doing anything else; the robot cannot be put in auto mode while in AI (motion host manual; UNVERIFIED on our robot).
+
+4. The attempt is over. `rr recstop`, then start the next one from the start cell (C4). Do not resume this run with `rr go`: the map near the stairs was made with mapping paused and the robot moved by hand.
+
+### C4. Next attempt
+
+Carry or drive the robot back to the start pose, standing and still, App showing auto and not AI. Then:
+
+```bash
+rr restart
+rr rec stairs2
+rr stairs 2 1
+rr go
+```
+
+`rr restart` clears the map and the stairs hint, so the hint is sent again each time. Third attempt: `stairs3`.
+
+## Part D. What to measure and record
+
+These are things the desktop could only check in simulation. Tape measure, before the first attempt:
+
+| Measure | Why | Value |
+|---|---|---|
+| Distance from the centre of the cell before the stairs to the first riser | The software assumes the first riser is at the stairs cell's side: 0.51 m. UNVERIFIED | |
+| Height of each step | 15 cm bottom, 12 cm the others (you, 21 Nov): confirm | |
+| Tread depth | UNVERIFIED | |
+| Platform length (along the crossing) and width | UNVERIFIED; robot body 0.57 m | |
+| Is there a wall, a rail or nothing at each side of the stairs and of the line-up cell? | The blind spot | |
+
+For each attempt (the bag has the rest: I read pitch from `/imu/data`):
+
+| | Attempt 1 | Attempt 2 | Attempt 3 |
+|---|---|---|---|
+| Bag name, stairs cell, cell climbed from | | | |
+| Line-up: facing the stairs, centred? Offset by eye (cm) | | | |
+| Wall check passed (it went on to the gait switch)? | | | |
+| Where AI switched **on** (cell) | | | |
+| Climb time, first step to stop (s; limit 30, simulation about 18) | | | |
+| Did it stop on the platform? (it must not) | | | |
+| Contact with walls, rails or edges | | | |
+| Where it stopped after the stairs: cm short or past the next cell's centre, cm to the side, heading by eye (simulation: 0.04 m short, 0.13 m to the side) | | | |
+| Where AI switched **off** (cell) | | | |
+| RViz, when mapping resumes: does the robot jump in the map? By how much (simulation about 0.2 m) | | | |
+| What it did next, and the state at the end (`rr status`) | | | |
+| Any stop you made, and why | | | |
+
+From the bags I will report: pitch while standing still before the climb (24 Nov: -0.5 to -0.7 degrees), the largest pitch up and down on the stairs (the exit needs more than 0.15 rad, 8.6 degrees, each way from the standing value, and then within 0.05 rad of it for 0.5 s), and the crossing time.
+
+Bring back (laptop, WSL; run again until it finishes):
+
+```bash
+mkdir -p ~/bags/robot_session_stairs
+rsync -avP user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_stairs/
+```
+
+That holds a bag for every attempt, the `rr cpu` file and the launch logs. If the link is slow, logs first:
+
+```bash
+rsync -avP --include='*.log' --include='*.txt' --exclude='*/' --exclude='*.db3*' user@192.168.1.79:~/mn_logs/ ~/bags/robot_session_stairs/
+```
+
+## Part E. Pass criteria for the session
+
+Three attempts. For each, all of:
+
+1. The step check passed (the robot went on to the gait switch at the true stairs).
+2. The crossing ended after the descent, not on the platform.
+3. No contact with walls or edges.
+4. AI on in the cell before the stairs and off in the cell after.
+5. The state at the end is recorded (`EXPLORING` on from the cell after, then how the run ended).
+
+An attempt you stopped, or that aborted, counts as failed; record the reason. This is the P4 full-crossing HUMAN test (G7) on the ToF-free path; I log the result in the history.
+
+## Part F. Not covered, not verified
+
+- Sidestepping and moving along the line in REG low speed: never tried on the robot.
+- SLAM heading accuracy at the line-up: the robot squares up on the map heading, to 0.03 rad; how true that heading is on the robot is UNVERIFIED.
+- The wall-check blind spot (stop rule 2): found, not fixed.
+- Whether the robot obeys our velocity commands in the AI state in auto mode: I found no record of it (spec 2.7 marks it UNVERIFIED). If the App shows AI and the robot does not walk at stage 5, it ends `timeout after 30 s`: tell me.
+- The AI codes sent by the stairs gait request, the 1 s pause between them and the cell rule (P4 G6) have not run on the robot.
+- Descent pitch over 0.15 rad on the real stairs; the AI gait's body sway against the 0.05 rad "level" limit.
+- The climb abort uses absolute pitch (0.8 rad), the exit pitch relative to the start of the climb.
+- The position shift when mapping resumes (about 0.2 m in simulation): the final cell after the stairs was reached only in some simulated runs, and the simulated robot stopped 0.10 m short of the final cell's edge.
+- Nav2's back-up recovery still reverses 0.15 m without seeing behind when a goal fails.
+- The stairs are crossed once, one way. A hint for a cell the robot already stands in is not tested.
+- `tof_node` is still started, for a sensor that is not there (one more process on the NUC).
+- Terrain, pipe, curtain and covered lidar need hints and have their own procedures (G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`): not part of this run unless you say so. Without a hint an unhinted terrain cell is walked onto in REG low speed: `rr stop` before the robot steps onto terrain.
+
+## What to tell me afterwards
+
+1. The commit from the deploy step, and whether Part A step 5 was needed.
+2. The Part D measurements and the table.
+3. Every stop, refusal or abort line, in the order they happened.
+4. Anything that looked wrong, in your own words.
