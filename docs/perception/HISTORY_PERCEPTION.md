@@ -1924,3 +1924,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P6 R5, walk B, replay of the 2026-11-24 box recording: FAIL only on "query of (4, 0) at 215.0 s in ON_STAIRS". Everything else passes: 4/4 scene cells, blocked-centre (4, 2) queried, every task's last submission right, no wrong confirmed submission, first submission at 52.0 s.
 - The R5 failure is a timing question in the test, not a wrong decision by the reporter: the reporter's (4, 0) centre query has frames at bag 214.50 s and was sent at 214.58 s; ON_STAIRS starts at 215.01 s. The test times each request by its own bag clock when the message arrives (215.0 s), not by the request's frame stamp, which is the time spec 10.1 and the reporter use for the mission-state rule. The same pattern explains both live failures on 2026-11-24 (215.0-215.1 s).
 - Open: proposed R5 measurement change (time a query by its frame stamp, as spec 10.1) needs Anton's approval; H2 (P2); R6 (NET) and R10 (HUMAN) not run, so the P6 gate has not passed.
+
+## 2026-11-25 | P8b | Plan: slots class and final-cell tape
+- By: Claude (requested by Anton, 2026-11-25)
+- Changed: `docs/perception/plans/PLAN_P8b_PERCEPTION.md` (new). Branch `perception/p8b-slots-tape` from `perception/p6-reporter-rebased`, since the P8 work it extends is not on `main`. Reference photos in `bags/refs/p8b/` (not committed).
+- Why:
+  - Slots: the robot has trouble crossing the slots obstacle, and mission_nav needs to know it apart from other terrain to use a specific gait. It becomes a sixth detector class.
+  - Final cell: the competition layout changes before the day, so mission_nav cannot configure the final cell (Anton). The red tape across the final cell's opening is the source instead. It is found by colour segmentation and a line fit, not as a detector class: a full-width line a few pixels tall is a poor box target, there is one final cell per arena to train on, and a box does not give the line's geometry. The yellow-and-black stripe is ignored: it may be covered and it appears to continue along the arena edge.
+  - Override: Anton asked for this work while the P6 gate is still open (AGENTS 4.3.5).
+- Tests: none (plan only).
+- Open:
+  - Contract proposal (`KIND_SLOTS=4`, `KIND_FINAL_BOUNDARY=5`) needs Luke's agreement.
+  - Bags F1 and F2 (tape) and possibly S1 (slots) needed in the practice arena on 26 Nov.
+  - Proposed gate thresholds need Anton's approval.
+  - Tape colour, other red on the floor, and detection range are UNVERIFIED.
