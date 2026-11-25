@@ -1,6 +1,6 @@
 # Plan P8b | Slots class and final-cell tape | perception
 
-Status: written 2026-11-25 by Claude at Anton's request; awaiting Anton's approval. The contract changes (task 1) also need Luke's agreement.
+Status: approved by Anton (2026-11-25). Contract changes (task 1) agreed by Luke on 2026-11-25.
 
 Branch: `perception/p8b-slots-tape`, created from `perception/p6-reporter-rebased` (1233340 + docs), not from `origin/main`: the P8 detector, hints and reporter this work extends are not merged yet (`origin/main` is still at f8d9976, P1). Rebase onto `main` once P2-P6 are merged.
 

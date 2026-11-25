@@ -34,7 +34,7 @@ EXPECTED_CONSTANTS = {
                           'REJECTED': 3, 'FAILING': 4, 'INVALID': 5,
                           'DRY_RUN': 6},
     (Hint, 'KIND_'): {'UNKNOWN': 0, 'CURTAIN': 1, 'STAIRS': 2,
-                      'UNEVEN_TERRAIN': 3},
+                      'UNEVEN_TERRAIN': 3, 'SLOTS': 4, 'FINAL_BOUNDARY': 5},
     (AttentionRequest, 'TYPE_'): {'UNKNOWN': 0, 'APPROACH': 1,
                                   'SECOND_VIEW': 2},
     (MissionState, 'STATE_'): {'UNKNOWN': 0, 'EXPLORING': 1,

@@ -2034,3 +2034,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the snapped boundary is the grid's position, so it is off by the map drift (walk B end: about 0.23 m along the approach). The measured midpoint shares the robot's pose error, so a stop a fixed distance before it holds under drift. Rejected: snapping, which only removes measurement noise when the map is good (noise not yet measured; bag F1).
 - Tests: `pytest test/test_hints.py test/test_cells.py`: 61 passed.
 - Open: contract proposal still to send to Luke.
+
+## 2026-11-25 | P8b | Contract: slots and final-boundary hints (task 1)
+- By: Claude, at Anton's request; approved by Luke (2026-11-25)
+- Changed (shared, committed by Anton with `ALLOW_SHARED=1`): `src/lite3_interfaces/msg/Hint.msg` (`KIND_SLOTS=4`, `KIND_FINAL_BOUNDARY=5`, field comments); `docs/SPEC.md` 7.2 (the message and the near/far rule), 7.3 (rows "Slots hints" and "Final boundary hints"; the "Final cell" row names the tape as its source), section 10 (open question on finding the Drone Launch Area removed), change log. Perception: `test/test_contract.py` expects the two new constants.
+- Why: the proposal in `PLAN_P8b_PERCEPTION.md` as revised: the final boundary `position` is the measured tape midpoint, not snapped, so a stop relative to it holds under map drift. With the constants present, the reporter publishes slots and final-boundary hints (it looked them up with `getattr` and only logged them until now).
+- Tests: `colcon build --packages-up-to lite3_perception`; `pytest test/test_contract.py test/test_hints.py test/test_interfaces.py test/test_reporter_node.py`: 64 passed.
+- Open: mission_nav's use of the new kinds (Luke).
