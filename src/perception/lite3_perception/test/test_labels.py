@@ -1,7 +1,7 @@
 """Tests for core/labels.py."""
 
 from lite3_perception.core.labels import (
-    from_box_2d, from_yolo_lines, iou, Label, to_yolo_lines)
+    from_box_2d, from_yolo_lines, iou, Label, terrain_relabel, to_yolo_lines)
 import pytest
 
 CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
@@ -57,3 +57,22 @@ def test_evaluate_ap_recall_precision():
     assert m['qr_code'].ap50 == pytest.approx(1.0)
     assert m['qr_code'].recall == 0.0          # below the threshold
     assert m['stairs'].truths == 0
+
+
+@pytest.mark.parametrize('geom,ask,expected', [
+    ('slots', 'slots', ('slots', False)),
+    ('other', 'other', ('uneven_terrain', False)),
+    ('other', 'slots', ('slots', True)),
+    ('slots', 'other', ('slots', True)),
+    ('', 'slots', ('slots', True)),
+    ('none', 'slots', ('slots', True)),
+    ('', 'other', ('uneven_terrain', False)),
+    ('', 'unsure', ('uneven_terrain', True)),
+    ('', '', ('uneven_terrain', True)),
+    ('slots', '', ('slots', True)),
+    ('other', '', ('uneven_terrain', True)),
+    ('other', 'unsure', ('uneven_terrain', True)),
+    ('slots', 'unsure', ('slots', True)),
+])
+def test_terrain_relabel(geom, ask, expected):
+    assert terrain_relabel(geom, ask) == expected

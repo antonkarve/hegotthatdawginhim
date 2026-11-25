@@ -155,3 +155,26 @@ def evaluate(truth: dict, preds: dict, classes: Sequence[str],
             tp_t / n_truth if n_truth else float('nan'),
             tp_t / len(above) if above else float('nan')))
     return out
+
+
+def terrain_relabel(geom: str, ask: str) -> Tuple[str, bool]:
+    """
+    Class of one uneven_terrain box from two sources (P8b task 6).
+
+    geom: 'slots' or 'other' from the floor-ray cell against the truth's
+    slots cell; 'none' (not on the floor) or '' (no pose or truth).
+    ask: Gemini's 'slots', 'other' or 'unsure'; '' if not asked.
+    Returns (class, needs_review). Agreement needs no review; every box
+    Gemini calls slots without the geometry agreeing, every disagreement
+    and every box with no usable answer goes to a human.
+    """
+    has_geom = geom in ('slots', 'other')
+    if has_geom and ask == geom:
+        return ('slots' if geom == 'slots' else 'uneven_terrain'), False
+    if ask == 'slots':
+        return 'slots', True
+    if ask == 'other' and not has_geom:
+        return 'uneven_terrain', False
+    if geom == 'slots':
+        return 'slots', True
+    return 'uneven_terrain', ask != 'other' or has_geom
