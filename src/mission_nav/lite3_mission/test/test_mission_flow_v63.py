@@ -101,6 +101,8 @@ class Stubs:
         self.none_heading = float('nan')
         self.cross_engaged = True
         self.cross_error = 'pitch 46 deg'
+        self.lineup = LINEUP            # where the stairs goal is given
+        self.nav_fail = False           # Nav2 aborts its goals
         self.in_crossing = threading.Event()
         self.finish_crossing = threading.Event()
         state_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
@@ -152,7 +154,7 @@ class Stubs:
         res.goal.header.frame_id = 'map'
         res.goal.pose.orientation.w = 1.0
         if res.kind == R.KIND_STAIRS:
-            res.goal.pose.position.x, res.goal.pose.position.y = LINEUP
+            res.goal.pose.position.x, res.goal.pose.position.y = self.lineup
             res.cell_x, res.cell_y, res.heading = 4, 1, HEADING
         elif res.kind == R.KIND_FINAL:
             res.goal.pose.position.x, res.goal.pose.position.y = 5.1, 2.04
@@ -169,6 +171,9 @@ class Stubs:
                 handle.canceled()
                 return NavigateToPose.Result()
             time.sleep(0.05)
+        if self.nav_fail:
+            handle.abort()
+            return NavigateToPose.Result()
         handle.succeed()
         return NavigateToPose.Result()
 
@@ -407,6 +412,39 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(s.states[states:],
                          [S.STATE_EXPLORING, S.STATE_FINISHING])
         s.idle_kind = R.KIND_WAIT
+
+    def test_8_no_nav2_approach_at_the_lineup_point(self):
+        """A stairs goal 0.2 m from the robot: the crossing starts at once."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok, s.lineup = True, (0.2, 0.0)
+        s.script = [R.KIND_STAIRS, R.KIND_CELL]
+        goals, n = len(s.nav_goals), len(s.crossings)
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        self.assertEqual(len(s.nav_goals), goals, 'a Nav2 goal was sent')
+        self.assertEqual(s.crossings[n], pytest.approx((0.2, 0.0, HEADING)))
+        self.assertEqual(s.states[-1], S.STATE_ON_STAIRS)
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_EXPLORING))
+
+    def test_9_failed_approach_far_from_the_lineup_point_fails(self):
+        """Nav2 gives up 4 m from the line-up point: no crossing, failed."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok, s.lineup, s.nav_fail = True, LINEUP, True
+        s.outcomes.clear()
+        s.script = [R.KIND_STAIRS]
+        s.idle_kind = R.KIND_WAIT
+        n = len(s.crossings)
+        self.assertTrue(s.begin(), 'start refused')
+        # 4 m from the line-up point: a failed approach stays a failure.
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
+        self.assertEqual(s.outcomes[1], NextGoal.Request.OUTCOME_FAILED)
+        self.assertEqual(len(s.crossings), n, 'crossed after a far failure')
+        s.nav_fail = False
 
 
 @launch_testing.post_shutdown_test()
