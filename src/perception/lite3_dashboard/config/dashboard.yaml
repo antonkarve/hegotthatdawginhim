@@ -164,6 +164,19 @@ commands:
     tier: stack
     steps: [{bringup: up --no-side-cameras}]
     timeout_s: 240
+  # Detector on the workstation (perception spec 6.8): start
+  # "bringup.sh workstation" there first; up stops if it is not reachable
+  # or runs another commit.
+  - id: bringup_up_workstation
+    label: bringup.sh up --workstation (dry run)
+    tier: stack
+    steps: [{bringup: up --workstation}]
+    timeout_s: 270
+  - id: bringup_up_workstation_no_side
+    label: bringup.sh up --no-side-cameras --workstation
+    tier: stack
+    steps: [{bringup: up --no-side-cameras --workstation}]
+    timeout_s: 270
   - id: bringup_down
     label: bringup.sh down
     tier: stack
@@ -264,6 +277,11 @@ commands:
     tier: live
     steps: [{bringup: "up -- dry_run:=false"}]
     timeout_s: 240
+  - id: bringup_up_workstation_live
+    label: bringup.sh up --workstation -- dry_run:=false (LIVE scoring)
+    tier: live
+    steps: [{bringup: "up --workstation -- dry_run:=false"}]
+    timeout_s: 270
 
   # Laptop side: these run on the laptop, in laptop.workspace.
   - id: deploy

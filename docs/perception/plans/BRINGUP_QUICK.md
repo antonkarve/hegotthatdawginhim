@@ -75,6 +75,8 @@ bash src/perception/lite3_perception/tools/bringup.sh up --workstation
 
 It stops before starting anything if `/detector` is not on the network or runs another commit.
 
+The same from the operator dashboard, step by step: `BRINGUP_WORKSTATION_DASHBOARD.md`.
+
 ## 5. Run
 
 ```bash

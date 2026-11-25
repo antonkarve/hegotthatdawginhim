@@ -2211,3 +2211,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `main` fast-forwarded `683750c` -> this commit (branch `perception/side-view-and-workstation`): `3a69899` (side views dropped once a scene is known), `9987937` (`bringup.sh --workstation`, `bringup.sh workstation`, docs), this entry.
 - Tests: as in the previous entry; `main` had not moved, so the AUTO tests were not re-run.
 - Open: the HUMAN robot test of `up --workstation` (previous entry).
+
+## 2026-11-26 | tooling | Guide: bring-up with the detector on the workstation, from the dashboard
+- By: Claude (agent), on Anton's request for a markdown guide
+- Changed: new `docs/perception/plans/BRINGUP_WORKSTATION_DASHBOARD.md` (linked from `BRINGUP_QUICK.md`); `lite3_dashboard/config/dashboard.yaml` three commands: `bringup.sh up --workstation` and `up --no-side-cameras --workstation` (Bring-up tier), `up --workstation -- dry_run:=false` (Live scoring tier, typed `LIVE`); `test_commands.py` checks them
+- Why: the dashboard had no button for `--workstation` and no free-text command, so the guide's main step would have needed a terminal. The workstation itself stays a terminal step (dashboard plan 3.7: workstation ssh deferred). In workstation mode the camera view reads the debug images of the workstation detector, which the laptop on the cable cannot reach; the guide says so, and gives a Wi-Fi config copy (`hosts.nuc.address` 192.168.10.79) for when images are needed.
+- Tests: `colcon test --packages-select lite3_dashboard`: 78 tests, 0 failures (1 new)
+- Open: UNVERIFIED: laptop ROS discovery over RI_network (192.168.20.x to 192.168.10.x); the NUC on RI_network while the laptop uses the cable; the workstation path on the robot (previous entries); dashboard D-H2 not run

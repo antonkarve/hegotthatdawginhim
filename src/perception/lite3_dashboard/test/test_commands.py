@@ -139,3 +139,16 @@ def test_laptop_commands(cfg):
     # Context values are quoted like operator input.
     evil = resolve(ids['deploy'], ENV, {}, LAPTOP, {'robot': 'a; reboot'})[0]
     assert "ROBOT='a; reboot'" in evil.label
+
+
+def test_workstation_bringup_commands(cfg):
+    """The compute:=workstation bring-ups: stack tier, live one typed."""
+    ids = by_id(load_commands(cfg['commands']))
+    assert ids['bringup_up_workstation'].tier == 'stack'
+    assert ids['bringup_up_workstation_no_side'].tier == 'stack'
+    assert ids['bringup_up_workstation_live'].confirm == 'LIVE'
+    assert [s.label for s in resolve(ids['bringup_up_workstation'], ENV)] == \
+        [f'{BRINGUP} up --workstation']
+    assert [s.label for s in resolve(ids['bringup_up_workstation_live'],
+                                     ENV)] == \
+        [f'{BRINGUP} up --workstation -- dry_run:=false']
