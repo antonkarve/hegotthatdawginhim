@@ -181,7 +181,7 @@ curtain_behaviour:
     terrain_speed_mps: 0.10
     terrain_timeout_s: 60.0
     terrain_stall_s: 5.0
-    terrain_max_pitch_rad: 0.5
+    terrain_max_pitch_rad: 0.7      # 40 deg. Front legs up a ~20 cm platform pitched the body 30-32 deg nose up (run1, 2026-11-25); 0.5 aborted that normal step-up. Below the stairs abort (0.8)
     # Straight legs, both crossings
     heading_gain: 1.0               # rad/s per rad of heading error
     max_turn_rps: 0.3               # turning on the spot
