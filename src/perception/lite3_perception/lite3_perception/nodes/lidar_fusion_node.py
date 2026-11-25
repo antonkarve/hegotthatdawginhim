@@ -107,6 +107,13 @@ class LidarFusionNode(Node):
             'height_check_classes': STRING_ARRAY,
             'floor_ray_classes': STRING_ARRAY,
             'floor_point_classes': STRING_ARRAY,
+            'floor_line_classes': STRING_ARRAY,
+            'floor_line_axis_tol_deg': DOUBLE,
+            'floor_line_min_length_m': DOUBLE,
+            'floor_line_max_range_m': DOUBLE,
+            'floor_line_point_px': DOUBLE,
+            'floor_line_object_z_m': DOUBLE,
+            'floor_line_object_points': INTEGER,
             'map_topic': STRING,
             'blind_zone_classes': STRING_ARRAY,
             'blind_zone_max_range_m': DOUBLE,
@@ -132,6 +139,13 @@ class LidarFusionNode(Node):
             height_check_classes=frozenset(p['height_check_classes']),
             floor_ray_classes=frozenset(p['floor_ray_classes']),
             floor_point_classes=frozenset(p['floor_point_classes']),
+            floor_line_classes=frozenset(p['floor_line_classes']),
+            floor_line_axis_tol_deg=p['floor_line_axis_tol_deg'],
+            floor_line_min_length_m=p['floor_line_min_length_m'],
+            floor_line_max_range_m=p['floor_line_max_range_m'],
+            floor_line_point_px=p['floor_line_point_px'],
+            floor_line_object_z_m=p['floor_line_object_z_m'],
+            floor_line_object_points=p['floor_line_object_points'],
             blind_zone_classes=frozenset(p['blind_zone_classes']),
             blind_zone_max_range_m=p['blind_zone_max_range_m'],
             blind_zone_range_margin_m=p['blind_zone_range_margin_m'],
@@ -317,7 +331,8 @@ class LidarFusionNode(Node):
             class_name=d.results[0].hypothesis.class_id if d.results else '',
             score=d.results[0].hypothesis.score if d.results else 0.0,
             box=Box(d.bbox.center.position.x, d.bbox.center.position.y,
-                    d.bbox.size_x, d.bbox.size_y)) for d in msg.detections]
+                    d.bbox.size_x, d.bbox.size_y),
+            theta=d.bbox.center.theta) for d in msg.detections]
         self._stats['frames'] += 1
         self._stats['detections'] += len(detections)
 

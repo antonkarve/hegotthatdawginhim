@@ -322,3 +322,94 @@ def test_decoded_qr_follows_the_qr_rules():
     assert located.position[0] == pytest.approx(NEAR_WALL - 0.1, abs=0.02)
     assert math.isnan(located.top_height_m)
     assert located.detection.class_name == 'qr:Please help me: now'
+
+
+# ------------------------------------------------------------ floor lines
+
+LINE_PARAMS = dataclasses.replace(
+    PARAMS, floor_line_classes=frozenset({'final_tape'}),
+    floor_line_axis_tol_deg=15.0, floor_line_min_length_m=0.4,
+    floor_line_max_range_m=4.0)
+
+
+def _line_detection(a_arena, b_arena, t):
+    """Build a final_tape rotated box through two arena points, as the detector."""
+    uv, front = CAMERA.project(apply(invert(t), np.array([a_arena, b_arena])))
+    assert front.all()
+    (u0, v0), (u1, v1) = uv
+    box = Box((u0 + u1) / 2, (v0 + v1) / 2, math.hypot(u1 - u0, v1 - v0), 6.0)
+    return Detection('final_tape', 0.9, box, math.atan2(v1 - v0, u1 - u0))
+
+
+def _locate_line(a, b, pitch_deg=20.0):
+    t = camera_to_arena(pitch_deg=pitch_deg)
+    det = _line_detection(a, b, t)
+    return locate_frame([det], CAMERA, t, np.zeros((0, 3)), LINE_PARAMS)[0]
+
+
+def test_floor_line_across_the_view_is_placed_at_its_midpoint():
+    r = _locate_line((1.5, -0.5, 0.0), (1.5, 0.5, 0.0))
+    assert r.valid and r.has_position and r.has_floor_position
+    assert r.floor_position == pytest.approx((1.5, 0.0, 0.0), abs=0.01)
+    assert r.position == r.floor_position
+    assert r.range_m == pytest.approx(1.5, abs=0.01)
+
+
+def test_floor_line_at_an_angle_to_the_view_follows_the_grid():
+    r = _locate_line((1.0, 0.2, 0.0), (2.0, 0.2, 0.0))
+    assert r.valid
+    assert r.floor_position == pytest.approx((1.5, 0.2, 0.0), abs=0.01)
+
+
+def test_floor_line_off_the_grid_axes_is_rejected():
+    r = _locate_line((1.3, -0.5, 0.0), (1.7, 0.5, 0.0))
+    assert not r.valid and r.reject_reason == 'line_off_axis'
+
+
+def test_short_floor_line_is_rejected():
+    r = _locate_line((1.5, -0.1, 0.0), (1.5, 0.1, 0.0))
+    assert not r.valid and r.reject_reason == 'line_short'
+
+
+def test_far_floor_line_is_rejected():
+    r = _locate_line((5.0, -1.0, 0.0), (5.0, 1.0, 0.0), pitch_deg=5.0)
+    assert not r.valid and r.reject_reason == 'line_far'
+
+
+def test_line_above_the_horizon_is_not_on_the_floor():
+    r = _locate_line((3.0, -0.5, 0.8), (3.0, 0.5, 0.8), pitch_deg=0.0)
+    assert not r.valid and r.reject_reason == 'line_off_floor'
+    assert not r.has_position
+
+
+def test_floor_line_rule_needs_the_class():
+    t = camera_to_arena(pitch_deg=20.0)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    r = locate_frame([det], CAMERA, t, np.zeros((0, 3)), PARAMS)[0]
+    assert not r.has_floor_position and r.valid
+
+
+def test_red_line_on_an_object_is_rejected():
+    """A red rim 0.2 m up (a trolley) has lidar points along its pixels."""
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_object_points=5)
+    a, b = (1.0, -0.4, 0.2), (1.0, 0.4, 0.2)
+    det = _line_detection(a, b, t)
+    r = locate_frame([det], CAMERA, t, np.zeros((0, 3)), params)[0]
+    assert r.valid                    # the image alone cannot tell
+    rim = np.array([(1.0, y, z) for y in np.arange(-0.4, 0.41, 0.02)
+                    for z in (0.18, 0.2, 0.22)])
+    r = locate_frame([det], CAMERA, t, apply(invert(t), rim), params)[0]
+    assert not r.valid and r.reject_reason == 'line_on_object'
+
+
+def test_floor_line_with_only_floor_points_is_kept():
+    t = camera_to_arena(pitch_deg=20.0)
+    params = dataclasses.replace(LINE_PARAMS, floor_line_object_points=5)
+    det = _line_detection((1.5, -0.5, 0.0), (1.5, 0.5, 0.0), t)
+    floor = np.array([(x, y, 0.0) for x in np.arange(0.8, 3.0, 0.05)
+                      for y in np.arange(-1.0, 1.0, 0.05)])
+    wall_beyond = plane(3.0, (-1.0, 1.0), (0.0, 0.45))
+    cloud = apply(invert(t), np.vstack([floor, wall_beyond]))
+    r = locate_frame([det], CAMERA, t, cloud, params)[0]
+    assert r.valid, r.reject_reason

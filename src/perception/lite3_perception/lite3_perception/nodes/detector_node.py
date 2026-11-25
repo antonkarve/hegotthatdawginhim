@@ -3,7 +3,9 @@
 import os
 import threading
 import time
-from typing import Dict, List
+from typing import Dict, List, Tuple
+
+import cv2
 
 from ament_index_python.packages import get_package_share_directory
 from lite3_interfaces.msg import MissionState
@@ -27,6 +29,8 @@ from lite3_perception.core.images import (
     ImageDecodeError)
 from lite3_perception.core.openvino_model import (
     load_model_info, ModelLoadError, OpenVinoDetector, resolve_model_dir)
+from lite3_perception.core.tape import (
+    box_endpoints, find_tape, RotatedBox, TapeParams, to_box)
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
     BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, STRING, STRING_ARRAY,
@@ -42,10 +46,28 @@ def _stamp_s(header: Header) -> float:
     return header.stamp.sec + header.stamp.nanosec * 1e-9
 
 
-def to_detection_array(header: Header, detections: List[Detection]
+def to_detection_array(header: Header, detections: List[Detection],
+                       lines: Tuple[Tuple[str, float, RotatedBox], ...] = ()
                        ) -> Detection2DArray:
-    """Convert detections in source pixels to vision_msgs (image header)."""
+    """
+    Convert detections in source pixels to vision_msgs (image header).
+
+    lines are (class, score, rotated box) floor lines (the final-cell
+    tape, spec 8.6): centre, theta, size_x = length, size_y = thickness.
+    """
     out = Detection2DArray(header=header)
+    for class_name, score, box in lines:
+        det = Detection2D(header=header)
+        det.bbox.center.position.x = box.cx
+        det.bbox.center.position.y = box.cy
+        det.bbox.center.theta = box.theta
+        det.bbox.size_x = box.length
+        det.bbox.size_y = box.thickness
+        hyp = ObjectHypothesisWithPose()
+        hyp.hypothesis.class_id = class_name
+        hyp.hypothesis.score = score
+        det.results.append(hyp)
+        out.detections.append(det)
     for d in detections:
         det = Detection2D(header=header)
         cx, cy = d.center
@@ -92,6 +114,17 @@ class DetectorNode(Node):
             'debug_image_max_width': INTEGER,
             'debug_jpeg_quality': INTEGER,
             'stats_log_period_s': DOUBLE,
+            'tape_cameras': STRING_ARRAY,
+            'tape_class': STRING,
+            'tape_hue_low_max': INTEGER,
+            'tape_hue_high_min': INTEGER,
+            'tape_sat_min': INTEGER,
+            'tape_val_min': INTEGER,
+            'tape_roi_top': DOUBLE,
+            'tape_min_length_px': DOUBLE,
+            'tape_max_thickness_px': DOUBLE,
+            'tape_min_coverage': DOUBLE,
+            'tape_max_angle_deg': DOUBLE,
         })
         self._cameras = {c.name: c for c in declare_cameras(self)}
         # Read by image_relay (6.8) to check both machines run one commit.
@@ -106,6 +139,21 @@ class DetectorNode(Node):
                 f'reduced_rate_cameras has unknown cameras: {sorted(unknown)}')
             raise SystemExit(1)
         self._check_fallback()
+        unknown = set(p['tape_cameras']) - set(self._cameras)
+        if unknown:
+            self.get_logger().fatal(
+                f'tape_cameras has unknown cameras: {sorted(unknown)}')
+            raise SystemExit(1)
+        self._tape_cameras = frozenset(p['tape_cameras'])
+        self._tape = TapeParams(
+            hue_low_max=p['tape_hue_low_max'],
+            hue_high_min=p['tape_hue_high_min'],
+            sat_min=p['tape_sat_min'], val_min=p['tape_val_min'],
+            roi_top=p['tape_roi_top'],
+            min_length_px=p['tape_min_length_px'],
+            max_thickness_px=p['tape_max_thickness_px'],
+            min_coverage=p['tape_min_coverage'],
+            max_angle_deg=p['tape_max_angle_deg'])
 
         self._gates = {name: RateGate(cam.detector_rate_hz)
                        for name, cam in self._cameras.items()}
@@ -118,6 +166,8 @@ class DetectorNode(Node):
         self._stats_lock = threading.Lock()
         self._processed: Dict[str, int] = {n: 0 for n in self._cameras}
         self._infer_s: Dict[str, float] = {n: 0.0 for n in self._cameras}
+        self._tape_s: Dict[str, float] = {n: 0.0 for n in self._cameras}
+        self._tape_found: Dict[str, int] = {n: 0 for n in self._cameras}
 
         prefix = p['detections_topic_prefix']
         self._detection_pubs = {
@@ -254,15 +304,23 @@ class DetectorNode(Node):
         with self._stats_lock:
             processed = dict(self._processed)
             infer_s = dict(self._infer_s)
+            tape_s = dict(self._tape_s)
+            tape_found = dict(self._tape_found)
             for name in self._cameras:
                 self._processed[name] = 0
                 self._infer_s[name] = 0.0
+                self._tape_s[name] = 0.0
+                self._tape_found[name] = 0
         period = self._params['stats_log_period_s']
         parts = []
         for name in self._cameras:
             n = processed[name]
             ms = 1000.0 * infer_s[name] / n if n else 0.0
-            parts.append(f'{name} {n / period:.1f} Hz {ms:.0f} ms')
+            part = f'{name} {n / period:.1f} Hz {ms:.0f} ms'
+            if name in self._tape_cameras and n:
+                part += (f' (tape {1000.0 * tape_s[name] / n:.1f} ms, '
+                         f'{tape_found[name]} lines)')
+            parts.append(part)
         replaced = sum(self._slots.replaced.values())
         self.get_logger().info(
             'detector: ' + ', '.join(parts) + f'; replaced {replaced}')
@@ -304,17 +362,44 @@ class DetectorNode(Node):
         detections = scale_to_camera(detections, img.shape[1], img.shape[0],
                                      info_w, info_h)
         elapsed = time.monotonic() - t0
+        line, tape_s = self._find_tape(camera, img, info_w, info_h)
+        lines = ((p['tape_class'], line.score, to_box(line, *self._scale(
+            img, info_w, info_h))),) if line is not None else ()
         self._detection_pubs[camera].publish(
-            to_detection_array(msg.header, detections))
+            to_detection_array(msg.header, detections, lines))
         with self._stats_lock:
             self._processed[camera] += 1
             self._infer_s[camera] += elapsed
+            self._tape_s[camera] += tape_s
+            self._tape_found[camera] += line is not None
         if camera in self._debug_pubs:
-            self._publish_debug(camera, msg.header, img, detections)
+            self._publish_debug(camera, msg.header, img, detections,
+                                line)
+
+    @staticmethod
+    def _scale(img, info_w: int, info_h: int) -> Tuple[float, float]:
+        """Decoded-frame pixels -> camera_info pixels (as scale_to_camera)."""
+        h, w = img.shape[:2]
+        if not (info_w and info_h):
+            return 1.0, 1.0
+        return info_w / w, info_h / h
+
+    def _find_tape(self, camera: str, img, info_w: int, info_h: int):
+        """Find the final-cell tape in a frame (spec 8.6); return it and the time."""
+        if camera not in self._tape_cameras:
+            return None, 0.0
+        t0 = time.monotonic()
+        line = find_tape(img, self._tape)
+        return line, time.monotonic() - t0
 
     def _publish_debug(self, camera: str, header: Header, img,
-                       detections: List[Detection]) -> None:
+                       detections: List[Detection], line=None) -> None:
         drawn = draw_detections(img, detections)
+        if line is not None:
+            box = to_box(line)
+            a, b = box_endpoints(box.cx, box.cy, box.theta, box.length)
+            cv2.line(drawn, (int(a[0]), int(a[1])), (int(b[0]), int(b[1])),
+                     (0, 255, 0), 3)
         small = downscale_to_width(drawn, self._params['debug_image_max_width'])
         raw_pub, jpeg_pub = self._debug_pubs[camera]
         h, w = small.shape[:2]

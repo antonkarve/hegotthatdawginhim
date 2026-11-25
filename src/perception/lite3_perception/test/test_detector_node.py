@@ -11,6 +11,7 @@ silent (spec 6.1). The first two have the fallback off, so their rates are
 the configured ones even though no right-camera frames are sent.
 """
 
+import math
 import os
 import time
 import unittest
@@ -37,6 +38,7 @@ CONFIG = os.path.join(SHARE, 'config')
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        'fixtures', 'front_snap_0016.jpg')
 SOURCE_HZ = 30.0
+TAPE_A, TAPE_B = (60, 400), (580, 430)      # red line drawn for the tape test
 TIMEOUT_S = 20.0
 
 
@@ -88,6 +90,11 @@ class TestDetectorNode(unittest.TestCase):
         ok, jpeg = cv2.imencode('.jpg', img)
         assert ok
         cls.jpeg = jpeg.tobytes()
+        taped = img.copy()
+        cv2.line(taped, TAPE_A, TAPE_B, (40, 35, 200), 6)
+        ok, jpeg = cv2.imencode('.jpg', taped)
+        assert ok
+        cls.jpeg_tape = jpeg.tobytes()
         cls.rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         cls.next_stamp = 1000.0
         cls.front_pub = cls.probe.create_publisher(
@@ -120,7 +127,7 @@ class TestDetectorNode(unittest.TestCase):
             lambda: pub.get_subscription_count() >= count),
             f'detectors not subscribed to {pub.topic_name}')
 
-    def _publish(self, camera, n, also_left=False, settle=1.0):
+    def _publish(self, camera, n, also_left=False, settle=1.0, jpeg=None):
         """
         Publish n frames at SOURCE_HZ in stamp time; return the stamps.
 
@@ -131,18 +138,18 @@ class TestDetectorNode(unittest.TestCase):
         for _ in range(n):
             t = type(self).next_stamp
             type(self).next_stamp += 1.0 / SOURCE_HZ
-            stamps.append(self._send(camera, t))
+            stamps.append(self._send(camera, t, jpeg))
             if also_left:
                 self._send('left', t)
             self._spin_for(1.0 / SOURCE_HZ)
         self._spin_for(settle)
         return stamps
 
-    def _send(self, camera, t):
+    def _send(self, camera, t, jpeg=None):
         sec = int(t)
         nanosec = int(round((t - sec) * 1e9))
         if camera == 'front':
-            msg = CompressedImage(format='jpeg', data=self.jpeg)
+            msg = CompressedImage(format='jpeg', data=jpeg or self.jpeg)
             msg.header.frame_id = 'camera_color_optical_frame'
             pub = self.front_pub
         else:
@@ -178,6 +185,35 @@ class TestDetectorNode(unittest.TestCase):
         self.assertAlmostEqual(d.bbox.center.position.x, 310, delta=30)
         self.assertAlmostEqual(d.bbox.center.position.y, 315, delta=30)
         self.assertEqual(d.header.stamp, with_survivor[0].header.stamp)
+        self.assertFalse([r for m in out for d in m.detections
+                          for r in d.results
+                          if r.hypothesis.class_id == 'final_tape'],
+                         'tape found in a frame without one')
+
+    def test_front_tape_is_a_rotated_box(self):
+        """A red floor line gives one final_tape rotated box (spec 8.6)."""
+        out = []
+        self.probe.create_subscription(
+            Detection2DArray, '/perception/detections/front', out.append,
+            INTERNAL)
+        self._wait_subscribed(self.front_pub)
+        self._publish('front', 30, jpeg=self.jpeg_tape)
+        tapes = [d for m in out for d in m.detections
+                 if d.results and d.results[0].hypothesis.class_id ==
+                 'final_tape']
+        self.assertTrue(len(tapes) >= 5, f'{len(tapes)} tape boxes')
+        d = tapes[-1]
+        (ax, ay), (bx, by) = TAPE_A, TAPE_B
+        self.assertAlmostEqual(d.bbox.center.position.x, (ax + bx) / 2,
+                               delta=8)
+        self.assertAlmostEqual(d.bbox.center.position.y, (ay + by) / 2,
+                               delta=8)
+        self.assertAlmostEqual(d.bbox.center.theta,
+                               math.atan2(by - ay, bx - ax), delta=0.03)
+        self.assertAlmostEqual(d.bbox.size_x, math.hypot(bx - ax, by - ay),
+                               delta=15)
+        self.assertLess(d.bbox.size_y, 15)
+        self.assertGreater(d.results[0].hypothesis.score, 0.8)
 
     def test_on_stairs_lowers_side_rate(self):
         """Left camera: 3 Hz, then 1 Hz on ON_STAIRS, then 3 Hz again."""

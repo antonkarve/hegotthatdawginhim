@@ -222,3 +222,43 @@ def best_line(lines: List[TapeLine]) -> Optional[TapeLine]:
     if not lines:
         return None
     return max(lines, key=lambda line: line.length * line.coverage)
+
+
+@dataclass(frozen=True)
+class RotatedBox:
+    """A line as a vision_msgs rotated box: centre, angle, length, thickness."""
+
+    cx: float
+    cy: float
+    theta: float                      # radians, from the image x axis
+    length: float                     # size_x
+    thickness: float                  # size_y
+
+
+def to_box(line: TapeLine, sx: float = 1.0, sy: float = 1.0) -> RotatedBox:
+    """
+    Pack a line into a rotated box, scaled by (sx, sy).
+
+    The scale maps the decoded frame's pixels to camera_info pixels (a
+    relay frame may be downscaled, spec 6.1).
+    """
+    x0, y0 = line.p0[0] * sx, line.p0[1] * sy
+    x1, y1 = line.p1[0] * sx, line.p1[1] * sy
+    theta = math.atan2(y1 - y0, x1 - x0)
+    scale = math.hypot(sx * math.sin(theta), sy * math.cos(theta))
+    return RotatedBox((x0 + x1) / 2.0, (y0 + y1) / 2.0, theta,
+                      math.hypot(x1 - x0, y1 - y0), line.thickness * scale)
+
+
+def box_endpoints(cx: float, cy: float, theta: float,
+                  length: float) -> Tuple[Point, Point]:
+    """Return the two ends of a rotated box's long axis."""
+    dx = math.cos(theta) * length / 2.0
+    dy = math.sin(theta) * length / 2.0
+    return (cx - dx, cy - dy), (cx + dx, cy + dy)
+
+
+def axis_error_deg(dx: float, dy: float) -> float:
+    """Angle in degrees between a direction and the nearest grid axis (0-45)."""
+    a = math.degrees(math.atan2(dy, dx)) % 90.0
+    return min(a, 90.0 - a)

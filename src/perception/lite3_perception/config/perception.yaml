@@ -30,6 +30,21 @@ detector:
     debug_image_max_width: 640
     debug_jpeg_quality: 80
     stats_log_period_s: 30.0                          # rates and inference time in the log
+    # Final-cell red tape (spec 8.6, core/tape.py): a red line on the floor,
+    # published as a rotated box of class tape_class. HSV in OpenCV units
+    # (hue 0-179). Starting values from Anton's photos (2026-11-25); tune
+    # on bag F1.
+    tape_cameras: [front]                             # [] = off
+    tape_class: final_tape
+    tape_hue_low_max: 10                              # red: hue <= this ...
+    tape_hue_high_min: 165                            # ... or >= this
+    tape_sat_min: 100
+    tape_val_min: 70
+    tape_roi_top: 0.3                                 # ignore red above this fraction of the height
+    tape_min_length_px: 80.0
+    tape_max_thickness_px: 25.0
+    tape_min_coverage: 0.5                            # fraction of the line's length with red on it
+    tape_max_angle_deg: 60.0                          # from the image horizontal
 
 image_relay:                                          # NUC, only with compute:=workstation (spec 6.7, 6.8)
   ros__parameters:
@@ -80,6 +95,13 @@ lidar_fusion:
     height_check_classes: [survivor]                  # spec 9.3
     floor_ray_classes: [uneven_terrain]               # position from the floor ray (spec 8.4)
     floor_point_classes: [stairs]                     # lidar position plus the floor point (spec 8.3)
+    floor_line_classes: [final_tape]                  # both ends of the rotated box floor-rayed (spec 8.6)
+    floor_line_axis_tol_deg: 15.0                     # line must run within this of an arena axis
+    floor_line_min_length_m: 0.4                      # shorter floor lines are rejected
+    floor_line_max_range_m: 4.0                       # midpoint farther from the camera: rejected
+    floor_line_point_px: 6.0                          # lidar points this close to the line's middle 80% ...
+    floor_line_object_z_m: 0.15                       # ... and higher than this above the floor ...
+    floor_line_object_points: 5                       # ... this many or more: red on an object, rejected (0: off)
     # Blind-zone fallback (spec 9.4): a survivor with no lidar cluster whose
     # box bottom meets the floor within blind_zone_max_range_m is placed on
     # the first map wall along its bearing. Tuned on walk A (2026-11-21).

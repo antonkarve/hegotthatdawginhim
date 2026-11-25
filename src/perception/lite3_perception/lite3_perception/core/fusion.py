@@ -19,6 +19,7 @@ from lite3_perception.core.geometry import (
 from lite3_perception.core.projection import (
     apply, apply_ray, CameraModel, floor_hit, height_at_range,
     horizontal_distance)
+from lite3_perception.core.tape import axis_error_deg, box_endpoints
 
 Point3 = Tuple[float, float, float]
 # (x, y, yaw, max_range_m) in arena -> distance to the first wall on the
@@ -64,6 +65,23 @@ class FusionParams:
     # experiment) get the seen-through check too: the nearest cluster of
     # a far prop's box is often a wall in front of it. '': off.
     scene_class_prefix: str = ''
+    # Lines on the floor (the final-cell tape, spec 8.6): both ends of the
+    # rotated box are floor-rayed; the line must run within
+    # floor_line_axis_tol_deg of an arena axis, be at least
+    # floor_line_min_length_m long and have its midpoint within
+    # floor_line_max_range_m of the camera.
+    floor_line_classes: FrozenSet[str] = frozenset()
+    floor_line_axis_tol_deg: float = 15.0
+    floor_line_min_length_m: float = 0.4
+    floor_line_max_range_m: float = 4.0
+    # Red on an object, not the floor (a red trolley rim): lidar points
+    # projecting within floor_line_point_px of the line's middle 80% and
+    # higher than floor_line_object_z_m lie between the camera and the
+    # floor point. floor_line_object_points or more reject the line;
+    # 0 turns the check off.
+    floor_line_point_px: float = 6.0
+    floor_line_object_z_m: float = 0.15
+    floor_line_object_points: int = 0
 
 
 @dataclass(frozen=True)
@@ -73,6 +91,7 @@ class Detection:
     class_name: str
     score: float
     box: Box
+    theta: float = 0.0            # rotated boxes (floor lines), radians
 
 
 @dataclass(frozen=True)
@@ -93,6 +112,11 @@ class Located:
 
 
 _ZERO = (0.0, 0.0, 0.0)
+REJECT_LINE_OFF_FLOOR = 'line_off_floor'
+REJECT_LINE_OFF_AXIS = 'line_off_axis'
+REJECT_LINE_SHORT = 'line_short'
+REJECT_LINE_FAR = 'line_far'
+REJECT_LINE_ON_OBJECT = 'line_on_object'
 
 
 def _xyz(p: np.ndarray) -> Point3:
@@ -104,6 +128,54 @@ def _floor_point(camera: CameraModel, t_arena_opt: np.ndarray,
     origin, direction = apply_ray(t_arena_opt, np.zeros(3),
                                   camera.pixel_ray(*box.bottom_centre()))
     return floor_hit(origin, direction)
+
+
+def _floor_line(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
+                params: FusionParams) -> Tuple[Optional[np.ndarray], str]:
+    """Floor midpoint of a line detection and '' or a reject reason."""
+    ends = []
+    for u, v in box_endpoints(det.box.cx, det.box.cy, det.theta, det.box.w):
+        o, d = apply_ray(t_arena_opt, np.zeros(3), camera.pixel_ray(u, v))
+        hit = floor_hit(o, d)
+        if hit is None:
+            return None, REJECT_LINE_OFF_FLOOR
+        ends.append(hit)
+    a, b = ends
+    mid = (a + b) / 2.0
+    mid[2] = 0.0
+    dx, dy = float(b[0] - a[0]), float(b[1] - a[1])
+    if math.hypot(dx, dy) < params.floor_line_min_length_m:
+        return mid, REJECT_LINE_SHORT
+    if horizontal_distance(t_arena_opt[:3, 3], mid) > \
+            params.floor_line_max_range_m:
+        return mid, REJECT_LINE_FAR
+    if axis_error_deg(dx, dy) > params.floor_line_axis_tol_deg:
+        return mid, REJECT_LINE_OFF_AXIS
+    return mid, ''
+
+
+def _line_on_object(det: Detection, uv: np.ndarray, in_front: np.ndarray,
+                    points_opt: np.ndarray, t_arena_opt: np.ndarray,
+                    params: FusionParams) -> bool:
+    """Return True if lidar points above the floor cover the line's middle."""
+    if params.floor_line_object_points <= 0 or not uv.shape[0]:
+        return False
+    (ax, ay), (bx, by) = box_endpoints(det.box.cx, det.box.cy, det.theta,
+                                       det.box.w)
+    seg = np.array([bx - ax, by - ay])
+    length2 = float(seg @ seg)
+    if length2 <= 0.0:
+        return False
+    ok = in_front & np.isfinite(uv).all(axis=1)
+    rel = uv[ok] - np.array([ax, ay])
+    s = rel @ seg / length2
+    dist = np.abs(rel @ np.array([-seg[1], seg[0]])) / math.sqrt(length2)
+    near = (s >= 0.1) & (s <= 0.9) & (dist <= params.floor_line_point_px)
+    if not near.any():
+        return False
+    z = apply(t_arena_opt, points_opt[ok][near])[:, 2]
+    return int((z > params.floor_line_object_z_m).sum()) >= \
+        params.floor_line_object_points
 
 
 def _blind_zone(det: Detection, camera: CameraModel,
@@ -188,11 +260,18 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     # Per-class rules use the part before the first ':', so a decoded QR
     # code ('qr:<text>') follows the rules of 'qr'.
     rule = det.class_name.split(':', 1)[0]
-    if rule in params.floor_ray_classes or \
+    line_reason = ''
+    if rule in params.floor_line_classes:
+        floor, line_reason = _floor_line(det, camera, t_arena_opt, params)
+        if not line_reason and _line_on_object(det, uv, in_front, points_opt,
+                                               t_arena_opt, params):
+            line_reason = REJECT_LINE_ON_OBJECT
+    elif rule in params.floor_ray_classes or \
             rule in params.floor_point_classes:
         floor = _floor_point(camera, t_arena_opt, det.box)
 
-    if rule in params.floor_ray_classes:
+    if rule in params.floor_ray_classes or \
+            rule in params.floor_line_classes:
         position = floor
     elif uv.shape[0]:
         mask = points_in_box(uv, in_front, det.box.shrunk(params.box_shrink))
@@ -213,7 +292,7 @@ def _locate_one(det: Detection, camera: CameraModel, t_arena_opt: np.ndarray,
     range_m = (horizontal_distance(camera_position, position)
                if position is not None else math.nan)
     top_height = math.nan
-    valid, reason = True, ''
+    valid, reason = (False, line_reason) if line_reason else (True, '')
     if rule in params.height_check_classes:
         origin, direction = apply_ray(t_arena_opt, np.zeros(3),
                                       camera.pixel_ray(*det.box.top_centre()))

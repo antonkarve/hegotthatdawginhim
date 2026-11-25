@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from lite3_perception.core.tape import (
-    TapeParams, best_line, find_lines, find_tape, red_mask)
+    axis_error_deg, best_line, box_endpoints, find_lines, find_tape,
+    red_mask, TapeLine, TapeParams, to_box)
 
 FIXTURES = os.path.join(os.path.dirname(__file__), 'fixtures', 'tape')
 RED = (40, 35, 200)                   # BGR, about the tape's HSV (175, 185, 200)
@@ -140,3 +141,26 @@ def test_endpoints_ordered_left_to_right():
     cv2.line(img, (600, 280), (40, 340), RED, 6)
     line = find_tape(img)
     assert line.p0[0] < line.p1[0]
+
+
+def test_box_round_trip_and_scaling():
+    line = TapeLine((100.0, 200.0), (500.0, 260.0), 6.0, 1.0, 1000)
+    box = to_box(line)
+    assert box.cx == pytest.approx(300.0) and box.cy == pytest.approx(230.0)
+    assert box.length == pytest.approx(line.length)
+    a, b = box_endpoints(box.cx, box.cy, box.theta, box.length)
+    assert a == pytest.approx(line.p0) and b == pytest.approx(line.p1)
+    half = to_box(line, 2.0, 2.0)
+    assert half.length == pytest.approx(2 * line.length)
+    assert half.thickness == pytest.approx(12.0)
+    a, b = box_endpoints(half.cx, half.cy, half.theta, half.length)
+    assert a == pytest.approx((200.0, 400.0)) and b == pytest.approx((1000.0, 520.0))
+
+
+@pytest.mark.parametrize('dx,dy,err', [
+    (1, 0, 0.0), (0, 1, 0.0), (-1, 0, 0.0), (0, -1, 0.0),
+    (1, 1, 45.0), (math.cos(math.radians(10)), math.sin(math.radians(10)), 10.0),
+    (math.cos(math.radians(-80)), math.sin(math.radians(-80)), 10.0),
+])
+def test_axis_error(dx, dy, err):
+    assert axis_error_deg(dx, dy) == pytest.approx(err, abs=1e-6)
