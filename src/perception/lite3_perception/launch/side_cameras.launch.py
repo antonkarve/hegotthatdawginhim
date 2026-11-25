@@ -16,6 +16,13 @@ def _nodes(context: LaunchContext):
     left = LaunchConfiguration('left_device').perform(context)
     right = LaunchConfiguration('right_device').perform(context)
     supervise = LaunchConfiguration('supervise').perform(context)
+    drivers = context.launch_configurations.get('drivers', 'true').lower()
+    if drivers in ('false', '0'):
+        # Frames only: no drivers (side cameras missing, bringup.sh
+        # --no-side-cameras); the reporter still needs their frames.
+        return []
+    if drivers not in ('true', '1'):
+        raise ValueError(f'drivers must be true or false, got {drivers}')
     if supervise.lower() in ('true', '1'):
         # The supervisor starts the drivers itself and restarts a silent one.
         return [Node(
@@ -62,6 +69,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'right_device', default_value='',
             description='Override the right device (e.g. /dev/camera1)'),
+        DeclareLaunchArgument(
+            'drivers', default_value='true',
+            description='Start the camera drivers; false publishes only '
+                        'the side-camera frames (cameras missing)'),
         DeclareLaunchArgument(
             'supervise', default_value='true',
             description='Run the drivers under the supervisor, which '

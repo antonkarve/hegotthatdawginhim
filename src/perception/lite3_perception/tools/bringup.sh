@@ -10,9 +10,13 @@
 # the start cell. Nothing here starts the run: after "up", the operator sets
 # auto mode and types "rr go" (guide, Part 7).
 #
-#   bringup.sh up [nav args] [-- perception args]
+#   bringup.sh up [--no-side-cameras] [nav args] [-- perception args]
 #       e.g. bringup.sh up                  (perception in dry run)
 #            bringup.sh up -- dry_run:=false   (scores for real)
+#            bringup.sh up --no-side-cameras   (front camera only: missing
+#                side cameras are a warning, their drivers are not started,
+#                their frames are; perception's lost-camera fallback, spec
+#                6.1 and 10.7, takes over)
 #   bringup.sh down       stop perception, then navigation
 #   bringup.sh status     both stacks, then perception's output rates
 #   bringup.sh check      the perception checks only (stacks already up)
@@ -20,6 +24,10 @@ set -u
 WS=$PWD
 RR="bash $WS/src/mission_nav/tools/run_robot.sh"
 KEYFILE=${LITE3_VLM_KEYFILE:-$HOME/.config/lite3/cloud_vlm.env}
+# run_robot.sh's log folder and pid files: perception started here with
+# --no-side-cameras uses them, so "rr perception status|down" still work.
+LOGS=${MN_LOGS:-$HOME/mn_logs}
+NO_SIDE=0
 VLM_URL=${LITE3_VLM_URL:-http://192.168.10.141:8000}
 SCORING_URL=${LITE3_SCORING_URL:-http://192.168.10.141:8001}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
@@ -56,8 +64,10 @@ preflight() {
   for c in 1 2; do
     if python3 -c "import os; os.close(os.open('/dev/camera$c', os.O_RDWR))" 2>/dev/null; then
       ok "/dev/camera$c opens read-write"
+    elif [ "$NO_SIDE" = 1 ]; then
+      warn "/dev/camera$c does not open read-write ($(ls -l /dev/camera$c 2>&1 | cut -c1-60)): running without side cameras"
     else
-      bad "/dev/camera$c does not open read-write ($(ls -l /dev/camera$c 2>&1 | cut -c1-60)): power-cycle the whole robot"
+      bad "/dev/camera$c does not open read-write ($(ls -l /dev/camera$c 2>&1 | cut -c1-60)): power-cycle the whole robot, or bringup.sh up --no-side-cameras"
     fi
   done
 }
@@ -90,8 +100,30 @@ outputs() {
     || bad "/perception/hints has no subscriber: navigation is not listening"
 }
 
+# Perception without the side-camera drivers, as run_robot.sh's
+# "perception up" but with side_cameras.launch.py drivers:=false.
+perception_front_only() {
+  mkdir -p "$LOGS"
+  if [ -f "$LOGS/perception.pid" ] && kill -0 "$(cat "$LOGS/perception.pid")" 2>/dev/null; then
+    echo "perception already running"; return 1
+  fi
+  local stamp; stamp=$(date +%Y%m%d_%H%M%S)
+  setsid nohup ros2 launch lite3_perception side_cameras.launch.py drivers:=false \
+    > "$LOGS/side_cameras_$stamp.log" 2>&1 < /dev/null &
+  echo $! > "$LOGS/side_cameras.pid"
+  sleep 5
+  setsid nohup ros2 launch lite3_perception perception.launch.py dry_run:=true "$@" \
+    > "$LOGS/perception_$stamp.log" 2>&1 < /dev/null &
+  echo $! > "$LOGS/perception.pid"
+  echo "perception started without side cameras (pids $(cat "$LOGS/side_cameras.pid") $(cat "$LOGS/perception.pid")), logs $LOGS/side_cameras_$stamp.log $LOGS/perception_$stamp.log"
+  # The detector counts a side camera lost after camera_startup_s (20 s).
+  sleep 25
+  $RR perception status
+}
+
 up() {
   local nav=() per=()
+  if [ "${1:-}" = "--no-side-cameras" ]; then NO_SIDE=1; shift; fi
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do nav+=("$1"); shift; done
   [ "${1:-}" = "--" ] && shift
   per=("$@")
@@ -105,8 +137,13 @@ up() {
   servers
   echo "== navigation (rr up): robot standing still on the start cell"
   $RR up "${nav[@]}" || { echo "STOP: navigation not ready; perception not started"; return 1; }
-  echo "== perception (rr perception up ${per[*]})"
-  $RR perception up "${per[@]}" || { echo "STOP: perception did not start"; return 1; }
+  if [ "$NO_SIDE" = 1 ]; then
+    echo "== perception, front camera only (${per[*]})"
+    perception_front_only "${per[@]}" || { echo "STOP: perception did not start"; return 1; }
+  else
+    echo "== perception (rr perception up ${per[*]})"
+    $RR perception up "${per[@]}" || { echo "STOP: perception did not start"; return 1; }
+  fi
   outputs
   echo
   if [ "$FAILS" -gt 0 ]; then
@@ -114,6 +151,7 @@ up() {
   else
     echo "ALL UP. Next (guide Part 7, by the operator): auto mode, rr rec <name>, rr go"
   fi
+  [ "$NO_SIDE" = 1 ] && echo "NOTE: front camera only; expect fewer scenes and survivors resolved"
   [ "$FAILS" -eq 0 ]
 }
 
@@ -122,5 +160,5 @@ case "${1:-}" in
   down) $RR perception down; $RR down ;;
   status) $RR status; $RR perception status; outputs ;;
   check) preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  *) sed -n '2,23p' "$0"; exit 2 ;;
 esac

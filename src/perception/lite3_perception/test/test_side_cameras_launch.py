@@ -177,3 +177,11 @@ def test_launch_supervise_default_is_true():
 def test_launch_rejects_bad_supervise_value():
     with pytest.raises(ValueError):
         _launch_nodes(supervise='maybe')
+
+
+def test_launch_without_drivers_keeps_only_the_frames():
+    """drivers:=false (bringup.sh --no-side-cameras): no camera nodes."""
+    assert _launch_nodes(supervise='true', drivers='false') == []
+    assert len(_launch_nodes(supervise='false', drivers='true')) == 2
+    with pytest.raises(ValueError):
+        _launch_nodes(supervise='true', drivers='maybe')

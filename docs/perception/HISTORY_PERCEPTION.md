@@ -2067,3 +2067,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: mission_nav's `deploy_robot.sh` deploys `main` to the NUC.
 - Tests: none re-run (a new shell script; `bash -n` and `check` mode as in the previous entry). `main` had not moved.
 - Open: none.
+
+## 2026-11-25 | P7 | bringup.sh --no-side-cameras
+- By: Claude (Anton asked; at the integration test both side cameras failed: one `c---------`, one missing from `lsusb`)
+- Changed: `launch/side_cameras.launch.py` (`drivers` argument, default true; false publishes only the side-camera frames); `tools/bringup.sh` (`up --no-side-cameras`: missing cameras are a warning; perception is started by bringup.sh itself, with rr's pid files and log names so `rr perception status|down` still work, and `side_cameras.launch.py drivers:=false`); `test/test_side_cameras_launch.py`; `plans/BRINGUP_QUICK.md`.
+- Why: `rr perception up` (mission_nav's script) always starts the drivers. The frames stay because the reporter's SECOND_VIEW for a lost camera's side needs them (spec 10.7). The detector and QR reader's lost-camera fallback (spec 6.1, 6.3) needs no change.
+- Tests: `test_side_cameras_launch.py` 23 passed (1 new); `bash -n`; `side_cameras.launch.py drivers:=false` on the dev machine (domain 83): static_frames only, 4 transforms. `up --no-side-cameras` not run here (it starts navigation). UNVERIFIED on the robot, as is the lost-camera fallback itself (R10).
+- Open: none.

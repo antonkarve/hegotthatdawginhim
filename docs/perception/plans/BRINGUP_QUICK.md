@@ -52,6 +52,14 @@ bash src/perception/lite3_perception/tools/bringup.sh up                    # pe
 
 Expect `ALL UP`. On `NOT READY` (the robot moved): run `bringup.sh down`, keep the robot still, then `up` again.
 
+Side cameras missing (`/dev/cameraN does not open read-write`) and no time to fix them:
+
+```bash
+bash src/perception/lite3_perception/tools/bringup.sh up --no-side-cameras
+```
+
+The front camera takes over the side cameras' detector time. Expect fewer scenes and survivors resolved.
+
 ## 5. Run
 
 ```bash
@@ -87,7 +95,7 @@ rsync -a user@$R:~/mn_logs/ ~/robot_logs/$(date +%Y%m%d)/mn_logs/
 
 | Problem | Do |
 |---|---|
-| `/dev/cameraN does not open read-write` | Power-cycle the whole robot, not just the NUC |
+| `/dev/cameraN does not open read-write` | Power-cycle the whole robot (robot first, wait 1 min, then the NUC); check `lsusb` lists both side cameras. Or `bringup.sh up --no-side-cameras` |
 | `an old workspace is sourced` | Fix `~/.bashrc` (step 2), open a new terminal |
 | `Hint lacks KIND_FINAL_BOUNDARY` | Clean build (step 1) |
 | Commands do nothing in auto mode; `incompatible QoS` in a log | Something published before `rr up`: `bringup.sh down`, power-cycle, start again |
