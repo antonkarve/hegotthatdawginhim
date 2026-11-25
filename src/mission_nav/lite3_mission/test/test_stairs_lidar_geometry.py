@@ -57,10 +57,14 @@ def world():
                                world3d.V63_FLOORS)
 
 
-def _ahead(world, yaw, forward=0.0, body_drop=0.0):
-    """Return the corridor returns from the line-up point, facing yaw."""
-    x = LINEUP[0] + forward * math.cos(yaw)
-    y = LINEUP[1] + forward * math.sin(yaw)
+def _ahead(world, yaw, forward=0.0, body_drop=0.0, side=0.0):
+    """
+    Return the corridor returns from the line-up point, facing yaw.
+
+    forward and side (to the left of yaw) move the robot off that point.
+    """
+    x = LINEUP[0] + forward * math.cos(yaw) - side * math.sin(yaw)
+    y = LINEUP[1] + forward * math.sin(yaw) + side * math.cos(yaw)
     rz = _rot_z(yaw)
     base = np.array([x, y, gz_world.BODY_HEIGHT_M - body_drop])
     rays = world3d.lidar_rays(azimuths=720, elev_max_deg=52.0)
@@ -102,6 +106,22 @@ def test_stairs_read_as_no_wall(world, forward):
     ahead = _ahead(world, TO_STAIRS, forward)
     assert not _wall(ahead)
     assert ahead.min() > STAIRS['notof_wall_max_m'] + 0.15
+
+
+@pytest.mark.parametrize('side, turned', [(0.13, 0.0), (-0.13, 0.0),
+                                          (0.13, -0.1), (-0.13, 0.1)])
+def test_the_rails_are_not_taken_for_a_wall(world, side, turned):
+    # The rails beside the stairs (world3d, owner's photos 2026-11-25) are
+    # in the slice from the floor. 0.13 m to the side (the offset seen in
+    # the simulated runs of 2026-11-25) and turned 0.1 rad towards the
+    # nearer rail (three times the squaring tolerance): still outside the
+    # corridor judged.
+    assert not _wall(_ahead(world, TO_STAIRS + turned, side=side))
+
+
+def test_a_rail_straight_ahead_is_refused(world):
+    # 0.35 m to the side the robot faces a rail: read as a wall, refused.
+    assert _wall(_ahead(world, TO_STAIRS, side=0.35))
 
 
 def test_stairs_read_as_no_wall_with_the_body_lower_than_reported(world):
