@@ -2163,3 +2163,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: plan stage 3. The camera view reads only the throttled detector debug images (same day's entry), replacing the plan's fallback to the camera topics, which would load the NUC and the link. `test_commands.py::test_every_command_resolves` now passes the laptop workspace and context, which the new laptop commands need (same checks, extended to laptop steps; nothing loosened).
 - Tests: `colcon test --packages-select lite3_dashboard`: 75 tests, 0 failures (new: `test_media.py` 5; laptop commands and quoting; bridge stage 3 with the camera subscription present only while selected, checked from the publisher side; window test of camera, Scenes, QR and Health; runner test of laptop steps)
 - Open: D-H1, D-H2 (with steps 9-11) by the owner; the debug-image change must be deployed to the NUC first; `arena.rviz` not yet opened in RViz (D-H2 step 11)
+
+## 2026-11-25 | tooling | Dashboard, throttled debug images and LAUNCH_ALIGN fix merged to main (owner override)
+- By: Claude (agent), on Anton's instruction
+- Changed: branch `perception/dashboard` fast-forwarded into main after rebasing on origin/main (17 mission_nav commits, no shared paths; the only `run_robot.sh` change adds topics to `rr rec`, which the dashboard's probes do not read)
+- Why: owner asked to merge before the HUMAN tests: D-H1 (bag replay) and D-H2 (live, with the stage 3 steps 9-11, including NUC CPU with the camera view on) are still to run. Logged as an override of AGENTS.md 4.3. The run stack changes with this merge: detector debug images on (built only while subscribed, 1 Hz), and final submissions on LAUNCH_ALIGN.
+- Tests: re-run after the rebase on e35441b: `colcon test --packages-select lite3_dashboard lite3_perception`: dashboard 75 tests, 0 failures; perception 766 tests, 0 failures, 10 skipped (bag gates without bag paths, as before)
+- Open: deploy to the NUC; D-H1, D-H2
