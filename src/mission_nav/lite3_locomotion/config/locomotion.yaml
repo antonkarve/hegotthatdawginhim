@@ -82,6 +82,9 @@ locomotion_manager:
     # turns beside a wall swept the rear into it.
     scan_topic: /mission_nav/scan   # LaserScan in footprint_frame
     scan_max_age_s: 0.5             # older scans: no step, or the step stops
+    keepout_mask_topic: /mission_nav/keepout_mask   # keepout cells count as obstacles for the step (open floor to the lidar; run2, 25 Nov)
+    map_frame: map
+    keepout_near_m: 1.5             # keepout cells within this of the robot are considered
     unstick_enabled: true
     unstick_cooldown_s: 8.0         # after a step (or a trigger with no room): no new trigger this long
     unstick_turn_min_rps: 0.05      # |wz| above this with no translation: a turn on the spot

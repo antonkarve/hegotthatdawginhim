@@ -145,15 +145,25 @@ def test_escape_sideways_when_forward_is_blocked():
 def test_escape_short_step():
     # 0.1 m of room at most, on the left
     pts = wall(0.4, 0.4, -2, 2) + wall(-1, 1, 0.345, 0.345) + \
-        wall(-1, 1, -0.25, -0.25)
+        wall(-1, 1, -0.25, -0.25) + wall(-0.36, -0.36, -2, 2)
     d, dist, _ = choose_escape(pts, P)
     assert d == LEFT and abs(dist - 0.1) < 1e-6
 
 
 def test_no_escape():
     pts = wall(0.36, 0.36, -2, 2) + wall(-1, 1, 0.26, 0.26) + \
-        wall(-1, 1, -0.26, -0.26)
+        wall(-1, 1, -0.26, -0.26) + wall(-0.36, -0.36, -2, 2)
     assert choose_escape(pts, P) is None
+
+
+def test_back_when_a_keepout_covers_the_front():
+    # Run2, 25 Nov: keepout cells over the robot's front, walls at the sides
+    ahead = [(x / 100.0, y / 100.0) for x in range(25, 120, 5)
+             for y in range(-60, 61, 5)]
+    pts = ahead + wall(-1, 1, 0.3, 0.3) + wall(-1, 1, -0.3, -0.3)
+    d, dist, room = choose_escape(pts, P)
+    assert (d, dist) == ('back', 0.2)
+    assert dict(room)[FORWARD] == 0.0
 
 
 def test_escape_move_ends_on_distance():

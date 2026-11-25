@@ -11,6 +11,7 @@ Nav2's KeepoutFilter reads, once the arena frame exists.
 """
 
 import math
+from typing import List, Optional
 
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
@@ -25,7 +26,8 @@ from visualization_msgs.msg import MarkerArray
 
 from lite3_mission.core.cells import load_cell_pitch
 from lite3_mission.core.grid import Transform2D
-from lite3_mission.core.keepout import Mask, build_mask, cell_pairs
+from lite3_mission.core.keepout import (
+    build_mask, carve, cell_pairs, cells_pixels, footprint_pixels, Mask)
 from lite3_mission.nodes.tf_util import lookup_2d
 
 
@@ -51,6 +53,10 @@ class StairsRegistryNode(Node):
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
             'curtain_latest_only': BOOL,
+            'keepout_carve_enabled': BOOL,
+            'keepout_carve_half_length_m': DOUBLE,
+            'keepout_carve_half_width_m': DOUBLE,
+            'keepout_carve_margin_m': DOUBLE,
             'curtain_far_is_terrain': BOOL,
             'mission_state_topic': STRING,
             'final_boundary_topic': STRING,
@@ -102,6 +108,11 @@ class StairsRegistryNode(Node):
         self._last_cell = None          # the robot's cell at the last check
         self._pushing = False           # mission state PUSHING_CURTAIN
         self._ignored_side = None       # logged once per push
+        # Keepout pixels left out under the robot (a cell closed while the
+        # robot's body reached into it), until the robot is clear of them.
+        self._full_mask: Optional[Mask] = None
+        self._carve = None              # bool array on _full_mask's grid
+        self._carve_before: List = []   # cells closed before the carve
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_state,
             contract_qos.MISSION_STATE)
@@ -263,18 +274,81 @@ class StairsRegistryNode(Node):
         self._note_curtain_passed()
         cells = self._lab_cells + self._cells + self._terrain
         if cells == self._mask_cells:
+            self._check_carve()
             return
         tf = lookup_2d(self._tf_buffer, p['map_frame'], p['arena_frame'])
         if tf is None:
             return
         # map -> arena is static for the whole run.
+        before = self._carve_before if self._carve is not None \
+            else self._mask_cells
         self._mask_cells = cells
         mask = build_mask(cells, self._pitch, p['keepout_margin_m'],
                           tf, p['keepout_resolution_m'])
+        self._full_mask = mask
+        self._carve = None
+        region = self._carve_region(mask, cells, before, tf)
+        if region is not None:
+            self._carve = region
+            self._carve_before = list(before)
+            self._publish(carve(mask, region))
+            self.get_logger().warn(
+                f'keepout mask published: cells {cells}; {int(region.sum())} '
+                'px under the robot left out until it is clear of them')
+            return
         self._publish(mask)
         self.get_logger().info(
             f'keepout mask published: cells {cells}, margin '
             f"{p['keepout_margin_m']} m, {mask.width} x {mask.height} px")
+
+    def _robot_in_map(self):
+        p = self._params
+        return lookup_2d(self._tf_buffer, p['map_frame'],
+                         p['footprint_frame'])
+
+    def _carve_region(self, mask: Mask, cells, before, tf):
+        """
+        Pixels of newly closed cells under the robot, or None.
+
+        Run2 of 25 Nov: a terrain cell was closed with the robot's body 3 cm
+        inside its keepout; Nav2 then took every move for a collision for
+        58 s. Cells closed before (the robot entered them on purpose) are
+        not left out.
+        """
+        p = self._params
+        new = [c for c in cells if c not in before]
+        if not p['keepout_carve_enabled'] or not new:
+            return None
+        pose = self._robot_in_map()
+        if pose is None:
+            return None
+        under = footprint_pixels(mask, pose, p['keepout_carve_half_length_m'],
+                                 p['keepout_carve_half_width_m'],
+                                 p['keepout_carve_margin_m'])
+        region = under & cells_pixels(mask, new, self._pitch,
+                                      p['keepout_margin_m'], tf)
+        if before:
+            region &= ~cells_pixels(mask, before, self._pitch,
+                                    p['keepout_margin_m'], tf)
+        return region if region.any() else None
+
+    def _check_carve(self) -> None:
+        """Publish the full mask once the robot is clear of the carve."""
+        if self._carve is None or self._full_mask is None:
+            return
+        p = self._params
+        pose = self._robot_in_map()
+        if pose is None:
+            return
+        under = footprint_pixels(
+            self._full_mask, pose, p['keepout_carve_half_length_m'],
+            p['keepout_carve_half_width_m'], p['keepout_carve_margin_m'])
+        if (under & self._carve).any():
+            return
+        self._carve = None
+        self._publish(self._full_mask)
+        self.get_logger().info('robot clear of the keepout: full mask '
+                               f'published (cells {self._mask_cells})')
 
     def _publish(self, mask: Mask) -> None:
         msg = OccupancyGrid()

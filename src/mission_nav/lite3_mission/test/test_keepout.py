@@ -72,3 +72,26 @@ def test_keepout_area_matches_grown_square():
     m = build_mask([(1, 1)], PITCH, 0.3, Transform2D(), 0.05)
     area = np.count_nonzero(np.array(m.data) == KEEPOUT) * 0.05 ** 2
     assert area == pytest.approx((PITCH + 0.6) ** 2, rel=0.08)
+
+
+def test_footprint_carve_only_the_new_cell_under_the_robot():
+    # Run2, 25 Nov: the terrain hint for (0, -1) came with the robot at the
+    # boundary of (0, 0) and (0, -1), facing it; the keepout covered 3 cm of
+    # the body.
+    from lite3_mission.core.keepout import carve, cells_pixels, \
+        footprint_pixels
+    tf = Transform2D(0.0, 0.0, 0.0)
+    mask = build_mask([(0, -1)], 1.02, 0.03, tf, 0.05)
+    robot = Transform2D(0.0, -0.25, -math.pi / 2)   # nose 0.03 m past -0.51
+    under = footprint_pixels(mask, robot, 0.285, 0.195, 0.05)
+    new = cells_pixels(mask, [(0, -1)], 1.02, 0.03, tf)
+    region = under & new
+    assert region.any()
+    carved = carve(mask, region)
+    data = np.array(carved.data).reshape(carved.height, carved.width)
+    assert not ((data == KEEPOUT) & under).any()
+    # the rest of the cell stays keepout
+    assert (data == KEEPOUT).sum() > 0.9 * (np.array(mask.data) == KEEPOUT).sum()
+    # robot clear of the cell: nothing under it
+    away = Transform2D(0.0, 0.3, 0.0)
+    assert not (footprint_pixels(mask, away, 0.285, 0.195, 0.05) & new).any()

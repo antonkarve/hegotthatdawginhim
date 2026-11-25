@@ -22,7 +22,8 @@ from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, INTEGER_ARRAY, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.srv import SetGait
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
+import numpy as np
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
@@ -108,6 +109,9 @@ class LocomotionManagerNode(Node):
             'odom_speed_window_s': DOUBLE,
             'shutdown_zero_period_s': DOUBLE,
             'scan_topic': STRING,
+            'keepout_mask_topic': STRING,
+            'map_frame': STRING,
+            'keepout_near_m': DOUBLE,
             'scan_max_age_s': DOUBLE,
             'unstick_enabled': BOOL,
             'unstick_cooldown_s': DOUBLE,
@@ -215,6 +219,7 @@ class LocomotionManagerNode(Node):
         self._scan_points: Optional[list] = None
         self._scan_time: Optional[float] = None
         self._scan_frame_warned = False
+        self._keepout_xy = np.zeros((0, 2))     # keepout cell centres, map
 
         self._cmd_sub = self.create_subscription(
             Twist, p['cmd_vel_topic'], self._on_cmd, CMD_QOS_DEPTH)
@@ -235,6 +240,9 @@ class LocomotionManagerNode(Node):
             self._scan_sub = self.create_subscription(
                 LaserScan, p['scan_topic'], self._on_scan,
                 qos_profile_sensor_data)
+            self._keepout_sub = self.create_subscription(
+                OccupancyGrid, p['keepout_mask_topic'], self._on_keepout,
+                contract_qos.LATCHED)
         self._gait_srv = self.create_service(
             SetGait, p['set_gait_service'], self._on_set_gait)
 
@@ -300,6 +308,41 @@ class LocomotionManagerNode(Node):
         self._scan_points = pts
         self._scan_time = self._now()
 
+    def _on_keepout(self, msg: OccupancyGrid) -> None:
+        # Keepout cells are open floor to the lidar: the escape step must
+        # treat them as obstacles (run2, 25 Nov: a step forward would have
+        # entered the closed terrain cell). The registry's mask is axis
+        # aligned in the map frame.
+        if msg.header.frame_id != self._params['map_frame']:
+            return
+        info = msg.info
+        data = np.asarray(msg.data, dtype=np.int16).reshape(
+            info.height, info.width)
+        rows, cols = np.nonzero(data >= 50)
+        self._keepout_xy = np.c_[
+            info.origin.position.x + (cols + 0.5) * info.resolution,
+            info.origin.position.y + (rows + 0.5) * info.resolution]
+
+    def _keepout_points(self) -> list:
+        """Keepout cell centres near the robot, in the footprint frame."""
+        if not len(self._keepout_xy):
+            return []
+        p = self._params
+        try:
+            t = self._tf_buffer.lookup_transform(
+                p['map_frame'], p['footprint_frame'], Time())
+        except TransformException:
+            return []
+        tr, q = t.transform.translation, t.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                         1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        d = self._keepout_xy - (tr.x, tr.y)
+        c, s = math.cos(yaw), math.sin(yaw)
+        bx = c * d[:, 0] + s * d[:, 1]
+        by = -s * d[:, 0] + c * d[:, 1]
+        near = np.hypot(bx, by) <= p['keepout_near_m']
+        return list(zip(bx[near].tolist(), by[near].tolist()))
+
     def _on_odom(self, msg: Odometry) -> None:
         # Speed from pose change: the robot's odometry twist holds its last
         # value when it stops (robot session 2026-11-20).
@@ -352,10 +395,11 @@ class LocomotionManagerNode(Node):
         return clamp(cmd, self._limits, self._on_terrain)
 
     def _fresh_points(self, t: float) -> Optional[list]:
+        """Scan points plus nearby keepout cells; None if the scan is old."""
         if self._scan_time is None or \
                 t - self._scan_time > self._params['scan_max_age_s']:
             return None
-        return self._scan_points
+        return self._scan_points + self._keepout_points()
 
     def _unstuck(self, t: float, out: Velocity) -> Velocity:
         """

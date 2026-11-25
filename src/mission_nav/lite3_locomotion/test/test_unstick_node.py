@@ -10,6 +10,8 @@ spot at 0.4 rad/s.
 1. EXPLORING: within 3 s the output becomes a forward step at the escape
    speed with no turn; after 0.2 m it ends and the turn command flows again.
 2. ON_TERRAIN: the same stuck turn gives no step.
+3. EXPLORING with a keepout mask over the robot's front and walls at both
+   sides (run2 of 25 Nov): the step goes back, not forward into the keepout.
 """
 
 import math
@@ -26,11 +28,13 @@ import launch_testing.actions
 import launch_testing.asserts
 from lite3_interfaces.msg import MissionState
 from lite3_mission_nav_common import contract_qos
-from nav_msgs.msg import Odometry
+from geometry_msgs.msg import TransformStamped
+from nav_msgs.msg import OccupancyGrid, Odometry
 import pytest
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu, LaserScan
+from tf2_ros import StaticTransformBroadcaster
 
 ROBOT_TOPIC = '/test/unstick/cmd_vel'
 WALL_BEHIND_M = 0.34
@@ -50,6 +54,18 @@ def generate_test_description():
         output='screen')
     return launch.LaunchDescription([
         manager, launch_testing.actions.ReadyToTest()])
+
+
+def side_walls_scan(stamp) -> LaserScan:
+    """360-beam scan in base_footprint with walls 0.3 m to each side."""
+    msg = wall_scan(stamp)
+    ranges = []
+    for i in range(len(msg.ranges)):
+        s = math.sin(msg.angle_min + i * msg.angle_increment)
+        ranges.append(0.3 / abs(s) if abs(s) > 0.05 and 0.3 / abs(s) < 10.0
+                      else float('inf'))
+    msg.ranges = ranges
+    return msg
 
 
 def wall_scan(stamp) -> LaserScan:
@@ -90,6 +106,11 @@ class TestUnstickNode(unittest.TestCase):
                                       qos_profile_sensor_data)
         cls.state = n.create_publisher(MissionState, '/mission/state',
                                        contract_qos.MISSION_STATE)
+        cls.mask = n.create_publisher(OccupancyGrid,
+                                      '/mission_nav/keepout_mask',
+                                      contract_qos.LATCHED)
+        cls.tf = StaticTransformBroadcaster(n)
+        cls.scan_fn = staticmethod(wall_scan)
 
     @classmethod
     def tearDownClass(cls):
@@ -121,7 +142,7 @@ class TestUnstickNode(unittest.TestCase):
             odom.pose.pose.position.x = self.x
             odom.pose.pose.position.y = self.y
             self.odom.publish(odom)
-            self.scan.publish(wall_scan(now))
+            self.scan.publish(self.scan_fn(now))
             rclpy.spin_once(self.node, timeout_sec=0.02)
 
     def test_1_step_forward_then_resume(self):
@@ -148,6 +169,32 @@ class TestUnstickNode(unittest.TestCase):
         t0 = time.monotonic()
         self._drive(MissionState.STATE_ON_TERRAIN, 5.0)
         self.assertFalse([o for o in self.out if o[0] >= t0 and o[1] != 0.0])
+
+    def test_3_back_out_of_a_keepout_ahead(self):
+        """Keepout over the front, walls at the sides: a step back."""
+        t = TransformStamped()
+        t.header.frame_id, t.child_frame_id = 'map', 'base_footprint'
+        t.header.stamp = self.node.get_clock().now().to_msg()
+        t.transform.rotation.w = 1.0
+        self.tf.sendTransform(t)
+        grid = OccupancyGrid()
+        grid.header.frame_id = 'map'
+        grid.info.resolution = 0.05
+        grid.info.width, grid.info.height = 20, 24       # 1.0 x 1.2 m
+        grid.info.origin.position.x, grid.info.origin.position.y = 0.25, -0.6
+        grid.info.origin.orientation.w = 1.0
+        grid.data = [100] * (20 * 24)
+        self.mask.publish(grid)
+        type(self).scan_fn = staticmethod(side_walls_scan)
+        x0 = type(self).x
+        t0 = time.monotonic()
+        self._drive(MissionState.STATE_EXPLORING, 6.0)
+        moves = [o for o in self.out if o[0] >= t0 and o[1] != 0.0]
+        self.assertTrue(moves, 'no step')
+        self.assertTrue(all(o[1] < 0.0 for o in moves),
+                        'stepped forward into the keepout')
+        self.assertAlmostEqual(moves[0][1], -ESCAPE_MPS, places=3)
+        self.assertLess(type(self).x, x0 - 0.15)
 
 
 @launch_testing.post_shutdown_test()

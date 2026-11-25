@@ -77,3 +77,39 @@ def build_mask(cells: Sequence[CellIndex], pitch: float, margin_m: float,
         inside |= (np.abs(qx - cx) <= half) & (np.abs(qy - cy) <= half)
     data = np.where(inside, KEEPOUT, CLEAR).astype(int).ravel().tolist()
     return Mask(x0, y0, resolution, width, height, data)
+
+
+def _pixel_centres(mask: Mask) -> Tuple[np.ndarray, np.ndarray]:
+    cols, rows = np.meshgrid(np.arange(mask.width), np.arange(mask.height))
+    return (mask.origin_x + (cols + 0.5) * mask.resolution,
+            mask.origin_y + (rows + 0.5) * mask.resolution)
+
+
+def cells_pixels(mask: Mask, cells: Sequence[CellIndex], pitch: float,
+                 margin_m: float, map_from_arena: Transform2D) -> np.ndarray:
+    """Return which pixels of mask lie in the given cells grown by margin_m."""
+    px, py = _pixel_centres(mask)
+    qx, qy = map_from_arena.inverse().apply(px, py)
+    half = pitch / 2.0 + margin_m
+    inside = np.zeros((mask.height, mask.width), dtype=bool)
+    for idx in cells:
+        cx, cy = cell_centre(idx, pitch)
+        inside |= (np.abs(qx - cx) <= half) & (np.abs(qy - cy) <= half)
+    return inside
+
+
+def footprint_pixels(mask: Mask, pose: Transform2D, half_length_m: float,
+                     half_width_m: float, margin_m: float) -> np.ndarray:
+    """Return which pixels of mask lie under the robot's footprint (+ margin)."""
+    px, py = _pixel_centres(mask)
+    bx, by = pose.inverse().apply(px, py)
+    return (np.abs(bx) <= half_length_m + margin_m) & \
+        (np.abs(by) <= half_width_m + margin_m)
+
+
+def carve(mask: Mask, region: np.ndarray) -> Mask:
+    """Return mask with its keepout pixels inside region cleared."""
+    data = np.array(mask.data, dtype=int).reshape(mask.height, mask.width)
+    data[region & (data == KEEPOUT)] = CLEAR
+    return Mask(mask.origin_x, mask.origin_y, mask.resolution, mask.width,
+                mask.height, data.ravel().tolist())

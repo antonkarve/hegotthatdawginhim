@@ -13,8 +13,11 @@ Two triggers, on the command actually sent to the robot and the IMU yaw:
 - repeated turns: several separate turns on the spot within a window, with
   no translation commanded in it.
 
-The escape direction comes from the lidar scan in the footprint frame: the
-free travel of the body rectangle (plus a margin) forward, left and right.
+The escape direction comes from obstacle points in the footprint frame (the
+lidar scan, and the keepout mask's cells, which the lidar does not see):
+the free travel of the body rectangle (plus a margin) forward, left, right
+and, last, back (run2: a keepout closed over the robot's front left only
+the way back).
 ROS-free; times are seconds on any monotonic clock.
 """
 
@@ -29,7 +32,9 @@ Velocity = Tuple[float, float, float]
 FORWARD = 'forward'
 LEFT = 'left'
 RIGHT = 'right'
-DIRECTIONS = {FORWARD: (1.0, 0.0), LEFT: (0.0, 1.0), RIGHT: (0.0, -1.0)}
+BACK = 'back'
+DIRECTIONS = {FORWARD: (1.0, 0.0), LEFT: (0.0, 1.0), RIGHT: (0.0, -1.0),
+              BACK: (-1.0, 0.0)}
 BLOCKED = 'blocked turn'
 REPEATED = 'repeated turns'
 NO_PROGRESS = 'no progress'
@@ -199,17 +204,22 @@ def choose_escape(points: Sequence[Point], params: UnstickParams
     Pick the escape step: (direction, distance, free travel of each).
 
     Forward when it has room for the full step; otherwise the side with the
-    most room for it; otherwise the direction with the most room, if at
-    least escape_min_m. None when nothing has that much room.
+    most room for it; otherwise back, if it has room for it; otherwise the
+    direction with the most room, if at least escape_min_m. None when
+    nothing has that much room.
     """
     p = params
     cap = p.escape_distance_m + p.margin_m
-    room = [(d, free_travel(points, d, p, cap)) for d in (FORWARD, LEFT, RIGHT)]
-    full = [(d, r) for d, r in room if r >= p.escape_distance_m]
-    if full:
-        d = FORWARD if full[0][0] == FORWARD else \
-            max(full, key=lambda dr: dr[1])[0]
-        return d, p.escape_distance_m, room
+    room = [(d, free_travel(points, d, p, cap))
+            for d in (FORWARD, LEFT, RIGHT, BACK)]
+    full = {d: r for d, r in room if r >= p.escape_distance_m}
+    if FORWARD in full:
+        return FORWARD, p.escape_distance_m, room
+    sides = [(d, full[d]) for d in (LEFT, RIGHT) if d in full]
+    if sides:
+        return max(sides, key=lambda dr: dr[1])[0], p.escape_distance_m, room
+    if BACK in full:
+        return BACK, p.escape_distance_m, room
     d, r = max(room, key=lambda dr: dr[1])
     if r >= p.escape_min_m:
         return d, r, room
