@@ -25,7 +25,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import Image, Imu
+from sensor_msgs.msg import Image, Imu, LaserScan
 from std_msgs.msg import Int32MultiArray
 from tf2_ros import Buffer, TransformException, TransformListener
 from transfer_interfaces.msg import MotionSimpleCMD
@@ -35,6 +35,12 @@ from lite3_locomotion.core.gait import (
     write_ai_state)
 from lite3_locomotion.core.limits import (
     clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
+from lite3_locomotion.core.unstick import (
+    choose_escape, EscapeMove, TurnStallDetector, UnstickParams)
+
+# States in which Nav2 drives and a stuck turn is escaped by a step.
+NAV_STATES = (MissionState.STATE_EXPLORING, MissionState.STATE_APPROACHING,
+              MissionState.STATE_FINISHING)
 
 CMD_QOS_DEPTH = 1
 ROBOT_QOS_DEPTH = 1
@@ -95,6 +101,26 @@ class LocomotionManagerNode(Node):
             'shutdown_zero_count': INTEGER,
             'odom_speed_window_s': DOUBLE,
             'shutdown_zero_period_s': DOUBLE,
+            'scan_topic': STRING,
+            'scan_max_age_s': DOUBLE,
+            'unstick_enabled': BOOL,
+            'unstick_cooldown_s': DOUBLE,
+            'unstick_turn_min_rps': DOUBLE,
+            'unstick_translate_max_mps': DOUBLE,
+            'unstick_blocked_window_s': DOUBLE,
+            'unstick_blocked_min_turn_rad': DOUBLE,
+            'unstick_blocked_max_ratio': DOUBLE,
+            'unstick_repeat_window_s': DOUBLE,
+            'unstick_repeat_turns': INTEGER,
+            'unstick_turn_gap_s': DOUBLE,
+            'unstick_body_length_m': DOUBLE,
+            'unstick_body_width_m': DOUBLE,
+            'unstick_margin_m': DOUBLE,
+            'unstick_escape_distance_m': DOUBLE,
+            'unstick_escape_min_m': DOUBLE,
+            'unstick_escape_speed_mps': DOUBLE,
+            'unstick_escape_timeout_s': DOUBLE,
+            'unstick_stop_clearance_m': DOUBLE,
         })
         p = self._params
         if p['output_rate_hz'] <= 0.0 or p['heartbeat_rate_hz'] <= 0.0:
@@ -147,6 +173,33 @@ class LocomotionManagerNode(Node):
         self._on_terrain = False
         self._tof: Optional[List[List[float]]] = None
         self._tof_time: Optional[float] = None
+        # Stuck turns (core/unstick.py): heading, position and scan points.
+        self._unstick = UnstickParams(
+            turn_min_rps=p['unstick_turn_min_rps'],
+            translate_max_mps=p['unstick_translate_max_mps'],
+            blocked_window_s=p['unstick_blocked_window_s'],
+            blocked_min_turn_rad=p['unstick_blocked_min_turn_rad'],
+            blocked_max_ratio=p['unstick_blocked_max_ratio'],
+            repeat_window_s=p['unstick_repeat_window_s'],
+            repeat_turns=p['unstick_repeat_turns'],
+            turn_gap_s=p['unstick_turn_gap_s'],
+            body_length_m=p['unstick_body_length_m'],
+            body_width_m=p['unstick_body_width_m'],
+            margin_m=p['unstick_margin_m'],
+            escape_distance_m=p['unstick_escape_distance_m'],
+            escape_min_m=p['unstick_escape_min_m'],
+            escape_speed_mps=p['unstick_escape_speed_mps'],
+            escape_timeout_s=p['unstick_escape_timeout_s'],
+            stop_clearance_m=p['unstick_stop_clearance_m'])
+        self._stall = TurnStallDetector(self._unstick)
+        self._escape: Optional[EscapeMove] = None
+        self._cooldown_until = -math.inf
+        self._nav = False
+        self._yaw: Optional[float] = None
+        self._xy: Optional[tuple] = None
+        self._scan_points: Optional[list] = None
+        self._scan_time: Optional[float] = None
+        self._scan_frame_warned = False
 
         self._cmd_sub = self.create_subscription(
             Twist, p['cmd_vel_topic'], self._on_cmd, CMD_QOS_DEPTH)
@@ -162,6 +215,11 @@ class LocomotionManagerNode(Node):
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs_cells,
             contract_qos.LATCHED)
+        self._scan_sub = None
+        if p['unstick_enabled']:
+            self._scan_sub = self.create_subscription(
+                LaserScan, p['scan_topic'], self._on_scan,
+                qos_profile_sensor_data)
         self._gait_srv = self.create_service(
             SetGait, p['set_gait_service'], self._on_set_gait)
 
@@ -203,19 +261,41 @@ class LocomotionManagerNode(Node):
         self._tof_time = self._now()
 
     def _on_imu(self, msg: Imu) -> None:
-        self.get_logger().debug('imu sample')
+        q = msg.orientation
+        self._yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                               1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        # Obstacle points in the footprint frame, for the escape step.
+        if msg.header.frame_id != self._params['footprint_frame']:
+            if not self._scan_frame_warned:
+                self._scan_frame_warned = True
+                self.get_logger().warn(
+                    f'scan in {msg.header.frame_id}, not '
+                    f'{self._params["footprint_frame"]}: no escape steps')
+            return
+        pts = []
+        a = msg.angle_min
+        for r in msg.ranges:
+            if math.isfinite(r) and msg.range_min <= r <= msg.range_max:
+                pts.append((r * math.cos(a), r * math.sin(a)))
+            a += msg.angle_increment
+        self._scan_points = pts
+        self._scan_time = self._now()
 
     def _on_odom(self, msg: Odometry) -> None:
         # Speed from pose change: the robot's odometry twist holds its last
         # value when it stops (robot session 2026-11-20).
         t = self._now()
         p = msg.pose.pose.position
+        self._xy = (p.x, p.y)
         speed = self._pose_speed.update(t, p.x, p.y)
         if speed is not None:
             self._stopped.update(t, speed)
 
     def _on_state(self, msg: MissionState) -> None:
         self._on_terrain = msg.state == MissionState.STATE_ON_TERRAIN
+        self._nav = msg.state in NAV_STATES
         manual = msg.state == MissionState.STATE_MANUAL
         if manual and not self._manual:
             self._manual_zeros_left = max(1, self._params['manual_zero_count'])
@@ -242,13 +322,75 @@ class LocomotionManagerNode(Node):
     def _output_velocity(self, t: float) -> Velocity:
         if self._watchdog.expired(t):
             return ZERO
+        return self._checked(t, self._cmd)
+
+    def _checked(self, t: float, cmd: Velocity) -> Velocity:
+        """Apply the ToF stop check and limits to any command sent."""
         p = self._params
         if p['tof_stop_enabled']:
             age = math.inf if self._tof_time is None else t - self._tof_time
             if tof_blocked(self._tof, p['tof_rows'], p['tof_stop_distance_m'],
                            age, p['tof_max_age_s']):
                 return ZERO
-        return clamp(self._cmd, self._limits, self._on_terrain)
+        return clamp(cmd, self._limits, self._on_terrain)
+
+    def _fresh_points(self, t: float) -> Optional[list]:
+        if self._scan_time is None or \
+                t - self._scan_time > self._params['scan_max_age_s']:
+            return None
+        return self._scan_points
+
+    def _unstuck(self, t: float, out: Velocity) -> Velocity:
+        """
+        Replace the output by an escape step once turning is stuck.
+
+        Only while Nav2 drives (NAV_STATES). The step ends on distance,
+        timeout, an obstacle in its path or a stale scan, then the normal
+        command stream resumes; a zero command is sent on the tick it ends.
+        """
+        if not self._params['unstick_enabled'] or not self._nav or \
+                self._yaw is None:
+            self._stall.reset()
+            if self._escape is not None:
+                self.get_logger().warn('unstick: step stopped (left the '
+                                       'navigation states)')
+                self._escape = None
+            return out
+        if self._escape is not None:
+            pts = self._fresh_points(t)
+            v = self._escape.step(t, self._xy, pts if pts is not None else [])
+            if pts is None and self._escape.result is None:
+                self._escape.result = 'no fresh scan'
+            if self._escape.result is not None:
+                self.get_logger().warn(
+                    f'unstick: step {self._escape.direction} ended: '
+                    f'{self._escape.result}')
+                self._escape = None
+                self._stall.reset()
+                self._cooldown_until = t + self._params['unstick_cooldown_s']
+                return ZERO
+            return self._checked(t, v)
+        if t < self._cooldown_until:
+            return out
+        reason = self._stall.update(t, out, self._yaw)
+        if reason is None:
+            return out
+        self._stall.reset()
+        self._cooldown_until = t + self._params['unstick_cooldown_s']
+        pts = self._fresh_points(t)
+        choice = None if pts is None else choose_escape(pts, self._unstick)
+        if choice is None:
+            self.get_logger().warn(
+                f'unstick: {reason}, but no room to step'
+                f'{" (no fresh scan)" if pts is None else ""}')
+            return out
+        direction, dist, room = choice
+        free = ', '.join(f'{d} {r:.2f}' for d, r in room)
+        self.get_logger().warn(
+            f'unstick: {reason}; stepping {direction} {dist:.2f} m '
+            f'(free travel m: {free})')
+        self._escape = EscapeMove(direction, dist, t, self._xy, self._unstick)
+        return ZERO
 
     def _publish_output(self) -> None:
         if self._manual:
@@ -256,7 +398,8 @@ class LocomotionManagerNode(Node):
                 self._manual_zeros_left -= 1
                 self._robot_pub.publish(Twist())
             return
-        vx, vy, wz = self._output_velocity(self._now())
+        t = self._now()
+        vx, vy, wz = self._unstuck(t, self._output_velocity(t))
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
         self._robot_pub.publish(msg)
