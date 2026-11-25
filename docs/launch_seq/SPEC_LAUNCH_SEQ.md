@@ -4,12 +4,12 @@ Owner: WS. Section spec for launch alignment. The shared contract (`docs/SPEC.md
 
 ## 1. Scope
 
-**Scope decision (owner, 2026-11-25):** launch_seq ignores the drone. Its only job is to turn the robot on the spot, in the final cell, until the **balloon** that marks the target is centred horizontally in the front colour image, and then to report that it is aligned. No flight, launcher or Raspberry Pi work is part of this section.
+**Scope decision (owner, 2026-11-25):** launch_seq ignores the drone. Its only job is to turn the robot on the spot, in the final cell, until the **sphere** that marks the target is centred horizontally in the front colour image, and then to report that it is aligned. No flight, launcher or Raspberry Pi work is part of this section.
 
 In scope:
 
-- Detecting the balloon in the front colour image (`/camera/color/image_raw`).
-- Turning the robot about its vertical axis (yaw only) through mission_nav's velocity mux (`/launch_seq/cmd_vel`) until the balloon's centroid is at the image centre.
+- Detecting the sphere in the front colour image (`/camera/color/image_raw`).
+- Turning the robot about its vertical axis (yaw only) through mission_nav's velocity mux (`/launch_seq/cmd_vel`) until the sphere's centre is at the image centre.
 - Reporting progress and the result on `/launch_seq/status` (`lite3_interfaces/LaunchStatus`).
 - A debug image for the laptop.
 
@@ -19,9 +19,9 @@ Out of scope: reaching the final cell, facing its opening, entering and leaving 
 
 | Property | Value | Status |
 |---|---|---|
-| Object | A balloon beyond the final cell's opening | Owner, 2026-11-25 |
-| Colour | TODO(launch_seq): owner to supply | UNVERIFIED |
-| Size | TODO(launch_seq) | UNVERIFIED |
+| Object | A round sphere (globe) on a thin tripod stand, beyond the final cell's opening | Owner, 2026-11-26 (photo in the hall, `test/fixtures/sphere_hall_640.jpg`) |
+| Colour | Has a light inside whose colour changes (white, red, blue and others); white and shaded from above when the light is off. Colour and lighting are not usable cues: detect by shape only | Owner, 2026-11-26 |
+| Size | About 0.6 m across (estimated from the photo) | UNVERIFIED |
 | Distance from the final cell | TODO(launch_seq) | UNVERIFIED |
 | Height above the floor | TODO(launch_seq) | UNVERIFIED |
 | Number of balloons in view | Assumed one target balloon; other balloons or objects of the same colour may be in view | UNVERIFIED |
@@ -36,7 +36,8 @@ src/launch_seq/
   lite3_launch_seq/                 ament_python
     lite3_launch_seq/
       core/                         pure Python, no rclpy
-        balloon.py                  detector: BGR image -> Detection or None
+        sphere.py                   detector by shape (default): BGR image -> Detection or None
+        balloon.py                  colour detector (alternative, detector_backend: colour)
         aligner.py                  state machine and yaw controller
         heading.py                  yaw since entry from gyro integration
         images.py                   image buffer decoding (no cv_bridge)
@@ -50,12 +51,31 @@ src/launch_seq/
       models.yaml                   empty unless a trained model is ever used
     models/.gitkeep
     test/                           pytest (core), launch_testing (node), lint
-    test/fixtures/                  a few PNGs, small enough for git
+    test/fixtures/                  a few images, small enough for git
 ```
 
-## 4. Detector (`core/balloon.py`)
+## 4. Detector
 
-Classical OpenCV, no trained model. A trained model (OpenVINO, `models/*_openvino/`) is a fallback only if the classical detector fails its P1 gate.
+`detector_backend` selects `sphere` (default) or `colour`. Classical OpenCV, no trained model. A trained model (OpenVINO, `models/*_openvino/`) is a fallback only if the chosen detector fails its P1 gate.
+
+### 4.1 Sphere detector (`core/sphere.py`), shape only
+
+Owner decision, 2026-11-26: the sphere's light and the room lighting change, so the outline is the only consistent cue. Built from the Hough idea in a script supplied by a friend of the owner (`tune_ball.py`), which on its own picked the largest circle and missed the sphere in the hall photo.
+
+1. Brightest channel per pixel (HSV value), so a lit sphere of any hue stands out; plain grey can match the background (green on grey). Optional downscale (`detect_width_px`, 0 = full resolution) and blur.
+2. `cv2.HoughCircles` with `HOUGH_GRADIENT_ALT` proposes circles with radius in [`min_radius_px`, `max_radius_px`]. The classic `HOUGH_GRADIENT` ranked the sphere 122nd of 1601 proposals in the hall photo; ALT gives about 15, with the sphere in the top 3.
+3. Each of the first `max_candidates` proposals is checked:
+   - Edge points: at `edge_samples` points around the circle, the strongest edge facing along the radius within 15 % of r. The circle is refitted to them (least squares).
+   - On the refitted circle, within 5 % of r and 25 deg of the radius: the fraction of samples with a Sobel edge of at least `edge_grad_min` is the edge support; at least `min_edge_support`.
+   - Those edges must face at least `min_orientation_cover` of 8 direction bins. A circle drawn inside a box touches its sides, but those edges face only 2 directions.
+   - abs(mean inside 0.7 r minus mean of the ring 1.2-1.5 r) at least `min_contrast`. Rejects drawn ring outlines.
+   - Uniformity = 1 - std inside / `max_interior_std`, floored at 0.
+4. Score = edge support x uniformity, times `track_bonus` within `track_gate_px` of the previous detection. Keep the best.
+5. Confidence 0.5 at `min_edge_support`, rising to 1 at full support. `Detection.circularity` carries the edge support, `solidity` the uniformity.
+
+Limitation: a sphere of the same brightness as what is behind it has no edge and is missed. Full resolution costs about 40 ms per frame on the dev machine (hall photo), hence `detect_rate_hz` 10; at 480 px width a drawn ring outline passed (2026-11-26).
+
+### 4.2 Colour detector (`core/balloon.py`), alternative
 
 1. Optional downscale (`detect_width_px`) and blur.
 2. HSV threshold: one or two hue ranges (two for red, which wraps at 0/180), plus minimum saturation and value.
@@ -107,7 +127,7 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | Parameter | Start |
 |---|---|
 | `control_rate_hz` | 20 |
-| `detect_rate_hz` | 15 |
+| `detect_rate_hz` | 10 (sphere detector about 40 ms per frame) |
 | `status_rate_hz` | 2 |
 | `debug_rate_hz` | 2 |
 | `kp` | 0.6 |
@@ -123,6 +143,8 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | `yaw_margin_deg` | 5 (no outward turn this close to the yaw limit) |
 | `gyro_bias_z`, `gyro_max_dt_s` | 0.0, 0.2 |
 | `input_timeout_s` | 0.5 |
+| `detector_backend` | `sphere` |
+| `sphere.*` | See config; radius range 10-150 px UNVERIFIED until P1 |
 | HSV ranges, `min_area_px`, `max_area_frac`, `min_circularity`, `min_solidity`, `max_aspect`, `max_rect_fill`, `track_gate_px`, `track_bonus` | Red defaults in config; set in P1 from recordings |
 
 ## 9. Phases and gates
@@ -141,13 +163,25 @@ Test types as in `docs/perception/SPEC_PERCEPTION.md` section 15: **AUTO** (the 
 | P0-A6 | AUTO | Node launch_test (`ROS_LOCALHOST_ONLY=1`, test domain): fake `/mission/state`, synthetic images, fake IMU | Status transient local; at least 1 Hz in LAUNCH_ALIGN; cmd at least 10 Hz while commanding; no cmd when not in LAUNCH_ALIGN; IDLE and silence within 0.5 s of leaving the state |
 | P0-A7 | AUTO | Detector time on a 640 x 480 frame, dev machine | Median at most 10 ms (target) |
 
-### P1: the real balloon (robot standing, no motion)
+### P0-S: sphere detector (no robot), added 2026-11-26
 
 | ID | Type | Test | Pass |
 |---|---|---|---|
-| P1-H1 | ROBOT | Record `balloon_A_<date>` and `balloon_B_<date>` from the final cell (procedure in the P1 plan). Robot powered and standing; launch_seq not running | Bags recorded with the balloon in view at headings across +-35 deg, and stretches without it |
-| P1-A1 | AUTO | `tools/bag_eval.py` on `balloon_B` (tune on A, gate on B) against hand labels | Detected in at least 90 % of labelled frames; false detections in at most 1 % of frames without the balloon; centroid error at most 10 px median (targets) |
-| P1-R1 | REVIEW | Owner checks the overlay video from `balloon_B` | Owner accepts |
+| P0-S1 | AUTO | Sphere detector on synthetic spheres: lit in 5 colours and unlit white, 3 radii, 5 positions, on clutter with noise | All detected; centre and radius within 3 px |
+| P0-S2 | AUTO | Decoys: clutter alone (8 seeds), white square, red rectangle, drawn ring outline, arc, strip | No detection |
+| P0-S3 | AUTO | Hall photo fixture (phone, not the robot camera), 640 x 480 | Centre within 3 px of (285, 204), radius within 3 px of 25 |
+| P0-S4 | AUTO | Two equal spheres | The one near the previous detection wins |
+| P0-S5 | AUTO | Detector time on the hall photo, dev machine | Median at most 50 ms (target) |
+
+P0-A6 (node launch test) uses a synthetic sphere since the default backend changed. P0-A3, A4, A7 and A8 still test the colour detector.
+
+### P1: the real sphere (robot standing, no motion)
+
+| ID | Type | Test | Pass |
+|---|---|---|---|
+| P1-H1 | ROBOT | Record `sphere_A_<date>` and `sphere_B_<date>` from the final cell (procedure in the P1 plan). Robot powered and standing; launch_seq not running | Bags recorded with the sphere in view at headings across +-35 deg, in at least two light colours and with the light off, and stretches without it |
+| P1-A1 | AUTO | `tools/bag_eval.py` (configured detector) on `sphere_B` (tune on A, gate on B) against hand labels | Detected in at least 90 % of labelled frames; false detections in at most 1 % of frames without the balloon; centroid error at most 10 px median (targets) |
+| P1-R1 | REVIEW | Owner checks the overlay video from `sphere_B` | Owner accepts |
 
 ### P2: closed loop on the robot
 
@@ -161,7 +195,8 @@ Test types as in `docs/perception/SPEC_PERCEPTION.md` section 15: **AUTO** (the 
 
 | Question | Owner |
 |---|---|
-| Balloon colour, size, distance, height; is anything else of the same colour visible from the final cell? | WS |
+| Sphere size, distance and height from the final cell; are other round objects of similar size visible from it? | WS |
+| Detector CPU on the NUC (about 40 ms per frame here) alongside perception | WS (P1) |
 | Contract: no search sweep is allowed (zero velocity when not detected). Propose a slow sweep within the 60 deg limit if P1 shows the balloon can start out of view | WS, then all owners |
 | Does `/imu/data` give the yaw rate while turning, or is TF `odom -> base_link` needed? | WS (P1/P2) |
 | Smallest turn rate the robot actually follows (`min_w`) | WS with mission_nav (P2) |

@@ -54,3 +54,52 @@ def scene(centre, radius, seed: int = 0) -> np.ndarray:
     """Background plus one balloon plus noise."""
     rng = np.random.default_rng(seed + 1000)
     return add_noise(draw_balloon(background(seed), centre, radius), rng, 4.0)
+
+
+# Sphere target: a lit globe whose colour changes, on a thin stand.
+SPHERE_COLOURS = {
+    'white': (235, 235, 235), 'red': (40, 40, 230), 'blue': (230, 90, 40),
+    'green': (60, 220, 60), 'purple': (200, 60, 170),
+}
+
+
+def draw_sphere(img: np.ndarray, centre: Tuple[float, float], radius: float,
+                colour=SPHERE_COLOURS['white'], lit: bool = True
+                ) -> np.ndarray:
+    """
+    Draw a shaded sphere on a stand.
+
+    lit: glowing from inside, nearly even. Not lit: lit from above, darker
+    towards the bottom, as in a hall with ceiling lights.
+    """
+    out = img.copy()
+    h, w = out.shape[:2]
+    cx, cy = centre
+    leg = (int(round(cx)), int(round(cy + radius)))
+    for dx in (-0.8, 0.0, 0.8):
+        foot = (int(round(cx + dx * radius)), int(round(cy + 2.6 * radius)))
+        cv2.line(out, leg, foot, (35, 35, 35), max(1, int(radius * 0.06)))
+    yy, xx = np.mgrid[:h, :w]
+    d = np.hypot(xx - cx, yy - cy) / radius
+    disc = d <= 1.0
+    if lit:
+        shade = 0.85 + 0.15 * (1.0 - d * d)
+    else:
+        shade = 0.95 - 0.35 * np.clip((yy - (cy - radius)) / (2 * radius),
+                                      0.0, 1.0)
+    col = np.array(colour, np.float32)[None, None, :] * shade[..., None]
+    # Anti-aliased rim: blend over one pixel.
+    a = np.clip((1.0 - d) * radius + 0.5, 0.0, 1.0)[..., None]
+    blend = out.astype(np.float32) * (1 - a) + col * a
+    out[disc | (a[..., 0] > 0)] = np.clip(
+        blend[disc | (a[..., 0] > 0)], 0, 255).astype(np.uint8)
+    return out
+
+
+def sphere_scene(centre, radius, colour='white', lit=True, seed: int = 0
+                 ) -> np.ndarray:
+    """Background plus one sphere plus noise."""
+    rng = np.random.default_rng(seed + 2000)
+    img = draw_sphere(background(seed), centre, radius,
+                      SPHERE_COLOURS[colour], lit)
+    return add_noise(img, rng, 4.0)

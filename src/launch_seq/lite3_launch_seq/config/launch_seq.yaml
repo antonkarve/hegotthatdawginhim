@@ -11,7 +11,7 @@ align_node:
     debug_image_topic: /launch_seq/debug/image/compressed
 
     control_rate_hz: 20.0           # contract: at least 10 while commanding
-    detect_rate_hz: 15.0
+    detect_rate_hz: 10.0            # sphere detector about 40 ms per frame
     status_rate_hz: 2.0             # contract: at least 1 in LAUNCH_ALIGN
     debug_rate_hz: 2.0              # 0 turns the debug image off
     debug_width_px: 320
@@ -32,7 +32,32 @@ align_node:
     yaw_margin_deg: 5.0
     zero_burst_s: 0.5
 
-    # Balloon colour: UNVERIFIED until P1. Red by default (hue wraps at 0/180).
+    # sphere: shape only, any colour (the target). colour: HSV threshold below.
+    detector_backend: sphere
+
+    # Sphere detector (spec 4). Radius range UNVERIFIED until P1: a sphere of
+    # about 0.6 m spans r = 138 px at 1 m and 14 px at 10 m (fx 460).
+    sphere:
+      detect_width_px: 0              # 0 = full resolution; smaller lets
+                                      # ring outlines through (2026-11-26)
+      blur_px: 3
+      min_radius_px: 10.0
+      max_radius_px: 150.0
+      hough_dp: 1.5
+      hough_min_dist_px: 8.0
+      canny_high: 150.0
+      hough_perfectness: 0.7
+      max_candidates: 30
+      edge_samples: 48
+      edge_grad_min: 40.0
+      min_edge_support: 0.7
+      min_orientation_cover: 0.875    # 7 of 8 edge-direction bins
+      max_interior_std: 60.0
+      min_contrast: 15.0
+      track_gate_px: 60.0
+      track_bonus: 1.5
+
+    # Colour detector, kept as an alternative. Red by default (hue wraps).
     balloon:
       hue_ranges: [0, 10, 170, 179] # pairs of [lo, hi], OpenCV hue 0-179
       min_saturation: 120

@@ -56,3 +56,19 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Tools: bag round trip and metric computation (2 tests): PASS.
   - Total `colcon test-result`: 50 tests, 0 failures, 0 skipped.
 - Open: not merged; waiting for the owner. P2 depends on mission_nav producing STATE_LAUNCH_ALIGN and passing `/launch_seq/cmd_vel` through its mux: on `main` (`e1bcc41`) `ContractState` knows the value but mission control does not produce it yet (mission_nav history, 2026-11-25).
+
+## 2026-11-26 | P0 | Target is a lit sphere; shape-only sphere detector
+- By: Claude Code (agent), for WS
+- Changed: new `core/sphere.py`, `test/test_sphere.py`, `test/fixtures/sphere_hall_640.jpg`; `test/synth.py` (synthetic spheres); `align_node.py` and `tools/_common.py`, `tools/bag_eval.py` (`detector_backend`: `sphere` or `colour`); `config/launch_seq.yaml`; `test/test_align_node.py` (synthetic sphere input); spec sections 1, 2, 3, 4, 8, 9, 10.
+- Why:
+  - Owner (WS, 2026-11-26): the target is not a balloon but a round sphere on a stand, with a light inside whose colour changes; the lighting also changes, so "the shape is the most consistent factor". The red colour detector cannot work; kept as `detector_backend: colour`.
+  - A friend's Hough script (`tune_ball.py`, not committed) was tried first: it takes the largest Hough circle, and on the owner's hall photo that was a false circle of r 229 px; on synthetic scenes 0/15 found, 7/7 decoys fired. Its Hough proposal step is kept; selection replaced by verification.
+  - Verification on the refitted circle (edge support, edge-direction coverage, inside/outside contrast, uniformity), each added for a measured failure: boxes gave circles with 0.69 support at half resolution; direction coverage and full resolution removed them. `HOUGH_GRADIENT` ranked the sphere 122nd of 1601 in the photo; `HOUGH_GRADIENT_ALT` puts it in the top 3. Plain grey hid a lit green sphere on grey; the brightest channel (HSV value) fixed it.
+  - Full resolution: at 480 px width a drawn ring outline passed. Cost about 40 ms per frame on the dev machine, so `detect_rate_hz` 15 -> 10 (detections stay fresh for `detection_timeout_s` 0.3 s).
+  - Not tested: coloured spheres with the light off (do not occur: unlit, the sphere is white).
+- Tests: `colcon test --packages-select lite3_launch_seq` (ROS_DOMAIN_ID=77, ROS_LOCALHOST_ONLY=1): 151 tests, 0 failures, 0 skipped. P0-S1 90/90 within 3 px; P0-S2 no detections; P0-S3 photo (285.0, 203.9) r 24.9 against (285, 204) r 25; P0-S4, P0-S5 pass; P0-A6 passes on a synthetic sphere.
+- Open:
+  - New gate tests P0-S1..S5 added to the spec. P0-S5 sets a 50 ms time target for the sphere detector, where P0-A7's 10 ms applies to the colour detector: owner approval needed, since the default detector is now slower.
+  - Radius range, sphere size and distance UNVERIFIED; CPU on the NUC unmeasured (P1).
+  - The hall photo is a phone picture, not the robot camera; P1 recordings decide.
+  - Branch `launch_seq/sphere-detector` is stacked on `launch_seq/spec-p0` (not merged).

@@ -69,8 +69,8 @@ class TestAlignNode(unittest.TestCase):
             Image, '/camera/color/image_raw', qos_profile_sensor_data)
         cls.pub_imu = n.create_publisher(Imu, '/imu/data',
                                          qos_profile_sensor_data)
-        # Balloon right of centre: the node should turn clockwise.
-        bgr = synth.scene((480, 240), 30)
+        # Sphere right of centre: the node should turn clockwise.
+        bgr = synth.sphere_scene((480, 240), 30, 'red')
         img = Image()
         img.height, img.width = bgr.shape[:2]
         img.encoding = 'bgr8'

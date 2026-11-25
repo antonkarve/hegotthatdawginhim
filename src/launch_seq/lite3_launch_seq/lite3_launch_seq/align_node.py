@@ -21,7 +21,7 @@ from sensor_msgs.msg import CompressedImage, Image, Imu
 
 from lite3_launch_seq import contract_qos
 from lite3_launch_seq.core import aligner as al
-from lite3_launch_seq.core import balloon, images
+from lite3_launch_seq.core import balloon, images, sphere
 from lite3_launch_seq.core.heading import GyroHeading
 
 D = Parameter.Type.DOUBLE
@@ -39,6 +39,7 @@ PARAMS = {
     'kp': D, 'max_w': D, 'min_w': D, 'tolerance_px': D, 'hold_s': D,
     'detection_timeout_s': D, 'min_confidence': D, 'max_align_s': D,
     'max_yaw_deg': D, 'yaw_margin_deg': D, 'zero_burst_s': D,
+    'detector_backend': S,
     'balloon.hue_ranges': IA, 'balloon.min_saturation': I,
     'balloon.min_value': I, 'balloon.detect_width_px': I,
     'balloon.blur_px': I, 'balloon.morph_px': I, 'balloon.min_area_px': D,
@@ -46,6 +47,15 @@ PARAMS = {
     'balloon.min_solidity': D, 'balloon.max_aspect': D,
     'balloon.max_rect_fill': D,
     'balloon.track_gate_px': D, 'balloon.track_bonus': D,
+    'sphere.detect_width_px': I, 'sphere.blur_px': I,
+    'sphere.min_radius_px': D, 'sphere.max_radius_px': D,
+    'sphere.hough_dp': D, 'sphere.hough_min_dist_px': D,
+    'sphere.canny_high': D, 'sphere.hough_perfectness': D,
+    'sphere.max_candidates': I, 'sphere.edge_samples': I,
+    'sphere.edge_grad_min': D, 'sphere.min_edge_support': D,
+    'sphere.min_orientation_cover': D, 'sphere.max_interior_std': D,
+    'sphere.min_contrast': D, 'sphere.track_gate_px': D,
+    'sphere.track_bonus': D,
 }
 
 
@@ -70,10 +80,17 @@ class AlignNode(Node):
         if v['status_rate_hz'] < 1.0:
             raise ValueError('status_rate_hz must be at least 1 (contract)')
 
-        bkeys = [k for k in PARAMS if k.startswith('balloon.')]
-        bp = {k.split('.', 1)[1]: v[k] for k in bkeys}
-        hue = bp.pop('hue_ranges')
-        self.bparams = balloon.BalloonParams.from_flat(hue, **bp)
+        if v['detector_backend'] == 'sphere':
+            sp = sphere.SphereParams(**self._group(v, 'sphere.'))
+            sp.validate()
+            self._detector = (sphere.detect, sp)
+        elif v['detector_backend'] == 'colour':
+            bp = self._group(v, 'balloon.')
+            hue = bp.pop('hue_ranges')
+            self._detector = (balloon.detect,
+                              balloon.BalloonParams.from_flat(hue, **bp))
+        else:
+            raise ValueError("detector_backend must be 'sphere' or 'colour'")
         self.aligner = al.Aligner(al.AlignerParams(
             kp=v['kp'], max_w=v['max_w'], min_w=v['min_w'],
             tolerance_px=v['tolerance_px'], hold_s=v['hold_s'],
@@ -134,6 +151,11 @@ class AlignNode(Node):
         self._publish_status(self.aligner.step(self._now(), False, None, None))
         self.get_logger().info('align_node ready')
 
+    @staticmethod
+    def _group(v: dict, prefix: str) -> dict:
+        return {k[len(prefix):]: val for k, val in v.items()
+                if k.startswith(prefix)}
+
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
@@ -186,7 +208,8 @@ class AlignNode(Node):
             self.get_logger().warning(f'image dropped: {e}',
                                       throttle_duration_sec=5.0)
             return
-        det = balloon.detect(bgr, self.bparams, previous)
+        detect, params = self._detector
+        det = detect(bgr, params, previous)
         width = bgr.shape[1]
         with self._lock:
             if not self._in_align:

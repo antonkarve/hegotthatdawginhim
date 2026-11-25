@@ -3,7 +3,7 @@
 import glob
 import os
 import sys
-from typing import Iterator, Tuple
+from typing import Callable, Iterator, Tuple
 
 import numpy as np
 import yaml
@@ -11,7 +11,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from lite3_launch_seq.core import balloon, images  # noqa: E402
+from lite3_launch_seq.core import balloon, images, sphere  # noqa: E402
 
 DEFAULT_CONFIG = os.path.join(os.path.dirname(HERE), 'config',
                               'launch_seq.yaml')
@@ -29,6 +29,15 @@ def balloon_params(cfg: dict, **over) -> balloon.BalloonParams:
     b = dict(cfg['balloon'])
     b.update(over)
     return balloon.BalloonParams.from_flat(b.pop('hue_ranges'), **b)
+
+
+def detector(cfg: dict) -> Tuple[Callable, object]:
+    """Detect function and parameters for config's detector_backend."""
+    if cfg['detector_backend'] == 'sphere':
+        p = sphere.SphereParams(**cfg['sphere'])
+        p.validate()
+        return sphere.detect, p
+    return balloon.detect, balloon_params(cfg)
 
 
 def frames(source: str, topic: str = DEFAULT_TOPIC

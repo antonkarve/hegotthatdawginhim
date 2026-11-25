@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Run the balloon detector over a bag and score it against hand labels (P1-A1).
+Run the configured detector over a bag and score it against hand labels (P1-A1).
 
   python3 tools/bag_eval.py <bag> [--labels L.csv] [--out DIR] [--topic T]
 
@@ -19,7 +19,7 @@ import time
 import cv2
 import numpy as np
 
-from _common import balloon_params, DEFAULT_TOPIC, frames, load_params
+from _common import DEFAULT_TOPIC, detector, frames, load_params
 from lite3_launch_seq.core import balloon
 
 TARGETS = {'detect_rate': 0.90, 'false_rate': 0.01, 'median_err_px': 10.0}
@@ -71,14 +71,14 @@ def main() -> int:
     ap.add_argument('--config', default=None)
     args = ap.parse_args()
     cfg = load_params(args.config) if args.config else load_params()
-    p = balloon_params(cfg)
+    detect, p = detector(cfg)
     os.makedirs(args.out, exist_ok=True)
 
     rows, times, writer = [], [], None
     prev = None
     for t, bgr in frames(args.bag, args.topic):
         t0 = time.perf_counter()
-        det = balloon.detect(bgr, p, prev)
+        det = detect(bgr, p, prev)
         times.append(time.perf_counter() - t0)
         prev = None if det is None else (det.cx, det.cy)
         rows.append((t, det))
