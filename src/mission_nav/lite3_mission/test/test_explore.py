@@ -161,6 +161,7 @@ def test_plans_from_map_edge_when_just_off_map():
 
 # Cells seen but not reached (2026-11-24, run 2).
 
+
 def test_nothing_unreached_when_every_cell_is_passed():
     ex, _, _, done = _explore(arena_c())
     assert done
@@ -283,6 +284,7 @@ def test_configured_final_cell_wins_over_detection():
 
 
 # Final cell last and stairs (booklet v6.3).
+
 
 def test_final_cell_is_the_last_goal():
     spec = arena_a()
@@ -586,6 +588,7 @@ def test_terrain_crossing_into_a_dead_end_stops_short_of_its_centre():
 
 # Terrain cells and curtains (PLAN_P5_MISSION_NAV.md, P5-D3 to D5, D8).
 
+
 def _explore_doors(spec, max_steps=MAX_STEPS, fail=None, params=EP,
                    **explorer_args):
     """
@@ -816,6 +819,7 @@ def test_a_wall_without_a_curtain_hint_is_never_pushed():
 
 # Stairs sides without the ToF: no walled side, no second try after a refusal.
 
+
 def _v63_before_stairs(params):
     """Return an explorer standing in (4, 0) with only the stairs left."""
     spec = arena_v63()
@@ -893,6 +897,7 @@ def test_stairs_refusal_rule_off_by_default():
 
 # The robot ends facing the final cell's opening (owner, 2026-11-25).
 
+
 def test_final_heading_faces_the_detected_opening():
     ex, _, _, done = _explore(arena_a())        # opening east of (3, 1)
     assert done
@@ -926,6 +931,7 @@ def test_final_heading_unknown_until_the_sides_are_mapped():
 
 
 # A terrain cell behind the curtain (owner, 2026-11-25).
+
 
 def test_inside_a_terrain_cell_the_next_goal_is_the_way_out():
     # Corridor (0, 0)..(3, 0): curtain between (1, 0) and (2, 0), the cell
@@ -1218,16 +1224,13 @@ def test_a_cell_tried_once_more_and_reached_is_passed():
     assert (1, 0) in ex.book.passed and (1, 0) not in ex.book.blocked
 
 
-def test_frontier_failed_by_a_stale_pose_is_put_off_not_dropped():
+def test_frontier_failures_count_whatever_the_reason():
     ex = Explorer(RETRY)
     g = Goal(FRONTIER, 1.0, 2.0, 0.0, (1, 2), 1.0)
-    for t in (0.0, 10.0, 30.0):
-        ex.report(g, FAILED, None, gf.STALE_POSE, now=t)
-        assert not ex._dropped((1.0, 2.0), now=1e9)
-    assert ex._dropped((1.0, 2.0), now=31.0)        # in back-off
-    for t in (60.0, 70.0):
-        ex.report(g, FAILED, None, gf.NO_PATH, now=t)
-    assert ex._dropped((1.0, 2.0), now=1e9)
+    ex.report(g, FAILED, None, gf.STALE_POSE, now=0.0)
+    assert not ex._dropped((1.0, 2.0))
+    ex.report(g, FAILED, None, gf.COLLISION, now=1.0)
+    assert ex._dropped((1.0, 2.0))
 
 
 def test_final_goal_failed_by_a_stale_pose_is_retried_not_given_up():
@@ -1260,3 +1263,24 @@ def test_operator_retry_gives_written_off_cells_their_attempts_back():
         ex.report(g, FAILED, (0.0, 0.0), gf.NO_PATH, now=t)
     g = ex.next_goal(0.0, 0.0, now=6.0)             # and the one more go
     assert (g.kind, g.cell) == (CELL, (1, 0))
+
+
+def test_stairs_approach_failed_on_the_way_is_retried_not_given_up():
+    ex = _v63_before_stairs(replace(EPB, retry_backoff_s=5.0, retry_max=1,
+                                    stairs_refused_within_m=0.25))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos, now=0.0)
+    assert g.kind == STAIRS and round(g.yaw, 2) == 1.57
+    # Nav2 refused 0.6 m short of the line-up point: the approach failed.
+    for t in (0.0, 1.0):                        # max_attempts 2 would end it
+        ex.report(g, FAILED, (g.x - 0.6, g.y), gf.COLLISION, now=0.0)
+        if t == 0.0:
+            assert ex.next_goal(*pos, now=1.0).kind == WAIT
+            g = ex.next_goal(*pos, now=6.0)
+            assert g.kind == STAIRS and round(g.yaw, 2) == 1.57
+    g = ex.next_goal(*pos, now=7.0)
+    assert g is not None and g.kind == STAIRS and round(g.yaw, 2) == 1.57
+    # Refused at the line-up point: that side is given up at once.
+    ex.report(g, FAILED, (g.x + 0.1, g.y), gf.COLLISION, now=7.0)
+    g = ex.next_goal(*pos, now=60.0)
+    assert g is None or round(g.yaw, 2) != 1.57
