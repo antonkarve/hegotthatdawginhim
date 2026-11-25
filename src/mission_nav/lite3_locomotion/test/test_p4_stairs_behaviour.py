@@ -1,8 +1,11 @@
 """
-P4 G8: stairs_behaviour against stand-ins.
+P4 G8: stairs_behaviour against stand-ins, with the ToF.
 
 Stand-ins for the ToF, IMU, set_gait and slam_toolbox's pause service and
-parameter.
+parameter. The node runs with tof_enabled true: the robot has no ToF for
+the challenge and locomotion.yaml switches it off (P4-D14, 2026-11-25);
+this file keeps the ToF path tested, and test_p4_stairs_behaviour_notof.py
+tests the crossing as configured.
 
 Scenario 1: a step ahead, the crossing climbs, then the ToF sees level
 floor: success, gaits stairs then normal, SLAM paused then resumed.
@@ -57,7 +60,7 @@ def generate_test_description():
                           'config', 'locomotion.yaml')
     node = launch_ros.actions.Node(
         package='lite3_locomotion', executable='stairs_behaviour_node',
-        parameters=[config], output='screen')
+        parameters=[config, {'tof_enabled': True}], output='screen')
     return launch.LaunchDescription([node,
                                      launch_testing.actions.ReadyToTest()])
 
