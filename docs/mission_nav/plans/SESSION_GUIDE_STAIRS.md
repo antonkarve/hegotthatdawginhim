@@ -2,10 +2,10 @@
 
 For Luke. Work through the parts in order. You run every step that moves the robot; I read the logs with you.
 
-- **Branch:** `mission_nav/mission-start`, head `89093bb` or later. The commit is printed by the deploy step; write it down.
-- **Goal:** three stairs crossings on the real robot with no ToF sensor, the stairs marked by hand (`rr stairs <i> <j>`; practice only, not allowed in competition).
+- **Branch:** `mission_nav/mission-start`, the head I name at the start of the session (after 25 Nov: later than `da8c483`). The commit is printed by the deploy step; write it down.
+- **Goal of the next session: a stairs crossing that works.** Nothing else. The robot is placed by hand in the cell before the stairs and explores nothing (Part C). A run through the whole arena comes only after three crossings (Part C5).
 - **You need:** the remote, a spotter, a tape measure, the practice arena with the stairs, RViz on the laptop, and either the Ethernet cable with its USB adapter or the USB Wi-Fi adapter (Part A step 3).
-- **Nothing in this guide has run on the robot.** The crossing was tested on the desktop only, in simulation and against stand-ins (history 2026-11-25). Numbers below are from the config and those tests; `UNVERIFIED` marks what the robot has still to show.
+- **What has run on the robot (25 Nov):** deploy over Wi-Fi, the auto-mode test (Part A2: worked), and two runs that Nav2 stopped before the stairs. **The crossing itself has never run on the robot**: it is tested on the desktop only, in simulation and against stand-ins. `UNVERIFIED` marks what the robot has still to show.
 - **Not in this session** unless you say so: terrain, pipe, curtain and covered-lidar tests (G2, G3, G7, G8 in `PLAN_P5_MISSION_NAV.md`).
 
 Connecting, the two robot terminals, auto and manual mode, and the `rr` table are as in `SESSION_GUIDE_V63.md` ("Quick reference"). The lines you need are repeated here.
@@ -44,7 +44,7 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
 
    Expect `stagger: ''`. If it shows a value: `unset LITE3_START_STAGGER_S`, and remove it from `~/.bashrc` if it is there.
 
-3. Power-cycle the robot and wait one minute. Then connect the laptop one of two ways. Either way you end with the robot's address in `R`, which every laptop command below uses. **Set `R` again in each new laptop terminal.**
+3. Power-cycle the robot and wait one minute. **From now until our software has started once (Part A2's script, or `rr up`), do not type `lite3_auto`, `lite3_manual` or the `ros2 topic pub` line.** The lab's bridge copies the settings of the first program that publishes `/simple_cmd` after a power cycle; if one of those lines comes first, our software is cut off from the robot until the next power cycle (found 25 Nov: a warning `requesting incompatible QoS ... DURABILITY`, and the robot ignores us). Stand the robot up with the remote only. Then connect the laptop one of two ways. Either way you end with the robot's address in `R`, which every laptop command below uses. **Set `R` again in each new laptop terminal.**
 
    **Way 1: Ethernet cable** (used on 24 Nov; steadier, use it if you can). Cable from the robot's switch to the USB Ethernet adapter, Windows name `Ethernet 3`, fixed address `192.168.1.200/24`, VirtualBox Host-Only adapter disabled. In WSL:
 
@@ -61,7 +61,7 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
    New-NetIPAddress -InterfaceAlias "<adapter name>" -IPAddress 192.168.1.200 -PrefixLength 24
    ```
 
-   **Way 2: Wi-Fi with the USB network adapter** (as on 20 and 21 Nov; not re-checked since). The laptop's built-in `Wi-Fi` joins `RI_network` (it gets a `192.168.20.x` address) and reaches the robot through the lab router; the USB adapter `Wi-Fi 2` (ASUS USB-BE92) stays on `SUTD_Wifi` for internet. The robot's address on this side is different. In WSL:
+   **Way 2: Wi-Fi with the USB network adapter** (used on 25 Nov: the deploy and the whole session ran over it; 1 GB of bags came back at about 3 MB/s). The laptop's built-in `Wi-Fi` joins `RI_network` (it gets a `192.168.20.x` address) and reaches the robot through the lab router; the USB adapter (ASUS USB-BE92; Windows called it `Wi-Fi 3` on 25 Nov, `Wi-Fi 2` before) stays on `SUTD_Wifi` for internet. The robot's address on this side is different. In WSL:
 
    ```bash
    R=192.168.10.79
@@ -130,12 +130,12 @@ Connecting, the two robot terminals, auto and manual mode, and the `rr` table ar
 
 ## Part A2. Auto-mode command test (flat floor, 5 minutes)
 
-**Why:** everything after this needs the robot to obey our velocity commands in auto mode, and this is the first run of the newly deployed build. It is the same test as Part 2, run B, of 24 Nov (the script's part D), which passed then: the 2 s probe moved the robot 0.18 m. It sends no gait code and does not enter the AI state.
+**Why:** everything after this needs the robot to obey our velocity commands in auto mode, and this is the first run of the newly deployed build. Run it **first after the power cycle, before any `lite3_` alias** (Part A step 3): it is also what sets the bridge right. If the script prints `requesting incompatible QoS`, stop it with Ctrl-C, power-cycle the robot and start again. It is the same test as Part 2, run B, of 24 Nov (the script's part D), which passed then: the 2 s probe moved the robot 0.18 m. It sends no gait code and does not enter the AI state.
 
 Robot standing on the flat floor, 2 m clear ahead, App connected, remote in hand. In terminal 1:
 
 ```bash
-python3 src/mission_nav/tools/sim_data_session.py --out ~/session_auto_stairs --parts D
+python3 src/mission_nav/tools/sim_data_session.py --out ~/session_auto_$(date +%m%d_%H%M) --parts D
 ```
 
 The script takes the robot through **manual, auto, manual**. At each step it waits for you to switch the mode, asks what the App shows and whether the sticks drive, then sends a 2 s pulse of 0.1 m/s by itself and measures whether the robot moved.
@@ -164,7 +164,9 @@ Not tested here: velocity commands in the AI state. That first happens on the st
 | At `rr go` the App shows REG low speed and the robot stands about 3 s before it moves | The software requests the ordinary gait itself at every `rr go`. A gait set by hand before is overwritten. Do not send `set_gait` before a run |
 | `{gait: 2}` is now **high step**, not the obstacle gait of 24 Nov | Used by the software only for terrain cells. Not needed today |
 | `rr up` may take up to 5 s longer | Nav2 start-up waits for its lifecycle manager |
-| The rear legs may still brush walls on tight turns; `detected collision ahead` warnings as before | Nav2's footprint is 0.585 m long; the rear legs' reach is not in it |
+| The rear legs may brush walls on tight turns | Nav2's footprint is back to 0.57 m, the body alone (your decision, 25 Nov, after Nav2 refused to move in the cell before the stairs). The rear legs' reach is not in it |
+| Between cells the robot walks at **0.3 m/s**, three times as fast as before | Your decision, 25 Nov. Not yet simulated or run at that speed: stand closer with the remote. On the stairs it still walks at 0.1 m/s. In the stairs-only run of Part C it hardly walks at all |
+| Near the line-up point the robot no longer waits for Nav2 | Within 0.3 m of it, the stairs behaviour turns and steps onto the point itself; no blind back-up there |
 | A run ends `exploration ended short: N cells seen but not reached ...` | Replaces `exploration complete` when cells are left; each cell is listed |
 | At the stairs the robot no longer ends `no ToF data`: it tries to cross | Part C |
 
@@ -182,44 +184,57 @@ Not tested here: velocity commands in the AI state. That first happens on the st
 5. **Stop at once if the robot is down the stairs, level, and walks past the middle of the cell after the stairs.** The end of the stairs is judged from body pitch alone, with no check ahead. If the level floor is not recognised, the software stops by itself only 12 s (1.2 m commanded) after the body first tilted down, with `no level floor after the descent`; in simulation that is about 0.05 m before the robot's front reaches the far side of that cell. Do not wait for it. If the body never tilts down by 0.15 rad, only the 30 s limit stops it.
 6. **The AI gait is allowed only from the cell before the stairs to the cell after.** Note where it switches on and where it switches off (App, and the spotter's eye) on every attempt.
 
-### C1. Place, start, mark the stairs
+### C1. Stairs-only run: place, start, mark the stairs
 
-1. Place the robot on the start cell, facing the marked direction, square to the walls, **standing up and still**.
-2. Auto mode (terminal 2). Check the App shows auto.
+The robot starts **in the cell before the stairs** and explores nothing else. That cell is then the start cell `(0, 0)`, the stairs are `(1, 0)` and the cell after them `(2, 0)`. A lab-only settings file allows just these three cells; it is on the robot since 25 Nov. Check it is there (terminal 1):
+
+```bash
+cat ~/mn_logs/overrides_stairs_only.yaml
+```
+
+It must read as below. If it is missing, make it again with an editor (`nano ~/mn_logs/overrides_stairs_only.yaml`) or ask me to write it:
+
+```yaml
+exploration:
+  ros__parameters:
+    allowed_cells_set: true
+    allowed_cells: [0, 0, 1, 0, 2, 0]
+    stairs_refused_within_m: 0.0
+```
+
+1. With the remote (manual mode), put the robot at the **centre of the cell before the stairs, facing the stairs squarely, standing up and still**. Where it stands now becomes the line-up point, so take care over it: a tape from each side wall helps.
+2. Start our software first (terminal 1):
+
+   ```bash
+   rr up mission_overrides:=$HOME/mn_logs/overrides_stairs_only.yaml
+   ```
+
+   Expect `READY` with `robot output ENABLED`, `arena frame published`, `Nav2 active`. If `NOT READY`: the robot must stand completely still; `rr restart mission_overrides:=$HOME/mn_logs/overrides_stairs_only.yaml`.
+
+3. Then auto mode (terminal 2). Check the App shows auto.
 
    ```bash
    ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
    lite3_auto
    ```
 
-3. Find the stairs cell's numbers. Cells count from the start cell `(0, 0)`: the first number goes up one per cell **forward** of the start pose, the second one per cell to the **left** (negative to the right). Stairs two cells ahead and one to the left are `2 1`. Write down the stairs cell and the cell you expect the robot to climb from.
-4. Start and record (terminal 1):
+4. Record and mark the stairs (terminal 1):
 
    ```bash
-   rr up
    rr rec stairs1
+   rr stairs 1 0
    ```
 
-   Expect `READY` with `robot output ENABLED`, `arena frame published`, `Nav2 active`. If `NOT READY`: the robot must stand completely still; `rr restart`.
+   Expect `stairs in cell (1, 0)` and `keepout mask published: cells [(1, 0)]`. **Do not start if the keepout line is missing.**
 
-5. Mark the stairs (your own two numbers):
-
-   ```bash
-   rr stairs 2 1
-   ```
-
-   Expect `stairs in cell (2, 1)` and `keepout mask published: cells [(2, 1)]`. **Do not start if the keepout line is missing.**
-
-   The hint may be sent any time after `rr up`, before or during the run. Send it before `rr go`: until it arrives the robot treats the stairs cell as an ordinary cell and may walk onto the first step in REG low speed.
-
-6. RViz on the laptop (Fixed Frame `map`; Map `/map` with Durability Transient Local; LaserScan `/mission_nav/scan`; TF). Keep it open for the run.
-7. Start:
+5. RViz on the laptop if you use it (`export ROS_DOMAIN_ID=9`; Fixed Frame `map`; Map `/map` with Durability Transient Local; LaserScan `/mission_nav/scan`; TF).
+6. Tell me "ready". I check the log, the settings and the bridge from the laptop. Then:
 
    ```bash
    rr go
    ```
 
-   Expect `success=True` or a blank line; `rr status` shows `EXPLORING`. The robot stands about 3 s, then walks at 0.1 m/s.
+   Expect `success=True` or a blank line. The robot stands about 3 s in REG low speed. It should then go straight into the crossing with `at the line-up point for the stairs in cell (1, 0): no Nav2 approach`. If instead it starts to walk away, or backs up, `rr stop` at once and tell me.
 
 ### C2. What the robot does, stage by stage
 
@@ -227,7 +242,7 @@ The robot keeps out of the stairs cell and explores everything else on its side 
 
 | Stage | What you see | Log line (`rr status`) | If not |
 |---|---|---|---|
-| 1. Approach | Nav2 walks it to the centre of the cell before the stairs | `next goal: line up ... m away to cross the stairs in cell (2, 1)`, `lining up for the stairs in cell (2, 1)` | `stairs stairs_approach failed for cell (2, 1)` (Nav2 could not get there; it may try again), or it never goes: `rr status`, tell me |
+| 1. Approach | In the stairs-only run: none, it already stands there (`at the line-up point for the stairs in cell (1, 0): no Nav2 approach`). In a full-arena run: Nav2 walks it to the centre of the cell before the stairs, and the stairs behaviour takes over within 0.3 m | `next goal: line up ... m away to cross the stairs in cell (2, 1)`, `lining up for the stairs in cell (2, 1)` | `stairs stairs_approach failed for cell (2, 1)` (Nav2 could not get there; it may try again), or it never goes: `rr status`, tell me |
 | 2. Line up | Turns to the crossing direction; sidesteps onto the centre line and shuffles forward or back along it (at most 0.08 m/s) until it stands **0.05 m behind** the line-up point (the cell centre), to 0.03 m: expect a small step back; then squares up on the map heading, to 0.03 rad (1.7 degrees) | `stairs_start: crossing the stairs in (2, 1)`, state `ON_STAIRS`, `stairs crossing started` | Takes over 15 s: ends `could not turn to the stairs` or `could not square up`, `PAUSED`. **Now look: is it facing the stairs, and no wall? If not, `rr stop`** |
 | 2b. Centre between the rails (new 2026-11-25, desktop; simulated only) | Sidesteps (at most 0.08 m/s) until it stands in the middle between the two sides of the stairs as the lidar sees them 0.60 to 0.90 m ahead, to 0.03 m. Up to 0.25 m of sidestep; in simulation it was 0.16 m. Skipped after 1 s if it does not see two sides 0.60 to 1.05 m apart | `centred between the sides of the stairs`, or `no stairs sides in the scan: position from the map` | `stairs crossing ended: could not centre between the rails` after 15 s; no gait change happened. **If the sidestep goes towards a rail instead of away from it, stop the robot and tell me.** To switch the step off: `rail_centre_enabled: false` in `locomotion.yaml` (`stairs_behaviour`), rebuild not needed with a symlink install, restart the stack |
 | 3. Wall check | Stands still for about 0.3 s: three clear readings of the lidar slice, no wall within 0.68 m straight ahead | none if it passes | `stairs crossing ended: wall ahead, not a step`, or after 3 s `no scan to confirm the step`. No gait change happened; the run ends `PAUSED` with `fault: stairs crossing in (2, 1) failed: ...`. Stop rule 3 |
@@ -282,16 +297,27 @@ The robot stops where it is, **stays in the AI gait**, and the run ends `PAUSED`
 
 ### C4. Next attempt
 
-Carry or drive the robot back to the start pose, standing and still, App showing auto and not AI. Then:
+Drive the robot with the remote back to the centre of the cell before the stairs, facing them, standing and still, App not showing AI. Then:
 
 ```bash
-rr restart
+rr restart mission_overrides:=$HOME/mn_logs/overrides_stairs_only.yaml
+```
+
+then auto mode again (terminal 2: the pub line, `lite3_auto`), and
+
+```bash
 rr rec stairs2
-rr stairs 2 1
+rr stairs 1 0
 rr go
 ```
 
-`rr restart` clears the map and the stairs hint, so the hint is sent again each time. Third attempt: `stairs3`.
+`rr restart` clears the map and the stairs hint, so the hint is sent again each time. Third attempt: `stairs3`. After each attempt I copy its bag to the laptop and, once checked, clear it from the robot.
+
+### C5. Full-arena run (only after three crossings worked, and only if you say so)
+
+Robot on the arena's start cell, facing the marked direction. As C1, with these differences: `rr up` with no settings file; the stairs cell counted from the start cell (on 25 Nov it was `2 1`: first number forward, second number left); the robot explores every other cell on its side first, at 0.3 m/s, and goes to the stairs only when nothing else is left.
+
+Known from 25 Nov and not fixed: in the cell before the stairs Nav2 refused every move with the 0.585 m footprint (now 0.57 m, untested); exploration took the stairs cell for the arena's final cell and said `exploration complete`; and under heavy load on the robot computer Nav2 lost the robot's position and its recovery backed the robot up blind into a wall. **Stop at once if the robot reverses towards a wall.**
 
 ## Part D. What to measure and record
 
@@ -330,7 +356,7 @@ Bring back (laptop, WSL; run again until it finishes):
 ```bash
 mkdir -p ~/bags/robot_session_stairs
 rsync -avP user@$R:~/mn_logs/ ~/bags/robot_session_stairs/
-rsync -avP user@$R:session_auto_stairs ~/bags/robot_session_stairs/
+rsync -avP user@$R:'session_auto_*' ~/bags/robot_session_stairs/
 ```
 
 That holds a bag for every attempt, the `rr cpu` file and the launch logs. If the link is slow, logs first:

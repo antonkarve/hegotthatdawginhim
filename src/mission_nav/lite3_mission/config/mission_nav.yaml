@@ -37,7 +37,7 @@ mission_control:
     arena_yaml_path: ""             # set by mission_nav.launch.py (lite3_bringup/config/arena.yaml)
     pause_publish_rate_hz: 1.0      # lock heartbeat for twist_mux (P2)
     loop_period_s: 0.2              # goal loop and timeout checks
-    goal_timeout_s: 120.0           # give up on one Nav2 goal after this long (4 m path at 0.1 m/s plus turns)
+    goal_timeout_s: 120.0           # give up on one Nav2 goal after this long (set for a 4 m path at 0.1 m/s plus turns; kept at 0.3 m/s)
     next_goal_wait_s: 30.0          # exploration "not ready" this long -> PAUSED with an error
     next_goal_timeout_s: 5.0        # a next_goal call with no reply is dropped and counted as "not ready"
     detour_max_s: 20.0              # SPEC 7.3
