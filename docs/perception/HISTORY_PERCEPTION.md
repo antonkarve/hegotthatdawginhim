@@ -2218,3 +2218,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the dashboard had no button for `--workstation` and no free-text command, so the guide's main step would have needed a terminal. The workstation itself stays a terminal step (dashboard plan 3.7: workstation ssh deferred). In workstation mode the camera view reads the debug images of the workstation detector, which the laptop on the cable cannot reach; the guide says so, and gives a Wi-Fi config copy (`hosts.nuc.address` 192.168.10.79) for when images are needed.
 - Tests: `colcon test --packages-select lite3_dashboard`: 78 tests, 0 failures (1 new)
 - Open: UNVERIFIED: laptop ROS discovery over RI_network (192.168.20.x to 192.168.10.x); the NUC on RI_network while the laptop uses the cable; the workstation path on the robot (previous entries); dashboard D-H2 not run
+
+## 2026-11-26 | tooling | Workstation bring-up guide and dashboard buttons merged to main
+- By: Claude; Anton told Claude to merge (2026-11-26)
+- Changed: `main` fast-forwarded `794fb00` -> this commit (branch `perception/workstation-guide`): `0d4ccd7` (guide, three dashboard commands, test), this entry
+- Tests: as in the previous entry; `main` had not moved, so the AUTO tests were not re-run
+- Open: as in the previous entry
