@@ -1,0 +1,5 @@
+backend course model  layout per_camera; 33 queries
+valid 14/33 (42%)
+latency median 0.00 s, p95 3.74 s
+scene 13/14, objects 13/14, hazards 14/14, printed person 11/14 (exact)
+cost this run US$0.0000; ledger US$0.0116

@@ -1,0 +1,2 @@
+crw-rw-rw- 1 nobody nogroup 81,  8 Nov 23 15:27 /dev/camera1
+crw-rw-rw- 1 nobody nogroup 81, 10 Nov 23 15:27 /dev/camera2

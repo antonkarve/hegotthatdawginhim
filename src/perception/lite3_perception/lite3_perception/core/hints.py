@@ -170,7 +170,9 @@ class HintTracker:
                 pair = curtain_pair(s.floor, s.camera, self.pitch,
                                     self.corner)
             key = ('final_tape', tuple(sorted((pair.near, pair.far))))
-            return key, pair.near, pair.far, pair.midpoint
+            # The measured midpoint, not the snapped boundary: it shares the
+            # robot's map error, so a stop relative to it holds under drift.
+            return key, pair.near, pair.far, (s.floor[0], s.floor[1])
         return None
 
     def add(self, s: FeatureSighting, now: float) -> Optional[HintOut]:

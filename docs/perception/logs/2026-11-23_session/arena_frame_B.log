@@ -1,0 +1,2 @@
+[INFO] [1795450645.277510750] [arena_frame]: waiting for map -> base_link: "map" passed to lookupTransform argument target_frame does not exist. 
+[INFO] [1795450646.262706339] [arena_frame]: published map -> arena: translation [-0.013, 0.005, -0.34], base height 0.34 m. Keep this running.

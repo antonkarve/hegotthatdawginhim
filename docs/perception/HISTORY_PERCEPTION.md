@@ -2027,3 +2027,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton corrected the two survivor-box drop rows to the terrain boxes (walk A 20 Nov left_0043.25 box 1; walk B 23 Nov right_0155.96 box 0). Gemini boxed the 8 missing rows (US$0.012; ledger US$5.70). Accepted on Claude's recommendation: 6 terrain boxes and 1 slots box. On walk B front_0026.44, g2 was removed (it sat inside g0). The two slots rows where Gemini found nothing (walk A 20 Nov front_0038.99, walk B 23 Nov front_0129.43) were left without a slots box; Claude could not see slots in either.
 - Tests: final labels_p8b/, 2131 label files: survivor 768, qr_code 421, curtain 233, stairs 274, uneven_terrain 540, slots 262; 24 terrain boxes dropped. Every merge row marked review=True was reviewed by Anton.
 - Open: none for labels. Next: train P8b (task 8).
+
+## 2026-11-25 | P8b | Final-boundary position is the measured tape midpoint
+- By: Claude (approved by Anton)
+- Changed: `core/hints.py` (final_tape hint `position` = measured floor midpoint; cells still snapped); `test/test_hints.py` (two position assertions follow); contract proposal in `PLAN_P8b_PERCEPTION.md`.
+- Why: the snapped boundary is the grid's position, so it is off by the map drift (walk B end: about 0.23 m along the approach). The measured midpoint shares the robot's pose error, so a stop a fixed distance before it holds under drift. Rejected: snapping, which only removes measurement noise when the map is good (noise not yet measured; bag F1).
+- Tests: `pytest test/test_hints.py test/test_cells.py`: 61 passed.
+- Open: contract proposal still to send to Luke.

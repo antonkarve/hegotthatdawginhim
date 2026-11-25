@@ -40,7 +40,7 @@ Out of scope: mission_nav's use of the hints (stopping, gait selection). That is
 +int32 near_cell_y             # curtain: the cell on the robot's side; final boundary: the final cell
 +int32 far_cell_x              # stairs, terrain, slots: same as near
 +int32 far_cell_y              # curtain: the adjacent cell beyond it; final boundary: the cell outside the opening
-+geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain, slots: cell centre; curtain, final boundary: shared boundary midpoint
++geometry_msgs/Point position  # stairs: nearest observed point where the stairs meet the floor (approximate); terrain, slots: cell centre; curtain: shared boundary midpoint; final boundary: measured tape midpoint (map frame, not snapped)
 ```
 
 Proposed rows for `docs/SPEC.md` 7.3:
@@ -48,7 +48,7 @@ Proposed rows for `docs/SPEC.md` 7.3:
 | Topic | Agreement |
 |---|---|
 | Slots hints | As terrain hints, with their own kind. Mission_nav may use a slots-specific gait. The mission state while crossing is `ON_TERRAIN` (no new state) |
-| Final boundary hints | Perception publishes `KIND_FINAL_BOUNDARY` when it sees the red tape. `near` is the final cell; `far` is the cell beyond the opening; `position` is the tape's midpoint snapped to the boundary. The tape does not move, so mission_nav stores the hint whatever its age, as for stairs. Mission_nav uses the near cell as the final cell when no final cell is configured, and does not cross the boundary. The first hint is expected about one cell before the tape (UNVERIFIED until bag F1) |
+| Final boundary hints | Perception publishes `KIND_FINAL_BOUNDARY` when it sees the red tape. `near` is the final cell; `far` is the cell beyond the opening; `position` is the tape midpoint as measured, not snapped to the grid: it carries the same map error as the robot's own pose, so mission_nav stops a fixed distance short of it along the approach and never crosses it. The tape does not move, so mission_nav stores the hint whatever its age, as for stairs. Mission_nav uses the near cell as the final cell when no final cell is configured. Late in a run the map can be off by up to half a cell (walk B, 23 Nov: about 0.23 m in x and 0.47 m in y at the end), so the cells can be one off while `position` stays right relative to the robot. The first hint is expected about one cell before the tape (UNVERIFIED until bag F1) |
 
 The "Final cell" row (7.3) and the open question "How does mission_nav find the Drone Launch Area" (section 10) would be updated to name the tape as the primary source.
 

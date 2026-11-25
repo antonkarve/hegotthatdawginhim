@@ -1,0 +1,98 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-23-16-17-17-021691-group9-1683
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [side_camera_supervisor_node-1]: process started with pid [1685]
+[INFO] [static_frames_node-2]: process started with pid [1687]
+[side_camera_supervisor_node-1] [INFO] [1795450637.388586583] [side_camera_supervisor]: side_camera_supervisor started: left /dev/camera1, right /dev/camera2; driver /opt/ros/humble/lib/v4l2_camera/v4l2_camera_node
+[side_camera_supervisor_node-1] [INFO] [1795450637.394129566] [side_camera_supervisor]: left: driver started (pid 1699, start 1)
+[side_camera_supervisor_node-1] [INFO] [1795450637.398763887] [side_camera_supervisor]: right: driver started (pid 1700, start 1)
+[side_camera_supervisor_node-1] [INFO] [1795450637.620231862] [v4l2_camera]: Driver: uvcvideo
+[side_camera_supervisor_node-1] [INFO] [1795450637.620231862] [v4l2_camera]: Driver: uvcvideo
+[side_camera_supervisor_node-1] [INFO] [1795450637.620327740] [v4l2_camera]: Version: 458754
+[side_camera_supervisor_node-1] [INFO] [1795450637.620327856] [v4l2_camera]: Version: 458754
+[side_camera_supervisor_node-1] [INFO] [1795450637.620330989] [v4l2_camera]: Device: USB Camera: USB Camera
+[side_camera_supervisor_node-1] [INFO] [1795450637.620333263] [v4l2_camera]: Location: usb-0000:00:14.0-1
+[side_camera_supervisor_node-1] [INFO] [1795450637.620332773] [v4l2_camera]: Device: USB Camera: USB Camera
+[side_camera_supervisor_node-1] [INFO] [1795450637.620335014] [v4l2_camera]: Capabilities:
+[side_camera_supervisor_node-1] [INFO] [1795450637.620335741] [v4l2_camera]: Location: usb-0000:00:14.0-3
+[side_camera_supervisor_node-1] [INFO] [1795450637.620337115] [v4l2_camera]:   Read/write: NO
+[side_camera_supervisor_node-1] [INFO] [1795450637.620338330] [v4l2_camera]: Capabilities:
+[side_camera_supervisor_node-1] [INFO] [1795450637.620338984] [v4l2_camera]:   Streaming: YES
+[side_camera_supervisor_node-1] [INFO] [1795450637.620340500] [v4l2_camera]:   Read/write: NO
+[side_camera_supervisor_node-1] [INFO] [1795450637.620343551] [v4l2_camera]:   Streaming: YES
+[side_camera_supervisor_node-1] [INFO] [1795450637.620344594] [v4l2_camera]: Current pixel format: MJPG @ 2592x1944
+[side_camera_supervisor_node-1] [INFO] [1795450637.620348895] [v4l2_camera]: Current pixel format: MJPG @ 2592x1944
+[side_camera_supervisor_node-1] [INFO] [1795450637.854327121] [v4l2_camera]: Available pixel formats: 
+[side_camera_supervisor_node-1] [INFO] [1795450637.854356510] [v4l2_camera]:   MJPG - Motion-JPEG
+[side_camera_supervisor_node-1] [INFO] [1795450637.854362136] [v4l2_camera]:   YUYV - YUYV 4:2:2
+[side_camera_supervisor_node-1] [INFO] [1795450637.854366219] [v4l2_camera]: Available controls: 
+[side_camera_supervisor_node-1] [INFO] [1795450637.854676938] [v4l2_camera]:   Brightness (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.854971778] [v4l2_camera]:   Contrast (1) = 52
+[side_camera_supervisor_node-1] [INFO] [1795450637.855271080] [v4l2_camera]:   Saturation (1) = 64
+[side_camera_supervisor_node-1] [INFO] [1795450637.855584956] [v4l2_camera]:   Hue (1) = 10
+[side_camera_supervisor_node-1] [INFO] [1795450637.855745354] [v4l2_camera]:   White Balance, Automatic (2) = 1
+[side_camera_supervisor_node-1] [INFO] [1795450637.856102481] [v4l2_camera]:   Gamma (1) = 300
+[side_camera_supervisor_node-1] [INFO] [1795450637.856429129] [v4l2_camera]:   Gain (1) = 32
+[side_camera_supervisor_node-1] [INFO] [1795450637.856748448] [v4l2_camera]:   White Balance Temperature (1) = 4600 [inactive]
+[side_camera_supervisor_node-1] [INFO] [1795450637.857084989] [v4l2_camera]:   Sharpness (1) = 50
+[side_camera_supervisor_node-1] [INFO] [1795450637.857389884] [v4l2_camera]:   Backlight Compensation (1) = 0
+[side_camera_supervisor_node-1] [ERROR] [1795450637.857528223] [v4l2_camera]: Failed getting value for control 10092545: Permission denied (13); returning 0!
+[side_camera_supervisor_node-1] [INFO] [1795450637.857581379] [v4l2_camera]:   Camera Controls (6) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.857673666] [v4l2_camera]:   Auto Exposure (3) = 1
+[side_camera_supervisor_node-1] [INFO] [1795450637.857974558] [v4l2_camera]:   Exposure Time, Absolute (1) = 100
+[side_camera_supervisor_node-1] [INFO] [1795450637.858234628] [v4l2_camera]: Available pixel formats: 
+[side_camera_supervisor_node-1] [INFO] [1795450637.858259980] [v4l2_camera]:   MJPG - Motion-JPEG
+[side_camera_supervisor_node-1] [INFO] [1795450637.858264114] [v4l2_camera]:   YUYV - YUYV 4:2:2
+[side_camera_supervisor_node-1] [INFO] [1795450637.858267180] [v4l2_camera]: Available controls: 
+[side_camera_supervisor_node-1] [INFO] [1795450637.858331682] [v4l2_camera]:   Exposure, Dynamic Framerate (2) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.858607890] [v4l2_camera]:   Brightness (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.858695156] [v4l2_camera]:   Pan, Absolute (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.858815117] [v4l2_camera]:   Tilt, Absolute (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.858974581] [v4l2_camera]:   Contrast (1) = 52
+[side_camera_supervisor_node-1] [INFO] [1795450637.859238609] [v4l2_camera]:   Zoom, Absolute (1) = 100
+[side_camera_supervisor_node-1] [INFO] [1795450637.859375198] [v4l2_camera]:   Saturation (1) = 64
+[side_camera_supervisor_node-1] [INFO] [1795450637.859745313] [v4l2_camera]:   Hue (1) = 10
+[side_camera_supervisor_node-1] [INFO] [1795450637.859900804] [v4l2_camera]:   White Balance, Automatic (2) = 1
+[side_camera_supervisor_node-1] [INFO] [1795450637.860272845] [v4l2_camera]:   Gamma (1) = 300
+[side_camera_supervisor_node-1] [INFO] [1795450637.860826595] [v4l2_camera]:   Gain (1) = 32
+[side_camera_supervisor_node-1] [INFO] [1795450637.861235852] [v4l2_camera]:   White Balance Temperature (1) = 4600 [inactive]
+[side_camera_supervisor_node-1] [INFO] [1795450637.861660608] [v4l2_camera]:   Sharpness (1) = 50
+[side_camera_supervisor_node-1] [WARN] [1795450637.861854182] [cam_right.v4l2_camera]: Control type not currently supported: 6, for control: Camera Controls
+[side_camera_supervisor_node-1] [INFO] [1795450637.862061644] [v4l2_camera]:   Backlight Compensation (1) = 0
+[side_camera_supervisor_node-1] [ERROR] [1795450637.862213401] [v4l2_camera]: Failed getting value for control 10092545: Permission denied (13); returning 0!
+[side_camera_supervisor_node-1] [INFO] [1795450637.862293782] [v4l2_camera]:   Camera Controls (6) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.862332156] [cam_right.v4l2_camera]: camera calibration URL: package://lite3_perception/config/calibration/cam_right.yaml
+[side_camera_supervisor_node-1] [INFO] [1795450637.862424882] [v4l2_camera]:   Auto Exposure (3) = 1
+[side_camera_supervisor_node-1] [INFO] [1795450637.862756785] [v4l2_camera]:   Exposure Time, Absolute (1) = 100
+[side_camera_supervisor_node-1] [INFO] [1795450637.863108215] [v4l2_camera]:   Exposure, Dynamic Framerate (2) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.863542897] [v4l2_camera]:   Pan, Absolute (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.863638798] [v4l2_camera]:   Tilt, Absolute (1) = 0
+[side_camera_supervisor_node-1] [INFO] [1795450637.864019061] [v4l2_camera]:   Zoom, Absolute (1) = 100
+[side_camera_supervisor_node-1] [WARN] [1795450637.864836866] [cam_right.v4l2_camera]: [usb_camera:_usb_camera] does not match cam_right in file /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_right.yaml
+[side_camera_supervisor_node-1] [INFO] [1795450637.865176053] [v4l2_camera]: Requesting format: 2592x1944 YUYV
+[side_camera_supervisor_node-1] [INFO] [1795450637.868165350] [v4l2_camera]: Success
+[side_camera_supervisor_node-1] [INFO] [1795450637.868287605] [v4l2_camera]: Requesting format: 1280x720 YUYV
+[side_camera_supervisor_node-1] [INFO] [1795450637.870218422] [v4l2_camera]: Success
+[side_camera_supervisor_node-1] [WARN] [1795450637.870653184] [cam_left.v4l2_camera]: Control type not currently supported: 6, for control: Camera Controls
+[side_camera_supervisor_node-1] [INFO] [1795450637.872289011] [cam_left.v4l2_camera]: camera calibration URL: package://lite3_perception/config/calibration/cam_left.yaml
+[side_camera_supervisor_node-1] [WARN] [1795450637.873924793] [cam_left.v4l2_camera]: [usb_camera:_usb_camera] does not match cam_left in file /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/cam_left.yaml
+[side_camera_supervisor_node-1] [INFO] [1795450637.873978724] [v4l2_camera]: Requesting format: 2592x1944 YUYV
+[side_camera_supervisor_node-1] [INFO] [1795450637.876515328] [v4l2_camera]: Success
+[side_camera_supervisor_node-1] [INFO] [1795450637.876578409] [v4l2_camera]: Requesting format: 1280x720 YUYV
+[side_camera_supervisor_node-1] [INFO] [1795450637.877750818] [v4l2_camera]: Starting camera
+[side_camera_supervisor_node-1] [INFO] [1795450637.878391521] [v4l2_camera]: Success
+[side_camera_supervisor_node-1] [INFO] [1795450637.888600366] [v4l2_camera]: Starting camera
+[static_frames_node-2] [INFO] [1795450637.914868616] [static_frames]: static_frames: 4 transforms from /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/calibration/extrinsics.yaml; measured: left, right
+[side_camera_supervisor_node-1] [WARN] [1795450638.091509110] [cam_right.v4l2_camera]: Image encoding not the same as requested output, performing possibly slow conversion: yuv422_yuy2 => rgb8
+[side_camera_supervisor_node-1] [WARN] [1795450638.102734761] [cam_left.v4l2_camera]: Image encoding not the same as requested output, performing possibly slow conversion: yuv422_yuy2 => rgb8
+[side_camera_supervisor_node-1] [INFO] [1795450638.374395218] [side_camera_supervisor]: side_cameras: left (/dev/camera1): driver publishing
+[side_camera_supervisor_node-1] [INFO] [1795450638.375330329] [side_camera_supervisor]: side_cameras: right (/dev/camera2): driver publishing
+[side_camera_supervisor_node-1] [INFO] [1795450667.373681436] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450697.373408967] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450727.372897802] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450757.373061345] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450787.373522668] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450817.374809388] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450847.372903066] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450877.373001265] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450907.373362203] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)
+[side_camera_supervisor_node-1] [INFO] [1795450937.373386393] [side_camera_supervisor]: side_cameras: left running (starts 1), right running (starts 1)

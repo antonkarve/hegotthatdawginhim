@@ -1,0 +1,4 @@
+bag bags/walk_cells_B_2026-11-23, model lite3_p8_y11n_416_openvino, score >= 0.35, 1 frame/s per camera, rotated 180: none
+front  all                      frames  253; frames with: curtain 25, qr_code 13, stairs 13, survivor 31, uneven_terrain 77
+left   all                      frames  253; frames with: curtain 44, qr_code 31, stairs 8, survivor 45, uneven_terrain 118
+right  all                      frames  253; frames with: curtain 51, qr_code 7, stairs 19, survivor 22, uneven_terrain 114

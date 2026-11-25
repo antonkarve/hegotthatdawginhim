@@ -1,0 +1,100 @@
+NOTE: layout A: a development run, not a gate run (gates run on walk_cells_B, spec 15)
+playing /home/user/hegotthatdawginhim/bags/walk_cells_A_2026-11-20 until 76.6 s
+replayed to 76.6 s; states [(0.0, 'EXPLORING'), (76.61799883842468, 'FINISHING')]
+  query    2.5 s cell (0, 0) request 1
+  query   29.4 s cell (1, 0) request 2
+  query   52.6 s cell (1, 1) request 3
+  query   76.2 s cell (0, 1) request 4
+  submit   76.6 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'market', 'label': '', 'pos': [0.0, 1.02], 'message': '', 'provisional': True}
+first submission at 76.6 s of bag time
+resolved scenes: {(0, 0): '?', (0, 1): '?', (1, 0): '?', (1, 1): '?', (1, 3): '?'}
+0 of 1 scene cells resolved
+F
+=================================== FAILURES ===================================
+___________________________ test_bag_mission_replay ____________________________
+
+    def test_bag_mission_replay():
+        """R5 against truth.yaml."""
+        truth = _truth_or_skip('P6 R5')
+        replies = os.environ.get('LITE3_VLM_REPLAY', '')
+        mode = os.environ.get('LITE3_VLM_MODE', 'replay')
+        if mode == 'replay' and not os.path.isfile(replies):
+            pytest.skip('set LITE3_VLM_REPLAY to a reply file from vlm_eval.py '
+                        '(a skip does not pass the gate)')
+        from lite3_perception.mission_replay import mission_replay
+        windows = [(s.t[0], s.t[1], s.mission_state) for s in truth.stops
+                   if s.mission_state]
+        stop_at = truth.pose_valid_s[1] if truth.pose_valid_s and \
+            truth.pose_valid_s[1] else 0.0
+        cache = os.environ.get('LITE3_REPLAY_CACHE', '')
+        rec = mission_replay(os.environ['LITE3_BAG_WALK_CELLS'], truth.arena,
+                             replies, windows, stop_at,
+                             launch_log=(cache + '.mission.log') if cache
+                             else '', vlm_mode=mode)
+        print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
+        for t, cell, rid in rec.requests:
+            print(f'  query {t:6.1f} s cell {cell} request {rid}')
+        for t, sub in rec.submissions:
+            print(f'  submit {t:6.1f} s {sub}')
+    
+        failures = []
+        # No query during injected ON_STAIRS or ON_TERRAIN.
+        for t, cell, _ in rec.requests:
+            for a, b, state in windows:
+                if a <= t <= b and state in ('ON_STAIRS', 'ON_TERRAIN'):
+                    failures.append(f'query of {cell} at {t:.1f} s in {state}')
+        # Submissions: no wrong confirmed one at any time; the last one per
+        # task right (so a wrong provisional one must have been replaced).
+        expected = truth.tasks
+        last = {}
+        for t, sub in rec.submissions:
+            last[sub['task_id']] = sub
+            exp = expected.get(sub['task_id'])
+            if exp is None:
+                failures.append(f'{sub["task_id"]} submitted at {t:.1f} s; '
+                                f'truth expects no answer: {sub}')
+            elif not _matches(sub, exp):
+                if sub.get('provisional'):
+                    print(f'  wrong provisional {sub["task_id"]} at {t:.1f} s')
+                else:
+                    failures.append(f'wrong {sub["task_id"]} at {t:.1f} s: '
+                                    f'{sub}')
+        for task_id, exp in expected.items():
+            if task_id not in last:
+                failures.append(f'{task_id} never submitted (expected {exp})')
+            elif not _matches(last[task_id], exp):
+                failures.append(f'last {task_id} wrong: {last[task_id]}')
+        if rec.submissions:
+            print(f'first submission at {rec.submissions[0][0]:.1f} s of bag '
+                  'time')
+        # Resolved scenes against truth; share of scene cells resolved.
+        print(f'resolved scenes: {rec.scenes}')
+        for cell, scene in rec.scenes.items():
+            if scene == '?':
+                continue
+            true = truth.cells.get(cell, {}).get('scene', 'none')
+            if scene != true:
+                failures.append(f'cell {list(cell)} resolved {scene}, truth '
+                                f'{true}')
+        scene_cells = [c for c, e in truth.cells.items()
+                       if e.get('scene', 'none') != 'none']
+        resolved = [c for c in scene_cells if rec.scenes.get(c, '?') != '?']
+        print(f'{len(resolved)} of {len(scene_cells)} scene cells resolved')
+        if scene_cells and len(resolved) < 0.8 * len(scene_cells):
+            failures.append(f'{len(resolved)}/{len(scene_cells)} scene cells '
+                            'resolved (target 80%)')
+        blocked = [c for c, e in truth.cells.items()
+                   if e.get('centre_blocked') is True]
+        for c in blocked:
+            n = sum(1 for _, cell, _ in rec.requests if cell == c)
+            if n < 1:
+                failures.append(f'blocked-centre cell {list(c)} not queried')
+>       assert not failures, '\n'.join(failures)
+E       AssertionError: M04 never submitted (expected {'message': 'My friend is in the market.'})
+E         0/1 scene cells resolved (target 80%)
+E       assert not ["M04 never submitted (expected {'message': 'My friend is in the market.'})", '0/1 scene cells resolved (target 80%)']
+
+test/test_bag_mission.py:127: AssertionError
+=========================== short test summary info ============================
+FAILED test/test_bag_mission.py::test_bag_mission_replay - AssertionError: M0...
+1 failed in 90.59s (0:01:30)

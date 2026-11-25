@@ -1,0 +1,5 @@
+backend cloud model gemini-3.1-flash-lite layout grid; 22 queries
+valid 22/22 (100%)
+latency median 1.54 s, p95 2.08 s
+scene 16/22, objects 10/22, hazards 22/22, printed person 16/22 (exact)
+cost this run US$0.0116; ledger US$0.0116

@@ -1,0 +1,18 @@
+booklet M01            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+booklet M02            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+booklet M03            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true
+booklet M04            expect accepted, all fields true      got accepted  evaluation.message=true
+booklet M05            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true
+invalid scene_type     expect rejected                       got rejected Invalid scene_type
+M01 pos x+0.4          expect accepted, pos true             got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+M01 pos x+0.6          expect accepted, pos false            got accepted  evaluation.scene_type=true evaluation.pos=false evaluation.label=true
+M01 restore            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+booklet M01            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+booklet M02            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+booklet M03            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true
+booklet M04            expect accepted, all fields true      got accepted  evaluation.message=true
+booklet M05            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true
+invalid scene_type     expect rejected                       got rejected Invalid scene_type
+M01 pos x+0.4          expect accepted, pos true             got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true
+M01 pos x+0.6          expect accepted, pos false            got accepted  evaluation.scene_type=true evaluation.pos=false evaluation.label=true
+M01 restore            expect accepted, all fields true      got accepted  evaluation.scene_type=true evaluation.pos=true evaluation.label=true

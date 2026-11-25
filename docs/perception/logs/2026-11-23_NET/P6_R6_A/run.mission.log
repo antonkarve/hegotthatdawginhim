@@ -1,0 +1,92 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-23-12-05-09-817702-pc-g9-A-1085938
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [1085950]
+[INFO] [lidar_fusion_node-2]: process started with pid [1085952]
+[INFO] [qr_reader_node-3]: process started with pid [1085954]
+[INFO] [scene_query_node-4]: process started with pid [1085956]
+[INFO] [reporter_node-5]: process started with pid [1085958]
+[INFO] [scoring_client_node-6]: process started with pid [1085960]
+[scoring_client_node-6] [INFO] [1795435510.007139796] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795435510.009859572] [scoring_client]: scoring_client started (DRY RUN, nothing is sent); group group09_80ob; log /home/user/.ros/lite3_perception/scoring/scoring_2026-11-23_12-05-10.jsonl
+[lidar_fusion_node-2] [INFO] [1795435510.106385916] [lidar_fusion]: lidar_fusion started: cloud /livox/points in odom, positions in arena
+[scene_query_node-4] [INFO] [1795435510.125297666] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[qr_reader_node-3] [INFO] [1795435510.141471901] [qr_reader]: qr_reader started: scan front 1 Hz, left 3 Hz, right 3 Hz
+[scene_query_node-4] [INFO] [1795435510.148775626] [scene_query]: scene_query started (live): course on, cloud on
+[reporter_node-5] [INFO] [1795435510.206342138] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[reporter_node-5] [INFO] [1795435510.217690522] [reporter]: reporter started: 5 tasks, cell pitch 1.02 m, map /map
+[detector_node-1] [INFO] [1795435510.353863061] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[lidar_fusion_node-2] [INFO] [1795435510.666963174] [lidar_fusion]: front camera model: 1280 x 720, plumb_bob
+[scene_query_node-4] [INFO] [1795435515.691435894] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0000
+[detector_node-1] [INFO] [1795435515.691500734] [detector]: detector: front 0.6 Hz 8 ms, left 0.0 Hz 0 ms, right 0.0 Hz 0 ms; replaced 0
+[qr_reader_node-3] [INFO] [1795435515.691959195] [qr_reader]: qr_reader: front: scan 0.17 Hz 1.5 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 0.00 Hz 0.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 0.00 Hz 0.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795435516.325239637] [lidar_fusion]: right camera model: 1280 x 720, plumb_bob
+[lidar_fusion_node-2] [INFO] [1795435516.343296396] [lidar_fusion]: lidar_fusion: frames 23, detections 6, positioned 0, rejected 0, blind_zone 0, no_arena_tf 0, no_cloud_tf 0, no_camera_info 2, clouds_dropped 20
+[lidar_fusion_node-2] [INFO] [1795435516.581132230] [lidar_fusion]: left camera model: 1280 x 720, plumb_bob
+[reporter_node-5] [INFO] [1795435518.091346221] [reporter]: cell (0, 0): front view open, left out
+[reporter_node-5] [INFO] [1795435518.135235804] [reporter]: query cell (0, 0) (centre, 0.03 m) request 1: ['left', 'right']
+[lidar_fusion_node-2] Traceback (most recent call last):
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/lite3_perception/lidar_fusion_node", line 33, in <module>
+[lidar_fusion_node-2]     sys.exit(load_entry_point('lite3_perception==0.0.0', 'console_scripts', 'lidar_fusion_node')())
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/nodes/lidar_fusion_node.py", line 350, in main
+[lidar_fusion_node-2]     run(LidarFusionNode, args)
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/nodes/_spin.py", line 17, in run
+[lidar_fusion_node-2]     rclpy.spin(node)
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/__init__.py", line 229, in spin
+[lidar_fusion_node-2]     executor.spin_once()
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 808, in spin_once
+[lidar_fusion_node-2]     self._spin_once_impl(timeout_sec)
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 805, in _spin_once_impl
+[lidar_fusion_node-2]     raise handler.exception()
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/task.py", line 272, in _execute_coroutine_step
+[lidar_fusion_node-2]     result = coro.send(None)
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 488, in handler
+[lidar_fusion_node-2]     await call_coroutine(entity, arg)
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 396, in _execute_timer
+[lidar_fusion_node-2]     await await_or_execute(tmr.callback)
+[lidar_fusion_node-2]   File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 110, in await_or_execute
+[lidar_fusion_node-2]     return callback(*args)
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/nodes/lidar_fusion_node.py", line 260, in _process
+[lidar_fusion_node-2]     if not self._try_locate(name, msg, final=timed_out):
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/nodes/lidar_fusion_node.py", line 299, in _try_locate
+[lidar_fusion_node-2]     located = locate_frame(detections, model, t_arena_opt,
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/core/fusion.py", line 138, in locate_frame
+[lidar_fusion_node-2]     return [_locate_one(d, camera, t_arena_opt, points_opt, uv, in_front,
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/core/fusion.py", line 138, in <listcomp>
+[lidar_fusion_node-2]     return [_locate_one(d, camera, t_arena_opt, points_opt, uv, in_front,
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/core/fusion.py", line 175, in _locate_one
+[lidar_fusion_node-2]     camera.pixel_ray(*det.box.top_centre()))
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/core/projection.py", line 117, in pixel_ray
+[lidar_fusion_node-2]     return self.pixel_rays(np.array([[u, v]]))[0]
+[lidar_fusion_node-2]   File "/home/user/hegotthatdawginhim/install/lite3_perception/lib/python3.10/site-packages/lite3_perception/core/projection.py", line 89, in pixel_rays
+[lidar_fusion_node-2]     norm = cv2.undistortPointsIter(pix, self.k, self.d, None, None,
+[lidar_fusion_node-2] AttributeError: module 'cv2' has no attribute 'undistortPointsIter'
+[ERROR] [lidar_fusion_node-2]: process has died [pid 1085952, exit code 1, cmd '/home/user/hegotthatdawginhim/install/lite3_perception/lib/lite3_perception/lidar_fusion_node --ros-args -r __node:=lidar_fusion --params-file /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/config/perception.yaml --params-file /tmp/lite3_mission__3pfa6by/cameras.yaml --params-file /tmp/launch_params_peod5g26'].
+[detector_node-1] [INFO] [1795435521.491410498] [detector]: detector: front 2.9 Hz 8 ms, left 0.6 Hz 8 ms, right 0.6 Hz 8 ms; replaced 2
+[qr_reader_node-3] [INFO] [1795435521.491971329] [qr_reader]: qr_reader: front: scan 2.00 Hz 0.8 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 0.57 Hz 1.2 ms, 0 decodes, 0 undecoded finds, 1 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 0.60 Hz 1.3 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[scene_query_node-4] [INFO] [1795435521.492032079] [scene_query]: scene_query: course: idle; cloud: ok 1 (tokens candidates 77 prompt 1541; US$0.0005); cloud since start US$0.0005
+[reporter_node-5] [INFO] [1795435545.106561583] [reporter]: cell (1, 0): left view open, left out
+[reporter_node-5] [INFO] [1795435545.125898004] [reporter]: query cell (1, 0) (centre, 0.18 m) request 2: ['front', 'right']
+[detector_node-1] [INFO] [1795435551.490747275] [detector]: detector: front 21.5 Hz 7 ms, left 3.0 Hz 7 ms, right 3.0 Hz 7 ms; replaced 20
+[qr_reader_node-3] [INFO] [1795435551.490959046] [qr_reader]: qr_reader: front: scan 17.07 Hz 0.7 ms, 0 decodes, 0 undecoded finds, 1 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 3.00 Hz 1.0 ms, 0 decodes, 4 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 3.00 Hz 1.3 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[scene_query_node-4] [INFO] [1795435551.491214116] [scene_query]: scene_query: course: ok 2; cloud: ok 1 (tokens candidates 83 prompt 1550; US$0.0005); cloud since start US$0.0010
+[reporter_node-5] [INFO] [1795435568.291588657] [reporter]: front view check skipped (no transform near the frame stamp: TransformException); view kept
+[reporter_node-5] [INFO] [1795435568.303690323] [reporter]: cell (1, 1): left view open, left out
+[reporter_node-5] [INFO] [1795435568.323250314] [reporter]: query cell (1, 1) (centre, 0.23 m) request 3: ['front', 'right']
+[qr_reader_node-3] [INFO] [1795435581.490512944] [qr_reader]: qr_reader: front: scan 34.53 Hz 0.7 ms, 5 decodes, 16 undecoded finds, 4 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 3.00 Hz 1.2 ms, 0 decodes, 55 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 3.00 Hz 1.2 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[detector_node-1] [INFO] [1795435581.491225226] [detector]: detector: front 35.7 Hz 7 ms, left 3.0 Hz 7 ms, right 3.0 Hz 7 ms; replaced 47
+[scene_query_node-4] [INFO] [1795435581.491298956] [scene_query]: scene_query: course: ok 1; cloud: ok 1 (tokens candidates 90 prompt 1541; US$0.0005); cloud since start US$0.0015
+[reporter_node-5] [INFO] [1795435590.690715745] [reporter]: front view check skipped (no transform near the frame stamp: TransformException); view kept
+[reporter_node-5] [INFO] [1795435590.706543409] [reporter]: cell (1, 1): left view open, left out
+[reporter_node-5] [INFO] [1795435590.719509546] [reporter]: cell (1, 1): right view open, left out
+[reporter_node-5] [INFO] [1795435590.723902926] [reporter]: query cell (1, 1) (closest, 0.35 m) request 4: ['front']
+[reporter_node-5] [INFO] [1795435591.901254641] [reporter]: cell (0, 1): left view open, left out
+[reporter_node-5] [INFO] [1795435591.918135507] [reporter]: query cell (0, 1) (centre, 0.10 m) request 5: ['front', 'right']
+[reporter_node-5] [ERROR] [1795435592.291065847] [reporter]: reporter: pose jumped 0.4 m at 2.0 m/s (SLAM failure?); queries, votes and hints paused
+[reporter_node-5] [INFO] [1795435594.785058074] [reporter]: submit M05: market  (0, 1) '' score 1 provisional
+[reporter_node-5] [INFO] [1795435595.590725341] [reporter]: FINISHING: final submissions
+[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[INFO] [scene_query_node-4]: process has finished cleanly [pid 1085956]
+[INFO] [qr_reader_node-3]: process has finished cleanly [pid 1085954]
+[INFO] [reporter_node-5]: process has finished cleanly [pid 1085958]
+[INFO] [scoring_client_node-6]: process has finished cleanly [pid 1085960]
+[INFO] [detector_node-1]: process has finished cleanly [pid 1085950]

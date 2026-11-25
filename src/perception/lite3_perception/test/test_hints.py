@@ -244,7 +244,7 @@ def test_tape_boundary_near_is_the_cell_on_the_camera_side():
                           for t in (0.0, 0.1)])
         assert h.kind == 'final_tape'
         assert (h.near, h.far) == ((3, 1), (4, 1)), camera
-        assert h.position == (x, PITCH)
+        assert h.position == (x + 0.03, PITCH + 0.1)   # measured
     assert tr.count == 0
 
 
@@ -295,7 +295,7 @@ def test_tape_boundary_follows_the_line_direction():
                          math.pi / 2 + 0.05) for t in (0.0, 0.1)]
     (h,) = feed(tr, s)
     assert (h.near, h.far) == ((5, 1), (6, 1))
-    assert h.position == (5.5 * PITCH, PITCH)
+    assert h.position == (6.00, 1.18)                # measured
     no_yaw = HintTracker(PITCH, 3, 2.0, 2.0, 0.6, 0.15, tape_persist_frames=2)
     (g,) = feed(no_yaw, [FeatureSighting(t, 'final_tape', 1.0, floor, cam,
                                          floor, 'front') for t in (0.0, 0.1)])

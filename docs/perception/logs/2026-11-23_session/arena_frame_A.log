@@ -1,0 +1,2 @@
+[INFO] [1795448428.004126763] [arena_frame]: waiting for map -> base_link: Lookup would require extrapolation into the past.  Requested time 1795448427.899772 but the earliest data is at time 1795448427.899947, when looking up transform from frame [base_link] to frame [map]
+[INFO] [1795448428.487436421] [arena_frame]: published map -> arena: translation [0.008, 0.003, -0.335], base height 0.34 m. Keep this running.

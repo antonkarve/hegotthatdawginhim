@@ -1,0 +1,30 @@
+[INFO] [1795433901.686772961] [rosbag2_storage]: Opened database 'bags/walk_cells_A_2026-11-20/walk_cells__2026-11-20_0.db3' for READ_ONLY.
+12 stops; reading frames
+ledger /home/user/perception_logs/vlm_spend.jsonl: US$0.0000 spent of US$3.00
+   0.0s cell (0, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.90 (1.4 s, US$0.0005)
+   0.0s cell (0, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.90 (1.4 s, US$0.0005)
+  30.5s cell (1, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 1.00 (1.6 s, US$0.0005)
+  30.5s cell (1, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.90 (1.4 s, US$0.0005)
+  42.0s cell (1, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.90 (1.9 s, US$0.0005)
+  42.0s cell (1, 0) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.80 (1.2 s, US$0.0005)
+  55.0s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (1.5 s, US$0.0005)
+  55.0s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (2.1 s, US$0.0005)
+  69.0s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (1.9 s, US$0.0005)
+  69.0s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (1.2 s, US$0.0005)
+  79.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food', 'water'] [] person True conf 1.00 (1.8 s, US$0.0006)
+  79.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food'] [] person True conf 1.00 (1.6 s, US$0.0005)
+  86.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food', 'utensils'] [] person True conf 0.90 (2.1 s, US$0.0005)
+  86.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food', 'utensils'] [] person True conf 0.90 (1.2 s, US$0.0005)
+ 114.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food'] [] person True conf 0.80 (1.7 s, US$0.0005)
+ 114.0s cell (0, 1) ['left', 'front', 'right']: truth market -> market ['food'] [] person True conf 0.90 (1.4 s, US$0.0005)
+ 125.0s cell (1, 1) ['left', 'front', 'right']: truth none -> none [] [] person True conf 0.90 (1.8 s, US$0.0005)
+ 125.0s cell (1, 1) ['left', 'front', 'right']: truth none -> none [] [] person True conf 1.00 (1.7 s, US$0.0005)
+ 134.5s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (2.1 s, US$0.0005)
+ 134.5s cell (1, 1) ['left', 'front', 'right']: truth none -> market ['food'] [] person True conf 1.00 (1.0 s, US$0.0005)
+ 146.0s cell (1, 2) ['left', 'front', 'right']: truth none -> none [] [] person False conf 1.00 (1.4 s, US$0.0005)
+ 146.0s cell (1, 2) ['left', 'front', 'right']: truth none -> none [] [] person False conf 1.00 (1.0 s, US$0.0005)
+backend cloud model gemini-3.1-flash-lite layout grid; 22 queries
+valid 22/22 (100%)
+latency median 1.54 s, p95 2.08 s
+scene 16/22, objects 10/22, hazards 22/22, printed person 16/22 (exact)
+cost this run US$0.0116; ledger US$0.0116

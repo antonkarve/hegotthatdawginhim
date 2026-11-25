@@ -1,0 +1,27 @@
+[INFO] [1795448434.965235029] [bag_throttle]: /cam_left/image_raw/compressed -> /bag/cam_left/image_raw/compressed at 10 Hz (sensor_msgs/msg/CompressedImage)
+[INFO] [1795448434.969491768] [bag_throttle]: /cam_right/image_raw/compressed -> /bag/cam_right/image_raw/compressed at 10 Hz (sensor_msgs/msg/CompressedImage)
+[INFO] [1795448464.822178866] [bag_throttle]: stats: /cam_left/image_raw/compressed in 1633 out 299; /cam_right/image_raw/compressed in 1656 out 299
+[INFO] [1795448494.821742493] [bag_throttle]: stats: /cam_left/image_raw/compressed in 3262 out 599; /cam_right/image_raw/compressed in 3322 out 599
+[INFO] [1795448524.823139422] [bag_throttle]: stats: /cam_left/image_raw/compressed in 4892 out 899; /cam_right/image_raw/compressed in 4980 out 899
+[INFO] [1795448554.822728603] [bag_throttle]: stats: /cam_left/image_raw/compressed in 6490 out 1199; /cam_right/image_raw/compressed in 6615 out 1199
+[INFO] [1795448584.819946098] [bag_throttle]: stats: /cam_left/image_raw/compressed in 8284 out 1499; /cam_right/image_raw/compressed in 8410 out 1499
+[INFO] [1795448614.820671928] [bag_throttle]: stats: /cam_left/image_raw/compressed in 10077 out 1799; /cam_right/image_raw/compressed in 10203 out 1799
+[INFO] [1795448644.820343084] [bag_throttle]: stats: /cam_left/image_raw/compressed in 11870 out 2099; /cam_right/image_raw/compressed in 11996 out 2099
+[INFO] [1795448674.819760274] [bag_throttle]: stats: /cam_left/image_raw/compressed in 13663 out 2399; /cam_right/image_raw/compressed in 13789 out 2399
+[INFO] [1795448704.819930914] [bag_throttle]: stats: /cam_left/image_raw/compressed in 15456 out 2699; /cam_right/image_raw/compressed in 15582 out 2699
+[INFO] [1795448734.820018937] [bag_throttle]: stats: /cam_left/image_raw/compressed in 17248 out 2999; /cam_right/image_raw/compressed in 17375 out 2999
+[INFO] [1795448764.820977999] [bag_throttle]: stats: /cam_left/image_raw/compressed in 19041 out 3299; /cam_right/image_raw/compressed in 19168 out 3299
+[INFO] [1795448794.820481084] [bag_throttle]: stats: /cam_left/image_raw/compressed in 20834 out 3599; /cam_right/image_raw/compressed in 20961 out 3599
+[INFO] [1795448824.820545801] [bag_throttle]: stats: /cam_left/image_raw/compressed in 22627 out 3899; /cam_right/image_raw/compressed in 22753 out 3899
+[INFO] [1795448854.820485926] [bag_throttle]: stats: /cam_left/image_raw/compressed in 24420 out 4199; /cam_right/image_raw/compressed in 24546 out 4199
+[INFO] [1795448884.820359279] [bag_throttle]: stats: /cam_left/image_raw/compressed in 26213 out 4499; /cam_right/image_raw/compressed in 26339 out 4499
+[INFO] [1795448914.819683824] [bag_throttle]: stats: /cam_left/image_raw/compressed in 28006 out 4799; /cam_right/image_raw/compressed in 28132 out 4799
+[INFO] [1795448944.820335906] [bag_throttle]: stats: /cam_left/image_raw/compressed in 29798 out 5099; /cam_right/image_raw/compressed in 29925 out 5099
+[INFO] [1795448974.819751500] [bag_throttle]: stats: /cam_left/image_raw/compressed in 31592 out 5399; /cam_right/image_raw/compressed in 31718 out 5399
+[INFO] [1795449004.820609026] [bag_throttle]: stats: /cam_left/image_raw/compressed in 33384 out 5699; /cam_right/image_raw/compressed in 33510 out 5699
+[INFO] [1795449034.821711672] [bag_throttle]: stats: /cam_left/image_raw/compressed in 35147 out 5999; /cam_right/image_raw/compressed in 35290 out 5999
+[INFO] [1795449064.827129997] [bag_throttle]: stats: /cam_left/image_raw/compressed in 36817 out 6299; /cam_right/image_raw/compressed in 36951 out 6299
+[INFO] [1795449094.820911464] [bag_throttle]: stats: /cam_left/image_raw/compressed in 38590 out 6599; /cam_right/image_raw/compressed in 38733 out 6599
+[INFO] [1795449124.820503551] [bag_throttle]: stats: /cam_left/image_raw/compressed in 40383 out 6899; /cam_right/image_raw/compressed in 40526 out 6899
+[INFO] [1795449154.821376525] [bag_throttle]: stats: /cam_left/image_raw/compressed in 42176 out 7199; /cam_right/image_raw/compressed in 42319 out 7199
+[INFO] [1795449184.820718450] [bag_throttle]: stats: /cam_left/image_raw/compressed in 43968 out 7499; /cam_right/image_raw/compressed in 44111 out 7499

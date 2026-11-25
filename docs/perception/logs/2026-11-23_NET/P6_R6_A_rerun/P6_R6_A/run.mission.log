@@ -1,0 +1,64 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-23-12-55-36-557807-pc-g9-A-1121209
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [1121220]
+[INFO] [lidar_fusion_node-2]: process started with pid [1121222]
+[INFO] [qr_reader_node-3]: process started with pid [1121224]
+[INFO] [scene_query_node-4]: process started with pid [1121226]
+[INFO] [reporter_node-5]: process started with pid [1121228]
+[INFO] [scoring_client_node-6]: process started with pid [1121230]
+[scoring_client_node-6] [INFO] [1795438536.898946054] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795438536.903199293] [scoring_client]: scoring_client started (DRY RUN, nothing is sent); group group09_80ob; log /home/user/.ros/lite3_perception/scoring/scoring_2026-11-23_12-55-36.jsonl
+[scene_query_node-4] [INFO] [1795438536.908081023] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scene_query_node-4] [ERROR] [1795438536.915470388] [scene_query]: scene_query: cloud backend off: no API key in $CLOUD_VLM_API_KEY
+[scene_query_node-4] [INFO] [1795438536.934916449] [scene_query]: scene_query started (live): course on, cloud off
+[qr_reader_node-3] [INFO] [1795438536.960826373] [qr_reader]: qr_reader started: scan front 1 Hz, left 3 Hz, right 3 Hz
+[reporter_node-5] [INFO] [1795438536.969258831] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[lidar_fusion_node-2] [INFO] [1795438536.969662822] [lidar_fusion]: lidar_fusion started: cloud /livox/points in odom, positions in arena
+[reporter_node-5] [INFO] [1795438536.985284824] [reporter]: reporter started: 5 tasks, cell pitch 1.02 m, map /map
+[detector_node-1] [INFO] [1795438537.117645791] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[detector_node-1] [INFO] [1795438543.454663046] [detector]: detector: front 0.0 Hz 0 ms, left 0.0 Hz 0 ms, right 0.0 Hz 0 ms; replaced 0
+[scene_query_node-4] [INFO] [1795438543.454886546] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0000
+[qr_reader_node-3] [INFO] [1795438543.816204172] [qr_reader]: qr_reader: front: scan 0.00 Hz 0.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 0.00 Hz 0.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 0.00 Hz 0.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795438543.829186420] [lidar_fusion]: right camera model: 1280 x 720, plumb_bob
+[lidar_fusion_node-2] [INFO] [1795438543.831677805] [lidar_fusion]: left camera model: 1280 x 720, plumb_bob
+[lidar_fusion_node-2] [INFO] [1795438543.832508907] [lidar_fusion]: lidar_fusion: frames 3, detections 3, positioned 0, rejected 0, blind_zone 0, no_arena_tf 1, no_cloud_tf 0, no_camera_info 0, clouds_dropped 0
+[lidar_fusion_node-2] [INFO] [1795438544.589677891] [lidar_fusion]: front camera model: 640 x 480, plumb_bob
+[reporter_node-5] [INFO] [1795438545.041266677] [reporter]: cell (0, 0): front view open, left out
+[reporter_node-5] [INFO] [1795438545.080054518] [reporter]: query cell (0, 0) (centre, 0.03 m) request 1: ['left', 'right']
+[scene_query_node-4] [WARN] [1795438545.083587585] [scene_query.cloud]: cloud request 1 cell (0, 0): no API key in $CLOUD_VLM_API_KEY (attempts 0)
+[scene_query_node-4] [INFO] [1795438548.429375278] [scene_query]: scene_query: course: idle; cloud: failed: no API key in $CLOUD_VLM_API_KEY 1 (tokens 0; US$0.0000); cloud since start US$0.0000
+[detector_node-1] [INFO] [1795438548.429402088] [detector]: detector: front 1.4 Hz 8 ms, left 0.4 Hz 8 ms, right 0.5 Hz 9 ms; replaced 6
+[qr_reader_node-3] [INFO] [1795438548.429596288] [qr_reader]: qr_reader: front: scan 0.17 Hz 1.5 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 0.47 Hz 1.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 0.47 Hz 1.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795438548.429934319] [lidar_fusion]: lidar_fusion: frames 63, detections 33, positioned 29, rejected 23, blind_zone 0, no_arena_tf 1, no_cloud_tf 0, no_camera_info 0, clouds_dropped 1
+[reporter_node-5] [INFO] [1795438572.045098207] [reporter]: cell (1, 0): left view open, left out
+[reporter_node-5] [INFO] [1795438572.062477923] [reporter]: query cell (1, 0) (centre, 0.18 m) request 2: ['front', 'right']
+[scene_query_node-4] [WARN] [1795438572.065562809] [scene_query.cloud]: cloud request 2 cell (1, 0): no API key in $CLOUD_VLM_API_KEY (attempts 0)
+[qr_reader_node-3] [INFO] [1795438578.429107988] [qr_reader]: qr_reader: front: scan 1.00 Hz 0.5 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 3.00 Hz 1.1 ms, 0 decodes, 3 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 3.00 Hz 1.1 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[detector_node-1] [INFO] [1795438578.429148839] [detector]: detector: front 9.8 Hz 8 ms, left 3.0 Hz 8 ms, right 3.0 Hz 9 ms; replaced 12
+[lidar_fusion_node-2] [INFO] [1795438578.429315699] [lidar_fusion]: lidar_fusion: frames 474, detections 164, positioned 129, rejected 124, blind_zone 0, no_arena_tf 0, no_cloud_tf 0, no_camera_info 0, clouds_dropped 0
+[scene_query_node-4] [INFO] [1795438578.429711640] [scene_query]: scene_query: course: ok 2; cloud: failed: no API key in $CLOUD_VLM_API_KEY 1 (tokens 0; US$0.0000); cloud since start US$0.0000
+[reporter_node-5] [INFO] [1795438595.232618899] [reporter]: cell (1, 1): front view open, left out
+[reporter_node-5] [INFO] [1795438595.247849581] [reporter]: cell (1, 1): left view open, left out
+[reporter_node-5] [INFO] [1795438595.269247516] [reporter]: query cell (1, 1) (centre, 0.23 m) request 3: ['right']
+[scene_query_node-4] [WARN] [1795438595.273094474] [scene_query.cloud]: cloud request 3 cell (1, 1): no API key in $CLOUD_VLM_API_KEY (attempts 0)
+[lidar_fusion_node-2] [INFO] [1795438608.429132920] [lidar_fusion]: lidar_fusion: frames 480, detections 363, positioned 356, rejected 282, blind_zone 38, no_arena_tf 0, no_cloud_tf 0, no_camera_info 0, clouds_dropped 0
+[detector_node-1] [INFO] [1795438608.429220040] [detector]: detector: front 10.0 Hz 8 ms, left 3.0 Hz 8 ms, right 3.0 Hz 8 ms; replaced 12
+[scene_query_node-4] [INFO] [1795438608.429288700] [scene_query]: scene_query: course: ok 1; cloud: failed: no API key in $CLOUD_VLM_API_KEY 1 (tokens 0; US$0.0000); cloud since start US$0.0000
+[qr_reader_node-3] [INFO] [1795438608.429370520] [qr_reader]: qr_reader: front: scan 1.00 Hz 0.5 ms, 0 decodes, 2 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 3.00 Hz 1.3 ms, 0 decodes, 62 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 3.00 Hz 1.3 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[reporter_node-5] [INFO] [1795438617.634501607] [reporter]: cell (1, 1): front view open, left out
+[reporter_node-5] [INFO] [1795438617.651112452] [reporter]: cell (1, 1): left view open, left out
+[reporter_node-5] [INFO] [1795438617.667066575] [reporter]: cell (1, 1): right view open, left out
+[reporter_node-5] [INFO] [1795438617.667269116] [reporter]: cell (1, 1): no view, not queried
+[reporter_node-5] [INFO] [1795438618.845374991] [reporter]: cell (0, 1): left view open, left out
+[reporter_node-5] [INFO] [1795438618.866778426] [reporter]: query cell (0, 1) (centre, 0.10 m) request 4: ['front', 'right']
+[scene_query_node-4] [WARN] [1795438618.869485872] [scene_query.cloud]: cloud request 4 cell (0, 1): no API key in $CLOUD_VLM_API_KEY (attempts 0)
+[reporter_node-5] [ERROR] [1795438619.229129955] [reporter]: reporter: pose jumped 0.4 m at 2.0 m/s (SLAM failure?); queries, votes and hints paused
+[reporter_node-5] [INFO] [1795438622.056161122] [reporter]: submit M05: market  (0, 1) '' score 5 provisional
+[reporter_node-5] [INFO] [1795438622.510763904] [reporter]: FINISHING: final submissions
+[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[INFO] [scoring_client_node-6]: process has finished cleanly [pid 1121230]
+[INFO] [qr_reader_node-3]: process has finished cleanly [pid 1121224]
+[INFO] [reporter_node-5]: process has finished cleanly [pid 1121228]
+[INFO] [detector_node-1]: process has finished cleanly [pid 1121220]
+[INFO] [scene_query_node-4]: process has finished cleanly [pid 1121226]
+[INFO] [lidar_fusion_node-2]: process has finished cleanly [pid 1121222]

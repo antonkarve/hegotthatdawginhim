@@ -1,0 +1,29 @@
+# Side-camera drivers (SPEC_PERCEPTION.md section 5), read by
+# launch/side_cameras.launch.py. One v4l2_camera_node per side.
+#
+# Devices are fixed by physical USB port inside the container; never use
+# /dev/videoN. Port 1 is left and port 3 is right (verified in P1 H1,
+# 2026-11-17); the launch arguments left_device and right_device override these.
+
+cameras:
+  left:
+    namespace: /cam_left
+    video_device: /dev/camera1                        # USB port 1, left (verified)
+    camera_frame_id: cam_left_optical_frame
+    camera_info_url: package://lite3_perception/config/calibration/cam_left.yaml
+  right:
+    namespace: /cam_right
+    video_device: /dev/camera2                        # USB port 3, right (verified)
+    camera_frame_id: cam_right_optical_frame
+    camera_info_url: package://lite3_perception/config/calibration/cam_right.yaml
+
+# Common to both drivers. The node resets gain and auto_exposure at start-up,
+# so exposure must be set here, not with v4l2-ctl.
+driver:
+  pixel_format: YUYV                                  # MJPG is not supported by v4l2_camera (crashes)
+  image_size: [1280, 720]
+  output_encoding: rgb8                        # no conversion: 22% CPU for both vs 115% with rgb8 (H1)
+  auto_exposure: 1                                    # 1 manual, 3 auto
+  exposure_time_absolute: 100                         # units of 100 us (10 ms); provisional
+  gain: 32                                            # provisional
+  exposure_dynamic_framerate: false                   # bool (verified H1)

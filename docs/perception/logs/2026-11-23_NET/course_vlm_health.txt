@@ -1,0 +1,1 @@
+{"status":"ok","openai_configured":true,"model":"gpt-6.1-terra"}

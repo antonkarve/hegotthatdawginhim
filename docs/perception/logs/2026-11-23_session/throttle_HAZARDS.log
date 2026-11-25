@@ -1,0 +1,9 @@
+[INFO] [1795451058.982025388] [bag_throttle]: /cam_left/image_raw/compressed -> /bag/cam_left/image_raw/compressed at 10 Hz (sensor_msgs/msg/CompressedImage)
+[INFO] [1795451058.983617398] [bag_throttle]: /cam_right/image_raw/compressed -> /bag/cam_right/image_raw/compressed at 10 Hz (sensor_msgs/msg/CompressedImage)
+[INFO] [1795451088.918030940] [bag_throttle]: stats: /cam_left/image_raw/compressed in 1790 out 300; /cam_right/image_raw/compressed in 1789 out 300
+[INFO] [1795451118.917981507] [bag_throttle]: stats: /cam_left/image_raw/compressed in 3583 out 600; /cam_right/image_raw/compressed in 3582 out 600
+[INFO] [1795451148.918086686] [bag_throttle]: stats: /cam_left/image_raw/compressed in 5376 out 900; /cam_right/image_raw/compressed in 5375 out 900
+[INFO] [1795451178.918322095] [bag_throttle]: stats: /cam_left/image_raw/compressed in 7169 out 1200; /cam_right/image_raw/compressed in 7168 out 1200
+[INFO] [1795451208.918139345] [bag_throttle]: stats: /cam_left/image_raw/compressed in 8961 out 1500; /cam_right/image_raw/compressed in 8961 out 1500
+[INFO] [1795451238.918676310] [bag_throttle]: stats: /cam_left/image_raw/compressed in 10754 out 1800; /cam_right/image_raw/compressed in 10753 out 1800
+[INFO] [1795451268.918509264] [bag_throttle]: stats: /cam_left/image_raw/compressed in 12547 out 2100; /cam_right/image_raw/compressed in 12546 out 2100

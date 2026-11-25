@@ -1,0 +1,5 @@
+backend course model  layout grid; 22 queries
+valid 22/22 (100%)
+latency median 3.62 s, p95 9.51 s
+scene 16/22, objects 10/22, hazards 22/22, printed person 16/22 (exact)
+cost this run US$0.0000; ledger US$0.0000

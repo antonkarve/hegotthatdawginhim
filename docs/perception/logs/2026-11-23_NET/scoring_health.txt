@@ -1,0 +1,1 @@
+{"status":"ok","service":"competition_task_reporting","mode":"practice"}

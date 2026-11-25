@@ -1,0 +1,41 @@
+[INFO] [launch]: All log files can be found below /home/user/.ros/log/2026-11-23-16-12-03-313516-group9-32415
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [detector_node-1]: process started with pid [32417]
+[INFO] [lidar_fusion_node-2]: process started with pid [32419]
+[INFO] [qr_reader_node-3]: process started with pid [32421]
+[INFO] [scene_query_node-4]: process started with pid [32423]
+[INFO] [reporter_node-5]: process started with pid [32425]
+[INFO] [scoring_client_node-6]: process started with pid [32427]
+[scoring_client_node-6] [INFO] [1795450324.707717992] [scoring_client]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scoring_client_node-6] [INFO] [1795450324.792162350] [scoring_client]: scoring_client started (DRY RUN, nothing is sent); group group09_80ob; log /home/user/.ros/lite3_perception/scoring/scoring_2026-11-23_16-12-04.jsonl
+[scene_query_node-4] [INFO] [1795450325.073155174] [scene_query]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[scene_query_node-4] [INFO] [1795450325.365416180] [scene_query]: scene_query started (live): course on, cloud on
+[qr_reader_node-3] [INFO] [1795450325.525364695] [qr_reader]: qr_reader started: scan front 1 Hz, left 3 Hz, right 3 Hz
+[reporter_node-5] [INFO] [1795450326.240880826] [reporter]: competition file loaded: 5 tasks (M01, M02, M03, M04, M05)
+[lidar_fusion_node-2] [INFO] [1795450326.601020472] [lidar_fusion]: lidar_fusion started: cloud /livox/points in odom, positions in arena
+[lidar_fusion_node-2] [INFO] [1795450326.630195484] [lidar_fusion]: right camera model: 1280 x 720, plumb_bob
+[reporter_node-5] [INFO] [1795450326.827318886] [reporter]: reporter started: 5 tasks, cell pitch 1.02 m, map /map
+[lidar_fusion_node-2] [INFO] [1795450326.917468575] [lidar_fusion]: left camera model: 1280 x 720, plumb_bob
+[lidar_fusion_node-2] [INFO] [1795450327.003414839] [lidar_fusion]: front camera model: 1280 x 720, plumb_bob
+[reporter_node-5] [INFO] [1795450327.022930150] [reporter]: front view check skipped (no transform near the frame stamp: TransformException); view kept
+[reporter_node-5] [INFO] [1795450327.044554867] [reporter]: right view check skipped (no transform near the frame stamp: TransformException); view kept
+[reporter_node-5] [INFO] [1795450327.129450870] [reporter]: query cell (0, 0) (centre, 0.01 m) request 1: ['front', 'right']
+[detector_node-1] [INFO] [1795450327.488810005] [detector]: detector started: model /home/user/hegotthatdawginhim/install/lite3_perception/share/lite3_perception/models/yolo11n_coco_416_openvino (CPU, 2 threads); front 10 Hz, left 3 Hz, right 3 Hz
+[scene_query_node-4] [INFO] [1795450355.103201663] [scene_query]: scene_query: course: ok 1; cloud: ok 1 (tokens candidates 81 prompt 1541; US$0.0005); cloud since start US$0.0005
+[qr_reader_node-3] [INFO] [1795450355.424931244] [qr_reader]: qr_reader: front: scan 0.97 Hz 6.3 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 2.97 Hz 6.2 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 2.97 Hz 5.7 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795450356.520851388] [lidar_fusion]: lidar_fusion: frames 332, detections 105, positioned 0, rejected 0, blind_zone 0, no_arena_tf 47, no_cloud_tf 0, no_camera_info 0, clouds_dropped 212
+[detector_node-1] [INFO] [1795450357.453915379] [detector]: detector: front 7.9 Hz 77 ms, left 1.9 Hz 74 ms, right 1.7 Hz 72 ms; replaced 82
+[scene_query_node-4] [INFO] [1795450385.100942096] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0005
+[qr_reader_node-3] [INFO] [1795450385.425169470] [qr_reader]: qr_reader: front: scan 1.03 Hz 6.9 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 2.93 Hz 6.5 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 2.93 Hz 6.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795450386.516069564] [lidar_fusion]: lidar_fusion: frames 329, detections 86, positioned 0, rejected 0, blind_zone 0, no_arena_tf 41, no_cloud_tf 0, no_camera_info 0, clouds_dropped 229
+[detector_node-1] [INFO] [1795450387.451756748] [detector]: detector: front 7.4 Hz 81 ms, left 1.8 Hz 77 ms, right 1.8 Hz 75 ms; replaced 166
+[reporter_node-5] [ERROR] [1795450411.822676303] [reporter]: reporter: detections from left stopped (> 3 s)
+[reporter_node-5] [INFO] [1795450412.822680900] [reporter]: reporter: detections from left resumed
+[scene_query_node-4] [INFO] [1795450415.098981721] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0005
+[qr_reader_node-3] [INFO] [1795450415.426111358] [qr_reader]: qr_reader: front: scan 0.97 Hz 8.7 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; left: scan 2.70 Hz 5.7 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame; right: scan 2.93 Hz 6.0 ms, 0 decodes, 0 undecoded finds, 0 replaced; crops 0 (0 upscaled) 0.0 ms, 0 decodes, 0 dropped, 0 without frame
+[lidar_fusion_node-2] [INFO] [1795450416.517767709] [lidar_fusion]: lidar_fusion: frames 306, detections 67, positioned 0, rejected 0, blind_zone 0, no_arena_tf 33, no_cloud_tf 0, no_camera_info 0, clouds_dropped 229
+[detector_node-1] [INFO] [1795450417.453838145] [detector]: detector: front 8.1 Hz 87 ms, left 0.9 Hz 98 ms, right 1.2 Hz 88 ms; replaced 328
+[reporter_node-5] [ERROR] [1795450427.823410260] [reporter]: reporter: detections from right stopped (> 3 s)
+[reporter_node-5] [INFO] [1795450431.840324984] [reporter]: reporter: detections from right resumed
+[reporter_node-5] [ERROR] [1795450433.821316024] [reporter]: reporter: detections from left stopped (> 3 s)
+[reporter_node-5] [INFO] [1795450435.823459083] [reporter]: reporter: detections from left resumed

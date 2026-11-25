@@ -1,0 +1,60 @@
+[INFO] [1795448483.342675780] [topic_rate_probe]: /perception/located: lite3_perception_interfaces/msg/LocatedDetectionArray
+[INFO] [1795448483.354729334] [topic_rate_probe]: /tf: tf2_msgs/msg/TFMessage (no header)
+[INFO] [1795448483.376701551] [topic_rate_probe]: /map: nav_msgs/msg/OccupancyGrid
+[INFO] [1795448483.479494386] [topic_rate_probe]: /camera/color/image_raw/compressed: sensor_msgs/msg/CompressedImage
+[INFO] [1795448483.483530435] [topic_rate_probe]: /livox/points: sensor_msgs/msg/PointCloud2
+[INFO] [1795448483.488282290] [topic_rate_probe]: /imu/data: sensor_msgs/msg/Imu
+[INFO] [1795448483.495792591] [topic_rate_probe]: /bag/cam_left/image_raw/compressed: sensor_msgs/msg/CompressedImage
+[INFO] [1795448483.500177734] [topic_rate_probe]: /bag/cam_right/image_raw/compressed: sensor_msgs/msg/CompressedImage
+/perception/located
+  stamp  : n=100 span=10.85s mean=9.13Hz median_dt=538.2ms max_gap=979.3ms backwards=33
+  receive: n=100 span=9.92s mean=9.98Hz median_dt=99.2ms max_gap=298.1ms backwards=0
+/tf
+  stamp  : n=0
+  receive: n=447 span=10.00s mean=44.58Hz median_dt=19.7ms max_gap=419.3ms backwards=0
+/map
+  stamp  : n=4 span=6.00s mean=0.50Hz median_dt=2000.8ms max_gap=2100.4ms backwards=0
+  receive: n=4 span=6.00s mean=0.50Hz median_dt=2001.1ms max_gap=2007.7ms backwards=0
+/bag/cam_left/image_raw/compressed
+  stamp  : n=100 span=9.90s mean=9.99Hz median_dt=100.4ms max_gap=126.0ms backwards=0
+  receive: n=100 span=9.91s mean=9.99Hz median_dt=100.4ms max_gap=150.2ms backwards=0
+/bag/cam_right/image_raw/compressed
+  stamp  : n=100 span=9.91s mean=9.99Hz median_dt=100.2ms max_gap=129.4ms backwards=0
+  receive: n=100 span=9.91s mean=9.99Hz median_dt=99.4ms max_gap=135.3ms backwards=0
+/camera/color/image_raw/compressed
+  stamp  : n=52 span=9.85s mean=5.18Hz median_dt=166.9ms max_gap=1001.2ms backwards=0
+  receive: n=52 span=9.74s mean=5.24Hz median_dt=152.2ms max_gap=653.9ms backwards=0
+/livox/points
+  stamp  : n=53 span=9.70s mean=5.36Hz median_dt=149.7ms max_gap=700.8ms backwards=0
+  receive: n=53 span=9.40s mean=5.53Hz median_dt=157.4ms max_gap=653.4ms backwards=0
+/imu/data
+  stamp  : n=54 span=9.31s mean=5.69Hz median_dt=154.2ms max_gap=665.6ms backwards=0
+  receive: n=54 span=9.32s mean=5.69Hz median_dt=157.9ms max_gap=654.5ms backwards=0
+[scene_query_node-4] [INFO] [1795448474.578245715] [scene_query]: scene_query: course: ok 1; cloud: ok 1 (tokens candidates 89 prompt 1570; US$0.0005); cloud since start US$0.0005
+[lidar_fusion_node-2] [INFO] [1795448475.519151109] [lidar_fusion]: lidar_fusion: frames 304, detections 56, positioned 35, rejected 35, blind_zone 0, no_arena_tf 9, no_cloud_tf 0, no_camera_info 0, clouds_dropped 2
+[scene_query_node-4] [INFO] [1795448504.582936102] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0005
+[lidar_fusion_node-2] [INFO] [1795448505.506759195] [lidar_fusion]: lidar_fusion: frames 308, detections 90, positioned 20, rejected 20, blind_zone 0, no_arena_tf 43, no_cloud_tf 0, no_camera_info 0, clouds_dropped 0
+[scene_query_node-4] [INFO] [1795448534.578644214] [scene_query]: scene_query: course: idle; cloud: idle (tokens 0; US$0.0000); cloud since start US$0.0005
+[lidar_fusion_node-2] [INFO] [1795448535.528001929] [lidar_fusion]: lidar_fusion: frames 297, detections 153, positioned 101, rejected 101, blind_zone 0, no_arena_tf 32, no_cloud_tf 0, no_camera_info 0, clouds_dropped 0
+[reporter_node-5] [ERROR] [1795448542.452557256] [reporter]: reporter: detections from left stopped (> 3 s)
+[reporter_node-5] [INFO] [1795448543.456852941] [reporter]: reporter: detections from left resumed
+[INFO] [1795448557.284560810] [topic_rate_probe]: /leg_odom: geometry_msgs/msg/PoseWithCovarianceStamped
+[INFO] [1795448557.304314803] [topic_rate_probe]: /leg_odom2: nav_msgs/msg/Odometry
+[INFO] [1795448557.381907071] [topic_rate_probe]: /livox/imu: sensor_msgs/msg/Imu
+[INFO] [1795448557.391075181] [topic_rate_probe]: /joint_states: sensor_msgs/msg/JointState
+[INFO] [1795448557.798487605] [topic_rate_probe]: /fastlio/odometry: nav_msgs/msg/Odometry
+/leg_odom
+  stamp  : n=754 span=5.55s mean=135.63Hz median_dt=5.1ms max_gap=475.1ms backwards=0
+  receive: n=754 span=5.41s mean=139.30Hz median_dt=4.1ms max_gap=478.6ms backwards=0
+/leg_odom2
+  stamp  : n=754 span=5.52s mean=136.34Hz median_dt=5.1ms max_gap=475.1ms backwards=0
+  receive: n=754 span=5.40s mean=139.34Hz median_dt=4.1ms max_gap=478.7ms backwards=0
+/livox/imu
+  stamp  : n=733 span=5.45s mean=134.21Hz median_dt=5.3ms max_gap=474.5ms backwards=0
+  receive: n=733 span=5.40s mean=135.50Hz median_dt=3.9ms max_gap=476.8ms backwards=0
+/joint_states
+  stamp  : n=744 span=5.45s mean=136.22Hz median_dt=5.1ms max_gap=475.1ms backwards=0
+  receive: n=744 span=5.41s mean=137.39Hz median_dt=4.3ms max_gap=478.9ms backwards=0
+/fastlio/odometry
+  stamp  : n=50 span=4.90s mean=10.00Hz median_dt=100.0ms max_gap=103.4ms backwards=0
+  receive: n=50 span=4.71s mean=10.40Hz median_dt=86.5ms max_gap=506.7ms backwards=0
