@@ -458,6 +458,25 @@ not visible. Coordinates: box_2d = [ymin, xmin, ymax, xmax], each an
 integer from 0 to 1000, relative to the image height (y) and width (x).
 """
 
+TERRAIN_BOX_PROMPT = """\
+This image is from a camera on a quadruped robot in an indoor robotics
+competition arena (grey wall panels on aluminium frames, about 1 m cells).
+Find every uneven-terrain obstacle inside the arena: loose wooden blocks or
+cubes, slanted OSB boards or ramps, rollers or raised wooden platforms lying
+on the arena floor of one cell.
+
+NOT uneven terrain: steel staircases, upright wall panels (with or without
+hand-hole cut-outs), people, furniture, boards or objects outside the arena
+walls.
+
+Return one tight box around the visible part of each obstacle (even if
+partly hidden or cut off by the image edge), or an empty list if none is
+visible. Coordinates: box_2d = [ymin, xmin, ymax, xmax], each an integer
+from 0 to 1000, relative to the image height (y) and width (x).
+"""
+
+BOX_PROMPTS = {'slots': BOX_PROMPT, 'uneven_terrain': TERRAIN_BOX_PROMPT}
+
 BOX_SCHEMA = {
     'type': 'object',
     'properties': {
@@ -482,13 +501,23 @@ def cmd_boxes(args) -> int:
     if not key:
         print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
         return 1
-    files = []
-    with open(os.path.join(args.dataset, 'p8b_slots_view.csv')) as f:
-        for r in csv.DictReader(f):
-            if float(r['range_m']) <= args.max_range_m and \
-                    r['file'] not in files:
-                files.append(r['file'])
-    out_path = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
+    files, cls_of = [], {}
+    if args.missing:
+        # Review rows with box 'missing': the class to box on that image.
+        with open(args.missing) as f:
+            for r in csv.DictReader(f):
+                if (r.get('box') or '').strip() == 'missing' and \
+                        (r.get('class') or '').strip() in BOX_PROMPTS:
+                    files.append(r['file'])
+                    cls_of[r['file']] = r['class'].strip()
+        out_path = os.path.join(args.dataset, 'p8b_missing_boxes.jsonl')
+    else:
+        with open(os.path.join(args.dataset, 'p8b_slots_view.csv')) as f:
+            for r in csv.DictReader(f):
+                if float(r['range_m']) <= args.max_range_m and \
+                        r['file'] not in files:
+                    files.append(r['file'])
+        out_path = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
     done = set()
     if os.path.isfile(out_path):
         with open(out_path) as f:
@@ -524,7 +553,8 @@ def cmd_boxes(args) -> int:
                 if wait > 0:
                     time.sleep(wait)
                 last_call = time.monotonic()
-                reply = backend.query(jpeg, BOX_PROMPT, args.timeout)
+                cls = cls_of.get(file, 'slots')
+                reply = backend.query(jpeg, BOX_PROMPTS[cls], args.timeout)
                 cost = vb.estimate_cost_usd(reply.usage, args.price_in,
                                             args.price_out)
                 if reply.usage:
@@ -543,7 +573,8 @@ def cmd_boxes(args) -> int:
             if reply is not None and reply.ok:
                 try:
                     raw = json.loads(reply.text)['boxes']
-                    labs = [from_box_2d('slots', b) for b in raw]
+                    labs = [from_box_2d(cls_of.get(file, 'slots'), b)
+                            for b in raw]
                     boxes = [[lab.cx, lab.cy, lab.w, lab.h]
                              for lab in labs if lab is not None]
                     err = ''
@@ -551,6 +582,7 @@ def cmd_boxes(args) -> int:
                     err = f'bad reply: {type(e).__name__}'
             n_boxes += len(boxes)
             out.write(json.dumps({'file': file, 'ok': not err,
+                                  'cls': cls_of.get(file, 'slots'),
                                   'boxes': boxes, 'error': err}) + '\n')
             out.flush()
             if n % 25 == 0:
@@ -595,14 +627,16 @@ def cmd_merge(args) -> int:
                 elif box or cls:
                     print(f'note: {r["file"]} {box} {cls}')
     added = defaultdict(list)
-    bpath = os.path.join(args.dataset, 'p8b_slots_boxes.jsonl')
-    if os.path.isfile(bpath):
+    for name in ('p8b_slots_boxes.jsonl', 'p8b_missing_boxes.jsonl'):
+        bpath = os.path.join(args.dataset, name)
+        if not os.path.isfile(bpath):
+            continue
         with open(bpath) as f:
             for line in f:
                 r = json.loads(line)
                 if r.get('ok'):
-                    added[r['file']] = [Label('slots', *b)
-                                        for b in r['boxes']]
+                    added[r['file']] += [Label(r.get('cls', 'slots'), *b)
+                                         for b in r['boxes']]
     review, tally = set(), defaultdict(int)
     for row in _rows(args.dataset):
         src = _label_path(args.dataset, row['file'])
@@ -629,9 +663,10 @@ def cmd_merge(args) -> int:
         have = from_yolo_lines(lines, OLD_CLASSES)
         for lab in added.get(row['file'], []):
             if all(iou(lab, h) < 0.3 for h in have):
-                new.append(f'{NEW_CLASSES.index("slots")} {lab.cx:.6f} '
+                new.append(f'{NEW_CLASSES.index(lab.cls)} {lab.cx:.6f} '
                            f'{lab.cy:.6f} {lab.w:.6f} {lab.h:.6f}')
-                tally[('slots added', True)] += 1
+                have.append(lab)
+                tally[(f'{lab.cls} added', True)] += 1
                 review.add(row['file'])
         dst = _label_path(args.dataset, row['file'], 'labels_p8b')
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -677,6 +712,8 @@ def main() -> int:
     b.add_argument('--price-in', type=float, required=True)
     b.add_argument('--price-out', type=float, required=True)
     b.add_argument('--max-range-m', type=float, default=4.0)
+    b.add_argument('--missing', default='',
+                   help='review CSV: box only rows marked missing')
     b.add_argument('--limit', type=int, default=0)
     b.add_argument('--rpm', type=float, default=30.0)
     b.add_argument('--timeout', type=float, default=30.0)
