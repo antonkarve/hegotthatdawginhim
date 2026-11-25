@@ -22,6 +22,13 @@ TF (map = arena; the robot at the origin).
 7. A terrain route that starts where the robot stands (it is inside the
    terrain cell behind a curtain): no Nav2 goal, the crossing starts at
    once.
+8. Stop during a crossing (the operator after a remote stand/sit,
+   overnight plan L3): PAUSED with the lock set, the crossing abandoned and
+   its late result ignored; the next start explores on with the ordinary
+   gait requested again and nothing reported for the abandoned crossing.
+9. Exploration ended short (cells seen but not reached): the next start
+   asks exploration to retry the cells written off (OUTCOME_RETRY), once;
+   a start after a complete exploration does not (owner, 2026-11-26).
 """
 
 import os
@@ -104,6 +111,7 @@ class Stubs:
         cb = ReentrantCallbackGroup()
         self.states, self.locks = [], []
         self.script, self.outcomes = [], []
+        self.unreached = []             # KIND_NONE: cells seen, not reached
         self.nav_goals, self.nav_times, self.nav_cancelled = [], [], 0
         self.gaits, self.gait_times = [], []
         self.terrain_goals, self.curtain_goals, self.lidar_goals = [], [], 0
@@ -185,6 +193,8 @@ class Stubs:
         res.kind = self.script.pop(0) if self.script else R.KIND_WAIT
         res.goal.header.frame_id = 'map'
         res.goal.pose.orientation.w = 1.0
+        if res.kind == R.KIND_NONE:
+            res.unreached_cells = list(self.unreached)
         if res.kind == R.KIND_TERRAIN:
             res.cell_x, res.cell_y = 1, 0
             res.route = [_pose(*p) for p in self.terrain_route]
@@ -450,6 +460,47 @@ class TestFlowP5(unittest.TestCase):
         s.finish.set()
         self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
         self.assertEqual(s.outcomes[1], Q.OUTCOME_REACHED)
+
+    def test_8_stop_during_a_crossing_then_go(self):
+        """Stop aborts the crossing; go explores on from where it stands."""
+        s = self.s
+        self.assertTrue(s.restart([R.KIND_TERRAIN, R.KIND_CELL]))
+        self.assertTrue(s.wait(s.in_behaviour.is_set), 'no crossing')
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_TERRAIN))
+        gaits = len(s.gaits)
+        res = s.call(s.stop)
+        self.assertTrue(res is not None and res.success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        self.assertTrue(s.wait(lambda: s.locks[-1]))
+        # The behaviour ends after the stop: its result must not count.
+        s.finish.set()
+        self.assertTrue(s.wait(lambda: not s.in_behaviour.is_set()))
+        time.sleep(0.5)
+        self.assertEqual(s.states[-1], S.STATE_PAUSED)
+        asked = len(s.outcomes)
+        s.script = [R.KIND_CELL]
+        self.assertTrue(s.begin(), 'start refused after the stop')
+        self.assertTrue(s.wait(lambda: len(s.outcomes) > asked))
+        self.assertEqual(s.outcomes[asked], Q.OUTCOME_NONE)
+        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
+        self.assertEqual(len(s.gaits), gaits + 1, 'gait not requested again')
+        self.assertFalse(s.locks[-1])
+
+    def test_9_go_after_ended_short_retries_once(self):
+        """Start after an ended-short exploration: OUTCOME_RETRY once."""
+        s = self.s
+        s.unreached = [3, 1]
+        self.assertTrue(s.restart([R.KIND_NONE]))
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 1 and
+                               s.states[-1] == S.STATE_PAUSED))
+        s.unreached = []
+        for expected in (Q.OUTCOME_RETRY, Q.OUTCOME_NONE):
+            asked = len(s.outcomes)
+            s.script = [R.KIND_NONE]
+            self.assertTrue(s.begin(), 'start refused')
+            self.assertTrue(s.wait(lambda: len(s.outcomes) > asked))
+            self.assertEqual(s.outcomes[asked], expected)
+            self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
 
 
 @launch_testing.post_shutdown_test()

@@ -402,6 +402,8 @@ Tell us afterwards:
 
 ## Part 10. If something goes wrong
 
+**During a run** (emergency stop, a camera lost, manual teleoperation, navigation stalls, exploration ended short): the playbook is [`CONTINGENCIES.md`](CONTINGENCIES.md), one section per case, with the dashboard button and the terminal command for each step.
+
 | Symptom | Do this |
 |---|---|
 | The build or `rr up` complains about a message type (`Hint`, `CrossTerrain`, `NextGoal`, "type support", "has no attribute"), or `Hint lacks KIND_FINAL_BOUNDARY` | Clean build. On the robot, with both stacks down (`bringup.sh down`): `cd ~/hegotthatdawginhim && rm -rf build install log`. Then deploy again from the laptop (Part 3), and `source install/setup.bash` again in every robot terminal |

@@ -4,6 +4,7 @@
 uint8 OUTCOME_NONE=0                    # first request, or previous goal not tracked
 uint8 OUTCOME_REACHED=1
 uint8 OUTCOME_FAILED=2                  # Nav2 aborted or goal_timeout_s passed
+uint8 OUTCOME_RETRY=3                   # the operator started again after exploration ended short: retry the cells written off (failure counts cleared once; overnight plan L3)
 uint8 last_outcome
 geometry_msgs/PoseStamped last_goal     # map; as returned by the previous call
 ---
