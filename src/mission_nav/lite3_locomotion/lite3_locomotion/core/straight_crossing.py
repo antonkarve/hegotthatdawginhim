@@ -18,8 +18,8 @@ carries out what comes back: a body velocity and gait requests. Stages:
            stop_hold_s, request the crossing gait, wait for the reply and
            gait_settle_s (gaits change only from a stop, spec C4)
   GO       walk the leg at speed_mps with the heading held; no sideways
-           command, and the turn rate capped at go_max_turn_rps (nothing
-           may turn the robot while it is over the pipe). A following leg
+           command, and the turn rate capped at go_max_turn_rps (heading
+           corrections only; turns happen in TURN). A following leg
            in the same direction is walked without stopping
   BACKOFF  no progress for stall_s (a wall taken for a curtain): walk
            back backoff_m, then ABORTED with the error STALLED
