@@ -68,6 +68,13 @@ def generate_launch_description() -> LaunchDescription:
                         'under the cell rule; false keeps the robot out of '
                         'the AI state, so a stairs crossing is refused'),
         DeclareLaunchArgument(
+            'ai_state_file', default_value='',
+            description='File in which locomotion_manager keeps the AI '
+                        'state as last commanded, so that a restart after '
+                        'a stairs abort still sends exit AI before the '
+                        'normal gait (run_robot.sh sets it; empty: not '
+                        'kept)'),
+        DeclareLaunchArgument(
             'locomotion_overrides',
             default_value=_config('lite3_locomotion', 'locomotion.yaml'),
             description='Extra parameter file for locomotion_manager, '
@@ -102,11 +109,13 @@ def generate_launch_description() -> LaunchDescription:
         LaunchConfiguration('robot_output'), value_type=bool)}
     stairs_gait = {'stairs_gait_enabled': ParameterValue(
         LaunchConfiguration('stairs_gait'), value_type=bool)}
+    ai_state = {'ai_state_file': ParameterValue(
+        LaunchConfiguration('ai_state_file'), value_type=str)}
     for package, executable, config in NODES:
         # robot_output comes last so an override file cannot enable output,
         # nor run output without the heartbeat.
         extra = [LaunchConfiguration('locomotion_overrides'), robot_output,
-                 heartbeat, stairs_gait] \
+                 heartbeat, stairs_gait, ai_state] \
             if executable == 'locomotion_manager_node' else []
         if package == 'lite3_mission':
             extra = [LaunchConfiguration('mission_overrides')]

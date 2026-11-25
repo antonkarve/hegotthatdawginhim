@@ -57,6 +57,7 @@ locomotion_manager:
     cell_pitch_m: 1.02
     arena_frame: arena
     footprint_frame: base_footprint
+    ai_state_file: ''               # file that keeps the AI state as last commanded across restarts of the stack ('' = not kept). After a stairs abort the robot stays in AI; without it a restarted manager would send the normal gait with no exit AI first. run_robot.sh sets it (launch argument ai_state_file); tests leave it empty
     ai_step_delay_s: 1.0            # pause between enter AI and the AI gait code (UNVERIFIED)
     # Switchable until the lifted test decides (P2-D12).
     send_moving_mode: false
@@ -136,6 +137,7 @@ stairs_behaviour:
     tof_enabled: false              # false: no ToF subscription; line-up on the map heading, step-or-wall by the lidar slice, exit by pitch (up, down, level)
     heading_lineup_tol_rad: 0.03    # no ToF: square up on the map heading to this (1.7 deg, as the ToF squaring); SLAM heading accuracy on the robot UNVERIFIED
     notof_wall_max_m: 0.63          # no ToF: the robot stands on the line-up point (stairs_lineup_distance_m 0.51 in mission_nav.yaml) before the stairs cell's side; slice returns nearer than 0.51 + min_tread_m are a wall. Assumes the first riser at the cell side (UNVERIFIED)
+    notof_descent_max_m: 1.2        # no ToF: nothing looks ahead after the descent. If the body has tilted down and this much has been commanded since (12 s at climb_speed_mps) with no level exit, stop and abort (AI kept, PAUSED). Simulated descent to the exit: 0.81 m (tilt down from 1.01 m, exit at 1.82 m past the line-up point); at 1.2 m the robot's front (0.285 m ahead) is about 0.05 m short of the far side of the cell after the stairs (2.55 m). UNVERIFIED on the robot: the AI gait may cover less than commanded
 
 curtain_behaviour:
   ros__parameters:

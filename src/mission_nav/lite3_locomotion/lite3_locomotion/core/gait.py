@@ -143,3 +143,31 @@ def plan_gait(gait: int, in_ai: bool, normal_code: int, terrain_code: int,
         return ([] if in_ai else [AI_ENTER, AI_BASIC]), ERR_NONE, True
     code = normal_code if gait == GAIT_NORMAL else terrain_code
     return ([AI_EXIT] if in_ai else []) + [code], ERR_NONE, False
+
+
+def read_ai_state(path: str) -> bool:
+    """
+    Return whether the AI state was left on by an earlier run.
+
+    path: the file written by write_ai_state; '' or a missing or unreadable
+    file means not in AI.
+    """
+    if not path:
+        return False
+    try:
+        with open(path, encoding='ascii') as f:
+            return f.read().strip() == '1'
+    except (OSError, ValueError):
+        return False
+
+
+def write_ai_state(path: str, in_ai: bool) -> bool:
+    """Record the AI state as last commanded; False if it cannot be written."""
+    if not path:
+        return True
+    try:
+        with open(path, 'w', encoding='ascii') as f:
+            f.write('1\n' if in_ai else '0\n')
+        return True
+    except OSError:
+        return False

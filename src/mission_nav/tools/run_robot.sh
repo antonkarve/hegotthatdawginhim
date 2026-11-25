@@ -38,6 +38,10 @@ WS=${MN_WS:-$PWD}
 LOGS=${MN_LOGS:-$HOME/mn_logs}
 PIDFILE=$LOGS/stack.pid
 RECPID=$LOGS/rec.pid
+# AI state as last commanded, kept across restarts of the stack. In /tmp: a
+# power cycle of the robot clears it (the robot then starts outside AI,
+# UNVERIFIED).
+AISTATE=${MN_AI_STATE:-/tmp/mn_ai_state}
 READY_TIMEOUT_S=${MN_READY_TIMEOUT_S:-120}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
 
@@ -52,13 +56,16 @@ set -u
 mkdir -p "$LOGS"
 
 running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+in_ai() { [ "$(cat "$AISTATE" 2>/dev/null)" = 1 ]; }
 call() { timeout 10 ros2 service call "/mission_nav/$1" std_srvs/srv/Trigger "{}" 2>&1 | tail -1; }
 log() { ls -t "$LOGS"/launch_*.log 2>/dev/null | head -1; }
 
 up() {
   if running "$PIDFILE"; then echo "already running (pid $(cat "$PIDFILE")); use restart"; return 1; fi
   local out="$LOGS/launch_$(date +%Y%m%d_%H%M%S).log"
-  setsid nohup ros2 launch lite3_mission mission_nav.launch.py robot_output:=true "$@" \
+  in_ai && echo "NOTE: the robot was left in the AI state; the next rr go sends exit AI before the normal gait"
+  setsid nohup ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
+    "ai_state_file:=$AISTATE" "$@" \
     > "$out" 2>&1 < /dev/null &
   echo $! > "$PIDFILE"
   echo "started (pid $!), log $out; waiting for the stack (up to ${READY_TIMEOUT_S} s)"
@@ -87,6 +94,8 @@ down() {
   if running "$PIDFILE"; then kill -KILL -- "-$pid" 2>/dev/null; fi
   rm -f "$PIDFILE"
   echo "stopped"
+  in_ai && echo "WARNING: the robot is still in the AI state (remembered for the next rr up)"
+  return 0
 }
 
 rec() {
@@ -157,6 +166,7 @@ curtain() {
 status() {
   if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
   running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
+  in_ai && echo "AI state: ON (as last commanded)"
   local f; f=$(log)
   [ -n "$f" ] || return 0
   echo "state: $(grep -o 'mission state: [A-Z_]*' "$f" | tail -1 | cut -d' ' -f3)"
