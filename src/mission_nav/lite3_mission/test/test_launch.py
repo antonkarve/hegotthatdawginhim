@@ -18,7 +18,7 @@ from sim_helpers import clean_stale_shm
 
 NODE_NAMES = {'mission_control', 'exploration', 'stairs_registry',
               'odom_bridge', 'locomotion_manager', 'stairs_behaviour',
-              'curtain_behaviour', 'tof_node', 'twist_mux',
+              'curtain_behaviour', 'twist_mux',
               'pointcloud_to_laserscan', 'slam_toolbox', 'arena_frame',
               'controller_server', 'planner_server', 'behavior_server',
               'bt_navigator', 'velocity_smoother',

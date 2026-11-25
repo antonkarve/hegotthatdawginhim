@@ -246,3 +246,23 @@ def test_no_descent_limit_by_default():
     for _ in range(200):
         r.tick(pitch=DOWN)
     assert r.m.stage == CLIMB
+
+
+def test_climb_holds_the_crossing_direction_not_the_squared_heading():
+    # Squared up to 0.02 rad short of the crossing direction (inside the
+    # 0.03 rad tolerance): the climb steers that last bit out.
+    r = Run()
+    for _ in range(P.lineup_settle_ticks + P.confirm_ticks + 1):
+        r.tick(yaw=0.10, herr=0.02)
+        if r.m.stage == SWITCH:
+            break
+    assert r.m.stage == SWITCH
+    r.tick(yaw=0.10, herr=0.02, replies={REQ_STAIRS_GAIT: (True, ''),
+                                         REQ_PAUSE_SLAM: (True, '')})
+    assert r.m.stage == CLIMB
+    out = r.tick(yaw=0.10, herr=0.02)
+    assert out.vx == pytest.approx(P.climb_speed_mps)
+    assert out.wz == pytest.approx(P.heading_gain * 0.02)
+    # On the crossing direction (IMU yaw 0.12): no turn.
+    out = r.tick(yaw=0.12, herr=0.0)
+    assert out.wz == pytest.approx(0.0, abs=1e-9)

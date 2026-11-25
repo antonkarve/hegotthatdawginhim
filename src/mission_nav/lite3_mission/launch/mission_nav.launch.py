@@ -20,7 +20,6 @@ NODES = [
     ('lite3_locomotion', 'locomotion_manager_node', 'locomotion.yaml'),
     ('lite3_locomotion', 'stairs_behaviour_node', 'locomotion.yaml'),
     ('lite3_locomotion', 'curtain_behaviour_node', 'locomotion.yaml'),
-    ('lite3_tof', 'tof_node', 'tof.yaml'),
     ('lite3_mission', 'arena_frame_node', 'mission_nav.yaml'),
 ]
 

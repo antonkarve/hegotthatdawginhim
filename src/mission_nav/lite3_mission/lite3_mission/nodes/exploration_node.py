@@ -314,6 +314,9 @@ class ExplorationNode(Node):
             return response
         if goal is None:
             response.kind = NextGoal.Response.KIND_NONE
+            facing = self._explorer.final_heading()
+            response.heading = float('nan') if facing is None else \
+                float(facing)
             left = self._unreached(pose, response)
             counts = (f'{len(self._explorer.book.passed)} cells passed, '
                       f'final cell {self._explorer.final_cell}')

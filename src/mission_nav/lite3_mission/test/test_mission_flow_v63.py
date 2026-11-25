@@ -17,8 +17,10 @@ mission start message.
 Scenario 3: a crossing that fails after the gait switch ends in PAUSED.
 Scenario 4: a crossing refused before the gait switch (a wall, not a step)
 goes back to EXPLORING, reported as failed, and the next goal is asked for.
-Scenario 5: the same refusal for want of ToF data ends in PAUSED: no other
+Scenario 5: the same refusal for want of a scan ends in PAUSED: no other
 side of the stairs would do better.
+Scenario 6: in the final cell exploration says which way the opening is;
+the robot turns to face it (Nav2 Spin) and only then sets the lock.
 """
 
 import math
@@ -92,6 +94,8 @@ class Stubs:
         self.nav_goals, self.spins, self.crossings = [], [], []
         self.hold_nav = threading.Event()       # set: Nav2 goals stay open
         self.cross_ok = True
+        self.idle_kind = R.KIND_WAIT    # answered when the script is empty
+        self.none_heading = float('nan')
         self.cross_engaged = True
         self.cross_error = 'pitch 46 deg'
         self.in_crossing = threading.Event()
@@ -139,7 +143,9 @@ class Stubs:
 
     def _next(self, req, res):
         self.outcomes.append(req.last_outcome)
-        res.kind = self.script.pop(0) if self.script else R.KIND_WAIT
+        res.kind = self.script.pop(0) if self.script else self.idle_kind
+        if res.kind == R.KIND_NONE:
+            res.heading = self.none_heading
         res.goal.header.frame_id = 'map'
         res.goal.pose.orientation.w = 1.0
         if res.kind == R.KIND_STAIRS:
@@ -329,13 +335,13 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(s.states[-1], S.STATE_EXPLORING)
         self.assertFalse(s.locks[-1])
 
-    def test_5_no_tof_data_pauses(self):
-        """Refused for want of ToF data: PAUSED, no other side tried."""
+    def test_5_no_scan_pauses(self):
+        """Refused for want of a scan: PAUSED, no other side tried."""
         s = self.s
         self.assertTrue(s.call(s.stop).success)
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
         s.cross_ok, s.cross_engaged = False, False
-        s.cross_error = 'no ToF data'
+        s.cross_error = 'no scan to confirm the step'
         s.outcomes.clear()
         s.script = [R.KIND_STAIRS, R.KIND_STAIRS]
         self.assertTrue(s.begin(), 'start refused')
@@ -346,6 +352,27 @@ class TestFlow(unittest.TestCase):
         time.sleep(1.0)
         self.assertEqual(len(s.crossings), n, 'another side was tried')
         self.assertTrue(s.locks[-1])
+
+    def test_6_faces_the_opening_in_the_final_cell(self):
+        """Arrived: turn to the heading exploration gives, then lock."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.cross_ok, s.cross_engaged = True, True
+        s.hold_nav.clear()
+        s.outcomes.clear()
+        s.spins.clear()
+        s.idle_kind, s.none_heading = R.KIND_NONE, math.pi / 2
+        s.script = [R.KIND_FINAL]
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(lambda: len(s.spins) >= 1),
+                        'no turn to face the opening')
+        self.assertEqual(s.spins[0], pytest.approx(math.pi / 2, abs=0.01))
+        self.assertTrue(s.wait(lambda: s.locks[-1]), 'lock not set')
+        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertEqual(s.outcomes[:2], [NextGoal.Request.OUTCOME_NONE,
+                                          NextGoal.Request.OUTCOME_REACHED])
+        s.idle_kind = R.KIND_WAIT
 
 
 @launch_testing.post_shutdown_test()

@@ -1,36 +1,44 @@
 """
-Step or wall: the stairs behaviour's lidar check on the lab world geometry.
+Step or wall from the line-up point: the stairs behaviour's lidar check.
 
-The lab height world (world3d.py) is seen through the lidar mount, cut to
-the height slice (slice.yaml: 0.35-0.50 m, from 0.45 m) and flattened as
-pointcloud_to_laserscan does; the ToF sees the same scene. The stairs must
-give "step" and a wall "wall" (lite3_locomotion core/stairs.py, P4-D9):
-by the lidar slice from 0.55 m, by the ToF alone nearer.
+The competition-shaped height world (world3d.V63_FLOORS: stairs in (4, 1),
+first riser at the cell side) is seen through the lidar mount, cut to the
+height slice (config/slice.yaml) and flattened as pointcloud_to_laserscan
+does. From the line-up point, the centre of the cell before, the stairs
+must read "no wall" and a wall at a cell side "wall"
+(lite3_locomotion core/stairs.py lidar_wall_ahead, with the limits of
+locomotion.yaml; P4-D14). The robot has no ToF sensor (owner, 2026-11-25):
+the slice is the only step-or-wall check.
 """
 
 import math
+import os
 
 import arenas
-from lite3_locomotion.core.stairs import (
-    corridor_ahead, lidar_verdict, rise_distance, StairsParams, STEP,
-    stepped_profile, tof_verdict, WALL)
-from lite3_locomotion.core.tof_geometry import points_level, ToFMount
-from lite3_locomotion.core.tof_geometry import zone_rays
+import gz_world
+from lite3_locomotion.core.stairs import corridor_ahead, lidar_wall_ahead
 import numpy as np
 import pytest
 import world3d
+import yaml
 
-P = StairsParams()
-BASE_H = 0.32
-TOF = ToFMount(xyz=(0.30, 0.0, -0.05), pitch=0.70)      # locomotion.yaml
-LIDAR_XYZ = np.array([0.187, 0.0, 0.125])
-LIDAR_PITCH = math.radians(15.0)
-SLICE = (0.35, 0.50, 0.45)          # slice.yaml: min, max height, range_min
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _params(*parts):
+    with open(os.path.join(HERE, '..', *parts)) as f:
+        return yaml.safe_load(f)
+
+
+SLICE = _params('config', 'slice.yaml')[
+    'pointcloud_to_laserscan']['ros__parameters']
+STAIRS = _params('..', 'lite3_locomotion', 'config', 'locomotion.yaml')[
+    'stairs_behaviour']['ros__parameters']
+PITCH = 1.02
 BIN = math.radians(0.5)
-CORRIDOR = 0.15                     # locomotion.yaml
-STAIRS_RISER_X = 0.51               # first riser of (0, 2), seen from +x
-WALL_X = 1.53                       # +x wall of (1, 2)
-Y = 2.04
+LINEUP = (4 * PITCH, 0.0)           # centre of (4, 0), before the stairs
+TO_STAIRS = math.pi / 2             # the stairs cell (4, 1) lies towards +y
+TO_WALL = -math.pi / 2              # the outer wall of (4, 0) towards -y
 
 
 def _rot_y(p):
@@ -45,55 +53,79 @@ def _rot_z(a):
 
 @pytest.fixture(scope='module')
 def world():
-    return world3d.HeightWorld(arenas.render(arenas.arena_lab()),
-                               world3d.LAB_FLOORS)
+    return world3d.HeightWorld(arenas.render(arenas.arena_v63()),
+                               world3d.V63_FLOORS)
 
 
-def _verdict(world, x, yaw):
+def _ahead(world, yaw, forward=0.0, body_drop=0.0):
+    """Return the corridor returns from the line-up point, facing yaw."""
+    x = LINEUP[0] + forward * math.cos(yaw)
+    y = LINEUP[1] + forward * math.sin(yaw)
     rz = _rot_z(yaw)
-    base = np.array([x, Y, BASE_H])
+    base = np.array([x, y, gz_world.BODY_HEIGHT_M - body_drop])
     rays = world3d.lidar_rays(azimuths=720, elev_max_deg=52.0)
-    origin = base + rz @ LIDAR_XYZ
-    dirs = rays @ (rz @ _rot_y(LIDAR_PITCH)).T
+    origin = base + rz @ np.array(gz_world.LIDAR_XYZ)
+    dirs = rays @ (rz @ _rot_y(gz_world.LIDAR_PITCH_RAD)).T
     r = world.cast(origin, dirs, 12.0, 0.01)
     ok = np.isfinite(r)
-    pts = (origin + dirs[ok] * r[ok, None] - np.array([x, Y, 0.0])) @ rz
+    # base_footprint as odom_bridge builds it: the reported body height
+    # under base_link, whatever the body's true height.
+    pts = (origin + dirs[ok] * r[ok, None]
+           - np.array([x, y, -body_drop])) @ rz
     rng = np.hypot(pts[:, 0], pts[:, 1])
-    keep = (pts[:, 2] >= SLICE[0]) & (pts[:, 2] <= SLICE[1]) & \
-        (rng >= SLICE[2])
+    keep = (pts[:, 2] >= SLICE['min_height']) & \
+        (pts[:, 2] <= SLICE['max_height']) & (rng >= SLICE['range_min'])
     bins = np.round(np.arctan2(pts[keep, 1], pts[keep, 0]) / BIN)
     xy = np.array([(rng[keep][bins == b].min() * math.cos(b * BIN),
                     rng[keep][bins == b].min() * math.sin(b * BIN))
-                   for b in np.unique(bins)])
-    tof_origin = base + rz @ np.array(TOF.xyz)
-    tof_dirs = zone_rays(TOF) @ (rz @ _rot_y(TOF.pitch)).T
-    tr = world.cast(tof_origin, tof_dirs, 3.5, 0.005)
-    tof_pts = points_level(np.where(np.isfinite(tr), tr, np.nan), TOF,
-                           0.0, 0.0, BASE_H)
-    assert stepped_profile(tof_pts, P)      # the ToF alone sees a rise
-    rise = rise_distance(tof_pts, P)
-    return (lidar_verdict(rise, corridor_ahead(xy, CORRIDOR), P),
-            tof_verdict(tof_pts, rise, P))
+                   for b in np.unique(bins)]).reshape(-1, 2)
+    return corridor_ahead(xy, STAIRS['scan_corridor_half_width_m'])
 
 
-@pytest.mark.parametrize('dist', [0.55, 0.65, 0.75, 0.90])
-def test_stairs_read_as_a_step(world, dist):
-    assert _verdict(world, STAIRS_RISER_X + dist, math.pi)[0] == STEP
+def _wall(ahead):
+    return lidar_wall_ahead(ahead, STAIRS['notof_wall_max_m'],
+                            STAIRS['scan_wall_min_hits'])
 
 
-@pytest.mark.parametrize('dist', [0.55, 0.65, 0.75, 0.90])
-def test_wall_read_as_a_wall(world, dist):
-    assert _verdict(world, WALL_X - dist, 0.0)[0] == WALL
+def test_first_riser_is_at_the_cell_side_in_this_world(world):
+    # What notof_wall_max_m assumes (UNVERIFIED on the real stairs). The
+    # height grid has 0.05 m pixels: within one pixel of the side at 0.51 m.
+    x = LINEUP[0]
+    assert world.height(x, 0.46) == 0.0
+    assert world.height(x, 0.56) == pytest.approx(0.15)
 
 
-# Nearer than the slice can judge (a 1 m cell): the ToF tells them apart.
-# (Nearer than about 0.42 m the ToF sees too little floor to call it a rise
-# at all, and the crossing ends with "no step ahead".)
-@pytest.mark.parametrize('dist', [0.42, 0.46, 0.50])
-def test_near_stairs_read_as_a_step_by_the_tof(world, dist):
-    assert _verdict(world, STAIRS_RISER_X + dist, math.pi)[1] == STEP
+@pytest.mark.parametrize('forward', [-0.03, 0.0, 0.03])
+def test_stairs_read_as_no_wall(world, forward):
+    # The slice passes over the first two risers (0.15 and 0.27 m): the
+    # nearest return is the third, two treads on.
+    ahead = _ahead(world, TO_STAIRS, forward)
+    assert not _wall(ahead)
+    assert ahead.min() > STAIRS['notof_wall_max_m'] + 0.15
 
 
-@pytest.mark.parametrize('dist', [0.48, 0.52, 0.55])
-def test_near_wall_read_as_a_wall_by_the_tof(world, dist):
-    assert _verdict(world, WALL_X - dist, 0.0)[1] == WALL
+def test_stairs_read_as_no_wall_with_the_body_lower_than_reported(world):
+    # 0.12 m low (as measured walking in the obstacle gait, 2026-11-24):
+    # the second riser shows, still beyond the limit.
+    assert not _wall(_ahead(world, TO_STAIRS, body_drop=0.12))
+
+
+def test_stairs_are_refused_when_the_body_is_far_too_low(world):
+    # 0.22 m low (crouched): the first riser is in the slice and reads as
+    # a wall. The crossing is refused: the safe side.
+    assert _wall(_ahead(world, TO_STAIRS, body_drop=0.22))
+
+
+@pytest.mark.parametrize('forward', [-0.05, -0.03, 0.0])
+def test_wall_at_the_cell_side_reads_as_a_wall(world, forward):
+    assert _wall(_ahead(world, TO_WALL, forward))
+
+
+def test_wall_is_not_seen_from_too_near(world):
+    # The blind spot (history 2026-11-25): the slice drops returns nearer
+    # than range_min, and a wall at the cell side is only a few centimetres
+    # beyond it. 6 cm too near, nothing is left ahead and the check cannot
+    # refuse. Owner decision, 2026-11-25: the stairs hint is trusted.
+    ahead = _ahead(world, TO_WALL, 0.06)
+    assert len(ahead) == 0
+    assert not _wall(ahead)

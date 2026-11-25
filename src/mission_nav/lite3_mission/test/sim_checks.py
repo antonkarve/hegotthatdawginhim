@@ -1,7 +1,9 @@
 """Assertions shared by the P3 simulation tests (not collected by pytest)."""
 
+import math
+
 import arenas
-from lite3_mission.core.cells import CellParams
+from lite3_mission.core.cells import CellParams, side_cells
 from lite3_mission.core.grid import GridThresholds
 from sim_helpers import (
     FIRST_GOAL_LIMIT_S, LIMITS, PITCH, RUN_LIMIT_S, SimRecord, cell_of)
@@ -10,6 +12,16 @@ from sim_helpers import (
 CP = CellParams(pitch=PITCH, inner_margin_m=0.1, min_free_frac=0.25,
                 reach_m=0.25, max_attempts=2)
 CLEARANCE_M = 0.35
+FACING_TOL_RAD = 0.35           # mission control's face_tolerance_rad is 0.3
+
+
+def opening_heading(spec, final_cell):
+    """Return the arena heading from the final cell out of its opening."""
+    a, b = side_cells(spec.opening)
+    if final_cell not in (a, b):
+        return None                 # a lab layout with the final cell set
+    out = b if final_cell == a else a
+    return math.atan2(out[1] - final_cell[1], out[0] - final_cell[0])
 
 
 def run_and_check(test, arena_name: str, check_first_goal: bool,
@@ -44,6 +56,13 @@ def run_and_check(test, arena_name: str, check_first_goal: bool,
     test.assertEqual(visited - set(spec.cells), set(), 'robot left the layout')
     test.assertEqual(visited & set(keepout), set(), 'robot entered a keepout')
     test.assertEqual(rec.final_cell, final_cell or spec.final_cell(), summary)
+    facing = opening_heading(spec, final_cell or spec.final_cell())
+    if rec.finished_in_final and facing is not None:
+        # Stopped in the final cell facing its opening (owner, 2026-11-25).
+        off = math.remainder(rec.yaw - facing, 2 * math.pi)
+        print(f'{arena_name}: heading {rec.yaw:.2f} rad in the final cell, '
+              f'opening at {facing:.2f} rad')
+        test.assertLess(abs(off), FACING_TOL_RAD, summary)
     # Nav2 output within the locomotion limits
     for got, limit in zip(rec.max_cmd, LIMITS):
         test.assertLessEqual(got, limit + 1e-6, summary)
