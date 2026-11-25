@@ -12,7 +12,7 @@ Three sections, developed in parallel by three people and their agents:
 |---|---|---|---|---|---|
 | perception | Anton | `docs/perception/SPEC_PERCEPTION.md` | `docs/perception/HISTORY_PERCEPTION.md` | `docs/perception/plans/` | `src/perception/` |
 | mission_nav | Luke | `docs/mission_nav/SPEC_MISSION_NAV.md` | `docs/mission_nav/HISTORY_MISSION_NAV.md` | `docs/mission_nav/plans/` | `src/mission_nav/` |
-| launch_seq | TODO(launch_seq): owner name | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `docs/launch_seq/plans/` | `src/launch_seq/` |
+| launch_seq | WS | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `docs/launch_seq/plans/` | `src/launch_seq/` |
 
 Everything else is shared: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/SPEC.md`, `src/lite3_interfaces/`, `src/lite3_bringup/`, `.githooks/`, `.gitignore`, `.gitattributes`.
 

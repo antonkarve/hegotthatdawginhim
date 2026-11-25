@@ -224,7 +224,7 @@ lite3_ws/
 |---|---|---|
 | perception | `src/perception/`, `docs/perception/` | Anton |
 | mission_nav | `src/mission_nav/`, `docs/mission_nav/` | Luke |
-| launch_seq | `src/launch_seq/`, `docs/launch_seq/` | TODO(launch_seq): owner name |
+| launch_seq | `src/launch_seq/`, `docs/launch_seq/` | WS |
 | shared | everything else | all owners |
 
 - Interface types used by only one section live in that section's own interface package, so changing them never touches shared paths. Only types that cross the boundary go in `lite3_interfaces`.

@@ -10,7 +10,7 @@ The repository root is the colcon workspace.
 |---|---|---|---|---|
 | perception | Anton | `docs/perception/SPEC_PERCEPTION.md` | `docs/perception/HISTORY_PERCEPTION.md` | `src/perception/` |
 | mission_nav | Luke | `docs/mission_nav/SPEC_MISSION_NAV.md` | `docs/mission_nav/HISTORY_MISSION_NAV.md` | `src/mission_nav/` |
-| launch_seq | TODO(launch_seq): owner name | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `src/launch_seq/` |
+| launch_seq | WS | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `src/launch_seq/` |
 
 - `docs/SPEC.md`: system specification and the interface contract between the sections.
 - `AGENTS.md`: rules and workflow for coding agents.
