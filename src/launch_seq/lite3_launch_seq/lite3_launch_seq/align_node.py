@@ -1,0 +1,285 @@
+"""
+align_node: turn on the spot until the balloon is centred (spec section 7).
+
+Thin wrapper: converts messages to plain values, calls core/, publishes.
+Parameters are declared typed with no defaults; values come from config/.
+"""
+
+import math
+import threading
+from typing import Optional
+
+from geometry_msgs.msg import Twist
+from lite3_interfaces.msg import LaunchStatus, MissionState
+import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CompressedImage, Image, Imu
+
+from lite3_launch_seq import contract_qos
+from lite3_launch_seq.core import aligner as al
+from lite3_launch_seq.core import balloon, images
+from lite3_launch_seq.core.heading import GyroHeading
+
+D = Parameter.Type.DOUBLE
+I = Parameter.Type.INTEGER  # noqa: E741
+S = Parameter.Type.STRING
+IA = Parameter.Type.INTEGER_ARRAY
+
+PARAMS = {
+    'mission_state_topic': S, 'image_topic': S, 'image_transport': S,
+    'imu_topic': S, 'cmd_vel_topic': S, 'status_topic': S,
+    'debug_image_topic': S,
+    'control_rate_hz': D, 'detect_rate_hz': D, 'status_rate_hz': D,
+    'debug_rate_hz': D, 'debug_width_px': I, 'debug_jpeg_quality': I,
+    'input_timeout_s': D, 'gyro_bias_z': D, 'gyro_max_dt_s': D,
+    'kp': D, 'max_w': D, 'min_w': D, 'tolerance_px': D, 'hold_s': D,
+    'detection_timeout_s': D, 'min_confidence': D, 'max_align_s': D,
+    'max_yaw_deg': D, 'yaw_margin_deg': D, 'zero_burst_s': D,
+    'balloon.hue_ranges': IA, 'balloon.min_saturation': I,
+    'balloon.min_value': I, 'balloon.detect_width_px': I,
+    'balloon.blur_px': I, 'balloon.morph_px': I, 'balloon.min_area_px': D,
+    'balloon.max_area_frac': D, 'balloon.min_circularity': D,
+    'balloon.min_solidity': D, 'balloon.max_aspect': D,
+    'balloon.max_rect_fill': D,
+    'balloon.track_gate_px': D, 'balloon.track_bonus': D,
+}
+
+
+def _stamp_s(stamp) -> float:
+    return stamp.sec + stamp.nanosec * 1e-9
+
+
+class AlignNode(Node):
+    """Launch alignment node."""
+
+    def __init__(self) -> None:
+        """Declare parameters, build core objects, wire topics and timers."""
+        super().__init__('align_node')
+        for name, ptype in PARAMS.items():
+            self.declare_parameter(name, ptype)
+        v = {n: self.get_parameter(n).value for n in PARAMS}
+        self.v = v
+        if v['image_transport'] not in ('raw', 'compressed'):
+            raise ValueError("image_transport must be 'raw' or 'compressed'")
+        if v['control_rate_hz'] < 10.0:
+            raise ValueError('control_rate_hz must be at least 10 (contract)')
+        if v['status_rate_hz'] < 1.0:
+            raise ValueError('status_rate_hz must be at least 1 (contract)')
+
+        bkeys = [k for k in PARAMS if k.startswith('balloon.')]
+        bp = {k.split('.', 1)[1]: v[k] for k in bkeys}
+        hue = bp.pop('hue_ranges')
+        self.bparams = balloon.BalloonParams.from_flat(hue, **bp)
+        self.aligner = al.Aligner(al.AlignerParams(
+            kp=v['kp'], max_w=v['max_w'], min_w=v['min_w'],
+            tolerance_px=v['tolerance_px'], hold_s=v['hold_s'],
+            detection_timeout_s=v['detection_timeout_s'],
+            min_confidence=v['min_confidence'],
+            max_align_s=v['max_align_s'], max_yaw_deg=v['max_yaw_deg'],
+            yaw_margin_deg=v['yaw_margin_deg'],
+            zero_burst_s=v['zero_burst_s']))
+        self.heading = GyroHeading(v['gyro_bias_z'], v['gyro_max_dt_s'])
+
+        self._lock = threading.Lock()
+        self._in_align = False
+        self._frame = None            # (msg, received_s), newest only
+        self._frame_rx_s: Optional[float] = None
+        self._imu_rx_s: Optional[float] = None
+        self._obs: Optional[al.Observation] = None
+        self._det: Optional[balloon.Detection] = None
+        self._det_stamp = None
+        self._last_bgr = None
+        self._last_status: Optional[int] = None
+        self._last_status_pub_s = -math.inf
+        self._last_out: Optional[al.StepOutput] = None
+
+        sensors = MutuallyExclusiveCallbackGroup()
+        detect = MutuallyExclusiveCallbackGroup()
+        control = MutuallyExclusiveCallbackGroup()
+
+        self.create_subscription(
+            MissionState, v['mission_state_topic'], self._on_state,
+            contract_qos.MISSION_STATE, callback_group=control)
+        if v['image_transport'] == 'compressed':
+            self.create_subscription(
+                CompressedImage, v['image_topic'] + '/compressed',
+                self._on_image, qos_profile_sensor_data,
+                callback_group=sensors)
+        else:
+            self.create_subscription(
+                Image, v['image_topic'], self._on_image,
+                qos_profile_sensor_data, callback_group=sensors)
+        self.create_subscription(Imu, v['imu_topic'], self._on_imu,
+                                 qos_profile_sensor_data,
+                                 callback_group=sensors)
+
+        self.pub_cmd = self.create_publisher(
+            Twist, v['cmd_vel_topic'], contract_qos.LAUNCH_CMD_VEL)
+        self.pub_status = self.create_publisher(
+            LaunchStatus, v['status_topic'], contract_qos.LAUNCH_STATUS)
+        self.pub_debug = self.create_publisher(
+            CompressedImage, v['debug_image_topic'], qos_profile_sensor_data)
+
+        self.create_timer(1.0 / v['control_rate_hz'], self._control,
+                          callback_group=control)
+        self.create_timer(1.0 / v['detect_rate_hz'], self._detect,
+                          callback_group=detect)
+        if v['debug_rate_hz'] > 0.0:
+            self.create_timer(1.0 / v['debug_rate_hz'], self._debug,
+                              callback_group=detect)
+        self._publish_status(self.aligner.step(self._now(), False, None, None))
+        self.get_logger().info('align_node ready')
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    # Inputs
+
+    def _on_state(self, msg: MissionState) -> None:
+        in_align = msg.state == MissionState.STATE_LAUNCH_ALIGN
+        with self._lock:
+            if in_align and not self._in_align:
+                self.heading.reset()
+                self._obs = None
+                self._det = None
+                self._det_stamp = None
+                self.get_logger().info('entered STATE_LAUNCH_ALIGN')
+            elif self._in_align and not in_align:
+                self.get_logger().info('left STATE_LAUNCH_ALIGN')
+            self._in_align = in_align
+
+    def _on_image(self, msg) -> None:
+        now = self._now()
+        with self._lock:
+            self._frame = (msg, now)
+            self._frame_rx_s = now
+
+    def _on_imu(self, msg: Imu) -> None:
+        now = self._now()
+        t = _stamp_s(msg.header.stamp) or now
+        with self._lock:
+            self._imu_rx_s = now
+            if self._in_align:
+                self.heading.add(t, msg.angular_velocity.z)
+
+    # Detection (own callback group, so it never delays the control timer)
+
+    def _detect(self) -> None:
+        with self._lock:
+            if not self._in_align or self._frame is None:
+                return
+            msg, rx = self._frame
+            self._frame = None
+            previous = None if self._det is None \
+                else (self._det.cx, self._det.cy)
+        try:
+            if isinstance(msg, CompressedImage):
+                bgr = images.decode_compressed(bytes(msg.data))
+            else:
+                bgr = images.decode_raw(bytes(msg.data), msg.width,
+                                        msg.height, msg.step, msg.encoding)
+        except images.ImageDecodeError as e:
+            self.get_logger().warning(f'image dropped: {e}',
+                                      throttle_duration_sec=5.0)
+            return
+        det = balloon.detect(bgr, self.bparams, previous)
+        width = bgr.shape[1]
+        with self._lock:
+            if not self._in_align:
+                return
+            self._last_bgr = bgr
+            self._det = det
+            if det is not None:
+                self._det_stamp = msg.header.stamp
+                self._obs = al.Observation(
+                    received_s=rx, error_px=det.cx - width / 2.0,
+                    confidence=det.confidence, image_width=width)
+
+    # Control
+
+    def _control(self) -> None:
+        now = self._now()
+        timeout = self.v['input_timeout_s']
+        with self._lock:
+            in_align = self._in_align
+            obs = self._obs
+            yaw = self.heading.yaw
+            inputs_ok = (
+                self._frame_rx_s is not None
+                and now - self._frame_rx_s <= timeout
+                and self._imu_rx_s is not None
+                and now - self._imu_rx_s <= timeout)
+        out = self.aligner.step(now, in_align, obs, yaw, inputs_ok)
+        if out.publish_cmd:
+            cmd = Twist()
+            cmd.angular.z = float(out.angular_z)
+            self.pub_cmd.publish(cmd)
+        changed = out.status != self._last_status
+        period = 1.0 / self.v['status_rate_hz']
+        if changed or (out.status != al.IDLE
+                       and now - self._last_status_pub_s >= period):
+            self._publish_status(out)
+            if changed:
+                self.get_logger().info(
+                    f'status {al.STATUS_NAMES[out.status]}: {out.reason}')
+        self._last_out = out
+
+    def _publish_status(self, out: al.StepOutput) -> None:
+        msg = LaunchStatus()
+        with self._lock:
+            stamp = self._det_stamp
+        if stamp is not None and out.status != al.IDLE:
+            msg.header.stamp = stamp
+        else:
+            msg.header.stamp = self.get_clock().now().to_msg()
+        msg.status = out.status
+        msg.error_px = float(out.error_px)
+        msg.confidence = float(out.confidence)
+        msg.reason = out.reason
+        self.pub_status.publish(msg)
+        self._last_status = out.status
+        self._last_status_pub_s = self._now()
+
+    # Debug image for the laptop
+
+    def _debug(self) -> None:
+        with self._lock:
+            bgr, det, out = self._last_bgr, self._det, self._last_out
+            in_align = self._in_align
+        if not in_align or bgr is None or out is None:
+            return
+        text = '%s err=%s w=%.2f' % (
+            al.STATUS_NAMES[out.status],
+            'nan' if math.isnan(out.error_px) else '%+.0f' % out.error_px,
+            out.angular_z)
+        img = balloon.draw_overlay(bgr, det, text)
+        img = images.downscale_to_width(img, self.v['debug_width_px'])
+        msg = CompressedImage()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.format = 'jpeg'
+        msg.data = images.encode_jpeg(img, self.v['debug_jpeg_quality'])
+        self.pub_debug.publish(msg)
+
+
+def main(args=None) -> None:
+    """Run align_node with a multi-threaded executor."""
+    rclpy.init(args=args)
+    node = AlignNode()
+    executor = MultiThreadedExecutor(num_threads=3)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
