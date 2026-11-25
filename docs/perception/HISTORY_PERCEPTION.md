@@ -2080,3 +2080,22 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `main` fast-forwarded `1663aed` -> this commit (branch `perception/p8b-slots-tape`, kept for P8b): `824ab3c` (quick bring-up commands), `bea1ec9` (`--no-side-cameras`), this entry.
 - Tests: as in the previous entry; `main` had not moved.
 - Open: none.
+
+## 2026-11-25 | P8b | P8b model trained and tested; not deployed
+- By: Claude (unattended, as Anton asked)
+- Changed: nothing deployed (`model_path` still `lite3_p8_y11n_416_openvino`). Untracked candidates: `models/lite3_p8b_y11n.pt` (from `~/perception_logs/p8_train/y11n_416_p8b`, best.pt), `models/lite3_p8b_y11n_416_openvino/` and `_int8_openvino/` (sha256 in the export output; to go in `tools/models.yaml` only if deployed). Dataset view `bags/p8b_dataset/` (symlinks to `p8_dataset/images` and `labels_p8b`; 2 images dropped: walk A 20 Nov front_0038.99, walk B front_0129.43).
+- Training: from the deployed P8 weights, P8's settings (imgsz 416, batch 32, degrees 10, patience 20, seed 0, workers 2). Early stop at epoch 77, best 57, 1.7 h. Validation mAP50 0.794: survivor 0.925, qr_code 0.623, curtain 0.747, stairs 0.948, uneven_terrain 0.599, slots 0.900 (epoch 43 check).
+- Gate (walk B test set, 309 images, `--ignore-small stairs:0.02`, score 0.35):
+  | Test | Result |
+  |---|---|
+  | B1 survivor >= pretrained baseline | PASS: AP50 0.717 vs 0.001 |
+  | B2 slots recall >= 0.6; <= 20% as uneven_terrain or stairs | PASS: recall 0.657, precision 0.920; 35 slots boxes: 23 slots, 2 uneven_terrain (6%), 10 missed |
+  | B3 survivor, qr_code, curtain, stairs within 0.05 AP50 of P8 | FAIL: curtain 0.738 -> 0.687 (-0.051). Survivor 0.744 -> 0.717, qr 0.995 -> 1.000, stairs 0.769 -> 0.756 within. uneven_terrain (slots merged) 0.745 -> 0.752 |
+  | B4 rates (replay stats; `test_bag_rates.py` not run) | front 9.7-9.9 Hz, sides 3.0 Hz, as P8 |
+  | B5 `test_bag_hints.py` | FAIL: o3 slots one hint_id in (2, 1) (right kind), but also an uneven_terrain hint in (2, 1) (86 terrain sightings there, 28 at >= 0.55), which the added criterion forbids; o5 (roller, (3, 0)) no hint (6 sightings >= 0.55, in pairs at 199, 205, 215 s: never 4 within the window); 8 hint ids match no feature (P8: 8), one of them the true final tape (the check has no final-boundary features; the map offset puts it at (5, 1)) |
+  | B6 INT8 within 5 points of FP32 | PASS: survivor recall -3.6 points, qr equal; slots recall equal (0.657) |
+  | B7 inference time (replay stats) | 35-36 ms per frame vs P8's 40-42 ms in its replay (load differs): not worse |
+  | Parity (`check_parity.py`, 16 walk B frames) | PASS, FP32 and INT8 |
+- Also seen: the tape step took 7.8-10.5 ms per front frame in this replay (3.5-5 ms alone); T6's proposed 5 ms target is not met under full load.
+- Decision for Anton: B3 and B5 fail. Options: retrain with another seed; accept the curtain drop; tune slots/terrain hint rules (a cell hinted as slots suppressing terrain hints there). The gate tests were not changed.
+- Open: Anton's decision; T6 tape timing under load.
