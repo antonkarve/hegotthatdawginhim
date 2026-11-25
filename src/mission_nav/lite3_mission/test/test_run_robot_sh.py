@@ -7,6 +7,7 @@ appends its arguments and the Fast DDS profile it saw to a call log.
 Nothing reaches ROS or the robot.
 """
 
+import datetime
 import os
 from pathlib import Path
 import subprocess
@@ -60,7 +61,7 @@ def ws(tmp_path):
            if k not in ('FASTRTPS_DEFAULT_PROFILES_FILE', 'ROBOT_DDS_PROFILE')}
     env.update(MN_WS=str(root), MN_LOGS=str(tmp_path / 'logs'),
                MN_AI_STATE=str(tmp_path / 'ai_state'), CALLS=str(calls),
-               MN_READY_TIMEOUT_S='10', MN_MODE_PUB_S='0')
+               MN_READY_TIMEOUT_S='10')
     return root, env, calls
 
 
@@ -111,3 +112,70 @@ def test_profile_can_be_switched_off(ws):
     rr(ws, 'recstop')
     rec = [c for c in calls(ws) if c.startswith('ros2 bag record')]
     assert rec[0].endswith('profile='), rec
+
+
+MANUAL = 'cmd_code: 553716738'
+AUTO = 'cmd_code: 553716739'
+
+
+def _launch_log(ws, when: datetime.datetime):
+    logs = Path(ws[1]['MN_LOGS'])
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / f'launch_{when:%Y%m%d_%H%M%S}.log').write_text('')
+
+
+def _boot(when: datetime.datetime):
+    return {'MOCK_BOOT': f'{when:%Y-%m-%d %H:%M:%S}'}
+
+
+def test_mode_refused_without_stack_since_boot(ws):
+    now = datetime.datetime.now()
+    for cmd in ('manual-mode', 'auto-mode'):
+        rc, out = rr(ws, cmd, env=_boot(now))
+        assert rc == 1 and 'REFUSED' in out, out
+    # A launch log from before the boot does not count.
+    _launch_log(ws, now - datetime.timedelta(hours=1))
+    rc, out = rr(ws, 'auto-mode', env=_boot(now - datetime.timedelta(minutes=5)))
+    assert rc == 1 and 'REFUSED' in out, out
+    assert calls(ws) == [], calls(ws)
+
+
+def test_manual_mode_order_and_code(ws):
+    now = datetime.datetime.now()
+    _launch_log(ws, now)
+    rc, out = rr(ws, 'manual-mode', env=_boot(now - datetime.timedelta(hours=1)))
+    assert rc == 0, out
+    c = calls(ws)
+    assert len(c) == 3, c
+    assert c[0].startswith('ros2 service call /mission_nav/manual '), c
+    assert c[1].startswith('ros2 topic pub -r 2 -t 6 /simple_cmd '
+                           'transfer_interfaces/msg/MotionSimpleCMD'), c
+    assert MANUAL in c[1] and AUTO not in ' '.join(c), c
+    assert c[2] == 'alias lite3_manual', c
+    assert 'App shows manual mode' in out
+
+
+def test_auto_mode_order_and_code(ws):
+    now = datetime.datetime.now()
+    _launch_log(ws, now)
+    rc, out = rr(ws, 'auto-mode', env=_boot(now - datetime.timedelta(hours=1)))
+    assert rc == 0, out
+    c = calls(ws)
+    assert len(c) == 2, c
+    assert c[0].startswith('ros2 topic pub -r 2 -t 6 /simple_cmd ') and AUTO in c[0], c
+    assert MANUAL not in c[0]
+    assert c[1] == 'alias lite3_auto', c
+
+
+def test_mode_allowed_by_running_stack_started_after_boot(ws):
+    rc, out = rr(ws, 'up')
+    assert rc == 0, out
+    try:
+        for f in Path(ws[1]['MN_LOGS']).glob('launch_*.log'):
+            f.unlink()
+        ws[2].write_text('')
+        boot = datetime.datetime.now() - datetime.timedelta(minutes=10)
+        rc, out = rr(ws, 'auto-mode', env=_boot(boot))
+        assert rc == 0 and 'alias lite3_auto' in calls(ws), out
+    finally:
+        rr(ws, 'down')

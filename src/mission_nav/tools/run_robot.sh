@@ -11,6 +11,13 @@
 #                                   maps the floor as walls)
 #   run_robot.sh go                 start (or resume) the autonomous run
 #   run_robot.sh manual             manual intervention: our output off, remote drives
+#   run_robot.sh manual-mode        robot to manual mode: our output off (manual),
+#                                   the 2 Hz pub line with the manual code, then
+#                                   the lite3_manual alias; then drive with the remote
+#   run_robot.sh auto-mode          robot to auto mode: the pub line with the
+#                                   auto code, then the lite3_auto alias (before rr go)
+#                                   Both refuse until our stack has started since
+#                                   the robot booted (domain bridge QoS, guide Part 2).
 #   run_robot.sh stop               pause: robot held still by our stack
 #   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared)
 #   run_robot.sh down               stop the stack
@@ -73,6 +80,11 @@ running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 in_ai() { [ "$(cat "$AISTATE" 2>/dev/null)" = 1 ]; }
 call() { timeout 10 ros2 service call "/mission_nav/$1" std_srvs/srv/Trigger "{}" 2>&1 | tail -1; }
 log() { ls -t "$LOGS"/launch_*.log 2>/dev/null | head -1; }
+# Robot mode codes (cmd_code of transfer_interfaces/MotionSimpleCMD on
+# /simple_cmd), as in the robot's lite3_manual and lite3_auto aliases
+# (~/.bashrc, 25 Nov): manual 0x21010C02, auto 0x21010C03.
+MANUAL_CODE=553716738
+AUTO_CODE=553716739
 robot_profile() {
   if [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ]; then
     echo "Fast DDS profile: $FASTRTPS_DEFAULT_PROFILES_FILE (already set, kept)"
@@ -121,6 +133,50 @@ down() {
   echo "stopped"
   in_ai && echo "WARNING: the robot is still in the AI state (remembered for the next rr up)"
   return 0
+}
+
+# Has our stack started since the robot booted? The lab's domain bridge takes
+# its QoS from the first publisher after boot; a pub line or an alias before
+# our stack cuts our /simple_cmd off until the next power cycle (guide Part 2).
+# Yes if the running stack's process started after boot, or the newest launch
+# log (named by the time rr up began) is from after boot.
+since_boot() {
+  local boot b st; boot=$(uptime -s 2>/dev/null) || return 1
+  b=$(date -d "$boot" +%s 2>/dev/null) || return 1
+  if running "$PIDFILE"; then
+    st=$(date -d "$(ps -o lstart= -p "$(cat "$PIDFILE")" 2>/dev/null)" +%s 2>/dev/null)
+    [ -n "$st" ] && [ "$st" -ge "$b" ] && return 0
+  fi
+  local f t; f=$(log); [ -n "$f" ] || return 1
+  t=$(basename "$f" .log); t=${t#launch_}
+  t=$(date -d "${t:0:8} ${t:9:2}:${t:11:2}:${t:13:2}" +%s 2>/dev/null) || return 1
+  [ "$t" -ge "$b" ]
+}
+
+# Robot mode: the 2 Hz pub line (6 messages, as in the guide), then the alias
+# in an interactive bash (aliases are not expanded otherwise).
+mode() {
+  local which=$1 code alias
+  case "$which" in
+    manual) code=$MANUAL_CODE; alias=lite3_manual ;;
+    auto) code=$AUTO_CODE; alias=lite3_auto ;;
+    *) echo "mode manual|auto"; return 2 ;;
+  esac
+  if ! since_boot; then
+    echo "REFUSED: our stack has not started since the robot booted (uptime -s: $(uptime -s 2>/dev/null))."
+    echo "Start it first (bringup.sh up or rr up); a pub line or $alias before it cuts our commands off until the next power cycle."
+    return 1
+  fi
+  if [ "$which" = manual ]; then
+    echo "our output off (rr manual): $(call manual)"
+  fi
+  echo "pub line: cmd_code $code (6 messages at 2 Hz)"
+  timeout 15 ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD \
+    "{cmd_code: $code, size: 0, type: 0}" > /dev/null 2>&1 \
+    || echo "WARNING: the pub line did not finish (exit $?)"
+  echo "alias: $alias"
+  timeout 20 bash -ic "$alias" 2>&1 | grep -v "no job control\|cannot set terminal process group" | tail -5
+  echo "Check that the App shows $which mode."
 }
 
 rec() {
@@ -259,6 +315,8 @@ case "$cmd" in
   up) up "$@" ;;
   go) call start ;;
   manual) call manual ;;
+  manual-mode) mode manual ;;
+  auto-mode) mode auto ;;
   stop) call stop ;;
   restart) down; up "$@" ;;
   down) down ;;
@@ -270,5 +328,5 @@ case "$cmd" in
   curtain) curtain "$@" ;;
   cpu) cpu ;;
   perception) perception "$@" ;;
-  *) sed -n '2,42p' "$0"; exit 2 ;;
+  *) sed -n '2,49p' "$0"; exit 2 ;;
 esac

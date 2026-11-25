@@ -20,7 +20,7 @@ Read this to the spotter before anything moves.
 | Anything unsafe on flat floor | Remote: stand/sit button. It works even while our software runs |
 | Anything unsafe on the stairs | `rr stop` first: the robot stops and stays standing, still in the AI gait. What stand/sit does on a step in the AI state is UNVERIFIED; the spotter decides |
 | Stop and hold still | `rr stop` |
-| You want to drive it yourself | `rr manual` (terminal 1), then `lite3_manual` (terminal 2), then the remote |
+| You want to drive it yourself | `rr manual-mode` (our output off, then manual mode), then the remote. Fallback: `rr manual`, then `lite3_manual` |
 | The ssh session has dropped (common on Wi-Fi) | Use the remote. Both stacks keep running on the robot; reconnect and type `rr status` |
 
 While the network link is down you cannot type `rr stop`: **the remote is then the only stop.**
@@ -48,7 +48,7 @@ echo "stagger: '${LITE3_START_STAGGER_S:-}'"
 
 Power the robot on, robot first and the NUC about a minute later (this helps the side cameras come up). Wait about one minute until ssh answers.
 
-**After a power cycle, until `bringup.sh up` has started (Part 6), do not type `lite3_auto`, `lite3_manual` or any `ros2 topic pub` line.** The lab's domain bridge takes its message settings from the first program that publishes after boot. If one of those goes first, our commands are rejected (`requesting incompatible QoS`) and the robot ignores them. The only fix is another power cycle.
+**After a power cycle, until `bringup.sh up` has started (Part 6), do not type `lite3_auto`, `lite3_manual` or any `ros2 topic pub` line** (`rr auto-mode` and `rr manual-mode` refuse until then). The lab's domain bridge takes its message settings from the first program that publishes after boot. If one of those goes first, our commands are rejected (`requesting incompatible QoS`) and the robot ignores them. The only fix is another power cycle.
 
 Use one way to connect per session, and the same address `R` in every terminal.
 
@@ -202,7 +202,7 @@ grep -n "source\|ROS_DOMAIN_ID\|LITE3_START_STAGGER_S" ~/.bashrc
 Terminal roles:
 
 1. The stacks (`bringup.sh`, `rr up/go/stop/down`, `rr rec`).
-2. The robot's mode commands (`lite3_auto`, `lite3_manual`).
+2. The robot's mode commands (`rr auto-mode`, `rr manual-mode`; the bare aliases as a fallback).
 3. Watching (`rr status`, `rr perception status`, `rr cpu`, `ros2 topic hz`).
 
 ---
@@ -329,9 +329,12 @@ rr status
 1. Terminal 2 **(robot)**, auto mode. Check the App shows auto:
 
    ```bash
-   ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"
-   lite3_auto
+   rr auto-mode
    ```
+
+   It sends the pub line with the auto code (6 messages at 2 Hz), then runs `lite3_auto`; it refuses if our stack has not started since boot. If the App does not show auto, run it again. By hand, the same: `ros2 topic pub -r 2 -t 6 /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: 553716739, size: 0, type: 0}"`, then `lite3_auto`.
+
+   **Manual mode** the same way: `rr manual-mode` turns our output off (`rr manual`), sends the pub line with the **manual** code 553716738 (`0x21010C02`), then runs `lite3_manual`. Never send the auto line before `lite3_manual`.
 
 2. Terminal 1 **(robot)**, record, then start:
 
@@ -376,7 +379,7 @@ rr recstop
 bash src/perception/lite3_perception/tools/bringup.sh down     # perception, then navigation
 ```
 
-Terminal 2 **(robot)**: `lite3_manual`, so the robot ends in manual mode.
+Terminal 2 **(robot)**: `rr manual-mode`, so the robot ends in manual mode (the `rr manual` part reports an error once the stack is down: expected).
 
 Copy the logs and bags to the laptop **(laptop)**, with the same `R`:
 
@@ -409,7 +412,7 @@ Tell us afterwards:
 | `rr status` shows `detected collision ahead` again and again, with the robot standing still | Nav2 refuses to move from where the robot stands (seen beside the stairs on 25 Nov). Note where it stands (distance to each wall), `rr stop`, and tell us |
 | `perception NOT running`, or `/perception/located silent` | `rr perception status` shows the last errors; the full log is the newest `~/mn_logs/perception_*.log`. Send it to Anton |
 | A stairs, terrain or curtain hint never appears, though the feature is in view | Perception may not see it, or its confidence is under 0.6. For practice only (not allowed in competition): `rr stairs <i> <j>`, `rr terrain <i> <j>`, `rr curtain <i> <j> <k> <l>` |
-| The robot heads for a dead end and cannot turn round | Should not happen from 25 Nov: goals in a dead-end cell stop 0.15 m short of its centre. `rr stop`, drive it out (`rr manual`, `lite3_manual`, remote), and tell us where it was |
+| The robot heads for a dead end and cannot turn round | Should not happen from 25 Nov: goals in a dead-end cell stop 0.15 m short of its centre. `rr stop`, drive it out (`rr manual-mode`, remote), `rr auto-mode`, `rr go`, and tell us where it was |
 | The ssh session dropped | The stacks keep running. Reconnect (Part 4) and `rr status`. Until then, the remote is the only stop |
 
 ---
