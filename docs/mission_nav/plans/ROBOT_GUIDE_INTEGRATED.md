@@ -167,7 +167,7 @@ If the robot is already at the commit (someone deployed it), the script only reb
 - **Wi-Fi** (laptop `192.168.20.x`, robot and workstation `192.168.10.x`): multicast does not cross the lab router. `src/mission_nav/tools/fastdds_wifi_peers.xml` lists the robot and the workstation as unicast peers; step 6 sets it for the dashboard when it deploys to `192.168.10.x`. For any other ROS command on the laptop over Wi-Fi: `export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/src/mission_nav/tools/fastdds_wifi_peers.xml`. Only over Wi-Fi can the dashboard show the workstation detector's camera previews.
 - Local tests on the laptop then need the shared-memory profile (`src/mission_nav/CLAUDE.md`).
 
-UNVERIFIED: discovery from the laptop with mirrored networking, on the cable and over Wi-Fi with the peers profile.
+Verified 26 Nov over Wi-Fi with the peers profile: our stack's and perception's topics and the workstation detector arrive; the robot drivers' own topics (`/imu/data`, `/livox/points`, from the lab's System Computer `.65`) do not, which the dashboard does not need. UNVERIFIED: the cable with mirrored networking.
 
 ---
 
