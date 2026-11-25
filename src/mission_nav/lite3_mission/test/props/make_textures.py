@@ -9,11 +9,17 @@ Run once from this folder: python3 make_textures.py
   if installed, as perception decodes);
 - hazard_<label>.png: placeholder hazard signs, one per booklet label
   (drawn here; the real symbols are UNVERIFIED);
-- object_<label>.png: placeholder box faces for the toy objects.
+- object_<label>.png: placeholder box faces for the toy objects;
+- scene_market.png, scene_kitchen.png: drawn fronts of a market stall and
+  a toy kitchen (the real props are toys of that kind, owner's photos
+  2026-11-25; these drawings are placeholders).
+
+python3 make_textures.py qr | scenes: only those.
 """
 
 import math
 import os
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -21,7 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, '..', '..', '..', '..', 'perception',
                         'lite3_perception', 'test', 'fixtures')
 QR_MESSAGES = {'qr_a': 'SURVIVOR A: trapped under shelf, conscious',
-               'qr_b': 'SURVIVOR B: leg injury, needs stretcher'}
+               'qr_b': 'SURVIVOR B: leg injury, needs stretcher',
+               # Names a scene, as perception's QR survivor task expects
+               # (its core/qr_text.py; wording from its docstring).
+               'qr_market': 'My friend is in the market.'}
 HAZARDS = ('high_voltage', 'radioactive', 'chemical', 'biological',
            'flammable')
 OBJECTS = {'medical_kit': ((240, 240, 240), (200, 20, 20)),
@@ -140,14 +149,78 @@ def object_face(label, colours):
     img.save(os.path.join(HERE, f'object_{label}.png'))
 
 
+def scene_market():
+    """Draw the front of a market stall: awning, shelves of produce."""
+    w, h = 512, 512
+    img = Image.new('RGB', (w, h), (120, 200, 190))
+    d = ImageDraw.Draw(img)
+    for k in range(8):                              # striped awning
+        d.rectangle([k * 64, 0, k * 64 + 64, 110],
+                    fill=(235, 250, 245) if k % 2 else (110, 200, 185))
+    for k in range(8):
+        d.pieslice([k * 64, 80, k * 64 + 64, 140], 0, 180,
+                   fill=(235, 250, 245) if k % 2 else (110, 200, 185))
+    fruit = [(220, 40, 40), (250, 160, 30), (120, 190, 60), (250, 220, 60)]
+    for row, y in enumerate((190, 310, 430)):
+        d.rectangle([20, y + 40, w - 20, y + 58], fill=(200, 160, 110))
+        for col in range(4):                        # crates of produce
+            x = 34 + col * 118
+            d.rectangle([x, y - 12, x + 96, y + 40], fill=(170, 120, 70))
+            for n in range(6):
+                fx, fy = x + 10 + (n % 3) * 28, y - 22 + (n // 3) * 22
+                d.ellipse([fx, fy, fx + 26, fy + 26],
+                          fill=fruit[(row + col + n) % 4],
+                          outline=(90, 60, 30))
+    img.save(os.path.join(HERE, 'scene_market.png'))
+
+
+def scene_kitchen():
+    """Draw the front of a toy kitchen: hob, oven, sink and tap."""
+    w, h = 512, 512
+    img = Image.new('RGB', (w, h), (245, 245, 240))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, w, 60], fill=(190, 190, 195))            # hood
+    d.rectangle([0, 150, w, 180], fill=(110, 110, 115))         # worktop
+    for cx in (80, 190):                                        # hob rings
+        d.ellipse([cx - 44, 96, cx + 44, 150], fill=(40, 40, 40))
+        d.ellipse([cx - 26, 106, cx + 26, 140], outline=(220, 60, 40),
+                  width=6)
+    d.rectangle([300, 110, 480, 150], fill=(160, 190, 210))     # sink
+    d.rectangle([382, 60, 398, 112], fill=(150, 150, 155))      # tap
+    d.rectangle([340, 60, 398, 74], fill=(150, 150, 155))
+    d.rectangle([24, 210, 250, 480], fill=(225, 225, 225),      # oven
+                outline=(90, 90, 90), width=6)
+    d.rectangle([50, 270, 224, 450], fill=(50, 55, 60))
+    d.rectangle([50, 232, 224, 246], fill=(120, 120, 125))      # handle
+    for k in range(4):                                          # knobs
+        d.ellipse([280 + k * 52, 196, 312 + k * 52, 228], fill=(60, 60, 60))
+    d.rectangle([276, 250, 488, 480], fill=(235, 235, 230),     # cupboard
+                outline=(90, 90, 90), width=6)
+    d.line([382, 250, 382, 480], fill=(90, 90, 90), width=6)
+    img.save(os.path.join(HERE, 'scene_kitchen.png'))
+
+
+def scenes():
+    """Write the scene prop faces."""
+    scene_market()
+    scene_kitchen()
+
+
 def main():
-    """Write every texture."""
-    survivors()
-    qr_codes()
-    for label in HAZARDS:
-        hazard(label)
-    for label, colours in OBJECTS.items():
-        object_face(label, colours)
+    """Write every texture, or only the group named on the command line."""
+    only = sys.argv[1] if len(sys.argv) > 1 else ''
+    if only == 'qr':
+        qr_codes()
+    elif only == 'scenes':
+        scenes()
+    else:
+        survivors()
+        qr_codes()
+        for label in HAZARDS:
+            hazard(label)
+        for label, colours in OBJECTS.items():
+            object_face(label, colours)
+        scenes()
     print('written to', HERE)
 
 

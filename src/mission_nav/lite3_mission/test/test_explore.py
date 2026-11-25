@@ -530,6 +530,24 @@ def test_terrain_cell_with_a_turn_at_its_centre():
     assert spec.cells <= ex.book.passed
 
 
+@pytest.mark.parametrize('shift', [0.0, 0.12, -0.12])
+def test_terrain_cell_beyond_the_outer_wall_is_not_walked_into(shift):
+    # A terrain cell reported outside the arena (a false hint, or the cell
+    # behind a false curtain: integrated simulation, 2026-11-25): every
+    # way into it is through the outer wall. Also with the map 0.12 m off
+    # the cell grid, as seen at the far side of a simulated arena.
+    spec = arena_pipe()
+    ex = Explorer(EP, terrain_cells=frozenset({(0, 1), (-1, 0)}))
+    ex.update_map(render(spec), Transform2D(shift, shift, 0.0))
+    ex.observe_pose(0.0, 0.0)
+    for _ in range(MAX_STEPS):
+        g = ex.next_goal(0.0, 0.0)
+        if g is None:
+            break
+        assert g.kind != TERRAIN, g
+        ex.report(g, REACHED)
+
+
 def test_terrain_crossed_straight_is_never_turned_in():
     # A terrain cell open ahead and to the side: only the straight route.
     spec = ArenaSpec(cells=frozenset({(0, 0), (1, 0), (2, 0), (1, 1)}),

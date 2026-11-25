@@ -174,7 +174,8 @@ stairs_registry:
     terrain_min_confidence: 0.5     # KIND_UNEVEN_TERRAIN hints below this are ignored
     curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
     curtain_min_confidence: 0.5     # KIND_CURTAIN hints below this are ignored
-    curtain_far_is_terrain: true    # the cell beyond a curtain (the hint's far cell at first sighting) is taken as a terrain cell (owner, 2026-11-25)
+    curtain_far_is_terrain: true    # the cell behind a curtain is taken as a terrain cell once the robot has crossed that side during a push (owner, 2026-11-25: "when passing through it"); not when the curtain is reported, so that a false curtain hint does not close a cell
+    mission_state_topic: /mission/state   # for the PUSHING_CURTAIN state
     lab_keepout_set: false          # true: keep Nav2 out of lab_keepout_cells (lab runs, e.g. untested stairs)
     lab_keepout_cells: [0, 0]       # flat [i0, j0, ...] arena cells; only if lab_keepout_set
     arena_check_period_s: 0.5       # poll for map -> arena before publishing the lab mask

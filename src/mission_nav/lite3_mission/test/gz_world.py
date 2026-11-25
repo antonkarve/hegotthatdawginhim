@@ -17,11 +17,17 @@ it carries the sensors at the mounts the fake robot uses:
 - front camera (optional): colour 640 x 480, 69.6 degrees horizontal, and
   depth 640 x 480, 81 degrees, on the Orbbec mount from the robot's
   /tf_static: (0.2523, -0.0005, 0.0741) m, pitch 20.0 degrees (quaternion
-  y 0.1736; read from bag walk_cells__2026-11-20, 2026-11-23).
+  y 0.1736; read from bag walk_cells__2026-11-20, 2026-11-23);
+- side cameras (optional): colour 1280 x 720, 96 degrees horizontal, at
+  the mounts of a side-camera mount file in perception's format (its
+  config/calibration/extrinsics.yaml: xyz and fixed-axis roll, pitch, yaw
+  of a frame with x along the lens axis, in base_link). Ideal pinhole
+  images: the real lenses' distortion is not modelled.
 
 Run as a script to write a world for viewing:
     python3 gz_world.py <out dir> [--map <map.yaml>] [--floors lab|flat]
         [--arena arena_lab] [--camera] [--props <props.yaml>]
+        [--side-cameras <extrinsics.yaml>]
 """
 
 import argparse
@@ -31,6 +37,7 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arenas  # noqa: E402
@@ -57,12 +64,17 @@ CAMERA_W, CAMERA_H = 640, 480
 CAMERA_HFOV_RAD = math.radians(69.6)
 DEPTH_HFOV_RAD = math.radians(81.0)
 CAMERA_HZ = 10.0
+SIDE_W, SIDE_H = 1280, 720
+SIDE_HFOV_RAD = math.radians(96.0)
+SIDE_HZ = 3.0                       # perception's detector rate for them
 
 TOPIC_POSE = '/sim/gz/pose_cmd'
 TOPIC_LIDAR = '/sim/gz/lidar'
 TOPIC_TOF = '/sim/gz/tof/image'
 TOPIC_COLOR = '/sim/gz/color/image'
 TOPIC_DEPTH = '/sim/gz/depth/image'
+TOPIC_SIDE = '/sim/gz/cam_{name}/image'     # name: left, right
+WALL_RGB = '0.78 0.62 0.42'                 # the lab's OSB boards
 WORLD_NAME = 'lite3_sim'
 
 
@@ -160,7 +172,50 @@ def _pose(xyz: Sequence[float], pitch: float = 0.0) -> str:
     return f'{xyz[0]} {xyz[1]} {xyz[2]} 0 {pitch} 0'
 
 
-def robot_sdf(x0: float, y0: float, z0: float, camera: bool) -> str:
+def side_mounts(path: str) -> Dict[str, Tuple[Tuple, Tuple]]:
+    """
+    Return {camera name: (xyz, roll-pitch-yaw in radians)} from a mount file.
+
+    The file is in perception's format (extrinsics.yaml): cameras.<name>
+    with xyz and rpy_deg of the mount frame (x along the lens axis, y left,
+    z up) in base_link; cameras marked measured: false are left out.
+    """
+    with open(path) as f:
+        doc = yaml.safe_load(f)
+    return {name: (tuple(float(v) for v in cam['xyz']),
+                   tuple(math.radians(float(v)) for v in cam['rpy_deg']))
+            for name, cam in doc['cameras'].items()
+            if cam.get('measured', True)}
+
+
+def side_mounts_from_env(env: Optional[Dict[str, str]] = None):
+    """Return the mounts named by FAKE_ROBOT_SIDE_CAMERAS, or {}."""
+    env = os.environ if env is None else env
+    path = env.get('FAKE_ROBOT_SIDE_CAMERAS', '')
+    return side_mounts(path) if path else {}
+
+
+def _side_sensors(mounts) -> str:
+    out = ''
+    for name, (xyz, rpy) in sorted(mounts.items()):
+        out += f"""
+      <sensor name="cam_{name}" type="camera">
+        <pose>{xyz[0]} {xyz[1]} {xyz[2]} {rpy[0]} {rpy[1]} {rpy[2]}</pose>
+        <topic>{TOPIC_SIDE.format(name=name)}</topic>
+        <update_rate>{SIDE_HZ}</update_rate>
+        <always_on>1</always_on>
+        <camera>
+          <horizontal_fov>{SIDE_HFOV_RAD}</horizontal_fov>
+          <image><width>{SIDE_W}</width><height>{SIDE_H}</height>
+            <format>R8G8B8</format></image>
+          <clip><near>0.05</near><far>20</far></clip>
+        </camera>
+      </sensor>"""
+    return out
+
+
+def robot_sdf(x0: float, y0: float, z0: float, camera: bool,
+              side=None) -> str:
     """Return the robot model: body, sensors, KinematicPose plugin."""
     v_min, v_max = math.radians(LIDAR_V_MIN_DEG), math.radians(LIDAR_V_MAX_DEG)
     cam = ''
@@ -228,7 +283,7 @@ def robot_sdf(x0: float, y0: float, z0: float, camera: bool) -> str:
             <format>R_FLOAT32</format></image>
           <clip><near>0.02</near><far>{TOF_RANGE_M}</far></clip>
         </camera>
-      </sensor>{cam}
+      </sensor>{cam}{_side_sensors(side or {})}
     </link>
     <plugin filename="lite3_kinematic_pose" name="lite3_sim::KinematicPose">
       <topic>{TOPIC_POSE}</topic>
@@ -251,7 +306,7 @@ def _mesh_model(name: str, path: str, rgb: str) -> str:
 
 
 def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
-              z0: float, camera: bool, extra: str = '') -> str:
+              z0: float, camera: bool, extra: str = '', side=None) -> str:
     """Return the world: sensors system, light, floor, meshes, robot."""
     models = ''.join(_mesh_model(*m) for m in meshes)
     return f"""<?xml version="1.0"?>
@@ -289,7 +344,7 @@ def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
           <ambient>0.55 0.5 0.45 1</ambient></material>
       </visual>
     </link>
-  </model>{models}{extra}{robot_sdf(x0, y0, z0, camera)}
+  </model>{models}{extra}{robot_sdf(x0, y0, z0, camera, side)}
 </world>
 </sdf>
 """
@@ -297,21 +352,24 @@ def world_sdf(meshes: Sequence[Tuple[str, str, str]], x0: float, y0: float,
 
 def write_world(out_dir: str, world: 'world3d.HeightWorld', x0: float = 0.0,
                 y0: float = 0.0, camera: bool = False,
-                props: Optional['sim_props.Props'] = None) -> str:
+                props: Optional['sim_props.Props'] = None,
+                side=None, wall_rgb: str = WALL_RGB) -> str:
     """
     Write the meshes and world.sdf into out_dir; return the SDF path.
 
     Walls and floor features (terrain, stairs) are separate meshes so they
     differ in colour for the camera: walls like the lab's OSB boards,
     features like the aluminium stairs (lab photos). Props (sim_props) are
-    textured models; their floor boxes are left out of the meshes.
+    textured models; their floor boxes are left out of the meshes. side:
+    side-camera mounts (side_mounts), or None for no side cameras.
+    wall_rgb: the walls' colour ("r g b", 0 to 1); the test arena's panels
+    are dark grey (owner's photos, 2026-11-25).
     """
     os.makedirs(out_dir, exist_ok=True)
     h_all = np.where(world.box_mask, 0.0, world.h)
     walls = h_all >= world3d.WALL_HEIGHT_M
     meshes = []
-    for name, h, rgb in (('walls', np.where(walls, h_all, 0.0),
-                          '0.78 0.62 0.42'),
+    for name, h, rgb in (('walls', np.where(walls, h_all, 0.0), wall_rgb),
                          ('features', np.where(walls, 0.0, h_all),
                           '0.62 0.64 0.68')):
         verts, faces = height_mesh(h, world.res, world.ox, world.oy)
@@ -325,7 +383,8 @@ def write_world(out_dir: str, world: 'world3d.HeightWorld', x0: float = 0.0,
         extra = sim_props.sdf(sim_props.place_prints(world, props.prints),
                               props.boxes)
     with open(sdf, 'w') as f:
-        f.write(world_sdf(meshes, x0, y0, gz + BODY_HEIGHT_M, camera, extra))
+        f.write(world_sdf(meshes, x0, y0, gz + BODY_HEIGHT_M, camera, extra,
+                          side))
     return sdf
 
 
@@ -353,7 +412,7 @@ def props_from_env(env: Optional[Dict[str, str]] = None
     return sim_props.load(path) if path else None
 
 
-def bridge_args(camera: bool) -> List[str]:
+def bridge_args(camera: bool, side=None) -> List[str]:
     """Return ros_gz_bridge parameter_bridge topic arguments."""
     args = [f'{TOPIC_POSE}@geometry_msgs/msg/Pose]ignition.msgs.Pose',
             f'{TOPIC_LIDAR}/points@sensor_msgs/msg/PointCloud2'
@@ -365,6 +424,12 @@ def bridge_args(camera: bool) -> List[str]:
                  f'{info}@sensor_msgs/msg/CameraInfo'
                  '[ignition.msgs.CameraInfo',
                  f'{TOPIC_DEPTH}@sensor_msgs/msg/Image[ignition.msgs.Image']
+    for name in sorted(side or {}):
+        topic = TOPIC_SIDE.format(name=name)
+        info = topic.rsplit('/', 1)[0] + '/camera_info'
+        args += [f'{topic}@sensor_msgs/msg/Image[ignition.msgs.Image',
+                 f'{info}@sensor_msgs/msg/CameraInfo'
+                 '[ignition.msgs.CameraInfo']
     return args
 
 
@@ -404,6 +469,8 @@ def main() -> int:
     ap.add_argument('--arena', default='arena_lab')
     ap.add_argument('--camera', action='store_true')
     ap.add_argument('--props', default='')
+    ap.add_argument('--side-cameras', default='',
+                    help='mount file in perception\'s extrinsics format')
     a = ap.parse_args()
     if a.map:
         os.environ['FAKE_ROBOT_MAP'] = a.map
@@ -411,7 +478,9 @@ def main() -> int:
         os.environ['FAKE_ROBOT_PROPS'] = a.props
     os.environ['FAKE_ROBOT_3D'] = a.floors
     sdf = write_world(a.out, world_from_env(a.arena), camera=a.camera,
-                      props=props_from_env())
+                      props=props_from_env(),
+                      side=side_mounts(a.side_cameras) if a.side_cameras
+                      else None)
     print(sdf)
     return 0
 

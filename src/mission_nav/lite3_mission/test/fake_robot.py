@@ -48,7 +48,12 @@ are unchanged), fitted from the 2026-11-21 AI-mode walk (history
   dropped) and the ToF depth image, sampled along the zone rays, to
   /mission_nav/tof. FAKE_ROBOT_GZ_CAMERA=1 also relays the front camera
   (/camera/color/image_raw and camera_info, /camera/depth/image_raw 16UC1
-  mm) and publishes the Orbbec frames on /tf_static.
+  mm, and the colour image as JPEG on /camera/color/image_raw/compressed)
+  and publishes the Orbbec frames on /tf_static.
+  FAKE_ROBOT_SIDE_CAMERAS=<mount file in perception's extrinsics format>
+  adds the two side cameras: /cam_left/image_raw, /cam_right/image_raw and
+  their camera_info, in cam_<side>_optical_frame (those frames come from
+  perception's static_frames node, not from here).
 - FAKE_ROBOT_HEARTBEAT=1: velocity commands are obeyed only while the
   heartbeat code 0x21040001 arrives on /sim/simple_cmd (the robot stops
   1.7 s after the last one; P2 G3, 2026-11-20).
@@ -99,7 +104,8 @@ from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
-from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan, PointCloud2
+from sensor_msgs.msg import (
+    CameraInfo, CompressedImage, Image, Imu, LaserScan, PointCloud2)
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Bool, Float32, Int32
 from tf2_ros import StaticTransformBroadcaster
@@ -313,6 +319,26 @@ class FakeRobot(Node):
                                      self._on_gz_color_info, 10)
             self.create_subscription(Image, gz_world.TOPIC_DEPTH,
                                      self._on_gz_depth, 10)
+            # The robot's front camera is taken with the compressed
+            # transport by perception (its cameras.yaml).
+            import cv2          # only needed with the camera
+            self._cv2 = cv2
+            self._color_jpeg = self.create_publisher(
+                CompressedImage, '/camera/color/image_raw/compressed', 10)
+        # Side cameras: images and camera info on the robot's topics. Their
+        # frames are published by perception alone (docs/SPEC.md 6.3).
+        self._side_pubs = {}
+        for name in sorted(gz_world.side_mounts_from_env()):
+            topic = gz_world.TOPIC_SIDE.format(name=name)
+            self._side_pubs[name] = (
+                self.create_publisher(Image, f'/cam_{name}/image_raw', 10),
+                self.create_publisher(CameraInfo, f'/cam_{name}/camera_info',
+                                      10))
+            self.create_subscription(
+                Image, topic, lambda m, n=name: self._on_gz_side(n, 0, m), 10)
+            self.create_subscription(
+                CameraInfo, topic.rsplit('/', 1)[0] + '/camera_info',
+                lambda m, n=name: self._on_gz_side(n, 1, m), 10)
         self._static.sendTransform(frames)
 
     def _camera_frames(self):
@@ -361,6 +387,24 @@ class FakeRobot(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = CAMERA_FRAMES[2]
         self._color.publish(msg)
+        if msg.encoding == 'rgb8':
+            cv2 = self._cv2
+            rgb = np.frombuffer(bytes(msg.data), np.uint8).reshape(
+                msg.height, msg.step)[:, :3 * msg.width].reshape(
+                msg.height, msg.width, 3)
+            ok, jpeg = cv2.imencode('.jpg', rgb[:, :, ::-1],
+                                    [cv2.IMWRITE_JPEG_QUALITY, 90])
+            if ok:
+                out = CompressedImage()
+                out.header = msg.header
+                out.format = 'rgb8; jpeg compressed bgr8'
+                out.data = jpeg.tobytes()
+                self._color_jpeg.publish(out)
+
+    def _on_gz_side(self, name: str, which: int, msg) -> None:
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = f'cam_{name}_optical_frame'
+        self._side_pubs[name][which].publish(msg)
 
     def _on_gz_color_info(self, msg: CameraInfo) -> None:
         msg.header.stamp = self.get_clock().now().to_msg()

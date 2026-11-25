@@ -450,15 +450,17 @@ class Explorer:
         side that is not a wall; the exit is straight on if that side is
         not a wall, otherwise to the left or right (a cell that can be
         crossed straight is never turned in: the pipe lies across such a
-        cell, P5-D3).
+        cell, P5-D3). The sides are read with the ordinary band, so a wall
+        the map has up to side_band_m off the grid line still counts: with
+        the narrow stairs band a terrain cell reported beyond the outer
+        wall was walked into (integrated simulation, 2026-11-25).
         """
         p = self.params
-        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
         padded, free, occ = edge_padded(grid, p.thresholds)
 
         def walled(a: CellIndex, b: CellIndex) -> bool:
             return side_state(padded, free, occ, self.map_from_arena,
-                              side_between(a, b), narrow) == WALL
+                              side_between(a, b), p.walls) == WALL
 
         out = []
         for d in DIRECTIONS:
@@ -494,7 +496,6 @@ class Explorer:
         side; back through the curtain only when nothing else is open.
         """
         p = self.params
-        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
         padded, free, occ = edge_padded(grid, p.thresholds)
         best = None
         for e in DIRECTIONS:
@@ -505,7 +506,7 @@ class Explorer:
                 continue
             curtain = tuple(sorted([cell, far])) in self.curtain_sides
             state = side_state(padded, free, occ, self.map_from_arena,
-                               side_between(cell, far), narrow)
+                               side_between(cell, far), p.walls)
             if curtain:
                 cost = 3.0 * p.turn_penalty_m       # the way back: last
             elif state != OPEN:
@@ -568,7 +569,6 @@ class Explorer:
         if cell not in self._terrain_done:
             return True
         p = self.params
-        narrow = replace(p.walls, band_m=p.stairs_side_band_m)
         padded, free, occ = edge_padded(grid, p.thresholds)
         for e in DIRECTIONS:
             far = (cell[0] + e[0], cell[1] + e[1])
@@ -576,7 +576,7 @@ class Explorer:
                     far in self.terrain_cells:
                 continue
             if side_state(padded, free, occ, self.map_from_arena,
-                          side_between(cell, far), narrow) == OPEN and \
+                          side_between(cell, far), p.walls) == OPEN and \
                     self._left_beyond(grid, far, frozenset({cell})):
                 return True
         return False
