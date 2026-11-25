@@ -10,10 +10,11 @@ The repository root is the colcon workspace.
 |---|---|---|---|---|
 | perception | Anton | `docs/perception/SPEC_PERCEPTION.md` | `docs/perception/HISTORY_PERCEPTION.md` | `src/perception/` |
 | mission_nav | Luke | `docs/mission_nav/SPEC_MISSION_NAV.md` | `docs/mission_nav/HISTORY_MISSION_NAV.md` | `src/mission_nav/` |
+| launch_seq | TODO(launch_seq): owner name | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `src/launch_seq/` |
 
 - `docs/SPEC.md`: system specification and the interface contract between the sections.
 - `AGENTS.md`: rules and workflow for coding agents.
-- Everything outside the two section folders is shared.
+- Everything outside the section folders is shared.
 
 ## Requirements
 
@@ -28,13 +29,13 @@ cd ~/lite3_ws
 
 # Enable the ownership hook and declare your section
 git config core.hooksPath .githooks
-git config lite3.owner perception          # or: mission_nav
+git config lite3.owner perception          # or: mission_nav, launch_seq
 
 # The hooks must be executable
 ls -l .githooks/                           # expect -rwxr-xr-x on both
 ```
 
-Check that the hook works: stage any file in the other section and try to commit. The commit should be rejected with a message from `pre-commit`. Then unstage it with `git restore --staged <file>`.
+Check that the hook works: stage any file in another section and try to commit. The commit should be rejected with a message from `pre-commit`. Then unstage it with `git restore --staged <file>`.
 
 Install dependencies:
 
@@ -47,6 +48,7 @@ rosdep install --from-paths src --ignore-src -y
 # perception pip dependencies
 pip install --user -r src/perception/lite3_perception/requirements.txt
 # mission_nav pip dependencies: TODO(mission_nav)
+# launch_seq pip dependencies: TODO(launch_seq)
 ```
 
 Set the ROS domain in `~/.bashrc` (other teams share RI_network):
@@ -83,6 +85,8 @@ ros2 launch lite3_bringup <TODO>.launch.py
 # Perception only
 ros2 launch lite3_perception perception.launch.py
 
+# Launch alignment only: TODO(launch_seq)
+
 # Perception on a recorded bag
 ros2 launch lite3_perception perception_bag.launch.py
 ros2 bag play <bag> --clock
@@ -95,7 +99,7 @@ The pre-commit hook enforces the section split:
 | Staged files | Result |
 |---|---|
 | Your own section only | Accepted |
-| Any file in the other section | Rejected |
+| Any file in another section | Rejected |
 | Shared files | Rejected unless `ALLOW_SHARED=1` is set |
 | Shared files mixed with section files | Rejected; commit shared files on their own |
 
@@ -126,7 +130,7 @@ Bags, model weights and build outputs are not committed. Storage location for ba
 |---|---|
 | Hooks do not run | Check `git config core.hooksPath` returns `.githooks`; check the files are executable (`chmod +x .githooks/*`) |
 | Hook fails with `bad interpreter` or `\r` errors | The file has CRLF line endings: `sed -i 's/\r$//' .githooks/*` (`.gitattributes` prevents this for new checkouts) |
-| `lite3.owner is not set` | `git config lite3.owner <perception|mission_nav>` |
+| `lite3.owner is not set` | `git config lite3.owner <perception|mission_nav|launch_seq>` |
 | Messages from `lite3_interfaces` missing or outdated after a pull | Clean build (above), then `source install/setup.bash` |
 | Topics from the robot not visible | Same `ROS_DOMAIN_ID` on every machine; all on RI_network |
 

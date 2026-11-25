@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Ownership guard for the Lite 3 workspace.
 #
-# Each clone sets its section once:   git config lite3.owner <perception|mission_nav>
+# Each clone sets its section once:   git config lite3.owner <perception|mission_nav|launch_seq>
 # and enables the hooks once:         git config core.hooksPath .githooks
 #
 # Rules, checked against the staged files:
-#   - Files in the other section are always rejected.
-#   - Shared files (anything outside both sections) are rejected unless
+#   - Files in another section are always rejected.
+#   - Shared files (anything outside every section) are rejected unless
 #     ALLOW_SHARED=1 is set, and must then be committed without section files.
 
 set -euo pipefail
+
+sections=(perception mission_nav launch_seq)
 
 fail() {
   printf 'pre-commit: %s\n' "$@" >&2
@@ -31,14 +33,25 @@ if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
   exit 0
 fi
 
+# Prints the section a path lies in, or nothing if the path is shared.
+section_of() {
+  local s
+  for s in "${sections[@]}"; do
+    if in_section "$1" "$s"; then
+      printf '%s' "$s"
+      return
+    fi
+  done
+}
+
 owner="$(git config --get lite3.owner || true)"
-case "$owner" in
-  perception) other="mission_nav" ;;
-  mission_nav) other="perception" ;;
-  "") fail "lite3.owner is not set." \
-           "Run: git config lite3.owner <perception|mission_nav>" ;;
-  *) fail "lite3.owner is '${owner}'; expected 'perception' or 'mission_nav'." ;;
-esac
+choices="$(IFS='|'; printf '%s' "${sections[*]}")"
+if [[ -z "$owner" ]]; then
+  fail "lite3.owner is not set." "Run: git config lite3.owner <${choices}>"
+fi
+if [[ " ${sections[*]} " != *" ${owner} "* ]]; then
+  fail "lite3.owner is '${owner}'; expected one of: ${sections[*]}."
+fi
 
 own_files=()
 other_files=()
@@ -46,19 +59,20 @@ shared_files=()
 
 # --no-renames reports a rename as delete + add, so both paths are checked.
 while IFS= read -r -d '' path; do
-  if in_section "$path" "$other"; then
-    other_files+=("$path")
-  elif in_section "$path" "$owner"; then
+  section="$(section_of "$path")"
+  if [[ -z "$section" ]]; then
+    shared_files+=("$path")
+  elif [[ "$section" == "$owner" ]]; then
     own_files+=("$path")
   else
-    shared_files+=("$path")
+    other_files+=("$path  (${section})")
   fi
 done < <(git diff --cached --name-only --no-renames -z)
 
 status=0
 
 if (( ${#other_files[@]} > 0 )); then
-  printf 'pre-commit: rejected. These files belong to the %s section:\n' "$other" >&2
+  printf 'pre-commit: rejected. These files belong to other sections:\n' >&2
   print_files "${other_files[@]}"
   printf 'Unstage them with: git restore --staged <file>\n\n' >&2
   status=1
@@ -68,7 +82,7 @@ if (( ${#shared_files[@]} > 0 )); then
   if [[ "${ALLOW_SHARED:-0}" != "1" ]]; then
     printf 'pre-commit: rejected. These files are shared:\n' >&2
     print_files "${shared_files[@]}"
-    printf 'Shared changes need agreement from both owners. Once agreed, commit them\n' >&2
+    printf 'Shared changes need agreement from the owners. Once agreed, commit them\n' >&2
     printf 'on their own with: ALLOW_SHARED=1 git commit ...\n\n' >&2
     status=1
   elif (( ${#own_files[@]} > 0 )); then

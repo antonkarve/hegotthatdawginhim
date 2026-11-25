@@ -1,23 +1,24 @@
 # AGENTS.md
 
-Onboarding for any coding agent working in this repository. Read this file in full before doing anything else. It is shared by both sections; do not edit it unless your owner tells you to in the current session.
+Onboarding for any coding agent working in this repository. Read this file in full before doing anything else. It is shared by all sections; do not edit it unless your owner tells you to in the current session.
 
 ## 1. What this repository is
 
 ROS 2 Humble software for a DEEP Robotics Lite 3 quadruped in the SUTD 30.119 Legged Robot Challenge (27 Nov 2026): autonomous exploration of an earthquake-damaged arena, scene understanding with a course VLM server, survivor search, stairs, terrain and curtains. The repository root is the colcon workspace.
 
-Two sections, developed in parallel by two people and their agents:
+Three sections, developed in parallel by three people and their agents:
 
 | Section | Owner | Spec | History | Phase plans | Code |
 |---|---|---|---|---|---|
 | perception | Anton | `docs/perception/SPEC_PERCEPTION.md` | `docs/perception/HISTORY_PERCEPTION.md` | `docs/perception/plans/` | `src/perception/` |
 | mission_nav | Luke | `docs/mission_nav/SPEC_MISSION_NAV.md` | `docs/mission_nav/HISTORY_MISSION_NAV.md` | `docs/mission_nav/plans/` | `src/mission_nav/` |
+| launch_seq | TODO(launch_seq): owner name | `docs/launch_seq/SPEC_LAUNCH_SEQ.md` | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md` | `docs/launch_seq/plans/` | `src/launch_seq/` |
 
 Everything else is shared: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/SPEC.md`, `src/lite3_interfaces/`, `src/lite3_bringup/`, `.githooks/`, `.gitignore`, `.gitattributes`.
 
 ## 2. Start of every session
 
-1. Find your section: `git config --get lite3.owner` returns `perception` or `mission_nav`. If it is unset, ask your owner and stop.
+1. Find your section: `git config --get lite3.owner` returns `perception`, `mission_nav` or `launch_seq`. If it is unset, ask your owner and stop.
 2. Read, in order:
    1. `docs/SPEC.md`: challenge, constraints, frames, the interface contract (section 7).
    2. Your section spec.
@@ -28,10 +29,10 @@ Everything else is shared: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/SPEC.md`
 
 ## 3. Ownership rules
 
-- **Edit only your own section.** Never modify files in the other section.
+- **Edit only your own section.** Never modify files in another section.
 - **Shared paths need explicit permission.** Change a shared file only when your owner asks for that specific change in the current session. Otherwise write the proposed change (file, diff, reason) in your reply and stop.
-- **The interface contract (`docs/SPEC.md` section 7, `src/lite3_interfaces/`) changes only by agreement of both owners.** Never change it to make your own code work; propose the change instead.
-- **The pre-commit hook enforces this.** It rejects commits that touch the other section, and commits that touch shared paths unless `ALLOW_SHARED=1` is set. Never use `--no-verify`, never set `ALLOW_SHARED` yourself, and never edit the hooks. If a commit is rejected, stop and report which files caused it.
+- **The interface contract (`docs/SPEC.md` section 7, `src/lite3_interfaces/`) changes only by agreement of all owners.** Never change it to make your own code work; propose the change instead.
+- **The pre-commit hook enforces this.** It rejects commits that touch another section, and commits that touch shared paths unless `ALLOW_SHARED=1` is set. Never use `--no-verify`, never set `ALLOW_SHARED` yourself, and never edit the hooks. If a commit is rejected, stop and report which files caused it.
 
 ## 4. Phase-gated workflow
 
@@ -130,7 +131,7 @@ Gate entries use the title `GATE P<n> PASSED` and list every gate test with its 
 - Work on a short-lived branch named `<section>/<topic>` (e.g. `perception/qr-linking`), created from the latest `main`.
 - Small commits, each building and passing its tests. Message format: `<section>: <imperative summary>` (e.g. `perception: add covering-view counter`).
 - No AI attribution in commit messages or PR descriptions: no `Co-Authored-By` trailer naming an AI, no "Generated with" line. The `commit-msg` hook strips these, but do not add them.
-- Never commit bags, `build/`, `install/` or `log/`. Model weights are committed only as the exported perception models in `src/perception/lite3_perception/models/*_openvino/`, each listed with checksums in `src/perception/lite3_perception/tools/models.yaml`; source weights (`.pt`) and training outputs are never committed.
+- Never commit bags, `build/`, `install/` or `log/`. Model weights are committed only as exported OpenVINO models: perception's in `src/perception/lite3_perception/models/*_openvino/`, listed with checksums in `src/perception/lite3_perception/tools/models.yaml`, and launch_seq's in `src/launch_seq/lite3_launch_seq/models/*_openvino/`, listed with checksums in `src/launch_seq/lite3_launch_seq/tools/models.yaml`. Source weights (`.pt`) and training outputs are never committed.
 
 ### 8.2 Before running gate tests: update from main
 
@@ -139,7 +140,7 @@ git fetch origin
 git rebase origin/main
 ```
 
-- If the rebase conflicts in your own section's files, resolve them and continue. If it conflicts in shared files or the other section's files, abort (`git rebase --abort`) and ask your owner.
+- If the rebase conflicts in your own section's files, resolve them and continue. If it conflicts in shared files or another section's files, abort (`git rebase --abort`) and ask your owner.
 - If the incoming commits touched shared paths (`src/lite3_interfaces/`, `src/lite3_bringup/`), do a clean build: remove `build/`, `install/` and `log/`, then build. Otherwise an incremental build is enough.
 - Then build and run the gate tests (section 4.3).
 
@@ -164,7 +165,7 @@ git push origin --delete <section>/<topic>   # only if the branch was pushed
 - Log the merge in your section history: branch, final commit hash, and whether AUTO tests were re-run.
 - Never force-push `main`. Never rewrite history that has been pushed to `main`.
 
-## 9. Code standards (both sections)
+## 9. Code standards (all sections)
 
 - PEP 8, type hints on public functions, short docstrings. Keep the default `ament_python` lint tests (flake8, pep257) passing.
 - Comments explain intent and non-obvious reasoning, briefly. No emojis in comments or log messages. No planning notes or thought process in comments.
@@ -177,6 +178,7 @@ git push origin --delete <section>/<topic>   # only if the branch was pushed
 
 - perception: see `docs/perception/SPEC_PERCEPTION.md` section 3.
 - mission_nav: TODO(mission_nav).
+- launch_seq: TODO(launch_seq): see `docs/launch_seq/SPEC_LAUNCH_SEQ.md` once written.
 
 ## 10. When to stop and ask your owner
 
@@ -184,7 +186,7 @@ git push origin --delete <section>/<topic>   # only if the branch was pushed
 - A gate has passed and the branch is ready to merge.
 - A rebase conflicts outside your own section.
 - The spec is ambiguous, contradicts itself, or looks wrong.
-- You need a change in a shared path or in the other section.
+- You need a change in a shared path or in another section.
 - A gate test looks wrong.
 - A fact you need cannot be verified.
 - You need to install something outside the workspace.

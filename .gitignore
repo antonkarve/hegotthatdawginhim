@@ -18,6 +18,11 @@ src/perception/lite3_perception/models/*
 !src/perception/lite3_perception/models/.gitkeep
 !src/perception/lite3_perception/models/*_openvino/
 
+# Model weights: only exported launch_seq models (listed in tools/models.yaml) are committed
+src/launch_seq/lite3_launch_seq/models/*
+!src/launch_seq/lite3_launch_seq/models/.gitkeep
+!src/launch_seq/lite3_launch_seq/models/*_openvino/
+
 # Local agent settings
 .claude/settings.local.json
 

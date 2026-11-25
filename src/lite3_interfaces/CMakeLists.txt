@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Hint.msg"
   "msg/AttentionRequest.msg"
   "msg/MissionState.msg"
+  "msg/LaunchStatus.msg"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 

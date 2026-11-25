@@ -1,15 +1,16 @@
 # Lite 3 Search-and-Rescue Challenge: System Specification
 
-Shared document. It defines what the whole system must do, the fixed constraints, who owns what, and the contract between the perception and mission_nav sections. Section internals live in the section specs:
+Shared document. It defines what the whole system must do, the fixed constraints, who owns what, and the contract between the perception, mission_nav and launch_seq sections. Section internals live in the section specs:
 
 - `docs/perception/SPEC_PERCEPTION.md` (owner: perception)
 - `docs/mission_nav/SPEC_MISSION_NAV.md` (owner: mission_nav)
+- `docs/launch_seq/SPEC_LAUNCH_SEQ.md` (owner: launch_seq)
 
 Rules for this file:
 
 - Where a section spec conflicts with this file on anything in the Interface contract (section 7), this file wins.
-- Changes to this file are agreed by both owners before they are committed. Agents never edit it on their own initiative; they propose the change to their owner instead.
-- `TODO(mission_nav)` marks content the mission_nav owner still has to supply. `TODO(both)` marks a decision still to be made jointly. `UNVERIFIED` marks a fact not yet checked against hardware or official documentation.
+- Changes to this file are agreed by all owners before they are committed. Agents never edit it on their own initiative; they propose the change to their owner instead.
+- `TODO(mission_nav)` and `TODO(launch_seq)` mark content that section's owner still has to supply. `TODO(both)` marks a decision still to be made jointly by the owners concerned. `UNVERIFIED` marks a fact not yet checked against hardware or official documentation.
 
 ---
 
@@ -102,11 +103,11 @@ Design guidance (p. 17): trigger scene-understanding queries from sensor data, n
 | Pass through the movable obstacle | 15 | mission_nav (perception supplies curtain hints) |
 | M01-M05 | 45 total | perception |
 | Autonomously stop within the final cell | 10 | mission_nav |
-| Drone component | 50 | TODO(both): owner |
+| Drone component | 50 | launch_seq aligns the robot; the drone is flown remotely by the team |
 | Fastest / 2nd / 3rd completion | +20 / +10 / +5 | both |
-| Autonomous repositioning and orientation with successful launch | +10 | mission_nav |
+| Autonomous repositioning and orientation with successful launch | +10 | launch_seq (mission_nav stops in and faces out of the final cell first) |
 | Drone kept mounted until launch | +10 | mission_nav |
-| Drone bullseye (TBC) | +20 | TODO(both) |
+| Drone bullseye (TBC) | +20 | launch_seq (alignment); team (remote flight) |
 | Each manual recovery or major collision | -10 | mission_nav |
 
 ### Schedule (p. 17)
@@ -134,7 +135,7 @@ Engineering principles that follow:
 - **Submit early, update later.** Only the latest valid submission per task counts and late ones are ignored, so a result goes out as soon as it is good enough and is replaced only on stronger evidence.
 - **Nothing layout-specific in code or config.** The layout changes on the morning of the run; everything is discovered at runtime.
 - **Competition data in YAML.** Vocabularies, task targets and server addresses are configuration, so organiser changes are edits, not code changes.
-- **Loose coupling.** Each section runs and is tested without the other, against recorded bags or fake messages.
+- **Loose coupling.** Each section runs and is tested without the others, against recorded bags or fake messages.
 
 ---
 
@@ -151,7 +152,7 @@ Source: `Lite3_Robot_specs.md` unless stated.
 | Language | Python (`rclpy`) for nodes; `ament_cmake` for interface packages | |
 | Installed packages of note | `nav2_*`, `slam_toolbox`, `fast_lio`, `livox_ros_driver2`, `orbbec_camera` | `vision_msgs` and any YOLO package not yet installed |
 | Lidar | Livox, via `livox_ros_driver2`: `/livox/lidar` (`livox_ros_driver2/CustomMsg`), `/livox/points` (`sensor_msgs/PointCloud2`, fields x y z t intensity tag line, about 19 900 points at about 10 Hz), `/livox/imu` (`sensor_msgs/Imu`, about 190 Hz live on the NUC, verified P1 H2 2026-11-18; about 26 Hz in the 2026-11-11 bag); all in frame `livox_frame` (verified, bag 2026-11-11) | Livox Mid-360, per the team architecture deck; confirm on the robot (UNVERIFIED). Published field of view: 360 degrees horizontal, -7 to +52 degrees vertical ([Livox spec](https://www.livoxtech.com/mid-360s/specs)). |
-| Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points` | Colour HFOV 69.6 deg at 640 x 480 (from `camera_info`, bag 2026-11-11; the earlier 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED). Depth is not registered to colour by default; aligned-depth option UNVERIFIED |
+| Front camera | Orbbec Gemini 335 (RGB + stereo depth): `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/depth/points`. Read-only consumers: perception, mission_nav, and launch_seq (colour only, during STATE_LAUNCH_ALIGN) | Colour HFOV 69.6 deg at 640 x 480 (from `camera_info`, bag 2026-11-11; the earlier 90 deg team figure may refer to a wider 16:9 mode, UNVERIFIED). Depth is not registered to colour by default; aligned-depth option UNVERIFIED |
 | Side cameras | Two DECXIN USB 3.0 5MP global-shutter modules (OmniVision OG05B10, UVC), left and right, 110 deg horizontal FOV (team figure). In the container as `/dev/camera1` and `/dev/camera2`, mapped by physical USB port; driver `v4l2_camera` (`usb_cam` does not work in the container): `/cam_left/image_raw`, `/cam_right/image_raw` and their `camera_info` | Verified on the robot 2026-11-17. Left/right port assignment, mounts and calibration TODO(perception). Details in `docs/perception/SPEC_PERCEPTION.md` section 5 |
 | USB webcam | UGREEN, `/image_raw` | Spare |
 | ToF sensor | ST VL53L7CX: 8 x 8 distance zones, 60 x 60 degree field of view, range up to 3.5 m. Mounted on the front of the robot, angled downward. Read by an ESP32 dev kit over I2C; the ESP32 connects to the onboard computer by USB | Planned. Owner: mission_nav. Driver node, topic name and exact mount TODO(mission_nav) |
@@ -201,6 +202,9 @@ lite3_ws/
     mission_nav/SPEC_MISSION_NAV.md     mission_nav
     mission_nav/HISTORY_MISSION_NAV.md  mission_nav
     mission_nav/plans/                  mission_nav  phase plans
+    launch_seq/SPEC_LAUNCH_SEQ.md       launch_seq
+    launch_seq/HISTORY_LAUNCH_SEQ.md    launch_seq
+    launch_seq/plans/                   launch_seq   phase plans
   src/
     lite3_interfaces/                   shared   cross-section msgs (section 7)
     lite3_bringup/                      shared   URDF/xacro, top-level launch, config/arena.yaml
@@ -211,17 +215,21 @@ lite3_ws/
     mission_nav/                        mission_nav
       CLAUDE.md
       TODO(mission_nav): packages
+    launch_seq/                         launch_seq
+      CLAUDE.md
+      lite3_launch_seq/                 ament_python: launch alignment nodes, models/*_openvino/
 ```
 
 | Section | Paths | Owner |
 |---|---|---|
 | perception | `src/perception/`, `docs/perception/` | Anton |
 | mission_nav | `src/mission_nav/`, `docs/mission_nav/` | Luke |
-| shared | everything else | both |
+| launch_seq | `src/launch_seq/`, `docs/launch_seq/` | TODO(launch_seq): owner name |
+| shared | everything else | all owners |
 
 - Interface types used by only one section live in that section's own interface package, so changing them never touches shared paths. Only types that cross the boundary go in `lite3_interfaces`.
 - Competition data (vocabularies, task targets, server addresses, group ID) lives in perception's `config/competition.yaml`, so it can be edited before the run without a shared commit. Mission_nav reads nothing from it.
-- Ownership is enforced locally by `.githooks/pre-commit`: commits touching the other section are rejected, and commits touching shared paths need an explicit override. Setup is in `README.md`; agent rules are in `AGENTS.md`.
+- Ownership is enforced locally by `.githooks/pre-commit`: commits touching another section are rejected, and commits touching shared paths need an explicit override. Setup is in `README.md`; agent rules are in `AGENTS.md`.
 
 ---
 
@@ -229,17 +237,19 @@ lite3_ws/
 
 ### Ownership principle
 
-Perception decides **what is in each cell and what to submit**. Mission_nav decides **where the robot goes and when**. Each side runs on its own; they meet only at the interfaces in section 7.
+Perception decides **what is in each cell and what to submit**. Mission_nav decides **where the robot goes and when**, and owns the path from velocity commands to the robot. Launch_seq decides **which way the robot points for the drone launch**, once mission_nav has handed over in the final cell. Each section runs on its own; they meet only at the interfaces in section 7.
 
-| Perception | Mission_nav |
-|---|---|
-| Object detection on the front and side cameras | Localisation and mapping (SLAM) |
-| Locating detections in the `arena` frame and assigning them to cells | Exploration: choosing which cell to visit next |
-| Per-cell scene queries to the course and cloud VLMs | Path planning and motion control (Nav2 or equivalent) |
-| QR decoding | Stairs, uneven terrain and curtain push-through behaviours |
-| Building the per-cell map, choosing results for M01-M05 | Deciding which perception requests to act on |
-| Submitting results to the scoring server | Stopping in the final cell, repositioning for launch |
-| | Drone launch preparation (TODO(both): drone owner) |
+| Perception | Mission_nav | Launch_seq |
+|---|---|---|
+| Object detection on the front and side cameras | Localisation and mapping (SLAM) | Detecting the drone target in the front colour image |
+| Locating detections in the `arena` frame and assigning them to cells | Exploration: choosing which cell to visit next | Rotating the robot on the spot (yaw only) until the target's centroid is at the image centre |
+| Per-cell scene queries to the course and cloud VLMs | Path planning and motion control (Nav2 or equivalent) | Reporting that alignment is done (`/launch_seq/status`) |
+| QR decoding | Stairs, uneven terrain and curtain push-through behaviours | |
+| Building the per-cell map, choosing results for M01-M05 | Deciding which perception requests to act on | |
+| Submitting results to the scoring server | Stopping in the final cell, facing its opening, handing over (STATE_LAUNCH_ALIGN) | |
+| | Velocity mux and locomotion manager: the only path to the robot, including launch_seq's commands | |
+
+The drone itself is launched remotely by the team, not by software in this repository.
 
 ### Data flow
 
@@ -250,9 +260,15 @@ Perception decides **what is in each cell and what to submit**. Mission_nav deci
                        │  │  └── /mission/state
      /perception/hints │  │
  /perception/attention v  └──> /reports, /reports/markers, /perception/alerts ──> laptop (debug)
-                   [mission_nav] ──> robot motion commands
-                       ^
- lidar + leg odom + IMU┘   SLAM publishes map->odom TF; map->arena is static (section 6)
+                   [mission_nav] ──> robot motion commands (through its velocity mux)
+                       ^   │    ^
+ lidar + leg odom + IMU┘   │    │ /launch_seq/cmd_vel (yaw only, in STATE_LAUNCH_ALIGN)
+            /mission/state │    │
+                           v    │
+                      [launch_seq] <── front colour camera
+                        └──> /launch_seq/status ──> mission_nav, laptop
+
+ SLAM publishes map->odom TF; map->arena is static (section 6)
 ```
 
 Node-level design is in each section spec.
@@ -313,7 +329,9 @@ Everything in this section is a shared commitment. Change it only by agreement, 
 | `/perception/alerts` | `std_msgs/String` | perception | laptop | reliable, transient local, keep last 20 |
 | `/perception/hints` | `lite3_interfaces/Hint` | perception | mission_nav | reliable, volatile, keep last 10 |
 | `/perception/attention` | `lite3_interfaces/AttentionRequest` | perception | mission_nav | reliable, transient local, keep last 20 |
-| `/mission/state` | `lite3_interfaces/MissionState` | mission_nav | perception | reliable, transient local, keep last 1 |
+| `/mission/state` | `lite3_interfaces/MissionState` | mission_nav | perception, launch_seq | reliable, transient local, keep last 1 |
+| `/launch_seq/cmd_vel` | `geometry_msgs/Twist` | launch_seq | mission_nav (velocity mux input) | reliable, volatile, keep last 1 |
+| `/launch_seq/status` | `lite3_interfaces/LaunchStatus` | launch_seq | mission_nav, laptop | reliable, transient local, keep last 1 |
 
 Transient local lets a late or reconnecting subscriber (the laptop, a restarted node) receive the latest state.
 
@@ -399,7 +417,23 @@ uint8 STATE_PUSHING_CURTAIN=5
 uint8 STATE_FINISHING=6       # heading to or in the final cell
 uint8 STATE_PAUSED=7          # stopped: waiting to start, marshal stop (rule 12), or safety stop
 uint8 STATE_MANUAL=8          # under manual teleoperation (rule 3)
+uint8 STATE_LAUNCH_ALIGN=9    # stopped in the final cell; launch_seq controls yaw (SPEC 7.3)
 uint8 state
+```
+
+`LaunchStatus.msg` (launch_seq tells mission_nav and the team when the robot is aligned for the drone launch):
+
+```
+std_msgs/Header header        # stamp: camera frame time of the latest detection, or now if none
+uint8 STATUS_IDLE=0           # mission state is not LAUNCH_ALIGN; launch_seq sends no commands
+uint8 STATUS_SEARCHING=1      # in LAUNCH_ALIGN, target not detected
+uint8 STATUS_ALIGNING=2       # in LAUNCH_ALIGN, target detected, rotating to centre it
+uint8 STATUS_ALIGNED=3        # target centred within tolerance; robot held still; ready to launch
+uint8 STATUS_FAILED=4         # timeout, yaw limit reached or fault; robot held still (see reason)
+uint8 status
+float32 error_px              # target centroid x minus image centre x, front colour image; positive: target right of centre; NaN if no target
+float32 confidence            # detector confidence of the target, 0-1; 0 if no target
+string reason                 # human-readable, for logs and the laptop
 ```
 
 `MissionState` and the previous `AttentionRequest` were confirmed by mission_nav on 2026-11-14. The cell-based `Hint` and `AttentionRequest` include the changes from mission_nav's review of 2026-11-16 (`hint_id`, frame-time stamps, stairs floor point, optional target point); agreed by Luke on 2026-11-17.
@@ -421,22 +455,26 @@ Starting values; tune in the practice arena. Rows were confirmed by mission_nav 
 | Slots hints | As terrain hints, with their own kind (`KIND_SLOTS`), so mission_nav may use a slots-specific gait. The mission state while crossing is ON_TERRAIN (no new state) |
 | Final boundary hints | Perception publishes `KIND_FINAL_BOUNDARY` when it sees the red tape across the final cell's opening (found by colour and a line fit, not the detector). `near` is the final cell; `far` is the cell beyond the opening. `position` is the tape midpoint as measured, not snapped to the grid: it shares the robot's own pose error, so mission_nav stops a fixed distance short of it along the approach and never crosses it. The tape does not move, so mission_nav stores the hint whatever its age, as for stairs. Late in a run the map can be off by up to half a cell (walk B, 23 Nov: about 0.23 m in x and 0.47 m in y at the end), so the cells may be one off while `position` stays right relative to the robot. The first hint is expected about one cell before the tape (UNVERIFIED until a recording of the competition-format tape) |
 | Final cell | Exploration ends at the final cell and does not pass through its opening (p. 8; rule 9). The final cell is the near cell of the final boundary hint; the layout changes before the run, so it is not configured. Owner: mission_nav |
+| Launch handover | Mission_nav enters STATE_LAUNCH_ALIGN once the robot has stopped in the final cell and its turn to face the opening is done or skipped. In that state mission_nav sends no Nav2 goals and starts no behaviours, and its velocity mux passes `/launch_seq/cmd_vel` to the robot, below teleop and the safety stop; in every other state the mux ignores that input. Mission_nav leaves the state only on teleop, a safety or marshal stop, or an operator command; launch_seq then reports STATUS_IDLE and stops publishing. Perception keeps running throughout and treats STATE_LAUNCH_ALIGN as STATE_FINISHING, since it may still be flushing submissions. Owner of the alignment: launch_seq; owner of the handover and the mux: mission_nav |
+| Manual entry to launch alignment | Mission_nav provides an operator command that enters STATE_LAUNCH_ALIGN from STATE_MANUAL or STATE_PAUSED, for when the robot reached the final cell by teleoperation. The mechanism (service or topic) is mission_nav's choice, documented in its spec |
+| Launch commands | Launch_seq sets only `angular.z`; all other fields are zero, and mission_nav's mux path zeroes them anyway. It never commands translation, so the robot turns on the spot and stays inside the final cell. Starting values: `angular.z` at most 0.3 rad/s in magnitude; published at 10 Hz or more while commanding, with a mux input timeout of about 0.5 s so the robot stops if launch_seq stops; total yaw change at most 60 deg either way from the heading at entry (the robot faces the opening at entry and the target is beyond it); zero velocity whenever the target is not detected; at most 30 s in SEARCHING or ALIGNING before FAILED. Launch_seq does not switch gaits or robot modes; the locomotion manager keeps the gait the robot stopped in |
+| Alignment done | Launch_seq publishes STATUS_ALIGNED once the absolute `error_px` has stayed within its tolerance for its hold time (both launch_seq parameters), then publishes zero velocity and stops commanding. It does not re-align unless the mission state leaves and re-enters STATE_LAUNCH_ALIGN. `/launch_seq/status` is published on every change and at 1 Hz or more while in STATE_LAUNCH_ALIGN. The team reads STATUS_ALIGNED on the laptop and launches the drone remotely; no software in this repository triggers the launch |
 
 ---
 
 ## 8. Technical conventions
 
-These apply to both sections. Agent workflow rules (logging, commits, verification) are in `AGENTS.md`.
+These apply to all sections. Agent workflow rules (logging, commits, verification) are in `AGENTS.md`.
 
 - **Units and axes:** SI units, REP 103. Angles in radians in messages.
-- **Naming:** `snake_case` for packages, nodes, topics, parameters and files. Section topics are namespaced (`/perception/...`, `/mission/...`); `/reports` and `/reports/markers` are top-level for the debug display.
+- **Naming:** `snake_case` for packages, nodes, topics, parameters and files. Section topics are namespaced (`/perception/...`, `/mission/...`, `/launch_seq/...`); `/reports` and `/reports/markers` are top-level for the debug display.
 - **Parameters:** every threshold, rate, path and topic name is a ROS parameter loaded from the package's `config/` YAML. No magic numbers in node code.
 - **Time:** use message header stamps for TF lookups and fusion, never the time of processing. Nodes honour `use_sim_time`.
 - **QoS:** sensor subscriptions use the sensor-data profile unless there is a reason not to; contract topics use the QoS in section 7.1.
 - **Failure handling:** every external dependency (VLM backends, scoring server, workstation, a missing camera) has a timeout and a defined fallback. A node never blocks its executor on network I/O.
 - **Secrets:** API keys come from environment variables, never from committed files, and are never logged.
 - **Logging:** use the node logger; `INFO` for state changes and submissions, `DEBUG` for per-frame detail.
-- **Testing:** `pytest` unit tests for pure logic; behaviour tested against recorded bags and fake publishers (`ros2 topic pub`). Each section must run without the other.
+- **Testing:** `pytest` unit tests for pure logic; behaviour tested against recorded bags and fake publishers (`ros2 topic pub`). Each section must run without the others.
 - **Phases and gates:** each section's work is split into phases, defined in its section spec. A phase is done only when all its gate tests pass: AUTO tests run by the agent in a terminal, HUMAN tests run by the owner (robot, real server, visual checks). The workflow is in `AGENTS.md`.
 
 ---
@@ -464,7 +502,7 @@ Proposed; TODO(both): agree dates. A milestone is reached when the gates of the 
 | Can a survivor be submitted from a QR code plus its room alone, without the picture being detected (rule 13)? | Anton (coordinators) |
 | Exact response format: practice-mode true/false fields, and whether a rejection is HTTP 200 with `"status": "rejected"` or a 4xx code | Anton (test now in practice mode) |
 | Group ID chosen and registered | Anton |
-| Who handles the drone launch, and how is it triggered? | TODO(both) |
+| May the robot turn for the launch as soon as it stops in the final cell, or only after the organisers' "reached this last cell" message (p. 8; mission_nav spec, arrival and launch)? Until answered, mission_nav enters STATE_LAUNCH_ALIGN on arrival; if the message must come first, entry is by the operator command (section 7.3) | Anton (coordinators) |
 | Who writes and launches the `map -> arena` node (section 6.1)? Mission_nav (agreed 2026-11-17); remove this row once the node exists | mission_nav |
 | Lite 3 motion command interface and posture/stairs mode access | mission_nav |
 | Which source provides `odom`: `fast_lio`, leg odometry or a fusion of both | mission_nav |
@@ -479,6 +517,7 @@ Newest first. One line per change to section 7: date, change, agreed by.
 
 | Date | Change | Agreed by |
 |---|---|---|
+| 2026-11-25 | Third section, launch_seq, owns the drone-launch alignment. `MissionState` gains `STATE_LAUNCH_ALIGN`; new `LaunchStatus` message; topics `/launch_seq/cmd_vel` (yaw-only input to mission_nav's velocity mux) and `/launch_seq/status`; launch handover, manual entry, launch command and alignment-done rows. The drone is launched remotely by the team; the open question on who handles the launch is replaced by one on when the robot may turn | Anton; Luke |
 | 2026-11-25 | `Hint` gains `KIND_SLOTS` and `KIND_FINAL_BOUNDARY`; slots-hint and final-boundary-hint rows; the final cell comes from the red tape (final boundary hint), replacing the open question on finding the Drone Launch Area | Anton; Luke |
 | 2026-11-17 | Cell coverage: not every grid position is a cell, and props may block a cell centre. Exploration gets as close to each centre as free space allows; perception queries at the closest approach. Arena (section 1) and cells (6.2) notes added | Anton; Luke |
 | 2026-11-16 | Booklet v5.1: `arena` frame and cells; `Report` becomes per-task status for the debug display; `Hint` and `AttentionRequest` use cells; `/perception/alerts` added; shared `mission.yaml` replaced by perception's `competition.yaml` and shared `arena.yaml`; cell-coverage agreement replaces room coverage. After mission_nav's review: `Hint` gains `hint_id`, frame-time stamps and the stairs floor point; `AttentionRequest` gains an optional point; `MissionState` comments only; detour cap kept; task-progress row removed; hint-identity and final-cell rows added; `map -> arena` from `base_footprint`, owned by mission_nav. Facts from bag `lite3_20261111_113754`: robot and Livox topic types, `livox_frame`, Orbbec frame names, front HFOV. Side cameras: models, driver, topics and frame names `cam_left`/`cam_right` | Anton; Luke |
