@@ -26,6 +26,7 @@ from visualization_msgs.msg import MarkerArray
 
 from lite3_mission.core.cells import load_cell_pitch
 from lite3_mission.core.grid import Transform2D
+from lite3_mission.core.evidence import SingleFeature
 from lite3_mission.core.keepout import (
     build_mask, carve, cell_pairs, cells_pixels, footprint_pixels, Mask)
 from lite3_mission.nodes.tf_util import lookup_2d
@@ -52,7 +53,8 @@ class StairsRegistryNode(Node):
             'terrain_min_confidence': DOUBLE,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
-            'curtain_latest_only': BOOL,
+            'curtain_single': BOOL,
+            'stairs_single': BOOL,
             'keepout_carve_enabled': BOOL,
             'keepout_carve_half_length_m': DOUBLE,
             'keepout_carve_half_width_m': DOUBLE,
@@ -108,6 +110,9 @@ class StairsRegistryNode(Node):
         self._last_cell = None          # the robot's cell at the last check
         self._pushing = False           # mission state PUSHING_CURTAIN
         self._ignored_side = None       # logged once per push
+        self._on_stairs = False         # mission state ON_STAIRS
+        self._curtain_single: SingleFeature = SingleFeature()
+        self._stairs_single: SingleFeature = SingleFeature()
         # Keepout pixels left out under the robot (a cell closed while the
         # robot's body reached into it), until the robot is clear of them.
         self._full_mask: Optional[Mask] = None
@@ -149,27 +154,32 @@ class StairsRegistryNode(Node):
         if msg.kind == Hint.KIND_CURTAIN:
             side = tuple(sorted([cell, far]))
             if msg.confidence < p['curtain_min_confidence'] or \
-                    abs(far[0] - cell[0]) + abs(far[1] - cell[1]) != 1 or \
-                    side in self._curtains:
+                    abs(far[0] - cell[0]) + abs(far[1] - cell[1]) != 1:
                 return
-            if p['curtain_latest_only'] and self._curtains:
-                # One curtain in the course (owner, 2026-11-25): the newest
-                # hint names it. Run2 of 25 Nov had two curtain hints on
-                # adjacent sides of one cell, in alternating blocks. During
-                # a push the side being pushed is kept, so that the
-                # crossing is still recognised.
-                if self._pushing:
-                    if side != self._ignored_side:
+            if not p['curtain_single'] and side in self._curtains:
+                return
+            if p['curtain_single']:
+                # One curtain in the course (owner, 2026-11-25): the side
+                # with the most evidence. During a push the pushed side is
+                # kept, so that the crossing is still recognised.
+                changed, prev = self._curtain_single.add(
+                    side, msg.confidence, frozen=self._pushing)
+                if not changed:
+                    if self._pushing and side != self._ignored_side and \
+                            side != self._curtain_single.kept:
                         self._ignored_side = side
                         self.get_logger().info(
-                            f'curtain hint {msg.hint_id} for {side} ignored '
-                            f'during the push through {self._curtains[0]}')
+                            f'curtain hint {msg.hint_id} for {side} not '
+                            f'taken during the push through {prev}')
                     return
-                self.get_logger().info(
-                    f'curtain moved from {self._curtains[0]} to {side} '
-                    f'(newest hint {msg.hint_id}, confidence '
-                    f'{msg.confidence:.2f})')
                 self._curtains = [side]
+                self.get_logger().info(
+                    f'curtain between cells {side[0]} and {side[1]} (hint '
+                    f'{msg.hint_id}, confidence {msg.confidence:.2f}'
+                    + (f'; replaces {prev}, evidence '
+                       f'{self._curtain_single.evidence[side]:.1f} against '
+                       f'{self._curtain_single.evidence[prev]:.1f})'
+                       if prev is not None else ')'))
             else:
                 self._curtains.append(side)
                 self.get_logger().info(
@@ -180,7 +190,26 @@ class StairsRegistryNode(Node):
         if msg.kind != Hint.KIND_STAIRS or \
                 msg.confidence < p['stairs_min_confidence']:
             return
-        if far != cell or cell in self._cells:
+        if far != cell:
+            return
+        if p['stairs_single']:
+            # One staircase (owner, 2026-11-25): the cell with the most
+            # evidence; kept while the robot is on the stairs.
+            changed, prev = self._stairs_single.add(
+                cell, msg.confidence, frozen=self._on_stairs)
+            if not changed:
+                return
+            self._cells = [cell]
+            self.get_logger().info(
+                f'stairs in cell {cell} (hint {msg.hint_id}, confidence '
+                f'{msg.confidence:.2f}'
+                + (f'; replaces {prev}, evidence '
+                   f'{self._stairs_single.evidence[cell]:.1f} against '
+                   f'{self._stairs_single.evidence[prev]:.1f})'
+                   if prev is not None else ')'))
+            self._publish_cells()
+            return
+        if cell in self._cells:
             return
         self._cells.append(cell)
         self.get_logger().info(
@@ -220,6 +249,7 @@ class StairsRegistryNode(Node):
 
     def _on_state(self, msg: MissionState) -> None:
         self._pushing = msg.state == MissionState.STATE_PUSHING_CURTAIN
+        self._on_stairs = msg.state == MissionState.STATE_ON_STAIRS
         if not self._pushing:
             self._ignored_side = None
 

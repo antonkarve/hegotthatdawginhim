@@ -1,15 +1,16 @@
 """
-Stairs registry: the newest curtain hint names the one curtain.
+Stairs registry: one curtain and one staircase, the most evidence wins.
 
-Run2 of 25 Nov had two curtain hints on adjacent sides of cell (2, -2), in
-alternating blocks (owner, 2026-11-25: "the most recent hint should be
-treated as the actual hint"). The registry runs alone; a probe sends
-curtain hints and reads /mission_nav/curtain_sides.
+Run2 of 25 Nov had two curtain hints on adjacent sides of one cell, run4
+stairs hints for three cells (owner, 2026-11-25: the candidate with the most
+evidence, the sum of accepted confidences, is kept). The registry runs
+alone; a probe sends hints and reads /mission_nav/curtain_sides and
+/mission_nav/stairs_cells. Each _send streams one hint for 2 s.
 
-1. Hint A, then hint B: only B's side is kept.
-2. Hint A again: back to A.
-3. During a push (PUSHING_CURTAIN), hint B: A is kept.
-4. A hint under curtain_min_confidence changes nothing.
+Curtain: A, then B with more evidence: B; A again until it has more: A;
+B during a push: A kept; B under curtain_min_confidence: nothing.
+Stairs (run4): the real (2, -1) for 4 s, then the false (2, -2) for 2 s:
+(2, -1) kept.
 """
 
 import os
@@ -69,25 +70,31 @@ class TestCurtainLatest(unittest.TestCase):
                                        contract_qos.HINTS)
         cls.state = n.create_publisher(MissionState, '/mission/state',
                                        contract_qos.MISSION_STATE)
+        cls.stairs = None
+        n.create_subscription(
+            Int32MultiArray, '/mission_nav/stairs_cells',
+            lambda m: setattr(cls, 'stairs', list(m.data)),
+            contract_qos.LATCHED)
 
     @classmethod
     def tearDownClass(cls):
         cls.node.destroy_node()
         rclpy.shutdown()
 
-    def _send(self, hid, side, conf, state, seconds=2.0):
+    def _send(self, hid, side, conf, state, seconds=2.0,
+              kind=Hint.KIND_CURTAIN):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             self.state.publish(MissionState(state=state))
             h = Hint()
             h.header.frame_id = 'arena'
             h.header.stamp = self.node.get_clock().now().to_msg()
-            h.hint_id, h.kind, h.confidence = hid, Hint.KIND_CURTAIN, conf
+            h.hint_id, h.kind, h.confidence = hid, kind, conf
             (h.near_cell_x, h.near_cell_y), (h.far_cell_x, h.far_cell_y) = side
             self.hints.publish(h)
             rclpy.spin_once(self.node, timeout_sec=0.1)
 
-    def test_newest_curtain_hint_wins(self):
+    def test_curtain_with_most_evidence_wins(self):
         """A, B, A, push with B, weak B."""
         explore = MissionState.STATE_EXPLORING
         self._send(2, A, 0.65, explore)
@@ -100,6 +107,15 @@ class TestCurtainLatest(unittest.TestCase):
         self.assertEqual(self.sides, [tuple(sorted(A))])
         self._send(6, B, 0.5, explore)
         self.assertEqual(self.sides, [tuple(sorted(A))])
+
+    def test_stairs_with_most_evidence_wins(self):
+        """Run4: the real (2, -1) is kept against the later false (2, -2)."""
+        explore = MissionState.STATE_EXPLORING
+        real, false = ((2, -1), (2, -1)), ((2, -2), (2, -2))
+        self._send(1, real, 0.75, explore, 4.0, Hint.KIND_STAIRS)
+        self.assertEqual(self.stairs, [2, -1])
+        self._send(12, false, 0.7, explore, 2.0, Hint.KIND_STAIRS)
+        self.assertEqual(self.stairs, [2, -1])
 
 
 @launch_testing.post_shutdown_test()

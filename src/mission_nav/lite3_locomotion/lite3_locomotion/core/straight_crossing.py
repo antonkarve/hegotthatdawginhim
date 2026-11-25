@@ -42,6 +42,7 @@ from typing import List, Optional, Sequence, Tuple
 TURN, SWITCH, GO, BACKOFF, RETURN, DONE, ABORTED = (
     'turn', 'switch', 'go', 'backoff', 'return', 'done', 'aborted')
 REQ_CROSSING_GAIT, REQ_NORMAL_GAIT = 'crossing_gait', 'normal_gait'
+NOT_STOPPED = 'not_stopped'           # the manager's refusal while moving (C4)
 STALLED = 'no progress'
 
 Point = Tuple[float, float]
@@ -75,6 +76,11 @@ class StraightParams:
     return_gait: bool = True           # and the normal gait at the end; False
     #                                    leaves the robot in the crossing gait
     #                                    (it has stopped inside a terrain cell)
+    gait_retries: int = 0              # a gait request refused as not_stopped
+    gait_retry_s: float = 1.0          # is sent again this long later, up to
+    #                                    gait_retries times (run4, 25 Nov: the
+    #                                    robot was still settling after a
+    #                                    crossing in the high-step gait)
     pitch_hold_s: float = 0.0          # pitch over max_pitch_rad this long
     #                                    without a break aborts (IMU spikes)
 
@@ -140,6 +146,7 @@ class StraightCrossing:
         self._best_t = t0
         self._back_from: Optional[float] = None
         self._returning = False
+        self._gait_tries: dict = {}
         self._pending: dict = {}
         self._done_req: set = set()
         self._reply_t: Optional[float] = None
@@ -181,6 +188,10 @@ class StraightCrossing:
         for name, (ok, err) in inp.replies.items():
             if name in self._pending:
                 del self._pending[name]
+                if not ok and err == NOT_STOPPED and \
+                        self._gait_tries.get(name, 0) < self.p.gait_retries:
+                    self._retry(name, inp.t)
+                    continue
                 if not ok:
                     return f'{name} refused: {err}'
                 self._done_req.add(name)
@@ -189,6 +200,15 @@ class StraightCrossing:
             if inp.t - sent > self.p.request_timeout_s:
                 return f'{name}: no reply'
         return ''
+
+    def _retry(self, name: str, t: float) -> None:
+        """Send a gait request again gait_retry_s from now."""
+        self._gait_tries[name] = self._gait_tries.get(name, 0) + 1
+        self._stage_t = t - self.p.stop_hold_s + self.p.gait_retry_s
+        if name == REQ_NORMAL_GAIT:
+            self._returning = False
+        elif name == REQ_CROSSING_GAIT:
+            self.engaged = False
 
     def _request_after_hold(self, out: Output, name: str, t: float) -> bool:
         """Send a gait request once the robot has stood still; True if sent."""

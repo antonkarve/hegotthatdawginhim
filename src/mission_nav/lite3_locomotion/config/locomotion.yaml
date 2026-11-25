@@ -233,6 +233,8 @@ curtain_behaviour:
     terrain_stall_s: 5.0
     terrain_max_pitch_rad: 0.7      # 40 deg. Front legs up a ~20 cm platform pitched the body 30-32 deg nose up (run1, 2026-11-25); 0.5 aborted that normal step-up. Below the stairs abort (0.8)
     terrain_pitch_hold_s: 0.2       # the pitch abort needs the limit exceeded this long without a break (IMU spikes)
+    gait_retries: 3                 # a gait request refused as not_stopped is sent again, up to this many times (run4, 25 Nov: after a crossing in the high-step gait the robot took about 2 s to settle; the request at stop_hold_s came during a 1.5 cm settling step)
+    gait_retry_s: 1.0               # after this long
     # Straight legs, both crossings
     heading_gain: 1.0               # rad/s per rad of heading error
     max_turn_rps: 0.3               # turning on the spot

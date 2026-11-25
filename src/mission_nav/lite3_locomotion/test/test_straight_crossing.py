@@ -253,3 +253,56 @@ def test_sustained_pitch_aborts_after_the_hold():
             Inputs(t + k * DT, 0.1, 0.0, 0.0, 0.7)).error)
     # over the limit from k = 1; held 0.2 s at k = 3
     assert errors[:2] == ['', ''] and errors[2] == 'pitch'
+
+
+class RefuseFirst(dict):
+    """Refuse a request the first n times only."""
+
+    def __init__(self, name, err, n):
+        super().__init__()
+        self.name, self.err, self.left = name, err, n
+
+    def __bool__(self):
+        return True
+
+    def __contains__(self, key):
+        return key == self.name and self.left > 0
+
+    def get(self, key, default=''):
+        if key == self.name and self.left > 0:
+            self.left -= 1
+            return self.err
+        return default
+
+
+def test_normal_gait_refused_while_settling_is_retried():
+    # Run4, 25 Nov: the robot was still settling after the crossing.
+    from dataclasses import replace
+    sim = Sim(StraightCrossing(replace(P, gait_retries=3, gait_retry_s=1.0),
+                               [(0.0, 0.0), (1.0, 0.0)], 0.0),
+              refuse=RefuseFirst(REQ_NORMAL_GAIT, 'not_stopped', 2))
+    out = sim.run()
+    assert out.success
+    times = [t for t, n in sim.requests if n == REQ_NORMAL_GAIT]
+    assert len(times) == 3
+    assert times[1] - times[0] == pytest.approx(1.0, abs=0.15)
+
+
+def test_normal_gait_refused_too_often_aborts():
+    from dataclasses import replace
+    sim = Sim(StraightCrossing(replace(P, gait_retries=2, gait_retry_s=1.0),
+                               [(0.0, 0.0), (1.0, 0.0)], 0.0),
+              refuse={REQ_NORMAL_GAIT: 'not_stopped'})
+    out = sim.run()
+    assert not out.success and out.error == 'normal_gait refused: not_stopped'
+    assert len([1 for _, n in sim.requests if n == REQ_NORMAL_GAIT]) == 3
+
+
+def test_other_refusals_are_not_retried():
+    from dataclasses import replace
+    sim = Sim(StraightCrossing(replace(P, gait_retries=3),
+                               [(0.0, 0.0), (1.0, 0.0)], 0.0),
+              refuse={REQ_NORMAL_GAIT: 'code_not_allowed'})
+    out = sim.run()
+    assert out.error == 'normal_gait refused: code_not_allowed'
+    assert len([1 for _, n in sim.requests if n == REQ_NORMAL_GAIT]) == 1

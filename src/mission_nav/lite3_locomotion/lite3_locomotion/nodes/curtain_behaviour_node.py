@@ -99,6 +99,8 @@ class CurtainBehaviourNode(Node):
             'terrain_stall_s': DOUBLE,
             'terrain_max_pitch_rad': DOUBLE,
             'terrain_pitch_hold_s': DOUBLE,
+            'gait_retries': INTEGER,
+            'gait_retry_s': DOUBLE,
             'heading_gain': DOUBLE,
             'max_turn_rps': DOUBLE,
             'go_max_turn_rps': DOUBLE,
@@ -226,7 +228,8 @@ class CurtainBehaviourNode(Node):
             backoff_speed_mps=p['backoff_speed_mps'],
             stop_hold_s=p['stop_hold_s'], gait_settle_s=p['gait_settle_s'],
             request_timeout_s=p['request_timeout_s'], use_gait=use_gait,
-            return_gait=return_gait, pitch_hold_s=p['terrain_pitch_hold_s'])
+            return_gait=return_gait, pitch_hold_s=p['terrain_pitch_hold_s'],
+            gait_retries=p['gait_retries'], gait_retry_s=p['gait_retry_s'])
 
     # Goals
 
