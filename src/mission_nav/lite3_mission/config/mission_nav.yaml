@@ -91,6 +91,8 @@ exploration:
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
     final_boundary_stop_m: 0.51     # with the tape known, the final goal lies this far short of the measured tape midpoint, back into the final cell: half a cell, its middle (front 0.225 m from the tape with the 0.57 m body facing it)
     dead_end_setback_m: 0.15        # in a dead-end cell (one side open in the map, three walls) the goal lies this far short of the centre, towards the way out (owner, 2026-11-25: the robot must not go so far into a dead end that it cannot turn round). Nav2 arrives within 0.15 m (xy_goal_tolerance), so the robot stops no deeper than the centre, the one place with room to turn (0.51 m to each wall, 0.345 m corner radius, walls mapped 5 to 10 cm thick). Below cell_reach_m, so the start cell, often a dead end, still counts as passed where the robot stands. Also the end of a terrain crossing into a dead end. Not the final cell. 0: off
+    start_cell_prior_walls: true    # owner, 2026-11-26: the operator places the robot in the start cell (0, 0) facing an opening, so the side ahead is always open (never closed as a suspected opening); the sides below are walls from the start, before the lidar has seen them: no goal or frontier behind the start, and the start cell is a dead end (dead_end_setback_m). Not all of them need exist: a side the map shows open (side classifier OPEN) drops its prior wall for the rest of the run. Lab layouts whose start is not like this: false
+    start_cell_prior_sides: [back, left, right]   # of the start cell, seen from the start pose
     stairs_side_band_m: 0.08        # half-width of the band read across a stairs cell's side when choosing the approach: an arena wall on the side line counts, the second riser a tread inside the cell does not (SLAM walls lie up to 7.5 cm off the grid)
     stairs_walled_sides: false      # false: a stairs side with a wall on its line or on the opposite side (the way out) in the map is never offered. Without the ToF the crossing's wall check cannot see a wall nearer than 0.45 m, and a wall at the cell side is 0.46-0.48 m from the line-up point (history 2026-11-25). true: such sides are offered last (as before)
     stairs_refused_within_m: 0.25   # a stairs goal that fails with the robot this near its line-up goal was refused by the crossing (wall ahead, could not square up): that side is not offered again. Farther away the approach failed, and the side is tried again up to max_attempts. 0: off
@@ -164,6 +166,12 @@ arena_frame:
     refine_max_yaw_deg: 20.0        # larger yaw corrections are not applied
     refine_max_shift_m: 0.3         # larger position corrections (per axis) are not applied
     refine_min_points: 60           # fewer wall points (about 3 m of wall at 0.05 m): no refinement
+    # Clean start on every bring-up (owner, 2026-11-26; run6): errors in the log for an earlier
+    # frame or stack that is still around.
+    residual_check_s: 5.0           # check the graph for nodes running twice this long after start
+    residual_tol_m: 0.01            # a map -> arena on /tf_static further than this from ours is another source's
+    residual_tol_deg: 0.5
+    stack_nodes: [arena_frame, exploration, mission_control, slam_toolbox, odom_bridge, stairs_registry, locomotion_manager]
 
 stairs_registry:
   ros__parameters:

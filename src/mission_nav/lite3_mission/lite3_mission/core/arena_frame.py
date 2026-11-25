@@ -14,7 +14,7 @@ on cell boundaries, each only within set limits.
 
 from dataclasses import dataclass
 import math
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 
@@ -121,3 +121,21 @@ def refine_arena_frame(occ_xy: np.ndarray, start: Transform2D,
         du = dv = 0.0
     return Transform2D(start.x + du * c - dv * s, start.y + du * s + dv * c,
                        math.atan2(math.sin(yaw), math.cos(yaw))), info
+
+
+def same_frame(a: Transform2D, b: Transform2D, tol_m: float,
+               tol_rad: float) -> bool:
+    """Return whether two map -> arena transforms agree within tolerances."""
+    dyaw = math.atan2(math.sin(a.yaw - b.yaw), math.cos(a.yaw - b.yaw))
+    return math.hypot(a.x - b.x, a.y - b.y) <= tol_m and abs(dyaw) <= tol_rad
+
+
+def duplicated_nodes(names: List[str], watched: List[str]) -> List[str]:
+    """
+    Return the watched node names that appear more than once in the graph.
+
+    Two nodes of one name mean a second stack (an earlier bring-up left
+    running, or one started elsewhere on the domain): its map, arena frame
+    and exploration state would mix with this one's.
+    """
+    return sorted(n for n in set(watched) if names.count(n) > 1)
