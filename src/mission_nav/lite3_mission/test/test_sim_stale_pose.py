@@ -4,10 +4,11 @@ Goals failed by a stale robot pose are retried (overnight plan D2).
 run7 (2026-11-26): odom -> base_footprint arrived 7 to 14 s late, Nav2
 failed every goal ("extrapolation into the future", "Controller patience
 exceeded") and exploration wrote the cells off although they were open.
-Here the fake robot's leg odometry stops for 45 s, 20 s after the
+Here the fake robot's leg odometry stops for 150 s, 20 s after the
 robot first moves (FAKE_ROBOT_ODOM_GAP), so the pose transform
 goes stale in the middle of exploration: longer than Nav2's own recovery
-(15 s was ridden out by its retries, 2026-11-26).
+(the behaviour tree's retries and recoveries keep a goal alive for about
+2 minutes: 15, 45 and 100 s gaps were ridden out, 2026-11-26).
 
 Checked: at least one goal failed for a stale pose and was put off rather
 than counted against its cell, and the run still covers every cell, ends in
@@ -21,10 +22,10 @@ import launch_testing.asserts
 import pytest
 from rcl_interfaces.msg import Log
 from sim_checks import run_and_check
-from sim_helpers import sim_description
+from sim_helpers import RUN_LIMIT_S, sim_description
 
 ARENA = 'arena_c'
-ODOM_GAP = '20 45'                  # after 20 s of motion, for 45 s
+ODOM_GAP = '20 150'                 # after 20 s of motion, for 150 s
 LOG_WARN = 30                       # rcl_interfaces/Log WARN
 
 
@@ -47,7 +48,9 @@ class TestStalePose(unittest.TestCase):
                 lambda m: lines.append(m.msg) if m.name == 'exploration'
                 and m.level >= LOG_WARN else None, 200)
 
-        run_and_check(self, ARENA, check_first_goal=False, on_record=listen)
+        gap_s = float(ODOM_GAP.split()[1])
+        run_and_check(self, ARENA, check_first_goal=False, on_record=listen,
+                      limit_s=RUN_LIMIT_S + gap_s)
         failed = [m for m in lines if 'failed:' in m]
         for m in failed:
             print(f'{ARENA}: {m}')

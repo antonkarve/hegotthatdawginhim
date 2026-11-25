@@ -1050,6 +1050,26 @@ class Explorer:
         """Return the written-off cells given their one more go."""
         return frozenset(self._rechecked)
 
+    def retry_written_off(self) -> List[CellIndex]:
+        """
+        Clear every written-off cell's failures, for one more round.
+
+        For the operator's go after an exploration that ended short (owner,
+        2026-11-26, overnight plan L3): the cells, and the final cell, get
+        their full attempts and retries back, and the one more go before the
+        end is available again. Returns the cells cleared.
+        """
+        out = sorted(self.book.blocked)
+        for idx in out:
+            self.book.blocked.discard(idx)
+            self.book.attempts.pop(idx, None)
+        for idx in out + [self.final_cell]:
+            self._retries.pop(idx, None)
+            self._not_before.pop(idx, None)
+        self._rechecked.clear()
+        self._final_failures = 0
+        return out
+
     # Internals
 
     def _cell_candidates(self, grid: Grid, dist: np.ndarray,
