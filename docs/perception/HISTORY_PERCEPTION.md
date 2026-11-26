@@ -2295,3 +2295,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the owner wants FINISHING and LAUNCH_ALIGN triggerable from the dashboard. Only mission control publishes `/mission/state`, and no branch enters LAUNCH_ALIGN or gates `/launch_seq/cmd_vel` yet, so the state changes need mission_nav services (proposal for Luke: `/mission_nav/finish`, `/mission_nav/launch_align`, a gated `/cmd_vel/launch` mux input, two SPEC 7.3 additions). Until then the button flushes perception's submissions on its own, so the reports go out whatever mission_nav does. Rejected: the dashboard publishing `/mission/state` itself (a second publisher; mission control would overwrite it and keep driving).
 - Tests: lite3_perception `pytest test/test_reporter_node.py test/test_bringup_script.py test/test_flake8.py test/test_pep257.py`: all passed (reporter tests, including new `test_finish_service_submits_remaining`: the service flushes in MANUAL and a second call answers "already made"; `test_bringup_script.py` 4, including 2 new for `finish`; flake8, pep257). `colcon test --packages-select lite3_dashboard`: 84 tests, 0 failures (new `test_finish_button`; the no-scrolling check passes with the extra button).
 - Open: deploy to the NUC (the service needs the new reporter; the button needs the new dashboard on the laptop). Mission_nav proposal not yet agreed; once merged, add `{rr: finish}` to the button and a LAUNCH ALIGN button (proposal section 7).
+
+## 2026-11-26 | P7 | perception/operator-finish merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: fast-forward of main to 2170141 (`/perception/finish`, `bringup.sh finish`, dashboard FINISHED button, mission_nav proposal) plus this entry; branch deleted (never pushed)
+- Why: owner asked to merge and push
+- Tests: main had not moved, so the AUTO tests run on 2170141 (reporter and bringup script tests, lint; dashboard 84, 0 failures) stand, not re-run
+- Open: deploy to the NUC and update the laptop dashboard; proposal to Luke
