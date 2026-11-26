@@ -17,7 +17,12 @@ align_node:
     debug_width_px: 320
     debug_jpeg_quality: 70
     input_timeout_s: 0.5
-    gyro_bias_z: 0.0                # rad/s; measure on the robot (P2)
+    # Heading since entry, for the yaw limit: 'orientation' (IMU quaternion)
+    # or 'gyro' (angular_velocity.z integrated). On the robot (2026-11-27) the
+    # gyro rate added up to 0.7 deg over a turn the orientation and the
+    # camera put at 8.5 deg (P2-H4 failed for 'gyro').
+    heading_source: orientation
+    gyro_bias_z: 0.0                # rad/s; heading_source gyro only
     gyro_max_dt_s: 0.2
 
     kp: 0.6                         # rad/s at an error of half the image width

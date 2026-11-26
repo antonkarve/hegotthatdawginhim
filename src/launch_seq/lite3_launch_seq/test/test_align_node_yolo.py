@@ -105,6 +105,7 @@ class TestYoloBackend(unittest.TestCase):
                 next_img += 1.0 / 15.0
             if now >= next_imu:
                 m = Imu()
+                m.orientation.w = 1.0      # level, facing yaw 0
                 m.header.stamp = self.node.get_clock().now().to_msg()
                 self.pub_imu.publish(m)
                 next_imu += 1.0 / 50.0

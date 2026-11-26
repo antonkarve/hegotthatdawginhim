@@ -9,7 +9,8 @@ topic, after a delay and below a smallest rate it ignores. It publishes:
                             JPEG: a window into a real arena panorama at
                             the current yaw, at the robot camera's angular
                             scale (HFOV 69.6 deg)
-  /imu/data                 50 Hz, angular_velocity.z = yaw rate + bias
+  /imu/data                 50 Hz, angular_velocity.z = yaw rate + bias,
+                            orientation = true yaw
   /sim/yaw_deg              std_msgs/Float64, 50 Hz: true yaw, for tests
 
 and takes /sim/reset (std_msgs/String, JSON with any of bearing_deg,
@@ -202,6 +203,9 @@ def main(argv: Optional[list] = None) -> None:
         msg.header.stamp = clock.now().to_msg()
         msg.header.frame_id = 'base_link'
         msg.angular_velocity.z = sim['dyn'].gyro
+        yaw = sim['dyn'].yaw
+        msg.orientation.z = math.sin(yaw / 2.0)
+        msg.orientation.w = math.cos(yaw / 2.0)
         pub_imu.publish(msg)
         pub_yaw.publish(Float64(data=math.degrees(sim['dyn'].yaw)))
 

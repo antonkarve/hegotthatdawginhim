@@ -14,7 +14,7 @@ from typing import Dict, Tuple
 
 from lite3_launch_seq.core import aligner as al
 from lite3_launch_seq.core import balloon
-from lite3_launch_seq.core.heading import GyroHeading
+from lite3_launch_seq.core.heading import OrientationHeading
 import sim_robot
 
 _WORLDS: Dict[Tuple[float, float], sim_robot.World] = {}
@@ -57,7 +57,7 @@ def run(cfg: dict, bearing_deg: float, delay: float = 0.15,
         _WORLDS[key] = sim_robot.World(radius, bearing_deg)
     world = _WORLDS[key]
     dyn = sim_robot.Dynamics(delay, min_rate, gyro_bias)
-    head = GyroHeading(0.0, 0.2)
+    head = OrientationHeading()     # the shipped heading_source
     dt = 0.01
     t = 0.0
     frame = None
@@ -67,7 +67,7 @@ def run(cfg: dict, bearing_deg: float, delay: float = 0.15,
     next_cam = next_det = next_ctl = 0.0
     while t < duration:
         dyn.step(t, dt)
-        head.add(t, dyn.gyro)
+        head.add(0.0, 0.0, math.sin(dyn.yaw / 2.0), math.cos(dyn.yaw / 2.0))
         if t >= next_cam:
             frame = (t, world.view(dyn.yaw))
             next_cam += 1.0 / 15.0
