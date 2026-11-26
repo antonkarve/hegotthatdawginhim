@@ -1928,3 +1928,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Recommended answers to the proposal's questions (not yet confirmed by Luke): drop a queued detour on `finish`; LAUNCH_ALIGN by button for now; the launch gate in the locomotion manager (follows the mission state already, the only node that commands the robot, has the limits code).
 - Tests: none.
 - Open: issue 3; Luke's go-ahead to implement (services, state machine, `rr finish` / `rr launch-align`, tests; mux gate later with launch_seq).
+
+## 2026-11-26 | P5 | Owner decision: LAUNCH_ALIGN entered automatically in the final cell
+- By: Claude Code (agent), laptop. Owner decision, Luke, 2026-11-26: "Launch align should automatically trigger once the robot reaches the final cell and aligns itself to the opening of the final cell."
+- Decision: mission control enters LAUNCH_ALIGN by itself after the turn to face the final cell's opening, as `docs/SPEC.md` 7.3 "Launch handover" already says. This replaces the recommendation "by button for now" in the previous entry. The proposal's `launch_align` service stays for entry from MANUAL and PAUSED (and from FINISHING after an operator `finish`), where issue 3 (auto mode first) applies. No contract change is needed for automatic entry.
+- Tests: none.
+- Open: whether automatic entry also happens when the turn is skipped (opening not known) or fails; SPEC 7.3 says "done or skipped". Implementation not started.
