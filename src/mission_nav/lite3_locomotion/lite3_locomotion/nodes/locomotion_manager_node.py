@@ -7,6 +7,10 @@ result to the robot's /cmd_vel. Serves set_gait: gait switches only from a
 stop (C4), and only allow-listed motion-host codes are sent (C6). Robot
 output is off unless robot_output_enabled is set (P2-D1); with it off, no
 publisher to the robot exists.
+
+Also the gate for launch_seq (SPEC 7.3): /launch_seq/cmd_vel is passed on
+to the mux's launch input only in LAUNCH_ALIGN, as a yaw rate alone,
+clamped; in every other state it is dropped.
 """
 
 import math
@@ -36,7 +40,8 @@ from lite3_locomotion.core.gait import (
     AI_EXIT, allow_list_for, allowed, plan_gait, read_ai_state,
     write_ai_state)
 from lite3_locomotion.core.limits import (
-    clamp, Limits, StoppedDetector, tof_blocked, Velocity, Watchdog, ZERO)
+    clamp, launch_yaw, Limits, StoppedDetector, tof_blocked, Velocity,
+    Watchdog, ZERO)
 from lite3_locomotion.core.unstick import (
     choose_escape, EscapeMove, NO_PROGRESS, ProgressWatch, TurnStallDetector,
     UnstickParams)
@@ -68,6 +73,9 @@ class LocomotionManagerNode(Node):
             'imu_confirm_samples': INTEGER,
             'odom_topic': STRING,
             'mission_state_topic': STRING,
+            'launch_cmd_topic': STRING,
+            'launch_mux_topic': STRING,
+            'launch_max_angular_rps': DOUBLE,
             'set_gait_service': STRING,
             'robot_cmd_topic': STRING,
             'gait_cmd_topic': STRING,
@@ -232,6 +240,12 @@ class LocomotionManagerNode(Node):
         self._state_sub = self.create_subscription(
             MissionState, p['mission_state_topic'], self._on_state,
             contract_qos.MISSION_STATE)
+        self._launch_align = False
+        self._launch_pub = self.create_publisher(
+            Twist, p['launch_mux_topic'], CMD_QOS_DEPTH)
+        self._launch_sub = self.create_subscription(
+            Twist, p['launch_cmd_topic'], self._on_launch_cmd,
+            contract_qos.LAUNCH_CMD)
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs_cells,
             contract_qos.LATCHED)
@@ -354,6 +368,16 @@ class LocomotionManagerNode(Node):
             self._stopped.update(t, speed)
 
     def _on_state(self, msg: MissionState) -> None:
+        launch_align = msg.state == MissionState.STATE_LAUNCH_ALIGN
+        if self._launch_align and not launch_align:
+            # Leaving the state: the launch input stops at once, not after
+            # the mux timeout.
+            self._launch_pub.publish(Twist())
+            self.get_logger().info('LAUNCH_ALIGN ended: launch_seq input '
+                                   'closed')
+        elif launch_align and not self._launch_align:
+            self.get_logger().info('LAUNCH_ALIGN: launch_seq yaw passed on')
+        self._launch_align = launch_align
         self._on_terrain = msg.state == MissionState.STATE_ON_TERRAIN
         self._nav = msg.state in NAV_STATES
         manual = msg.state == MissionState.STATE_MANUAL
@@ -364,6 +388,15 @@ class LocomotionManagerNode(Node):
         elif self._manual and not manual:
             self.get_logger().warn('MANUAL ended: robot output resumes')
         self._manual = manual
+
+    def _on_launch_cmd(self, msg: Twist) -> None:
+        """Pass launch_seq's yaw to the mux, only in LAUNCH_ALIGN."""
+        if not self._launch_align:
+            return
+        out = Twist()
+        out.angular.z = launch_yaw(
+            msg.angular.z, self._params['launch_max_angular_rps'])
+        self._launch_pub.publish(out)
 
     def _on_stairs_cells(self, msg: Int32MultiArray) -> None:
         flat = list(msg.data)

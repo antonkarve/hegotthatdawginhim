@@ -21,6 +21,7 @@ REPORTS = _profile(20, DurabilityPolicy.TRANSIENT_LOCAL)
 HINTS = _profile(10, DurabilityPolicy.VOLATILE)
 ATTENTION = _profile(20, DurabilityPolicy.TRANSIENT_LOCAL)
 MISSION_STATE = _profile(1, DurabilityPolicy.TRANSIENT_LOCAL)
+LAUNCH_CMD = _profile(1, DurabilityPolicy.VOLATILE)   # /launch_seq/cmd_vel
 
 # Latched internal topics (map, keepout mask): late subscribers get the last
 # message. Matches the usual QoS of SLAM map publishers.

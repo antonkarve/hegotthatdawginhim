@@ -107,6 +107,6 @@ Rules that hold in every case:
 
 **Leaving `LAUNCH_ALIGN`:** `rr stop` (paused) or `rr manual-mode` (teleop). `rr go` is refused there.
 
-**Not yet:** launch_seq's turn commands do not reach the robot: the gated mux input is still to be built (launch_seq in progress). Until then the robot stands still in `LAUNCH_ALIGN`.
+**launch_seq's turn:** in `LAUNCH_ALIGN` only, launch_seq's yaw command reaches the robot (at most 0.3 rad/s, turn on the spot). It stops within 0.5 s if launch_seq stops, and at once on `rr stop` or `rr manual-mode`. The remote still overrides everything. Not yet tried on the robot (launch_seq in progress).
 
-**Tested:** `test_state_machine.py` (every allowed and refused case); `test_mission_flow_v63.py` scenarios 1, 6, 7 (FINISHING with the lock after the turn, no LAUNCH_ALIGN until the command; 6: `launch_align` then enters it), 9b (`finish` during a goal: cancelled, no outcome, lock; then `launch_align`) and 9c (`launch_align` from `PAUSED` and `MANUAL`, refused while exploring; `finish` refused on the stairs); `test_run_robot_sh.py` (the two commands). Not on the robot.
+**Tested:** `test_state_machine.py` (every allowed and refused case); `test_mission_flow_v63.py` scenarios 1, 6, 7 (FINISHING with the lock after the turn, no LAUNCH_ALIGN until the command; 6: `launch_align` then enters it), 9b (`finish` during a goal: cancelled, no outcome, lock; then `launch_align`) and 9c (`launch_align` from `PAUSED` and `MANUAL`, refused while exploring; `finish` refused on the stairs); `test_run_robot_sh.py` (the two commands); `test_launch_gate.py` (launch_seq's command passes only in `LAUNCH_ALIGN`, yaw only, clamped; stops when launch_seq stops or the state ends; teleop and the lock win). Not on the robot.

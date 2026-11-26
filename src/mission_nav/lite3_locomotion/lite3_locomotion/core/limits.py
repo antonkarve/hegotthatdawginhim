@@ -29,6 +29,18 @@ def _clip(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
 
 
+def launch_yaw(angular_z: float, max_rps: float) -> float:
+    """
+    Return launch_seq's yaw rate as passed on (SPEC 7.3 launch commands).
+
+    Clamped to max_rps; not finite gives 0. Every other field of the
+    command is dropped by the caller.
+    """
+    if not math.isfinite(angular_z):
+        return 0.0
+    return _clip(angular_z, max_rps)
+
+
 def clamp(cmd: Velocity, limits: Limits, on_terrain: bool) -> Velocity:
     """
     Clamp a command per axis; on terrain also cap the planar speed.

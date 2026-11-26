@@ -13,6 +13,10 @@ locomotion_manager:
     imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     odom_topic: /mission_nav/odom   # measured speed for the stop check (C4)
     mission_state_topic: /mission/state
+    # launch_seq gate (SPEC 7.3 launch commands; perception's proposal 2026-11-26, section 4): /launch_seq/cmd_vel goes on to the mux's launch input only in LAUNCH_ALIGN, angular.z only
+    launch_cmd_topic: /launch_seq/cmd_vel
+    launch_mux_topic: /cmd_vel/launch
+    launch_max_angular_rps: 0.3     # SPEC 7.3: at most 0.3 rad/s
     set_gait_service: /mission_nav/set_gait
     # Robot output (P2-D1): off unless the launch argument robot_output is true.
     robot_cmd_topic: /cmd_vel       # transfer bridge velocity input

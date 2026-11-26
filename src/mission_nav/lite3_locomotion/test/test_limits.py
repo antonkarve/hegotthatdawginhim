@@ -5,7 +5,7 @@ import math
 import pytest
 
 from lite3_locomotion.core.limits import (
-    clamp, Limits, StoppedDetector, tof_blocked, Watchdog, ZERO)
+    clamp, launch_yaw, Limits, StoppedDetector, tof_blocked, Watchdog, ZERO)
 
 LIM = Limits(max_linear_mps=0.3, max_lateral_mps=0.15,
              max_angular_rps=0.5, terrain_max_speed_mps=0.15)
@@ -124,3 +124,10 @@ def test_tof_invalid_zones_ignored():
 def test_tof_stale_or_missing_blocks():
     assert tof_blocked(_grid(1.0), [6, 7], 0.15, 0.3, 0.2)
     assert tof_blocked(None, [6, 7], 0.15, 0.0, 0.2)
+
+
+@pytest.mark.parametrize('wz, expected', [
+    (0.1, 0.1), (-0.2, -0.2), (0.8, 0.3), (-5.0, -0.3), (0.0, 0.0),
+    (float('nan'), 0.0), (float('inf'), 0.0), (float('-inf'), 0.0)])
+def test_launch_yaw_clamped_and_finite(wz, expected):
+    assert launch_yaw(wz, 0.3) == pytest.approx(expected)

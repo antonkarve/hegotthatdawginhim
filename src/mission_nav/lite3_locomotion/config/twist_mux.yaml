@@ -14,6 +14,10 @@ twist_mux:
         topic: /cmd_vel/behaviour
         timeout: 0.5
         priority: 50
+      launch:
+        topic: /cmd_vel/launch      # launch_seq's yaw, gated by locomotion_manager (LAUNCH_ALIGN only)
+        timeout: 0.5                # SPEC 7.3: stops if launch_seq stops
+        priority: 20                # below teleop and behaviour, above nav
       nav:
         topic: /cmd_vel/nav
         timeout: 0.5
