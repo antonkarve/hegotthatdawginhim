@@ -10,6 +10,10 @@
 #                                   (robot standing up and still: a low body
 #                                   maps the floor as walls)
 #   run_robot.sh go                 start (or resume) the autonomous run
+#   run_robot.sh hi-step on|off|status   walk the whole run in the high-step
+#                                   gait (the stairs keep the AI gait): kept
+#                                   for the next up and restart, and switched
+#                                   in a running stack at its next goal or go
 #   run_robot.sh manual             manual intervention: our output off, remote drives
 #   run_robot.sh manual-mode        robot to manual mode: our output off (manual),
 #                                   the 2 Hz pub line with the manual code, then
@@ -65,6 +69,9 @@ CAMPID=$LOGS/side_cameras.pid
 # power cycle of the robot clears it (the robot then starts outside AI,
 # UNVERIFIED).
 AISTATE=${MN_AI_STATE:-/tmp/mn_ai_state}
+# The operator's choice to walk the whole run in the high-step gait (rr
+# hi-step on). In /tmp: a power cycle of the robot clears it.
+HISTEP=${MN_HI_STEP:-/tmp/mn_hi_step_run}
 READY_TIMEOUT_S=${MN_READY_TIMEOUT_S:-120}
 # Fast DDS profile for the stacks started here (up, perception up, rec): a
 # slow remote reader (the laptop dashboard over Wi-Fi) must not block our
@@ -108,8 +115,14 @@ up() {
   local out="$LOGS/launch_$(date +%Y%m%d_%H%M%S).log"
   robot_profile
   in_ai && echo "NOTE: the robot was left in the AI state; the next rr go sends exit AI before the normal gait"
+  # A launch argument given by hand comes later and wins.
+  local hs=()
+  if [ -f "$HISTEP" ]; then
+    hs=(hi_step_run:=true)
+    echo "NOTE: the whole run will be walked in the high-step gait (rr hi-step off to change)"
+  fi
   setsid nohup ros2 launch lite3_mission mission_nav.launch.py robot_output:=true \
-    "ai_state_file:=$AISTATE" "$@" \
+    "ai_state_file:=$AISTATE" "${hs[@]}" "$@" \
     > "$out" 2>&1 < /dev/null &
   echo $! > "$PIDFILE"
   echo "started (pid $!), log $out; waiting for the stack (up to ${READY_TIMEOUT_S} s)"
@@ -333,10 +346,29 @@ status() {
   grep -E "mission_control\]|exploration\]|stairs_behaviour\]|curtain_behaviour\]|locomotion_manager\]" "$f" | tail -8 | sed 's/^\[[a-z_0-9-]*\] //' | cut -c1-200
 }
 
+hi_step() {
+  local what=${1:-status}
+  case "$what" in
+    on) echo 1 > "$HISTEP" ;;
+    off) rm -f "$HISTEP" ;;
+    status) ;;
+    *) echo "usage: run_robot.sh hi-step on|off|status"; return 2 ;;
+  esac
+  local want=false; [ -f "$HISTEP" ] && want=true
+  echo "whole run in the high-step gait: $want (kept for the next rr up and restart)"
+  [ "$what" = status ] && return 0
+  if running "$PIDFILE"; then
+    echo "running stack: $(timeout 10 ros2 service call /mission_nav/hi_step_run std_srvs/srv/SetBool "{data: $want}" 2>&1 | tail -1)"
+  else
+    echo "stack not running: applies at the next rr up"
+  fi
+}
+
 cmd=${1:-status}; shift || true
 case "$cmd" in
   up) up "$@" ;;
   go) call start ;;
+  hi-step) hi_step "$@" ;;
   manual) call manual ;;
   manual-mode) mode manual ;;
   auto-mode) mode auto ;;
@@ -353,5 +385,5 @@ case "$cmd" in
   curtain) curtain "$@" ;;
   cpu) cpu ;;
   perception) perception "$@" ;;
-  *) sed -n '2,56p' "$0"; exit 2 ;;
+  *) sed -n '2,60p' "$0"; exit 2 ;;
 esac

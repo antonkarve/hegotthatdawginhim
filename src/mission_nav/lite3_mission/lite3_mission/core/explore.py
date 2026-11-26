@@ -464,6 +464,14 @@ class Explorer:
         r, c = self._robot_pixel(x, y)
         dist = wavefront(self._safe, start_rc)
         reachable = np.isfinite(dist)
+        if p.curtain_early:
+            # Owner, 2026-11-27: the robot may be driven by hand to a cell
+            # beside a curtain; starting there it goes through at once,
+            # before anything else.
+            first = self._curtain_goal(grid, dist, early=True,
+                                       here=self._robot_cell(x, y))
+            if first is not None:
+                return first
         candidates = self._cell_candidates(grid, dist) + \
             self._frontier_candidates(grid, dist, reachable, (r, c))
         if not candidates and self._stairs_stopped_at is not None:
@@ -923,7 +931,8 @@ class Explorer:
         return False
 
     def _curtain_goal(self, grid: Grid, dist: np.ndarray,
-                      early: bool = False) -> Optional[Goal]:
+                      early: bool = False,
+                      here: Optional[CellIndex] = None) -> Optional[Goal]:
         """
         Return the nearest curtain worth pushing through, or None.
 
@@ -931,7 +940,9 @@ class Explorer:
         not see is open floor to Nav2. Worth pushing: not pushed through
         yet (it scores by itself), or something is left to do beyond it.
         early: only from a passed cell into one not passed yet (the curtain
-        competes with the cell goals instead of waiting for them).
+        competes with the cell goals instead of waiting for them). here
+        (with early): only from that cell, the one the robot stands in,
+        passed or not.
         """
         p = self.params
         padded, free, occ = edge_padded(grid, p.thresholds)
@@ -944,8 +955,10 @@ class Explorer:
                 if self._door_failures.get((CURTAIN, side, near), 0) >= \
                         p.cells.max_attempts:
                     continue
-                if early and (near not in self.book.passed
-                              or far in self.book.passed):
+                if early and far in self.book.passed:
+                    continue
+                if early and (near != here if here is not None
+                              else near not in self.book.passed):
                     continue
                 rc = self._centre_pixel(grid, near)
                 if rc is None or not np.isfinite(dist[rc]):
@@ -1079,6 +1092,12 @@ class Explorer:
                 # behind it; straight on from there is the same direction.
                 side, near = goal.door[1], goal.door[2]
                 far = side[0] if side[1] == near else side[1]
+                # Both cells count as explored: the push began at the
+                # centre of the one and ended at the centre of the other
+                # (and the robot is not sent straight back).
+                for c in (near, far):
+                    if self.book.is_cell(c):
+                        self.book.passed.add(c)
                 self._terrain_way_in[far] = (far[0] - near[0],
                                              far[1] - near[1])
             return

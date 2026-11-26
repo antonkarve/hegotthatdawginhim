@@ -46,7 +46,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu
 from std_msgs.msg import Bool, Header, Int32MultiArray
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformListener
 
 from lite3_mission.core.attention import (
@@ -120,6 +120,7 @@ class MissionControlNode(Node):
             'terrain_fail_pauses': BOOL,
             'terrain_drive_through': BOOL,
             'terrain_gait_whole_run': BOOL,
+            'hi_step_service': STRING,
             'detour_explored_cells': BOOL,
             'detour_explored_radius_m': DOUBLE,
             'curtain_fresh_hint_required': BOOL,
@@ -284,6 +285,11 @@ class MissionControlNode(Node):
             Trigger, p['finish_service'], self._on_finish)
         self._launch_align_srv = self.create_service(
             Trigger, p['launch_align_service'], self._on_launch_align)
+        # The whole run in the terrain gait: from the launch, or switched by
+        # the operator while the stack runs (rr hi-step on|off).
+        self._whole_run = bool(p['terrain_gait_whole_run'])
+        self._hi_step_srv = self.create_service(
+            SetBool, p['hi_step_service'], self._on_hi_step)
         # Stairs being approached or crossed: (cell, line-up pose, heading).
         self._stairs = None
         self._stairs_engaged = False
@@ -417,7 +423,7 @@ class MissionControlNode(Node):
         # A start on or beside a tile (after a stop there) keeps the
         # terrain gait.
         robot = self._robot_in_arena()
-        self._start_gait_terrain = p['terrain_gait_whole_run'] or (
+        self._start_gait_terrain = self._whole_run or (
             p['terrain_drive_through'] and (
                 self._tilt_track.up or (robot is not None and not clear_of(
                     robot[0], robot[1], self._terrain_cells, self._pitch,
@@ -433,7 +439,7 @@ class MissionControlNode(Node):
         if res is not None and res.success:
             self.get_logger().info(
                 'terrain gait requested at the start (the whole run in it)'
-                if self._params['terrain_gait_whole_run'] else
+                if self._whole_run else
                 'terrain gait requested at the start (on or beside a '
                 'terrain cell)' if self._start_gait_terrain else
                 'ordinary gait requested at the start')
@@ -515,6 +521,18 @@ class MissionControlNode(Node):
             f'{state.name}; {dropped} queued detours dropped)')
         response.success = True
         response.message = 'finished: stopped, lock set'
+        return response
+
+    def _on_hi_step(self, request: SetBool.Request,
+                    response: SetBool.Response) -> SetBool.Response:
+        """Switch the whole run in the terrain gait on or off."""
+        self._whole_run = bool(request.data)
+        self.get_logger().info(
+            'whole run in the terrain gait: '
+            f'{"on" if self._whole_run else "off"} (operator); the gait '
+            'changes at the next goal or start')
+        response.success = True
+        response.message = 'on' if self._whole_run else 'off'
         return response
 
     def _on_launch_align(self, request: Trigger.Request,
@@ -1192,7 +1210,7 @@ class MissionControlNode(Node):
     def _gait_supervised(self) -> bool:
         """Return whether this node switches the gait while Nav2 drives."""
         return self._params['terrain_drive_through'] or \
-            self._params['terrain_gait_whole_run']
+            self._whole_run
 
     def _note_explored(self) -> None:
         """Record the cell whose middle the robot stands in."""
@@ -1246,7 +1264,7 @@ class MissionControlNode(Node):
         without it, the goal now driven, by Nav2's plan once it has come.
         """
         p = self._params
-        if p['terrain_gait_whole_run']:
+        if self._whole_run:
             return TERRAIN_GAIT, 'the whole run is walked in it'
         robot = self._robot_in_arena()
         map_from_arena = lookup_2d(self._tf_buffer, p['map_frame'],
@@ -1305,7 +1323,7 @@ class MissionControlNode(Node):
                 self._final_face_until is not None or \
                 now < self._hold_until or self._lidar_covered or \
                 not (self._terrain_cells or self._in_terrain_gait or
-                     self._params['terrain_gait_whole_run']):
+                     self._whole_run):
             return False
         want = self._gait_wanted()
         if want is None:

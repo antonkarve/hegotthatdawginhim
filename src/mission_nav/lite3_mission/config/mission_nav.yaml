@@ -23,7 +23,8 @@ mission_control:
     auto_retry_wait_s: 5.0          # wait before each of them
     # Terrain cells driven through by Nav2 (owner, 2026-11-26): the terrain gait from the cell before, the ordinary gait again only off the tile (core/terrain_gait.py)
     terrain_drive_through: true     # false: the gait is left to the scripted terrain crossing (with exploration terrain_drive_through false, stairs_registry terrain_keepout true)
-    terrain_gait_whole_run: false   # true: the whole run is walked in the terrain gait (RUG high step), requested at the start and asked for again after the stairs; nothing switches back (owner, 2026-11-27). Set at bring-up: rr up hi_step_run:=true (mission_nav.launch.py)
+    terrain_gait_whole_run: false   # true: the whole run is walked in the terrain gait (RUG high step), requested at the start and asked for again after the stairs; nothing switches back (owner, 2026-11-27). Set at bring-up: rr up hi_step_run:=true (mission_nav.launch.py), or by the operator: rr hi-step on|off
+    hi_step_service: /mission_nav/hi_step_run   # std_srvs/SetBool: switches it while the stack runs; takes effect at the next goal or start
     detour_explored_cells: false    # false (owner, 2026-11-27; run69): an attention request for a cell the robot has already stood in the middle of is declined. true: accepted as before (docs/SPEC.md 7.3)
     detour_explored_radius_m: 0.35  # in the middle: within this of the cell centre
     curtain_fresh_hint_required: false  # false (owner, 2026-11-27): a curtain hint stays good for the run, the push starts once lined up. true: only with a hint under curtain_hint_max_age_s old, as docs/SPEC.md 7.3 says (that row needs all owners' agreement to change)

@@ -1,0 +1,67 @@
+Perception patch from mission_nav (Luke's agent, laptop, 2026-11-27).
+Luke asked for both ("Add the bringup.sh reset --after-run command as a
+button"; "The option for default hi step should be available through the
+dashboard buttons"); the dashboard is perception's, so perception decides
+whether to apply it. Config only (config/dashboard.yaml), three buttons.
+
+1. reset_after_run. Between the runs of 27 Nov the "Reset to the start cell"
+button was pressed twice and refused ("REFUSED: GO has been given in this
+stack ... For a new attempt with the robot back on the start cell:
+bringup.sh reset --after-run"); the stacks were then taken down and brought
+up again, about 80 s each time. The new button runs bringup.sh reset
+--after-run, beside the existing one.
+
+2. hi_step_on, hi_step_off. They run "rr hi-step on|off" (new in
+run_robot.sh, branch mission_nav/gaits-curtain-detours): the whole run is
+walked in the high-step gait, the stairs still in the AI gait. The choice is
+kept on the robot (/tmp) for the next rr up and restart, and switched in a
+running stack. Needs that branch on the robot.
+
+For Anton to check: the window clears the last run (map, trail, hints) when
+the button with id "reset" is pressed (test_window.py); the new id
+"reset_after_run" would need the same.
+
+Not run: the dashboard's tests with the new buttons (a test may count or
+list the commands). Apply with: git apply docs/mission_nav/plans/PATCH_DASHBOARD_BUTTONS.patch
+
+diff --git a/src/perception/lite3_dashboard/config/dashboard.yaml b/src/perception/lite3_dashboard/config/dashboard.yaml
+index d77d7b6..e1e55b5 100644
+--- a/src/perception/lite3_dashboard/config/dashboard.yaml
++++ b/src/perception/lite3_dashboard/config/dashboard.yaml
+@@ -235,6 +235,36 @@ commands:
+     steps: [{bringup: reset}]
+     after: The robot's pose is now cell (0, 0). Next auto mode, rr rec, GO.
+     timeout_s: 300
++  # A new attempt after a run (GO has been given in this stack): the robot
++  # carried back to the start cell and stood up. As reset, with the script's
++  # --after-run (owner of mission_nav, 2026-11-27: the plain reset was
++  # refused twice between runs and the stacks were taken down and up instead).
++  - id: reset_after_run
++    label: Reset after a run (bringup.sh reset --after-run)
++    short: "RESET\nafter run"
++    tier: stack
++    requires: [link_ok]
++    steps: [{bringup: reset --after-run}]
++    after: The robot's pose is now cell (0, 0). Next auto mode, rr rec, GO.
++    timeout_s: 300
++  # The whole run in the high-step gait (RUG high step; the stairs keep the
++  # AI gait), mission_nav 2026-11-27. Kept on the robot for the next rr up
++  # and restart (so across RESET), and switched in a running stack at its
++  # next goal or GO. Slower: 0.15 m/s throughout.
++  - id: hi_step_on
++    label: Whole run in high step ON (rr hi-step on)
++    short: "HI-STEP\nwhole run ON"
++    tier: stack
++    requires: [link_ok]
++    steps: [{rr: hi-step on}]
++    timeout_s: 20
++  - id: hi_step_off
++    label: Whole run in high step OFF (rr hi-step off)
++    short: "HI-STEP\nwhole run OFF"
++    tier: stack
++    requires: [link_ok]
++    steps: [{rr: hi-step off}]
++    timeout_s: 20
+   - id: rr_up
+     label: rr up
+     short: "rr up"

@@ -824,6 +824,46 @@ def test_curtain_is_pushed_as_soon_as_one_side_is_explored():
     assert (1, 1) in cells_before and (1, 2) in cells_before
 
 
+def test_robot_standing_beside_a_curtain_goes_through_at_once():
+    """Driven by hand to the cell before the curtain, then started."""
+    spec = ArenaSpec(
+        cells=frozenset({(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (1, 2)}),
+        opening=('v', 3, 0), interior_walls={('v', 1, 0)})
+    ex = Explorer(replace(EP, curtain_early=True),
+                  final_cell_override=(3, 0),
+                  curtain_sides=frozenset({CURTAIN_SIDE}))
+    ex.update_map(render(spec), Transform2D())
+    # Off the centre of (1, 0): the cell is not passed, and other cells
+    # are still to do.
+    pos = (1.02 + 0.3, 0.3)
+    assert (1, 0) not in ex.book.passed
+    g = ex.next_goal(*pos)
+    assert g.kind == CURTAIN and _cells_of(g.route) == [(1, 0), (2, 0)]
+    # Through: both cells count as explored. The side branch is still to
+    # do and lies behind the curtain, so the way back comes only now, with
+    # nothing else left on this side but the final cell.
+    ex.report(g, REACHED)
+    assert {(1, 0), (2, 0)} <= ex.book.passed
+    # With nothing left behind the curtain the robot is not sent back.
+    ex = Explorer(replace(EP, curtain_early=True),
+                  final_cell_override=(3, 0),
+                  curtain_sides=frozenset({CURTAIN_SIDE}))
+    ex.update_map(render(_curtain_arena(('v', 3, 0))), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    g = ex.next_goal(1.02 + 0.3, 0.3)
+    assert g.kind == CURTAIN
+    ex.report(g, REACHED)
+    g = ex.next_goal(2.04, 0.0)
+    assert g is not None and g.kind == FINAL
+    # Standing on the far side instead: through from there.
+    ex = Explorer(replace(EP, curtain_early=True),
+                  final_cell_override=(3, 0),
+                  curtain_sides=frozenset({CURTAIN_SIDE}))
+    ex.update_map(render(spec), Transform2D())
+    g = ex.next_goal(2.04, 0.1)
+    assert g.kind == CURTAIN and _cells_of(g.route) == [(2, 0), (1, 0)]
+
+
 def test_no_early_curtain_from_a_cell_not_explored_or_into_one_that_is():
     spec = _curtain_arena(('v', 3, 0))
     ex = Explorer(replace(EP, curtain_early=True),

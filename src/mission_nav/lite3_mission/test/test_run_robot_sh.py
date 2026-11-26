@@ -61,6 +61,7 @@ def ws(tmp_path):
            if k not in ('FASTRTPS_DEFAULT_PROFILES_FILE', 'ROBOT_DDS_PROFILE')}
     env.update(MN_WS=str(root), MN_LOGS=str(tmp_path / 'logs'),
                MN_AI_STATE=str(tmp_path / 'ai_state'), CALLS=str(calls),
+               MN_HI_STEP=str(tmp_path / 'hi_step_run'),
                MN_READY_TIMEOUT_S='10')
     return root, env, calls
 
@@ -208,9 +209,36 @@ def test_finish_and_launch_align_call_their_service(ws, cmd, service):
                            'std_srvs/srv/Trigger'), c
 
 
+def test_hi_step_is_kept_for_the_next_up_and_switched_in_a_running_stack(ws):
+    # Without a stack: remembered only.
+    rc, out = rr(ws, 'hi-step', 'on')
+    assert rc == 0 and 'high-step gait: true' in out, out
+    assert 'applies at the next rr up' in out
+    assert not [c for c in calls(ws) if 'service call' in c]
+    rc, out = rr(ws, 'up')
+    assert rc == 0 and 'READY' in out and 'high-step gait' in out, out
+    launch = [c for c in calls(ws) if c.startswith('ros2 launch')]
+    assert ' hi_step_run:=true' in launch[0], launch
+    # With the stack running: the service as well.
+    rc, out = rr(ws, 'hi-step', 'off')
+    c = [c for c in calls(ws) if 'service call' in c]
+    assert c and c[-1].startswith(
+        'ros2 service call /mission_nav/hi_step_run std_srvs/srv/SetBool '
+        '{data: false}'), c
+    rr(ws, 'down')
+    ws[2].write_text('')
+    rc, out = rr(ws, 'up')
+    rr(ws, 'down')
+    launch = [c for c in calls(ws) if c.startswith('ros2 launch')]
+    assert 'hi_step_run' not in launch[0], launch
+    rc, out = rr(ws, 'hi-step', 'sideways')
+    assert rc == 2
+
+
 def test_usage_lists_the_new_commands_and_ends_at_the_launch_args(ws):
     rc, out = rr(ws, 'no-such-command')
     assert rc == 2
     assert 'run_robot.sh finish' in out and 'run_robot.sh launch-align' in out
+    assert 'run_robot.sh hi-step on|off|status' in out
     assert out.rstrip().endswith('run_robot.sh up stairs_gait:=false'), out
     assert 'set -u' not in out
