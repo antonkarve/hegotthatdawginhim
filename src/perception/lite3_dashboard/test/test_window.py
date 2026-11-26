@@ -2,6 +2,8 @@
 
 import os
 
+import pytest
+
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from python_qt_binding.QtWidgets import QApplication  # noqa: E402
@@ -298,8 +300,10 @@ def test_status_tab(cfg, tmp_path):
     win.close()
 
 
-def test_reset_clears_the_last_run_at_the_marker(cfg, tmp_path):
-    """RESET clears map, tasks, scenes, QR and survivors once the old stacks are gone."""
+@pytest.mark.parametrize('cid,printed', [('reset', 'bringup reset'),
+                                         ('reset_after_run', 'bringup reset --after-run')])
+def test_reset_clears_the_last_run_at_the_marker(cfg, tmp_path, cid, printed):
+    """Either RESET clears map, tasks, scenes, QR and survivors once the old stacks are gone."""
     import stat
     import time
 
@@ -329,7 +333,7 @@ def test_reset_clears_the_last_run_at_the_marker(cfg, tmp_path):
     scenes.on_qr('left', 'Please help me.', 1.0)
     survivors.on_detection(Sighting(1.0, 'left', 'survivor', 0.8, (3, 2), (3.0, 2.1),
                                     2.4, True, ''))
-    win._press('reset')
+    win._press(cid)
     deadline = time.time() + 2.0
     while time.time() < deadline:
         app.processEvents()
@@ -345,7 +349,7 @@ def test_reset_clears_the_last_run_at_the_marker(cfg, tmp_path):
     assert arena.snapshot().robot is None and arena.snapshot().trail == []
     assert scenes.qr_log() == [] and survivors.cells() == []
     assert any('reset: map, trail' in a.text for a in m.alerts)
-    assert 'bringup reset' in win._console.toPlainText()
+    assert printed in win._console.toPlainText()
     win.close()
 
 

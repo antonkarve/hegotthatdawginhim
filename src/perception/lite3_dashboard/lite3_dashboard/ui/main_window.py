@@ -42,10 +42,11 @@ COMMAND_GROUPS = (
     ('Bring-up (red: LIVE scoring)', ('stack', 'live'), 3),
     ('Read and laptop', ('read',), 2),
 )
-# The reset (protocol step 3, bringup.sh reset): the dashboard clears its own
-# record of the last run when the script prints this line (old perception
-# stopped, navigation restarted, new perception about to start).
-RESET_COMMAND = 'reset'
+# The reset (protocol step 3, bringup.sh reset, or reset --after-run for a new
+# attempt after GO): the dashboard clears its own record of the last run when
+# the script prints this line (old perception stopped, navigation restarted,
+# new perception about to start).
+RESET_COMMANDS = ('reset', 'reset_after_run')
 RESET_CLEAR_MARKER = '== perception nodes start'
 PRACTICE_GROUP = ('Practice only (NOT allowed in competition)', ('practice',), 1)
 BUTTON_TEXT_WIDTH = 16      # characters per line before a label wraps
@@ -574,7 +575,7 @@ class MainWindow(QMainWindow):
         if c.id == 'rr_status':
             self._rr_status_buf[run.run_id] = ''
             run.output.connect(self._on_rr_status_output)
-        if c.id == RESET_COMMAND:
+        if c.id in RESET_COMMANDS:
             self._reset_cleared.discard(run.run_id)
             run.output.connect(self._on_reset_output)
         run.finished.connect(lambda rid, ok, summary, cmd=c: self._finished(

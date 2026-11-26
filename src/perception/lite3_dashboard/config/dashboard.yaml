@@ -235,6 +235,18 @@ commands:
     steps: [{bringup: reset}]
     after: The robot's pose is now cell (0, 0). Next auto mode, rr rec, GO.
     timeout_s: 300
+  # A new attempt after a run (GO has been given in this stack): the robot
+  # carried back to the start cell and stood up. As reset, with the script's
+  # --after-run (owner of mission_nav, 2026-11-27: the plain reset was
+  # refused twice between runs and the stacks were taken down and up instead).
+  - id: reset_after_run
+    label: Reset after a run (bringup.sh reset --after-run)
+    short: "RESET\nafter run"
+    tier: stack
+    requires: [link_ok]
+    steps: [{bringup: reset --after-run}]
+    after: The robot's pose is now cell (0, 0). Next auto mode, rr rec, GO.
+    timeout_s: 300
   - id: rr_up
     label: rr up
     short: "rr up"
@@ -364,6 +376,24 @@ commands:
     allowed_in_run: true
     requires: [link_ok]
     steps: [{bringup: reporting on}]
+    timeout_s: 20
+  # The whole run in the high-step gait (RUG high step; the stairs keep the
+  # AI gait), mission_nav 2026-11-27. Kept on the robot for the next rr up
+  # and restart (so across RESET), and switched in a running stack at its
+  # next goal or GO. Slower: 0.15 m/s throughout.
+  - id: hi_step_on
+    label: Whole run in high step ON (rr hi-step on)
+    short: "HI-STEP\nwhole run ON"
+    tier: mode
+    requires: [link_ok]
+    steps: [{rr: hi-step on}]
+    timeout_s: 20
+  - id: hi_step_off
+    label: Whole run in high step OFF (rr hi-step off)
+    short: "HI-STEP\nwhole run OFF"
+    tier: mode
+    requires: [link_ok]
+    steps: [{rr: hi-step off}]
     timeout_s: 20
 
   # Launch alignment by the operator (docs/SPEC.md 7.3, 2026-11-26): after

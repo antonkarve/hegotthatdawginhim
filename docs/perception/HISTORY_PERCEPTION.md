@@ -2547,3 +2547,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: low risk before the run (acts only on cells with a persistent survivor or QR and no known scene, at most 2 queries each); its benefit is untested on real data (entry above).
 - Tests: `main` had not moved since the branch (`04d60b0`), so the branch's own results stand: T1-T4 pass, full suite 953 with the pep257 fix and the detector test passing alone, walk A replay identical with targets on and off.
 - Open: a mission_nav-driven recording with lidar on the robot and truth, to test the gain.
+
+## 2026-11-27 | P9b | Dashboard buttons: reset after a run, whole run in high step
+- By: Claude (agent), on Anton's instruction (request from mission_nav, agreed by Luke, Anton and WS on 27 Nov)
+- Changed: `lite3_dashboard/config/dashboard.yaml`: mission_nav's patch `docs/mission_nav/plans/PATCH_DASHBOARD_BUTTONS.patch` applied (`reset_after_run`: `bringup.sh reset --after-run`; `hi_step_on`/`hi_step_off`: `rr hi-step on|off`, `requires: [link_ok]`). The two high-step buttons moved from tier `stack` to tier `mode` (Run and robot mode group, after the reporter buttons): a gait choice for the run, not a bring-up step. `ui/main_window.py`: `RESET_COMMAND` became `RESET_COMMANDS = ('reset', 'reset_after_run')`, so the after-run reset also clears map, trail, tasks, scenes, QR and survivors at `== perception nodes start` (the script prints the same line on both paths).
+- Why: on 27 Nov the plain reset was refused twice between runs ("GO has been given in this stack") and the stacks were taken down and up instead (about 80 s each); the high-step choice was asked for on the dashboard by Luke.
+- Tests: `test_reset_clears_the_last_run_at_the_marker` parametrised over both reset ids; `colcon test --packages-select lite3_dashboard`: 93 tests, 0 failures, 0 skipped.
+- Open: the high-step buttons need mission_nav's `run_robot.sh hi-step` (on `main` since `d676406`) deployed on the robot; laptop dashboard to be rebuilt.
