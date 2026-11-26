@@ -2267,3 +2267,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: if the side cameras die on the day, the only LIVE bring-ups ran the full preflight, which fails on unopenable `/dev/camera1|2`, so there was no way to score for real without side cameras; and `bringup.sh check` always failed then. Verified on Humble that `ros2 launch` takes the last `dry_run:=`, so `-- dry_run:=false` overrides the `dry_run:=true` bringup.sh (and `rr perception up`) put first; no change to the start-up path itself.
 - Tests: `test_bringup_script.py` 2 passed (stand-in workspace, ros2 and curl stubbed: missing side cameras FAIL by default, WARN with `--no-side-cameras`); perception flake8 and pep257 pass; dashboard `colcon test`: 83 tests, 0 failures (new `test_no_side_camera_contingency`; the no-scrolling check still passes with the Bring-up group at 6 rows).
 - Open: the new LIVE buttons need only the dashboard updated on the laptop; `check --no-side-cameras` needs a deploy of this commit to the NUC
+
+## 2026-11-26 | P7 | perception/no-side-live merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: fast-forward of main to 7ecdf4c (LIVE bring-ups and a check without side cameras) plus this entry; main had not moved, so the AUTO tests run on 7ecdf4c (dashboard 83, 0 failures; test_bringup_script 2 and perception lint) stand, not re-run
+- Why: owner asked to merge; contingency for dead side cameras on the day
+- Tests: as above
+- Open: deploy to the NUC for `bringup.sh check --no-side-cameras`; update the dashboard on the laptop
