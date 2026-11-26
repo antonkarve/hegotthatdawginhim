@@ -72,3 +72,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Radius range, sphere size and distance UNVERIFIED; CPU on the NUC unmeasured (P1).
   - The hall photo is a phone picture, not the robot camera; P1 recordings decide.
   - Branch `launch_seq/sphere-detector` is stacked on `launch_seq/spec-p0` (not merged).
+
+## 2026-11-26 | P1-Y | Ball-only YOLO11n plan approved; pip and OpenVINO installed
+- By: WS ("approve plan", "approve ultralytics"); Claude Code (agent)
+- Changed: `docs/launch_seq/plans/PLAN_P1Y_LAUNCH_SEQ.md` (new, approved)
+- Why:
+  - Owner: a YOLO11n that detects only the ball, separate from perception's models and active only in LAUNCH_ALIGN, combined with the Hough detector. Pretrained YOLO11n (COCO) does not detect the sphere (nothing near it at 0.05 in the hall photo; "sports ball" at most 0.11 on an enlarged crop), so it is fine-tuned on one class, with Hough labels reviewed by the owner.
+  - Owner asked to delete the Hough detector; kept, by the owner's later plan approval, because it labels the training data and refines YOLO's centre.
+  - Training data: owner's phone first (no robot access on 2026-11-26), robot camera later.
+  - Installs (owner approved): pip 26.3 bootstrapped for the user (`get-pip.py --user`; also put `packaging` 26.4 and `wheel` 0.48 in `~/.local`); `openvino==2026.4.1` and `openvino-telemetry==2025.2.0` with `--user` (perception's pins); numpy 1.21.5 and cv2 4.5.4 unchanged. Ultralytics and PyTorch go into the venv `~/venvs/launch_seq-train`, not `--user`, so their numpy and OpenCV cannot shadow the system ones.
+  - Pretrained `yolo11n_coco_416_openvino` copied into `models/` for the test above (checksums match perception's `models.yaml`); not committed, since it is not used.
+- Tests: none yet
+- Open: perception's detector still runs in LAUNCH_ALIGN (main, 2026-11-26); owner to raise the handover with Anton.
