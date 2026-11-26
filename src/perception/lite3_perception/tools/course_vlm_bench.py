@@ -22,6 +22,11 @@ query at a time per group (12.1). --concurrency K (off by default) then
 sends K requests at once, to see whether the server queues or refuses
 them; use it only when the organisers allow it.
 
+--export DIR writes the sampled moments (each camera's frame as a JPEG,
+quality 97, and the truth scene) with a manifest.json to DIR and stops,
+so a few MB can be copied to the machine on RI_network instead of the
+bags; there, --samples DIR runs the benchmark on them.
+
 Output folder: frames/ (the request images), overlays/, replies.jsonl
 (one line per request), summary.txt and summary.json. The course server is
 reachable only on RI_network; --dry builds the request images and sends
@@ -33,6 +38,7 @@ Usage (workspace sourced, on RI_network):
       --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
       --frames 12 --out ~/perception_logs/course_bench/<run>
   [--bag <another bag> ...] [--images <folder of .jpg/.png>]
+  [--export <dir> (no server needed)] [--samples <exported dir>]
   [--tests cell box] [--box-formats box2d xyxy_px]
   [--sizes 1024x768 640x480] [--repeat 1] [--concurrency 3]
 """
@@ -73,11 +79,29 @@ def parse_size(text: str):
     return w, h
 
 
+def pick_stops(stops, in_scene, n: int):
+    """
+    Every stop in a scene cell, then others spread evenly, n in all.
+
+    Scene cells are what the scene answers are scored on, so none is left
+    out, even beyond n; n 0 takes every stop. Bag order is kept.
+    """
+    if not n or n >= len(stops):
+        return list(stops)
+    keep = [i for i, sc in enumerate(in_scene) if sc]
+    rest = [i for i, sc in enumerate(in_scene) if not sc]
+    k = max(0, n - len(keep))
+    if k and rest:
+        step = len(rest) / k
+        keep += [rest[int(i * step)] for i in range(min(k, len(rest)))]
+    return [stops[i] for i in sorted(keep)]
+
+
 def bag_samples(bag: str, n: int, truth_path: str, cameras):
     """
     Moments from one bag: [(name, {camera: BGR}, truth scene or None)].
 
-    With a truth file, the middles of its stops (the first n with frames);
+    With a truth file, the middles of the stops pick_stops() chooses;
     otherwise n moments spread over the bag.
     """
     import rosbag2_py
@@ -87,10 +111,9 @@ def bag_samples(bag: str, n: int, truth_path: str, cameras):
     comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
     if truth_path:
         truth = load_truth(truth_path, comp.vocab)
-        stops = truth.stops
-        if n and len(stops) > n:
-            step = len(stops) / n
-            stops = [stops[int(i * step)] for i in range(n)]
+        stops = pick_stops(truth.stops,
+                           [cell_truth(truth, s.cell)[0] != 'none'
+                            for s in truth.stops], n)
         times = [(s.t[0] + s.t[1]) / 2.0 for s in stops]
         scenes = [cell_truth(truth, s.cell)[0] for s in stops]
     else:
@@ -119,6 +142,41 @@ def image_samples(folder: str):
         if img is not None:
             out.append((os.path.splitext(os.path.basename(path))[0],
                         {'front': img}, None))
+    return out
+
+
+def export_samples(samples, folder: str, quality: int = 97) -> int:
+    """Write samples as JPEGs plus manifest.json; return the image count."""
+    os.makedirs(folder, exist_ok=True)
+    manifest, count = [], 0
+    for name, views, truth_scene in samples:
+        files = {}
+        for cam, img in views.items():
+            fname = f'{name}_{cam}.jpg'
+            cv2.imwrite(os.path.join(folder, fname), img,
+                        [cv2.IMWRITE_JPEG_QUALITY, quality])
+            files[cam] = fname
+            count += 1
+        manifest.append({'name': name, 'truth_scene': truth_scene,
+                         'views': files})
+    with open(os.path.join(folder, 'manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=1)
+    return count
+
+
+def load_exported(folder: str):
+    """Load the samples of a folder written by export_samples()."""
+    with open(os.path.join(folder, 'manifest.json')) as f:
+        manifest = json.load(f)
+    out = []
+    for m in manifest:
+        views = {}
+        for cam, fname in m['views'].items():
+            img = cv2.imread(os.path.join(folder, fname))
+            if img is None:
+                raise FileNotFoundError(os.path.join(folder, fname))
+            views[cam] = img
+        out.append((m['name'], views, m.get('truth_scene')))
     return out
 
 
@@ -245,6 +303,10 @@ def main() -> int:
                     help='truth.yaml per --bag, in the same order')
     ap.add_argument('--images', default='',
                     help='a folder of images instead of (or with) bags')
+    ap.add_argument('--samples', default='',
+                    help='a folder written by --export')
+    ap.add_argument('--export', default='',
+                    help='write the sampled frames and truth here and stop')
     ap.add_argument('--frames', type=int, default=12,
                     help='moments per bag')
     ap.add_argument('--cameras', nargs='+', default=list(ORDER))
@@ -263,15 +325,18 @@ def main() -> int:
     ap.add_argument('--concurrency', type=int, default=0,
                     help='also send this many requests at once (0 = off)')
     ap.add_argument('--url', default='', help='default: competition.yaml')
-    ap.add_argument('--out', required=True)
+    ap.add_argument('--out', default='')
     ap.add_argument('--dry', action='store_true',
                     help='write the request images only')
     args = ap.parse_args()
     if args.truth and len(args.truth) != len(args.bag):
         print('give one --truth per --bag, or none', file=sys.stderr)
         return 1
-    if not args.bag and not args.images:
-        print('give --bag and/or --images', file=sys.stderr)
+    if not (args.bag or args.images or args.samples):
+        print('give --bag, --images and/or --samples', file=sys.stderr)
+        return 1
+    if not args.out and not args.export:
+        print('give --out (or --export)', file=sys.stderr)
         return 1
 
     comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
@@ -288,9 +353,16 @@ def main() -> int:
                                args.cameras)
     if args.images:
         samples += image_samples(args.images)
+    if args.samples:
+        samples += load_exported(os.path.expanduser(args.samples))
     if not samples:
         print('no frames found', file=sys.stderr)
         return 1
+    if args.export:
+        folder = os.path.expanduser(args.export)
+        n = export_samples(samples, folder)
+        print(f'{len(samples)} moments, {n} images written to {folder}')
+        return 0
     out_dir = os.path.expanduser(args.out)
     for sub in ('frames', 'overlays'):
         os.makedirs(os.path.join(out_dir, sub), exist_ok=True)

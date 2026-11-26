@@ -114,3 +114,38 @@ def test_sizes_above_the_server_limit_are_refused(images, tmp_path):
     p = _run('--images', str(images), '--out', str(tmp_path / 'o'),
              '--sizes', '1280x720', '--dry')
     assert p.returncode != 0 and '1024x768' in p.stderr
+
+
+def test_pick_stops_keeps_every_scene_stop():
+    sys.path.insert(0, os.path.dirname(TOOL))
+    from course_vlm_bench import pick_stops
+    stops = list(range(10))
+    scene = [i in (2, 7) for i in stops]
+    assert pick_stops(stops, scene, 4) == [0, 2, 5, 7]
+    assert pick_stops(stops, scene, 1) == [2, 7]     # scenes beyond n
+    assert pick_stops(stops, scene, 0) == stops
+    assert pick_stops(stops, scene, 20) == stops
+
+
+def test_export_then_run_from_samples(images, tmp_path):
+    """--export writes frames and a manifest; --samples runs on them."""
+    exp = tmp_path / 'exp'
+    p = _run('--images', str(images), '--export', str(exp))
+    assert p.returncode == 0, p.stderr
+    manifest = json.load(open(exp / 'manifest.json'))
+    assert manifest == [{'name': 'a', 'truth_scene': None,
+                         'views': {'front': 'a_front.jpg'}}]
+    manifest[0]['truth_scene'] = 'kitchen'
+    json.dump(manifest, open(exp / 'manifest.json', 'w'))
+    m = MockCourse()
+    m.script = [('ok', GOOD)]
+    out = tmp_path / 'out'
+    try:
+        p = _run('--samples', str(exp), '--url', m.url, '--out', str(out),
+                 '--tests', 'cell')
+    finally:
+        m.close()
+    assert p.returncode == 0, p.stderr
+    assert m.requests[0]['image_size'] == (1024, 576)
+    s = json.load(open(out / 'summary.json'))
+    assert s['groups']['cell 1024x768']['scene_right'] == [1, 1]

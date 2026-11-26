@@ -2450,3 +2450,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton, 2026-11-26: (1) approved removing the P4 gate checks that need a second backend ("a slow backend does not delay the other", cloud cooldown, missing key) under AGENTS.md 4.4; (2) offline labelling tools for development may use Gemini, only live VLM tools are banned, so `gemini_label.py`, `relabel_terrain.py` and `gemini_client.py` stay; (3) all owners agreed the `docs/SPEC.md` change; (4) push the branch for the HUMAN benchmark on RI_network.
 - Tests: none (documentation only; code unchanged since `5ab82da`).
 - Open: HUMAN course server benchmark (plan); scene boxes stay off until it is in.
+
+## 2026-11-26 | P9 | Course VLM benchmark: exported samples instead of bags
+- By: Claude (agent), on Anton's instruction
+- Changed: `tools/course_vlm_bench.py`: `--export DIR` (sampled frames as JPEG quality 97 plus `manifest.json` with the truth scene, then stop) and `--samples DIR` (run from such a folder); with a truth file, every stop in a scene cell is taken and the rest of `--frames` is spread over the others (`pick_stops`). Tests in `test_course_vlm_bench.py`. Plan procedure uses the samples.
+- Why: the bags are too large to copy to the RI_network workstation over Wi-Fi. The even spread over stops picked only 4 of the 9 scene-cell stops of walks B and A, too few to score scenes.
+- Tests: `test_course_vlm_bench.py`, flake8, pep257: pass. Export: `bags/course_bench_samples_2026-11-26.tar.gz`, 13 MB, 16 moments, 48 images (not committed; bags/ is ignored).
+- Open: HUMAN benchmark run.

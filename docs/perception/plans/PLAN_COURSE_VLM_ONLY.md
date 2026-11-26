@@ -19,41 +19,49 @@ A rule update allows no cloud VLM other than the course scene-understanding serv
 | AUTO | `test_course_vlm_bench.py`: the tool against the mock course server (both tests, both box formats, sizes, concurrency, no-server stop, dry run, size limit) | Passes | Pass |
 | AUTO | `test_vlm_bench.py`: box prompt formats, reply form checks, coordinate range, latency summary | Passes | Pass |
 | AUTO | Dry run on walks A and B (`--dry --frames 6`) | 12 moments, 48 request images | Pass (dev machine, 2026-11-26) |
+| AUTO | Export of walks B and A (`--frames 8 --export`) | 16 moments with all 9 scene-cell stops, 48 images | Pass (dev machine, 2026-11-26) |
 | HUMAN | Benchmark on RI_network (procedure below) | Results recorded; see "Decisions it feeds" | Pending |
 
 ## HUMAN: course server benchmark
 
-**Setup.** Any machine on RI_network that can reach `http://192.168.10.141:8000` (the laptop or the robot; it sends no motion command). The workspace on branch `perception/course-vlm-only` at `5ab82da` or later, built and sourced, with the walk bags in `bags/`:
+**Setup.** Any machine on RI_network that can reach `http://192.168.10.141:8000` (it sends no motion command). The bags are not needed there: the frames come from `course_bench_samples_2026-11-26.tar.gz` (13 MB), made on the dev machine with
+
+```bash
+python3 src/perception/lite3_perception/tools/course_vlm_bench.py \
+    --bag bags/walk_cells_B_2026-11-23 --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
+    --bag bags/walk_cells_A_2026-11-23 --truth docs/perception/truth/walk_cells_A_2026-11-23/truth.yaml \
+    --frames 8 --export bags/course_bench_samples_2026-11-26
+```
+
+That is 16 moments (every stop in a scene cell, 9: walk B workshop, clinic x3, kitchen x3; walk A kitchen, cleaning_room; plus 7 others), 3 camera frames each, with the truth scene in `manifest.json`. On the RI_network machine:
 
 ```bash
 cd ~/hegotthatdawginhim
-git fetch origin && git checkout perception/course-vlm-only
+git fetch origin && git checkout perception/course-vlm-only && git pull
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+mkdir -p bags && tar xzf <copied>/course_bench_samples_2026-11-26.tar.gz -C bags
 curl -s -m 5 http://192.168.10.141:8000/health     # expect {"status": "ok", ...}
 ```
 
 **Steps.**
 
-1. Main run, about 85 queries, about 5 min at 3.5 s each:
+1. Main run, 16 cell + 96 box queries, about 7 min at 3.5 s each:
 
    ```bash
    python3 src/perception/lite3_perception/tools/course_vlm_bench.py \
-       --bag bags/walk_cells_B_2026-11-23 --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
-       --bag bags/walk_cells_A_2026-11-23 --truth docs/perception/truth/walk_cells_A_2026-11-23/truth.yaml \
-       --frames 6 --out ~/perception_logs/course_bench/main
+       --samples bags/course_bench_samples_2026-11-26 --out ~/perception_logs/course_bench/main
    ```
 
-2. Image size against latency, cell queries only, about 24 queries:
+2. Image size against latency, cell queries only, 64 queries, about 4 min:
 
    ```bash
    python3 src/perception/lite3_perception/tools/course_vlm_bench.py \
-       --bag bags/walk_cells_B_2026-11-23 --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
-       --frames 6 --tests cell --sizes 1024x768 640x480 --repeat 2 \
-       --out ~/perception_logs/course_bench/sizes
+       --samples bags/course_bench_samples_2026-11-26 --tests cell \
+       --sizes 1024x768 640x480 --repeat 2 --out ~/perception_logs/course_bench/sizes
    ```
 
-3. Only if the organisers allow parallel queries per group: add `--concurrency 3` to step 2 with `--frames 1 --out ~/perception_logs/course_bench/conc`.
+3. Only if the organisers allow parallel queries per group: step 2 with `--concurrency 3 --out ~/perception_logs/course_bench/conc`.
 
 4. Open `~/perception_logs/course_bench/main/overlays/` and check about 10 overlays per format: do the boxes sit on the props, signs and printed people?
 
