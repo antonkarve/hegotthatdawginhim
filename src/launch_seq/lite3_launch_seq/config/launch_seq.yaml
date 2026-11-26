@@ -42,16 +42,17 @@ align_node:
     settle_s: 0.6                   # covers the robot delay plus a frame
     camera_fx_px: 460.0             # 640 px, HFOV 69.6 deg (docs/SPEC.md 3)
 
-    # colour: HSV threshold on the blue ball (default; owner 2026-11-26: the
-    # ball is guaranteed blue). sphere: shape only; fired on chair holes,
-    # lights and heads in the arena clips. yolo: ball-only YOLO11n (plan
-    # P1-Y), the default once it beats colour on held-out clips.
-    detector_backend: colour
+    # yolo: ball-only YOLO11n trained colour-blind (default since the ball
+    # may be blue, red, green, pink, yellow or white; plan P1-Y, Y9).
+    # colour: HSV threshold, blue only (hue_ranges below); any hue fires on
+    # floor reflections and windows. sphere: shape only; fired on chair
+    # holes, lights and heads in the arena clips.
+    detector_backend: yolo
 
     # Ball YOLO11n (plan P1-Y): launch_seq's own model, compiled on entering
     # STATE_LAUNCH_ALIGN and released on leaving it.
     yolo:
-      model: ball_y11n_416_openvino   # under share/lite3_launch_seq/models/
+      model: ball_mc_y11n_416_openvino   # under share/lite3_launch_seq/models/
       class_name: ball
       min_score: 0.35                 # UNVERIFIED until trained
       nms_iou: 0.5

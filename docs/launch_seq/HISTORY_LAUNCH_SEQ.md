@@ -295,3 +295,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Session notes: the bag recording with the camera dropped `/imu/data` to 22 Hz, so recordings now leave the camera out (launch_seq's 2 Hz debug image stays in). `rr manual-mode` and `rr auto-mode` hung at the alias step every time; the `pkill` workaround freed them. An accidental remote e-stop at about 15:52 came before any launch-align, so launch_seq did nothing. A second try with launch_seq restarted with `image_transport:=compressed` (bag `p2_h1_0_2_1551`) is not yet read: the robot was disconnected before the recording was closed.
 - Tests: `test_launch_file.py`, flake8 and pep257 pass. Full suite to be run before merging.
 - Open: P2 HUMAN tests still to do; read `p2_h1_0_2_1551` (reindex if not closed); merge the launch fix to `main` (owner).
+
+## 2026-11-27 | P1-Y | Y9: colour-blind ball model is the default; camera resubscribe crash fixed
+- By: Claude Code (agent), on WS's instruction (ball may be blue, red, green, pink, yellow or white; "Retrain YOLO, colour-blind"; recolour digitally, no footage of other colours)
+- Changed:
+  - `tools/recolour.py` (Y9a) recolours only the labelled ball (unit tests in `test_tools.py`). `tools/train_ball.py` gains `--init`.
+  - New model `models/ball_mc_y11n_416_openvino/`, fine-tuned 25 epochs from `ball_y11n_416` on `~/sphere_data/ds_mc` (868 real plus 504 recoloured training images), val mAP50 0.995. Listed in `tools/models.yaml`.
+  - Config: `detector_backend: yolo`, `yolo.model: ball_mc_y11n_416_openvino`.
+  - Tests: `test_sphere.py::test_config_selects_colour` became `test_config_selects_colour_blind_yolo` (the default changed by owner decision). `test_align_node.py` (P0-A6) now runs the node with `detector_backend: colour`, because its drawn disc is the colour detector's target; its pass criteria are unchanged, and YOLO in the node stays covered by P1Y-A5 and the closed-loop tests.
+  - `align_node.py`: the camera subscription gets its own callback group per entry, and the spin loop continues on `InvalidHandle`. New `test/test_camera_resubscribe.py`: 25 enter/leave cycles at 60 Hz images, then ALIGNING again. It fails on the old node and passes on the fixed one (4 of 4 runs).
+- Why: the colour detector cannot follow several colours (any hue: 72-100 % false detections on ball-free clips; plan P1-Y addendum). The crash: on leaving STATE_LAUNCH_ALIGN the camera subscription is destroyed (`96dbe5a`, on `main` and the robot); rclpy's executor could still hold a frame for it, and taking it raised `InvalidHandle` and ended `spin()`, killing align_node. Seen in the full suite after the switch to yolo (slower detection made it likelier).
+- Tests:
+  - Held-out Arena B clips (`tools/compare_heldout.py`, yolo with Hough refinement), new model against old:
+    - real ball: 118/118, 0.59 px (old 118/118, 0.74 px);
+    - real ball-free: 0/253 false (old 1/253);
+    - recoloured red, green, pink, yellow and white: each 118/118, median error 0.54-0.75 px (old model: red, green and yellow 0/118, pink 17/118, white 118/118);
+    - 38-42 ms per frame on the laptop.
+  - P1Y-A6, A7 and A8 PASS. Full suite: 231 tests, 1 failure: `test_sphere.py::test_detector_time` 55.2 ms against 50 ms (sphere backend, not used; laptop; it passed on the robot).
+- Open:
+  - The held-out colours are recoloured by the same method as the training copies, so these numbers are optimistic. Real footage of a non-blue ball, especially white, is the real test.
+  - YOLO time on the NUC is not measured.
+  - Merge to `main` and pull on the robot (owner).
+  - The model adds about 10 MB to git history (committed locally; push on the owner's word).

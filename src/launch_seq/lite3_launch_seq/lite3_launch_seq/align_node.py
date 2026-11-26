@@ -17,6 +17,7 @@ from geometry_msgs.msg import Twist
 from lite3_interfaces.msg import LaunchStatus, MissionState
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.exceptions import InvalidHandle
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -177,7 +178,6 @@ class AlignNode(Node):
         else:
             self._image_type = Image
             self._image_topic = v['image_topic']
-        self._sensors = sensors
         self._image_sub = None
         self.create_subscription(Imu, v['imu_topic'], self._on_imu,
                                  qos_profile_sensor_data,
@@ -231,10 +231,14 @@ class AlignNode(Node):
             self._in_align = in_align
 
     def _subscribe_camera(self) -> None:
+        # A fresh group per subscription: rclpy can still hold a frame for a
+        # destroyed subscription, and taking it fails after the group was
+        # marked busy. Only this group is then lost, never the IMU's.
         if self._image_sub is None:
             self._image_sub = self.create_subscription(
                 self._image_type, self._image_topic, self._on_image,
-                qos_profile_sensor_data, callback_group=self._sensors)
+                qos_profile_sensor_data,
+                callback_group=MutuallyExclusiveCallbackGroup())
 
     def _unsubscribe_camera(self) -> None:
         if self._image_sub is not None:
@@ -388,7 +392,13 @@ def main(args=None) -> None:
     executor = MultiThreadedExecutor(num_threads=3)
     executor.add_node(node)
     try:
-        executor.spin()
+        while rclpy.ok():
+            try:
+                executor.spin()
+            except InvalidHandle:
+                # A frame queued for the camera subscription destroyed on
+                # leaving STATE_LAUNCH_ALIGN (see _subscribe_camera).
+                continue
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
