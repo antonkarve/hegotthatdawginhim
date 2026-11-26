@@ -210,6 +210,21 @@ def test_shape_rule_is_silent_on_other_arenas(spec_fn):
     assert model.final_cell == spec.final_cell()    # the opening rule still
 
 
+def test_pocket_by_the_start_is_not_the_arena_while_the_block_is_possible():
+    # Competition simulation, 2026-11-26, early view: the start cell's
+    # prior walls and the wall ahead of (1, 0) close (0, 0) and (1, 0); the
+    # doorway of (1, 0) onto the open floor of (1, 1) looks like an opening.
+    states = {('v', -1, 0): WALL, ('h', 0, -1): WALL, ('h', 0, 0): WALL,
+              ('v', 0, 0): OPEN, ('v', 1, 0): WALL, ('h', 1, -1): WALL,
+              ('h', 1, 0): OPEN, ('h', 1, 1): OPEN, ('v', 0, 1): OPEN,
+              ('v', 1, 1): OPEN, ('v', 0, 2): OPEN, ('v', 1, 2): OPEN}
+    observed = {(0, 0), (1, 0), (1, 1), (1, 2)}
+    old = analyse(states, observed, WP16)           # shape not configured
+    assert old.opening == ('h', 1, 0) and len(old.arena) == 2
+    model = analyse(states, observed, WPB)
+    assert model.opening is None and model.final_cell is None
+
+
 def test_block_candidates_cover_both_orientations():
     blocks = block_candidates((0, 0), 3, 5)
     assert len(blocks) == 30
