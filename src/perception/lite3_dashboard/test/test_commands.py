@@ -66,7 +66,7 @@ def test_expected_lines(cfg):
 
 
 def test_finish_button(cfg):
-    """Final submissions on one click, also during a run (2026-11-26)."""
+    """Final submissions and the robot's stop on one click, also during a run."""
     ids = by_id(load_commands(cfg['commands']))
     c = ids['finish']
     assert c.tier == 'mode'

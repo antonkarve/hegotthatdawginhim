@@ -26,8 +26,11 @@
 #   bringup.sh down       stop perception, then navigation
 #   bringup.sh status     both stacks, then perception's output rates
 #   bringup.sh check [--no-side-cameras]   the perception checks only (stacks up)
-#   bringup.sh finish     final submissions now (/perception/finish), e.g. when
-#                the robot is in the final cell and FINISHING has not come
+#   bringup.sh finish     end the run where the robot stands (rule 3: manually
+#                stopped in the final cell): perception's final submissions
+#                now (/perception/finish), then rr finish (robot stopped,
+#                FINISHING with the lock; launch alignment then waits for
+#                rr launch-align). Both always run; fails if either did not.
 #   bringup.sh reset [--after-run]   clean slate in the start cell, before GO:
 #                robot placed on the start cell and standing still. Sensor
 #                drivers and the side cameras stay up; perception's nodes
@@ -330,16 +333,28 @@ reporting() {
   esac
 }
 
-# Ask the reporter for its final submissions; true only on success=True.
+# Perception's final submissions, then mission_nav's finish. Perception goes
+# first so the submissions never wait on mission_nav; the robot is stopped
+# whatever perception answered. True only if both answered success=True.
 finish() {
-  local out
+  local out rc=0
+  echo "== perception: final submissions (/perception/finish)"
   out=$(timeout 10 ros2 service call /perception/finish std_srvs/srv/Trigger "{}" 2>&1)
   if [ $? -eq 124 ]; then
     echo "FAIL  no answer from /perception/finish in 10 s (is perception running?)"
-    return 1
+    rc=1
+  else
+    echo "$out" | tail -1
+    echo "$out" | grep -q 'success=True' || rc=1
   fi
-  echo "$out" | tail -1
-  echo "$out" | grep -q 'success=True'
+  echo "== navigation: stop where the robot stands, run ended (rr finish)"
+  out=$($RR finish 2>&1)
+  echo "$out"
+  if ! echo "$out" | grep -q 'success=True'; then
+    echo "FAIL  rr finish did not end the run (refused mid-crossing or in LAUNCH_ALIGN, or no answer): if the robot still moves, STOP or Manual takeover"
+    rc=1
+  fi
+  return $rc
 }
 
 case "${1:-}" in

@@ -117,7 +117,7 @@ bash src/perception/lite3_perception/tools/bringup.sh reporting on    # once it 
 
 Dashboard: Reporter OFF (carrying) / Reporter ON; the status bar shows `reporting ...`.
 
-In the final cell the robot stops, turns to the opening and waits in FINISHING (`docs/SPEC.md` 7.3). When the team has set up for the launch:
+In the final cell the robot stops, turns to the opening and waits in FINISHING (`docs/SPEC.md` 7.3). If it is in the final cell but has not stopped by itself (or was driven there with the remote), end the run where it stands: `bash src/perception/lite3_perception/tools/bringup.sh finish` (perception's final submissions, then `rr finish`; dashboard: FINISHED). When the team has set up for the launch:
 
 ```bash
 rr auto-mode          # only if the robot was driven with the remote: it ignores our output in manual mode

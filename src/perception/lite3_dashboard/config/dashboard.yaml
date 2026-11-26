@@ -323,20 +323,22 @@ commands:
       A normal gait must follow. rr's AI state file is not updated by the
       alias.
     timeout_s: 20
-  # Final submissions now, for when the robot is in the final cell and
-  # FINISHING has not come. Perception only: it does not stop the robot or
-  # change the mission state (that needs mission_nav's finish service).
+  # End the run where the robot stands (rule 3: manually stopped in the final
+  # cell). One button (Anton, 2026-11-26): bringup.sh finish sends
+  # perception's final submissions, then runs rr finish (robot stopped,
+  # FINISHING with the lock), whatever perception answered.
   - id: finish
-    label: Finished, final submissions (bringup.sh finish)
-    short: "FINISHED\n(submit all)"
+    label: Finished, final submissions and stop (bringup.sh finish)
+    short: "FINISHED\n(submit, stop)"
     tier: mode
     allowed_in_run: true
     requires: [link_ok]
     steps: [{bringup: finish}]
     note: >-
-      Sends perception's final submissions only; the robot keeps its mission
-      state. Stop it with Manual takeover or STOP if it is still moving.
-    timeout_s: 20
+      Ends the run: perception submits everything, then the robot stops where
+      it stands (refused mid-crossing: use STOP). Then LAUNCH ALIGN.
+    after: When the team is ready for the drone, LAUNCH ALIGN.
+    timeout_s: 30
 
   # Perception's reporting switch (perception spec 10.10). It is off by itself
   # until GO; turn it off while the robot is carried by hand (the carriers

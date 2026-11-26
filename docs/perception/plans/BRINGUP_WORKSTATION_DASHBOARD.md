@@ -121,7 +121,7 @@ Then start the run as usual:
 
 Perception reports nothing until GO; then the status bar shows `reporting on`. Before carrying the robot by hand during the run, press **Robot mode > Reporter OFF (carrying)**, and **Reporter ON** once it is down and the carriers are out of view (status `reporting off (operator)` in between).
 
-In the final cell the robot stops, turns to the opening and waits (state FINISHING). When the team has set up, press **Robot mode > LAUNCH ALIGN (rr launch-align)**; if the robot was driven with the remote, press **Auto mode** first (the button notes it). The status bar's `launch ...` field shows the alignment; launch the drone at `launch ALIGNED`.
+In the final cell the robot stops, turns to the opening and waits (state FINISHING). If it is in the final cell but has not stopped by itself, press **FINISHED (submit, stop)**: perception submits everything, then the robot stops where it stands. When the team has set up, press **Robot mode > LAUNCH ALIGN (rr launch-align)**; if the robot was driven with the remote, press **Auto mode** first (the button notes it). The status bar's `launch ...` field shows the alignment; launch the drone at `launch ALIGNED`.
 
 During the run, with the ROS views: watch the map, **Hints / attention**, **Tasks** and **Alerts / log**. Without them: **Read > rr status** and **rr perception status** from time to time. Hints now cross Wi-Fi twice (frames to the workstation, detections back), so they arrive later than with the onboard detector. Curtain hints older than about 1 s are ignored by mission_nav (`docs/SPEC.md` 7.3).
 

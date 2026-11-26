@@ -63,7 +63,13 @@ def test_missing_side_cameras_warn_with_no_side_cameras(fake_ws):
     assert 'running without side cameras' in out
 
 
-def _finish(tmp_path, ros2_body):
+RR_FINISHED = ("echo \"std_srvs.srv.Trigger_Response(success=True, "
+               "message='finished: stopped, lock set')\"\n")
+RR_REFUSED = ("echo \"std_srvs.srv.Trigger_Response(success=False, "
+              "message='not allowed in ON_STAIRS')\"\n")
+
+
+def _finish(tmp_path, ros2_body, rr_body=RR_FINISHED):
     # bringup.sh sources ROS, which puts the real ros2 first on PATH; the
     # stand-in install/setup.bash is sourced last and puts the stub back.
     stubs = tmp_path / 'finish_bin'
@@ -74,7 +80,8 @@ def _finish(tmp_path, ros2_body):
     (ws / 'install' / 'setup.bash').write_text(f'PATH="{stubs}:$PATH"\n')
     tools = ws / 'src' / 'mission_nav' / 'tools'
     tools.mkdir(parents=True)
-    _exe(tools / 'run_robot.sh', '#!/bin/bash\necho "rr $*"\n')
+    _exe(tools / 'run_robot.sh', '#!/bin/bash\necho "rr $*" >> "$(dirname "$0")/rr_calls"\n'
+         + rr_body)
     out = subprocess.run(['bash', SCRIPT, 'finish'], cwd=ws,
                          env=dict(os.environ, ROS_DOMAIN_ID='9'),
                          capture_output=True, text=True, timeout=30)
@@ -89,11 +96,27 @@ def test_finish_calls_the_reporter_service(tmp_path):
     assert args == 'service call /perception/finish std_srvs/srv/Trigger {}'
     assert out.returncode == 0
     assert 'final submissions made' in out.stdout
+    # One button (Anton, 2026-11-26): the robot is stopped too, after the flush.
+    assert out.stdout.index('final submissions made') < \
+        out.stdout.index('finished: stopped, lock set')
+    assert (tmp_path / 'ws' / 'src' / 'mission_nav' / 'tools' / 'rr_calls').read_text() \
+        == 'rr finish\n'
 
 
 def test_finish_fails_without_success(tmp_path):
     out, _ = _finish(tmp_path, "echo 'waiting for service to become available...'\n")
     assert out.returncode != 0
+    # The robot is still stopped when perception does not answer.
+    assert 'finished: stopped, lock set' in out.stdout
+
+
+def test_finish_fails_when_the_robot_refuses(tmp_path):
+    out, _ = _finish(tmp_path, (
+        "echo \"std_srvs.srv.Trigger_Response(success=True, "
+        "message='final submissions made')\"\n"), rr_body=RR_REFUSED)
+    assert out.returncode != 0
+    assert 'final submissions made' in out.stdout
+    assert 'FAIL  rr finish did not end the run' in out.stdout
 
 
 # reset and reporting --------------------------------------------------------
