@@ -974,6 +974,48 @@ def test_another_goal_reached_cancels_the_way_back():
     assert g2 is not None and g2.kind == STAIRS
 
 
+def test_way_to_the_stairs_turns_in_cell_centres():
+    # Competition simulation, 2026-11-26: from (0, 1) Nav2's shortest path
+    # turned at the wall ends of the one-cell gap into (2, 0) and wedged.
+    ex = _v63_before_stairs(replace(EPB, stairs_route_via_centres=True))
+    pos = (0.0, 1.02)
+    seen = []
+    for _ in range(6):
+        g = ex.next_goal(*pos)
+        if g.kind == STAIRS:
+            break
+        assert ex.is_via_goal(g) and g.kind == CELL
+        assert ex.via_target() == V63_STAIRS
+        # In the cell's centre, facing the next leg.
+        assert math.hypot(g.x - g.cell[0] * 1.02, g.y - g.cell[1] * 1.02) < 0.1
+        seen.append((g.cell, round(math.degrees(g.yaw))))
+        ex.report(g, REACHED, (g.x, g.y))
+        pos = (g.x, g.y)
+    else:
+        raise AssertionError('no stairs goal after the turns')
+    assert seen == [((2, 1), -90), ((2, 0), 0)]
+    assert g.kind == STAIRS and g.cell == V63_STAIRS
+
+
+def test_no_turn_goals_when_switched_off_or_on_a_straight_way():
+    ex = _v63_before_stairs(EPB)
+    assert ex.next_goal(0.0, 1.02).kind == STAIRS
+    ex = _v63_before_stairs(replace(EPB, stairs_route_via_centres=True))
+    assert ex.next_goal(4 * 1.02, 0.0).kind == STAIRS     # in the line-up cell
+    assert ex.next_goal(3 * 1.02, 0.0).kind == STAIRS     # straight on to it
+
+
+def test_failed_turn_goal_means_a_direct_approach_and_does_not_count():
+    ex = _v63_before_stairs(replace(EPB, stairs_route_via_centres=True))
+    g = ex.next_goal(0.0, 1.02)
+    assert ex.is_via_goal(g)
+    attempts = dict(ex.book.attempts)
+    ex.report(g, FAILED, (1.0, 1.02))
+    assert ex.book.attempts == attempts
+    g2 = ex.next_goal(1.0, 1.02)
+    assert g2.kind == STAIRS
+
+
 def test_stairs_refusal_rule_off_by_default():
     ex = _v63_before_stairs(EPB)
     pos = (4 * 1.02, 0.0)

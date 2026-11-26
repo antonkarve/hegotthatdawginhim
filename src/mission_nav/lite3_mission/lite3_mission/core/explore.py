@@ -94,6 +94,10 @@ class ExploreParams:
     #                                 where it stopped
     stairs_retry_min_m: float = 0.3     # that cell's goal point lies at least
     #                                     this far from where it stopped
+    stairs_route_via_centres: bool = False  # the way to the stairs' line-up
+    #                                 point turns only in cell centres: a
+    #                                 goal in each cell where the route
+    #                                 through passed cells changes direction
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
     final_boundary_stop_m: float = 0.51  # with the final boundary (tape) known,
     #                                      the final goal is this far short of
@@ -157,6 +161,9 @@ class Explorer:
     _priors: FrozenSet[SideKey] = frozenset()   # prior walls now in force
     _stairs_stopped_at: Optional[Point] = None  # where an approach was lost
     _back_goal: Optional[Goal] = None           # the goal away from there
+    _via_goal: Optional[Goal] = None            # a turn on the way to stairs
+    _via_key: Tuple = ()                        # (stairs cell, side) it serves
+    _via_off: Set[Tuple] = field(default_factory=set)  # sides approached direct
     _priors_opened: Set[SideKey] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -459,7 +466,8 @@ class Explorer:
             return self._terrain_goal(grid, dist) or \
                 self._curtain_goal(grid, dist) or \
                 self._final_goal(grid, dist, x, y) or \
-                self._stairs_goal(grid, dist)
+                self._via_or_stairs(self._stairs_goal(grid, dist), grid,
+                                    dist, x, y)
         kind, gx, gy, cost = min(candidates, key=lambda k: k[3])
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
         return Goal(kind, gx, gy, math.atan2(gy - y, gx - x),
@@ -588,6 +596,92 @@ class Explorer:
                             Goal(STAIRS, float(gx), float(gy), yaw, cell,
                                  cost))
         return None if best is None else best[1]
+
+    def _stairs_key(self, goal: Goal) -> Tuple:
+        a = goal.yaw - self.map_from_arena.yaw
+        return (goal.cell, (int(round(math.cos(a))), int(round(math.sin(a)))))
+
+    def _cell_route(self, start: CellIndex, end: CellIndex
+                    ) -> Optional[List[CellIndex]]:
+        """
+        Return cells from start to end through passed cells, or None.
+
+        A step crosses only a side the wall model reads as open; stairs,
+        terrain and cells not allowed are left out.
+        """
+        if self.model is None:
+            return None
+        usable = {c for c in self.book.passed | {start, end}
+                  if c not in self.stairs_cells and
+                  c not in self.terrain_cells and
+                  (c in (start, end) or self.allowed(c))}
+        prev: Dict[CellIndex, Optional[CellIndex]] = {start: None}
+        queue = [start]
+        while queue:
+            c = queue.pop(0)
+            if c == end:
+                route = [c]
+                while prev[route[-1]] is not None:
+                    route.append(prev[route[-1]])
+                return route[::-1]
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nb = (c[0] + d[0], c[1] + d[1])
+                if nb in usable and nb not in prev and \
+                        self.model.states.get(side_between(c, nb)) == OPEN \
+                        and side_between(c, nb) not in self._priors:
+                    prev[nb] = c
+                    queue.append(nb)
+        return None
+
+    def _via_or_stairs(self, stairs: Optional[Goal], grid: Grid,
+                       dist: np.ndarray, x: float,
+                       y: float) -> Optional[Goal]:
+        """
+        Return a goal in the next cell where the way to stairs turns, or stairs.
+
+        Nav2's shortest path turns at wall ends, and in a gap of one cell
+        (competition simulation, 2026-11-26: the 1.02 m gap between the
+        wall ends at (1.53, 0.51) and (2.55, 0.51)) the 0.40 m inflation
+        leaves 0.22 m to turn a 0.57 x 0.39 m robot: it wedged there. A
+        goal in the centre of each cell where the route through passed
+        cells changes direction makes the turns there, 0.5 m from the
+        walls. The goal faces the next leg, so Nav2 turns on the spot.
+        Asked again after each one, from wherever the robot then is; a side
+        whose turn goal failed is approached directly from then on.
+        """
+        if stairs is None or not self.params.stairs_route_via_centres:
+            return stairs
+        key = self._stairs_key(stairs)
+        if key in self._via_off:
+            return stairs
+        d = key[1]
+        near = (stairs.cell[0] - d[0], stairs.cell[1] - d[1])
+        route = self._cell_route(self._robot_cell(x, y), near)
+        if route is None:
+            return stairs
+        for k in range(1, len(route) - 1):
+            a, b, c = route[k - 1], route[k], route[k + 1]
+            if (b[0] - a[0], b[1] - a[1]) == (c[0] - b[0], c[1] - b[1]):
+                continue
+            rc = self._centre_pixel(grid, b)
+            if rc is None or not np.isfinite(dist[rc]):
+                return stairs
+            gx, gy = grid.to_world(rc[0], rc[1])
+            yaw = math.atan2(c[1] - b[1], c[0] - b[0]) + \
+                self.map_from_arena.yaw
+            self._via_goal = Goal(CELL, float(gx), float(gy), yaw, b,
+                                  float(dist[rc]) * grid.resolution)
+            self._via_key = key
+            return self._via_goal
+        return stairs
+
+    def is_via_goal(self, goal: Optional[Goal]) -> bool:
+        """Return whether goal is a turn on the way to the stairs."""
+        return goal is not None and goal is self._via_goal
+
+    def via_target(self) -> Optional[CellIndex]:
+        """Return the stairs cell the turn goal leads to, if any."""
+        return self._via_key[0] if self._via_key else None
 
     # Terrain cells and curtains: crossed by a scripted behaviour
 
@@ -906,6 +1000,15 @@ class Explorer:
         failed with the robot at its line-up point was refused by the
         crossing itself, not lost on the way there.
         """
+        if goal is self._via_goal:
+            # A turn on the way to the stairs: not the cell's outcome. If it
+            # failed, that side is approached directly from then on.
+            self._via_goal = None
+            if outcome != REACHED:
+                self._via_off.add(self._via_key)
+            elif self.book.is_cell(goal.cell):
+                self.book.passed.add(goal.cell)
+            return
         if goal is self._back_goal:
             # Away from where a stairs approach stopped: its outcome says
             # nothing about the cell, and the stairs come next either way.
