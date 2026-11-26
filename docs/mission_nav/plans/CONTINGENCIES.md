@@ -91,3 +91,22 @@ Rules that hold in every case:
 **Before suspecting the map,** check the transform age: `python3 src/mission_nav/tools/tf_age.py --for 10` (terminal 3). An `odom->base_footprint` age of seconds means a slow reader is stalling the stack (run6, run7). Close the dashboard on the laptop, or restart it with `--no-ros`, then `rr go`.
 
 **Tested:** the retry request on `rr go` after an ended-short exploration, and only then (`test_mission_flow_p5.py` test 9). The exploration half: written-off cells become goals again, with two new tries each (`test_explore.py`). Not tested end to end in simulation. A blocked corridor does not give written-off cells (it gives "no safe path", from the map). In arena_a, a run with written-off cells ends in the final cell, not `PAUSED`. See the overnight summary.
+
+---
+
+## 5. Ending the run in the final cell; launch alignment
+
+**By itself (the normal case):** nothing to press. The robot stops in the final cell, turns to face the opening (or skips the turn if the opening is not known), sets the lock, then enters `LAUNCH_ALIGN` and hands over to launch_seq. `rr status` shows `final cell reached: stopped (...)`, then `launch_align: stopped in the final cell` and `mission state: LAUNCH_ALIGN`.
+
+**The robot is in the final cell but has not stopped by itself** (still driving towards its middle, or reached by teleop, or the run ended short there):
+
+1. Robot standing still in the final cell (rule 3: "manually stop the robot in the final cell"; say it to the marshal).
+2. `rr finish`. Mission control cancels its goal, drops any detour or line-up, and enters `FINISHING` with the lock set; perception flushes its submissions. Refused during a stairs, terrain or curtain crossing: use STOP or Manual first.
+3. **After teleop only:** `rr auto-mode`, and check the App shows auto. In manual mode the robot ignores our output, so launch_seq's turn would not reach it.
+4. `rr launch-align`. State `LAUNCH_ALIGN`. Also accepted straight from `MANUAL` or `PAUSED`, so step 2 can be skipped: perception flushes on `LAUNCH_ALIGN` as on `FINISHING`.
+
+**Leaving `LAUNCH_ALIGN`:** `rr stop` (paused) or `rr manual-mode` (teleop). `rr go` is refused there.
+
+**Not yet:** launch_seq's turn commands do not reach the robot: the gated mux input is still to be built (launch_seq in progress). Until then the robot stands still in `LAUNCH_ALIGN`.
+
+**Tested:** `test_state_machine.py` (every allowed and refused case); `test_mission_flow_v63.py` scenarios 1, 6, 7 (automatic entry after the turn), 9b (`finish` during a goal: cancelled, no outcome, lock; then `launch_align`) and 9c (`launch_align` from `PAUSED` and `MANUAL`, refused while exploring; `finish` refused on the stairs); `test_run_robot_sh.py` (the two commands). Not on the robot.

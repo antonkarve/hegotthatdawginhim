@@ -10,7 +10,8 @@ crossing direction +y, then the final cell. Expected: Nav2 to the line-up
 point, then the CrossStairs action with that pose and direction (the
 behaviour does the turning; ON_STAIRS while it runs, lock off), back to
 EXPLORING, then
-FINISHING, and on arrival the lock set with the state still FINISHING.
+FINISHING, and on arrival the lock set, then LAUNCH_ALIGN by itself with
+the lock released (2026-11-26, owner; before, the state stayed FINISHING).
 Scenario 2: the manual service during a goal gives MANUAL with the lock
 set and the goal cancelled; start resumes exploring without a second
 mission start message.
@@ -23,7 +24,14 @@ exploration could send it to another side of the stairs.)
 Scenario 5: the same refusal for want of a scan ends in PAUSED: no other
 side of the stairs would do better.
 Scenario 6: in the final cell exploration says which way the opening is;
-the robot turns to face it (Nav2 Spin) and only then sets the lock.
+the robot turns to face it (Nav2 Spin) and only then sets the lock (and
+enters LAUNCH_ALIGN).
+Scenario 9b: the finish service during a goal: the goal cancelled with no
+outcome reported, FINISHING with the lock set and no LAUNCH_ALIGN by
+itself; finish again is accepted as already finished; launch_align then
+enters LAUNCH_ALIGN; start is refused there.
+Scenario 9c: launch_align from PAUSED and from MANUAL; refused while
+exploring; finish refused during a stairs crossing.
 """
 
 import math
@@ -95,6 +103,7 @@ class Stubs:
         self.script = []                # NextGoal kinds still to answer
         self.outcomes = []              # last_outcome of each request
         self.nav_goals, self.spins, self.crossings = [], [], []
+        self.nav_cancels = 0
         self.hold_nav = threading.Event()       # set: Nav2 goals stay open
         self.cross_ok = True
         self.idle_kind = R.KIND_WAIT    # answered when the script is empty
@@ -134,6 +143,10 @@ class Stubs:
                                     callback_group=cb)
         self.manual = n.create_client(Trigger, '/mission_nav/manual',
                                       callback_group=cb)
+        self.finish = n.create_client(Trigger, '/mission_nav/finish',
+                                      callback_group=cb)
+        self.launch_align = n.create_client(
+            Trigger, '/mission_nav/launch_align', callback_group=cb)
         self.executor = MultiThreadedExecutor(num_threads=6)
         self.executor.add_node(n)
         self.thread = threading.Thread(target=self.executor.spin, daemon=True)
@@ -168,6 +181,7 @@ class Stubs:
         self.nav_goals.append((p.x, p.y))
         while self.hold_nav.is_set():
             if handle.is_cancel_requested:
+                self.nav_cancels += 1
                 handle.canceled()
                 return NavigateToPose.Result()
             time.sleep(0.05)
@@ -257,15 +271,20 @@ class TestFlow(unittest.TestCase):
         self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_STAIRS))
         time.sleep(1.5)
         self.assertFalse(s.locks[-1], 'lock set during the crossing')
+        k = len(s.locks)
         s.finish_crossing.set()
         self.assertTrue(s.wait(lambda: S.STATE_FINISHING in s.states))
-        self.assertTrue(s.wait(lambda: s.locks and s.locks[-1]),
+        self.assertTrue(s.wait(lambda: True in s.locks[k:]),
                         'lock not set in the final cell')
-        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN),
+            'no LAUNCH_ALIGN after stopping in the final cell')
+        self.assertTrue(s.wait(lambda: not s.locks[-1]),
+                        'lock kept in LAUNCH_ALIGN')
         self.assertEqual(s.nav_goals[-1], pytest.approx((5.1, 2.04)))
         self.assertEqual(s.states, [S.STATE_PAUSED, S.STATE_EXPLORING,
                                     S.STATE_ON_STAIRS, S.STATE_EXPLORING,
-                                    S.STATE_FINISHING])
+                                    S.STATE_FINISHING, S.STATE_LAUNCH_ALIGN])
         # The crossing was reported to exploration as reached.
         self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED,
@@ -379,12 +398,15 @@ class TestFlow(unittest.TestCase):
         s.spins.clear()
         s.idle_kind, s.none_heading = R.KIND_NONE, math.pi / 2
         s.script = [R.KIND_FINAL]
+        k = len(s.locks)
         self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(lambda: len(s.spins) >= 1),
                         'no turn to face the opening')
         self.assertEqual(s.spins[0], pytest.approx(math.pi / 2, abs=0.01))
-        self.assertTrue(s.wait(lambda: s.locks[-1]), 'lock not set')
-        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertTrue(s.wait(lambda: True in s.locks[k:]), 'lock not set')
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
+        self.assertEqual(s.states[-2], S.STATE_FINISHING)
         self.assertEqual(s.outcomes[:2], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED])
         s.idle_kind = R.KIND_WAIT
@@ -399,18 +421,21 @@ class TestFlow(unittest.TestCase):
         s.idle_kind, s.none_heading = R.KIND_NONE, math.pi / 2
         s.script = [R.KIND_FINAL, R.KIND_FINAL]
         goals, states = len(s.nav_goals), len(s.states)
+        k = len(s.locks)
         self.assertTrue(s.begin(), 'start refused')
         self.assertTrue(s.wait(lambda: len(s.spins) >= 1),
                         'no turn to face the opening')
         self.assertEqual(len(s.nav_goals), goals + 2)
-        self.assertTrue(s.wait(lambda: s.locks[-1]), 'lock not set')
-        self.assertEqual(s.states[-1], S.STATE_FINISHING)
+        self.assertTrue(s.wait(lambda: True in s.locks[k:]), 'lock not set')
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
         self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED,
                                           NextGoal.Request.OUTCOME_REACHED])
         # FINISHING throughout: the first arrival is not the end.
         self.assertEqual(s.states[states:],
-                         [S.STATE_EXPLORING, S.STATE_FINISHING])
+                         [S.STATE_EXPLORING, S.STATE_FINISHING,
+                          S.STATE_LAUNCH_ALIGN])
         s.idle_kind = R.KIND_WAIT
 
     def test_8_no_nav2_approach_at_the_lineup_point(self):
@@ -445,6 +470,81 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(s.outcomes[1], NextGoal.Request.OUTCOME_FAILED)
         self.assertEqual(len(s.crossings), n, 'crossed after a far failure')
         s.nav_fail = False
+
+    def test_9b_operator_finish_during_a_goal(self):
+        """Finish: goal cancelled, no outcome, lock set; then launch_align."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        s.hold_nav.set()
+        s.idle_kind = R.KIND_WAIT
+        s.script = [R.KIND_CELL]
+        n, cancels = len(s.nav_goals), s.nav_cancels
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) > n and
+                               s.states[-1] == S.STATE_EXPLORING))
+        asked = len(s.outcomes)
+        res = s.call(s.finish)
+        self.assertTrue(res is not None and res.success, res)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_FINISHING))
+        self.assertTrue(s.wait(lambda: s.locks[-1]), 'lock not set')
+        self.assertTrue(s.wait(lambda: s.nav_cancels > cancels),
+                        'goal not cancelled')
+        s.hold_nav.clear()
+        time.sleep(1.5)
+        self.assertEqual(len(s.outcomes), asked, 'exploration asked again')
+        self.assertEqual(s.states[-1], S.STATE_FINISHING,
+                         'LAUNCH_ALIGN by itself after an operator finish')
+        res = s.call(s.finish)
+        self.assertTrue(res.success and 'already' in res.message, res)
+        res = s.call(s.launch_align)
+        self.assertTrue(res.success, res)
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
+        self.assertTrue(s.wait(lambda: not s.locks[-1]))
+        self.assertFalse(s.call(s.start).success)
+        self.assertFalse(s.call(s.finish).success)
+
+    def test_9c_launch_align_entries_and_refusals(self):
+        """launch_align from PAUSED and MANUAL only; no finish mid-crossing."""
+        s = self.s
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        self.assertTrue(s.call(s.launch_align).success)
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
+        self.assertTrue(s.call(s.manual).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_MANUAL))
+        self.assertTrue(s.call(s.launch_align).success)
+        self.assertTrue(s.wait(
+            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
+        self.assertTrue(s.call(s.stop).success)
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        # Exploring: refused, nothing changes.
+        s.hold_nav.set()
+        s.script = [R.KIND_CELL]
+        n = len(s.nav_goals)
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) > n and
+                               s.states[-1] == S.STATE_EXPLORING))
+        res = s.call(s.launch_align)
+        self.assertFalse(res.success, res)
+        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
+        self.assertTrue(s.call(s.stop).success)
+        s.hold_nav.clear()
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
+        # On the stairs: finish refused, the crossing goes on.
+        s.cross_ok, s.lineup = True, LINEUP
+        s.script = [R.KIND_STAIRS]
+        self.assertTrue(s.begin(), 'start refused')
+        self.assertTrue(s.wait(s.in_crossing.is_set), 'no crossing')
+        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_ON_STAIRS))
+        res = s.call(s.finish)
+        self.assertFalse(res.success, res)
+        self.assertEqual(s.states[-1], S.STATE_ON_STAIRS)
+        s.finish_crossing.set()
+        self.assertTrue(s.wait(lambda: s.states[-1] != S.STATE_ON_STAIRS))
+        self.assertTrue(s.call(s.stop).success)
 
 
 @launch_testing.post_shutdown_test()

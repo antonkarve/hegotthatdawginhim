@@ -15,6 +15,5 @@ class ContractState(IntEnum):
     FINISHING = 6
     PAUSED = 7
     MANUAL = 8
-    # Added to the contract on main, 2026-11-25 (launch_seq); mission
-    # control does not produce it yet.
+    # Added to the contract on main, 2026-11-25 (launch_seq).
     LAUNCH_ALIGN = 9

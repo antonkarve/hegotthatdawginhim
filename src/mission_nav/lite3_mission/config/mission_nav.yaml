@@ -25,6 +25,8 @@ mission_control:
     start_service: /mission_nav/start   # std_srvs/Trigger (P3-D7)
     stop_service: /mission_nav/stop     # std_srvs/Trigger: lock and PAUSED
     manual_service: /mission_nav/manual   # std_srvs/Trigger: MANUAL, lock set, locomotion output off (declared manual intervention); start resumes
+    finish_service: /mission_nav/finish   # std_srvs/Trigger: the operator ends the run where the robot stands (rule 3): FINISHING, finished, lock set; not during a crossing
+    launch_align_service: /mission_nav/launch_align   # std_srvs/Trigger: LAUNCH_ALIGN from MANUAL, PAUSED or a finished FINISHING (SPEC 7.3 manual entry)
     next_goal_service: /mission_nav/next_goal
     navigate_action: /navigate_to_pose
     nav2_manage_service: /lifecycle_manager_navigation/manage_nodes
@@ -49,6 +51,7 @@ mission_control:
     spin_action: /spin              # Nav2 Spin behaviour: face an APPROACH target after arrival
     face_tolerance_rad: 0.3         # no turn if already within this of facing the target
     face_time_allowance_s: 15.0     # Spin gives up after this (counts as detour time)
+    launch_align_on_arrival: true   # LAUNCH_ALIGN by itself once stopped in the final cell, after the turn to the opening (done, failed or skipped); SPEC 7.3 launch handover, owner 2026-11-26
     final_face_wait_s: 5.0          # in the final cell: wait this long for exploration to say which way the opening is (it needs a map newer than the arrival), then turn to face it; the lock is set after the turn, or after this time without one
     curtain_hint_max_age_s: 1.0     # SPEC 7.3
     # hint_confirm_* thresholds: added with the hint handling in P4/P5

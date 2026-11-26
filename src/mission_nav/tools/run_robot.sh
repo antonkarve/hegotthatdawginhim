@@ -19,6 +19,10 @@
 #                                   Both refuse until our stack has started since
 #                                   the robot booted (domain bridge QoS, guide Part 2).
 #   run_robot.sh stop               pause: robot held still by our stack
+#   run_robot.sh finish             end the run where the robot stands (in the
+#                                   final cell, rule 3): stopped, lock set
+#   run_robot.sh launch-align       hand over to launch_seq from manual, pause or
+#                                   finish (after teleop: auto-mode first)
 #   run_robot.sh restart [args]     new attempt: down, then up (map and state cleared;
 #                                   where the robot stands becomes the start cell:
 #                                   after a run has begun, warns and waits 10 s
@@ -337,6 +341,8 @@ case "$cmd" in
   manual-mode) mode manual ;;
   auto-mode) mode auto ;;
   stop) call stop ;;
+  finish) call finish ;;
+  launch-align) call launch_align ;;
   restart) restart_warning; down; up "$@" ;;
   down) down ;;
   status) status ;;
@@ -347,5 +353,5 @@ case "$cmd" in
   curtain) curtain "$@" ;;
   cpu) cpu ;;
   perception) perception "$@" ;;
-  *) sed -n '2,52p' "$0"; exit 2 ;;
+  *) sed -n '2,56p' "$0"; exit 2 ;;
 esac

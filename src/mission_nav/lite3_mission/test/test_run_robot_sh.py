@@ -195,3 +195,22 @@ def test_restart_warns_once_a_run_has_begun(ws):
         assert 'WARNING: a run has begun' in out and 'READY' in out, out
     finally:
         rr(ws, 'down')
+
+
+@pytest.mark.parametrize('cmd, service', [('finish', 'finish'),
+                                          ('launch-align', 'launch_align')])
+def test_finish_and_launch_align_call_their_service(ws, cmd, service):
+    rc, out = rr(ws, cmd)
+    assert rc == 0, out
+    c = calls(ws)
+    assert len(c) == 1, c
+    assert c[0].startswith(f'ros2 service call /mission_nav/{service} '
+                           'std_srvs/srv/Trigger'), c
+
+
+def test_usage_lists_the_new_commands_and_ends_at_the_launch_args(ws):
+    rc, out = rr(ws, 'no-such-command')
+    assert rc == 2
+    assert 'run_robot.sh finish' in out and 'run_robot.sh launch-align' in out
+    assert out.rstrip().endswith('run_robot.sh up stairs_gait:=false'), out
+    assert 'set -u' not in out

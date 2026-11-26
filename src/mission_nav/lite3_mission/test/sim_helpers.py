@@ -316,7 +316,8 @@ class SimRecord:
         Spin until the run has ended; return when, or None.
 
         Ended: the state is back to PAUSED after exploring, or the robot has
-        stopped in the final cell (FINISHING with the pause lock set).
+        stopped in the final cell (FINISHING with the pause lock set, then
+        LAUNCH_ALIGN by itself since 2026-11-26).
         """
         end = time.monotonic() + limit_s
         while time.monotonic() < end:
@@ -331,6 +332,9 @@ class SimRecord:
             if last == MissionState.STATE_FINISHING and self.locked:
                 self.finished_in_final = True
                 return self.lock_time
+            if last == MissionState.STATE_LAUNCH_ALIGN:
+                self.finished_in_final = True
+                return self.lock_time or self.states[-1][0]
         return None
 
     def _lock(self, msg) -> None:

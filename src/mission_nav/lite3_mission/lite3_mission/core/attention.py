@@ -133,6 +133,12 @@ class AttentionPolicy:
                 return self._accept(req, now_s)
         return None
 
+    def drop_queued(self) -> int:
+        """Forget every queued request; return how many there were."""
+        n = len(self.queued)
+        self.queued.clear()
+        return n
+
     def end_active(self, now_s: float) -> Optional[Request]:
         """End the active detour and charge its measured time."""
         req = self.active

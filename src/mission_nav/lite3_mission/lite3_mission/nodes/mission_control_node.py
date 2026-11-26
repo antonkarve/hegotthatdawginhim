@@ -106,6 +106,9 @@ class MissionControlNode(Node):
             'start_service': STRING,
             'stop_service': STRING,
             'manual_service': STRING,
+            'finish_service': STRING,
+            'launch_align_service': STRING,
+            'launch_align_on_arrival': BOOL,
             'next_goal_service': STRING,
             'navigate_action': STRING,
             'nav2_manage_service': STRING,
@@ -226,6 +229,10 @@ class MissionControlNode(Node):
             Trigger, p['stop_service'], self._on_stop)
         self._manual_srv = self.create_service(
             Trigger, p['manual_service'], self._on_manual)
+        self._finish_srv = self.create_service(
+            Trigger, p['finish_service'], self._on_finish)
+        self._launch_align_srv = self.create_service(
+            Trigger, p['launch_align_service'], self._on_launch_align)
         # Stairs being approached or crossed: (cell, line-up pose, heading).
         self._stairs = None
         self._stairs_engaged = False
@@ -375,6 +382,58 @@ class MissionControlNode(Node):
         self._event(Event.MANUAL, 'manual service')
         response.success = True
         response.message = 'manual: output off; call start to resume'
+        return response
+
+    def _on_finish(self, request: Trigger.Request,
+                   response: Trigger.Response) -> Trigger.Response:
+        """End the run where the robot stands (rule 3); not mid-crossing."""
+        state = self._sm.state
+        if state == ContractState.FINISHING and self._sm.finished:
+            response.success = True
+            response.message = 'already finished'
+            return response
+        if not self._sm.finish():
+            response.message = f'not allowed in {state.name}'
+            self.get_logger().warn(f'finish refused: {response.message}')
+            return response
+        # The goal is abandoned without an outcome: the run is over.
+        self._cancel_goal()
+        self._attention.end_active(self._now())
+        dropped = self._attention.drop_queued()
+        self._stairs = None
+        self._stairs_engaged = False
+        self._door = None
+        self._door_engaged = False
+        self._curtain_wait_until = None
+        self._final_face_until = None
+        self._publish_state()
+        self._publish_pause()
+        self.get_logger().info(
+            f'finish service: run ended where the robot stands (from '
+            f'{state.name}; {dropped} queued detours dropped)')
+        response.success = True
+        response.message = 'finished: stopped, lock set'
+        return response
+
+    def _on_launch_align(self, request: Trigger.Request,
+                         response: Trigger.Response) -> Trigger.Response:
+        """Hand over to launch_seq (SPEC 7.3, manual entry)."""
+        state = self._sm.state
+        if state == ContractState.LAUNCH_ALIGN:
+            response.success = True
+            response.message = 'already in LAUNCH_ALIGN'
+            return response
+        self._event(Event.LAUNCH_ALIGN, 'launch_align service')
+        if self._sm.state != ContractState.LAUNCH_ALIGN:
+            response.message = (
+                'not stopped in the final cell yet' if
+                state == ContractState.FINISHING else
+                f'not allowed in {state.name}')
+            self.get_logger().warn(
+                f'launch_align refused: {response.message}')
+            return response
+        response.success = True
+        response.message = 'LAUNCH_ALIGN: launch_seq has the yaw'
         return response
 
     # Main loop
@@ -767,11 +826,13 @@ class MissionControlNode(Node):
         self._finish_in_final('opening not known: not turned')
 
     def _finish_in_final(self, note: str) -> None:
-        """Set the lock in the final cell; the state stays FINISHING."""
+        """Stop in the final cell, then hand over to launch_seq (SPEC 7.3)."""
         self._final_face_until = None
         if self._sm.mark_finished():
             self._publish_pause()
             self.get_logger().info(f'final cell reached: stopped ({note})')
+            if self._params['launch_align_on_arrival']:
+                self._event(Event.LAUNCH_ALIGN, 'stopped in the final cell')
 
     # Stairs: drive to the line-up point (Nav2), then the stairs behaviour.
 

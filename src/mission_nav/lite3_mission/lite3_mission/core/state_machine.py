@@ -13,6 +13,12 @@ PUSHING_CURTAIN (P5, 2026-11-25).
 - MANUAL: a declared manual intervention. The lock is set and the
   locomotion manager stops its output, so the remote can drive. START from
   MANUAL goes straight back to exploring.
+- LAUNCH_ALIGN (2026-11-26): stopped in the final cell, launch_seq turns
+  the robot (SPEC 7.3). Entered once FINISHING is finished, or from MANUAL
+  or PAUSED (operator command). Nothing drives and the lock is off; STOP
+  and MANUAL leave it.
+- finish(): the operator ends the run where the robot stands (rule 3),
+  FINISHING with finished set, from any state but a crossing.
 """
 
 from enum import Enum
@@ -39,6 +45,7 @@ class Event(Enum):
     TERRAIN_DONE = 'terrain_done'       # crossed, or given up before the gait
     CURTAIN_START = 'curtain_start'     # lined up; the push begins
     CURTAIN_DONE = 'curtain_done'       # pushed through, or given up
+    LAUNCH_ALIGN = 'launch_align'       # stopped in the final cell: hand over
 
 
 _TABLE: Dict[Tuple[S, Event], S] = {
@@ -56,7 +63,12 @@ _TABLE: Dict[Tuple[S, Event], S] = {
     (S.ON_TERRAIN, Event.TERRAIN_DONE): S.EXPLORING,
     (S.EXPLORING, Event.CURTAIN_START): S.PUSHING_CURTAIN,
     (S.PUSHING_CURTAIN, Event.CURTAIN_DONE): S.EXPLORING,
+    (S.MANUAL, Event.LAUNCH_ALIGN): S.LAUNCH_ALIGN,
+    (S.PAUSED, Event.LAUNCH_ALIGN): S.LAUNCH_ALIGN,
 }
+
+# States the operator may end the run from: not halfway through a crossing.
+_FINISH_FROM = (S.EXPLORING, S.APPROACHING, S.FINISHING, S.MANUAL, S.PAUSED)
 
 
 class MissionStateMachine:
@@ -72,6 +84,8 @@ class MissionStateMachine:
             new = S.PAUSED
         elif event == Event.MANUAL:
             new = S.MANUAL
+        elif event == Event.LAUNCH_ALIGN and self.state == S.FINISHING:
+            new = S.LAUNCH_ALIGN if self.finished else None
         else:
             new = _TABLE.get((self.state, event))
         if new is None or new == self.state:
@@ -85,6 +99,13 @@ class MissionStateMachine:
         if self.state != S.FINISHING:
             return False
         self.finished = True
+        return True
+
+    def finish(self) -> bool:
+        """End the run where the robot stands; False if not allowed now."""
+        if self.state not in _FINISH_FROM:
+            return False
+        self.state, self.finished = S.FINISHING, True
         return True
 
     @property
