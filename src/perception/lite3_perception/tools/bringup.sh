@@ -26,6 +26,8 @@
 #   bringup.sh down       stop perception, then navigation
 #   bringup.sh status     both stacks, then perception's output rates
 #   bringup.sh check [--no-side-cameras]   the perception checks only (stacks up)
+#   bringup.sh finish     final submissions now (/perception/finish), e.g. when
+#                the robot is in the final cell and FINISHING has not come
 set -u
 WS=$PWD
 RR="bash $WS/src/mission_nav/tools/run_robot.sh"
@@ -209,6 +211,18 @@ up() {
   [ "$FAILS" -eq 0 ]
 }
 
+# Ask the reporter for its final submissions; true only on success=True.
+finish() {
+  local out
+  out=$(timeout 10 ros2 service call /perception/finish std_srvs/srv/Trigger "{}" 2>&1)
+  if [ $? -eq 124 ]; then
+    echo "FAIL  no answer from /perception/finish in 10 s (is perception running?)"
+    return 1
+  fi
+  echo "$out" | tail -1
+  echo "$out" | grep -q 'success=True'
+}
+
 case "${1:-}" in
   up) shift; up "$@" ;;
   down) $RR perception down; $RR down ;;
@@ -219,5 +233,6 @@ case "${1:-}" in
     [ "${1:-}" = "--no-side-cameras" ] && NO_SIDE=1
     preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
   workstation) shift; workstation "$@" ;;
-  *) sed -n '2,28p' "$0"; exit 2 ;;
+  finish) finish ;;
+  *) sed -n '2,30p' "$0"; exit 2 ;;
 esac

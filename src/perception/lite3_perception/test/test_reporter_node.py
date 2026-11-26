@@ -32,6 +32,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 from tf2_msgs.msg import TFMessage
 from vision_msgs.msg import Detection2DArray
 from tf2_ros import StaticTransformBroadcaster
@@ -355,6 +356,30 @@ def test_launch_align_submits_remaining(make):
     r.state.publish(MissionState(state=MissionState.STATE_LAUNCH_ALIGN))
     assert wait(lambda: 'M05' in r.by_task())
     assert r.by_task()['M05'][0].scene_type == 'clinic'
+
+
+def test_finish_service_submits_remaining(make):
+    """The operator's finish service flushes in any mission state, once."""
+    r = make(w_course=0.5, scene_min_score=0.5)
+    r.results.publish(SceneResult(
+        request_id=97, backend='course', cell_x=7, cell_y=7, success=True,
+        scene_type='clinic', object_labels=[], hazard_labels=[],
+        printed_person_visible=True, confidence=0.9))
+    r.state.publish(MissionState(state=MissionState.STATE_MANUAL))
+    time.sleep(0.8)
+    assert r.subs == []
+    cli = r.probe.create_client(Trigger, '/perception/finish')
+    assert cli.wait_for_service(timeout_sec=5.0)
+    first = cli.call_async(Trigger.Request())
+    assert wait(first.done)
+    assert first.result().success
+    assert first.result().message == 'final submissions made'
+    assert wait(lambda: 'M05' in r.by_task())
+    assert r.by_task()['M05'][0].scene_type == 'clinic'
+    again = cli.call_async(Trigger.Request())
+    assert wait(again.done)
+    assert again.result().success
+    assert again.result().message == 'final submissions already made'
 
 
 def test_hint_with_stable_id(rig):

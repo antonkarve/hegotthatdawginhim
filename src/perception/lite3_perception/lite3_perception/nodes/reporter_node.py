@@ -45,6 +45,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, CompressedImage, Imu
 from std_msgs.msg import ColorRGBA, String
+from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
@@ -133,7 +134,8 @@ class ReporterNode(Node):
             'competition_path', 'arena_path', 'mosaic_layout',
             'fake_report_task_id', 'fake_report_scene_type', 'scene_source',
             'scene_box_requests_topic', 'scene_class_prefix',
-            'qr_class_prefix', 'qr_code_class', 'tape_class')}
+            'qr_class_prefix', 'qr_code_class', 'tape_class',
+            'finish_service')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -293,6 +295,7 @@ class ReporterNode(Node):
         self.create_subscription(MissionState, p['mission_state_topic'],
                                  self._on_mission_state,
                                  contract_qos.MISSION_STATE)
+        self.create_service(Trigger, p['finish_service'], self._on_finish)
         if p['map_topic']:
             self.create_subscription(OccupancyGrid, p['map_topic'],
                                      self._on_map, internal_qos.MAP)
@@ -432,6 +435,17 @@ class ReporterNode(Node):
             self._final_submissions('FINISHING')
         elif msg.state == MissionState.STATE_LAUNCH_ALIGN:
             self._final_submissions('LAUNCH_ALIGN')
+
+    def _on_finish(self, _req: Trigger.Request,
+                   res: Trigger.Response) -> Trigger.Response:
+        """Make the final submissions on the operator's request (11.4)."""
+        res.success = True
+        if self._finishing_done:
+            res.message = 'final submissions already made'
+        else:
+            self._final_submissions('operator finish')
+            res.message = 'final submissions made'
+        return res
 
     def _final_submissions(self, why: str) -> None:
         """Submit every remaining task once (11.4); later decisions too."""

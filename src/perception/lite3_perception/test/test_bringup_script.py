@@ -1,5 +1,5 @@
 """
-tools/bringup.sh preflight: missing side cameras with and without --no-side-cameras.
+tools/bringup.sh: the preflight without side cameras, and finish.
 
 Runs "bringup.sh check" in a stand-in workspace with ros2 and curl stubbed,
 so nothing starts and nothing is reached on the network. Needs a machine
@@ -61,3 +61,36 @@ def test_missing_side_cameras_warn_with_no_side_cameras(fake_ws):
         assert f'WARN  /dev/camera{c} does not open read-write' in out
         assert f'FAIL  /dev/camera{c}' not in out
     assert 'running without side cameras' in out
+
+
+def _finish(tmp_path, ros2_body):
+    # bringup.sh sources ROS, which puts the real ros2 first on PATH; the
+    # stand-in install/setup.bash is sourced last and puts the stub back.
+    stubs = tmp_path / 'finish_bin'
+    stubs.mkdir()
+    _exe(stubs / 'ros2', '#!/bin/bash\necho "$*" > "$(dirname "$0")/args"\n' + ros2_body)
+    ws = tmp_path / 'ws'
+    (ws / 'install').mkdir(parents=True)
+    (ws / 'install' / 'setup.bash').write_text(f'PATH="{stubs}:$PATH"\n')
+    tools = ws / 'src' / 'mission_nav' / 'tools'
+    tools.mkdir(parents=True)
+    _exe(tools / 'run_robot.sh', '#!/bin/bash\necho "rr $*"\n')
+    out = subprocess.run(['bash', SCRIPT, 'finish'], cwd=ws,
+                         env=dict(os.environ, ROS_DOMAIN_ID='9'),
+                         capture_output=True, text=True, timeout=30)
+    return out, (stubs / 'args').read_text().strip()
+
+
+def test_finish_calls_the_reporter_service(tmp_path):
+    out, args = _finish(tmp_path, (
+        "echo 'response:'\n"
+        "echo \"std_srvs.srv.Trigger_Response(success=True, "
+        "message='final submissions made')\"\n"))
+    assert args == 'service call /perception/finish std_srvs/srv/Trigger {}'
+    assert out.returncode == 0
+    assert 'final submissions made' in out.stdout
+
+
+def test_finish_fails_without_success(tmp_path):
+    out, _ = _finish(tmp_path, "echo 'waiting for service to become available...'\n")
+    assert out.returncode != 0

@@ -63,6 +63,15 @@ def test_expected_lines(cfg):
         [f'{RR} curtain 1 0 2 -1']
 
 
+def test_finish_button(cfg):
+    """Final submissions on one click, also during a run (2026-11-26)."""
+    ids = by_id(load_commands(cfg['commands']))
+    c = ids['finish']
+    assert c.tier == 'mode'
+    assert c.allowed_in_run
+    assert [s.label for s in resolve(c, ENV)] == [f'{BRINGUP} finish']
+
+
 @pytest.mark.parametrize('bad', ['run1; rm -rf ~', '$(reboot)', 'a b', '', 'x' * 65,
                                  '`id`', 'run|1'])
 def test_word_injection_rejected(cfg, bad):

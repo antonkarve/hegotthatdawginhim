@@ -297,6 +297,7 @@ reporter:
     submit_threshold: 1.0
     finishing_min_score: 0.5
     provisional_submissions: true                     # submit candidates whose scene lacks only the query count; a confirmed one replaces them at once (11.3)
+    finish_service: /perception/finish                # std_srvs/Trigger: final submissions now, on the operator's request (dashboard Finished button)
     run_deadline_s: 300.0                             # final submissions this long after the mission leaves UNKNOWN/PAUSED, even without FINISHING; run is about 6 min with the drone launch (tentative, booklet p. 4); 0 = off
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
