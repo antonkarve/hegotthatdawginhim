@@ -1016,6 +1016,60 @@ def test_failed_turn_goal_means_a_direct_approach_and_does_not_count():
     assert g2.kind == STAIRS
 
 
+def test_way_to_a_pocket_beside_the_robot_turns_in_cell_centres():
+    # Competition simulation, 2026-11-26: from the pocket (3, 2) the pocket
+    # (3, 1) beside it is a hairpin round the wall end (2.55, 1.53).
+    spec = arena_v63()
+    ex = Explorer(replace(EPB, cell_route_via_centres=True))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    ex.book.passed.discard((3, 1))
+    pos = (3 * 1.02, 2 * 1.02)
+    seen = []
+    for _ in range(6):
+        g = ex.next_goal(*pos)
+        if not ex.is_via_goal(g):
+            break
+        assert ex.via_target() == (3, 1) and not ex.via_to_stairs()
+        seen.append((g.cell, round(math.degrees(g.yaw))))
+        ex.report(g, REACHED, (g.x, g.y))
+        pos = (g.x, g.y)
+    assert seen == [((2, 2), -90), ((2, 1), 0)]
+    assert g.kind == CELL and g.cell == (3, 1)
+
+
+def test_cell_goal_straight_ahead_or_switched_off_has_no_turn_goal():
+    spec = arena_v63()
+    for params, pos in ((replace(EPB, cell_route_via_centres=True),
+                         (2 * 1.02, 1.02)),
+                        (EPB, (3 * 1.02, 2 * 1.02))):
+        ex = Explorer(params)
+        ex.update_map(render(spec), Transform2D())
+        for c in spec.cells:
+            ex.book.passed.add(c)
+        ex.book.passed.discard((3, 1))
+        g = ex.next_goal(*pos)
+        assert g.kind == CELL and g.cell == (3, 1) and not ex.is_via_goal(g)
+
+
+def test_failed_turn_goal_to_a_cell_means_a_direct_goal():
+    spec = arena_v63()
+    ex = Explorer(replace(EPB, cell_route_via_centres=True))
+    ex.update_map(render(spec), Transform2D())
+    for c in spec.cells:
+        ex.book.passed.add(c)
+    ex.book.passed.discard((3, 1))
+    pos = (3 * 1.02, 2 * 1.02)
+    g = ex.next_goal(*pos)
+    assert ex.is_via_goal(g)
+    attempts = dict(ex.book.attempts)
+    ex.report(g, FAILED, pos)
+    assert ex.book.attempts == attempts
+    g2 = ex.next_goal(*pos)
+    assert g2.cell == (3, 1) and not ex.is_via_goal(g2)
+
+
 def test_stairs_refusal_rule_off_by_default():
     ex = _v63_before_stairs(EPB)
     pos = (4 * 1.02, 0.0)
