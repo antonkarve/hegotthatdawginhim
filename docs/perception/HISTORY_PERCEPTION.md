@@ -2240,3 +2240,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Verified (mission_nav history, 2026-11-26, `563ea0b`): with WSL NAT networking the robot's ROS topics do not reach the laptop, so the dashboard's ROS views stay empty while its ssh side works; fix is WSL mirrored networking (owner's decision, Windows setting). The guide had leaned on the Health tab, the map and the Alerts tab for its checks, and marked laptop ROS discovery UNVERIFIED.
 - Tests: none (documentation)
 - Open: the ROS views with mirrored networking; the camera view in workstation mode (needs topics from the workstation too); the rest of D-H2 (ROS views, stage 3 steps 9-11)
+
+## 2026-11-26 | tooling | Alias definitions and guide correction merged to main
+- By: Claude; Anton told Claude to merge (2026-11-26) after confirming the dashboard on the robot
+- Changed: `main` fast-forwarded `4189df9` -> this commit (branch `perception/ai-aliases-verified`, rebased onto mission_nav's dashboard-deploy commits, which touch only mission_nav files): `88f7038` (alias definitions), `937bec6` (workstation guide for Wi-Fi and empty ROS views), this entry
+- Tests: documentation only; none
+- Open: as in the previous entry
