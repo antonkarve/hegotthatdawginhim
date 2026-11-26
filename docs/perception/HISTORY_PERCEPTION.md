@@ -2384,3 +2384,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: launch_seq's note sections 1-3 and 5.
 - Tests: dashboard `pytest test`: 92 passed (`test_bridge_stage3` now also selects `launch`: its own topic, sensor-data QoS, frames arrive); `test_bringup_script.py` 13, flake8 and pep257 pass.
 - Open: WS's agreement to the Operator finish row and to `/mission/start` (both changelog rows name Anton and Luke only; AGENTS.md 3 asks all owners). Who starts launch_seq on the robot (note section 5: shared bring-up or `run_robot.sh`; owners to decide); until then start it by hand. launch_seq is not on `main`.
+
+## 2026-11-26 | P7 | Operator-finish row agreed by all owners
+- By: Claude (agent), on Anton's instruction
+- Changed: shared `docs/SPEC.md` (uncommitted, for Anton's `ALLOW_SHARED=1` commit): 7.3 "Operator finish" row restored (wording as proposed, perception proposal 2026-11-26 section 5) and a changelog row "Anton; Luke; WS".
+- Why: WS agreed (relayed by Anton, 2026-11-26). Perception's FINISHED button relies on `rr finish` behaving as the row says.
+- Tests: none (documentation)
+- Open: WS's agreement to `/mission/start` (its changelog row names Anton and Luke).
