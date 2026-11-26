@@ -2008,3 +2008,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: workflow only. Before the dashboard is brought up, the agent compares `origin/main` with the commit in `~/hegotthatdawginhim` on the robot (`.79`) and the workstation (`.109`), reports a mismatch and deploys both first, on the owner's go and never while the other group is using the robot. Guide Part on deploy step 6 says so. `deploy_robot.sh` is unchanged (it deploys the robot only; the workstation is updated by hand: an option to do both is open).
 - Tests: none.
 - Open: deploy `main` to robot and workstation when Luke says (the other group has the robot now); clear old bags from the robot then (run1 to run7 are on the laptop, to be verified by md5 first; run8 and run9 of 26 Nov are not copied yet).
+
+## 2026-11-26 | P5 | `main` `219a297` deployed to robot and workstation; old bags cleared from the robot
+- By: Claude Code (agent), laptop. Luke: "The robot is free now, proceed with the deploy and other instructions".
+- Changed: no code. Robot (`.79`) and workstation (`.109`) were both on `4189df9`; nobody logged in, no stack running. `deploy_robot.sh` over Wi-Fi: robot at `219a297`, built, `Result: ALL PASS`. Workstation: no GitHub credentials there, so `origin/main` went as a git bundle; the detector started this morning on `4189df9` was stopped, `main` fast-forwarded to `219a297`, `lite3_perception` built, the detector restarted with `bringup.sh workstation` (reports commit `219a2971`). Then step 6 opened the dashboard on the laptop, connected to `user@192.168.10.79` with the Wi-Fi peers profile.
+- Bags: run8 and run9 of 26 Nov and that morning's logs copied to the laptop (`~/robot_logs/20261126/mn_logs`). md5 of every file of run1 to run4, run6, run7 (`~/robot_logs/20261125/mn_logs`), run8 and run9 equal on robot and laptop (16 files; there is no run5). Run1 to run7 then removed from the robot's `~/mn_logs` (disk 66 % to 55 % used, 13 GB free); run8 and run9 left there.
+- Tests: `session_checks.py` on the robot, ALL PASS.
+- Open: the workstation is still updated by hand (bundle); run8 and run9 on the robot can go at the next clear-out.
