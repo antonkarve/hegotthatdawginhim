@@ -54,7 +54,7 @@ def choose_view(views: Sequence[View], cell: Cell, pitch: float,
                 min_range_m: float = 0.7, max_range_m: float = 3.0,
                 prefer_other_margin: float = 0.1) -> Optional[View]:
     """
-    The view that best looks at the cell, or None.
+    Return the view that best looks at the cell, or None.
 
     Best = smallest offset; a camera other than the anchor's (the one that
     saw the survivor or code) wins when within prefer_other_margin of the

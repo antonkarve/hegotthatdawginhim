@@ -1,0 +1,16 @@
+scenes at the end: {(0, -1): 'kitchen', (1, 0): 'workshop', (2, 1): 'market'}
+2 of 4 scene cells resolved
+        print(f'scenes at the end: {rec.scenes}')
+        print(f'{len(resolved)} of {len(scene_cells)} scene cells resolved')
+E       AssertionError: last M01 wrong: {'task_id': 'M01', 'task_type': 'object', 'scene_type': 'workshop', 'label': 'hand_tools', 'pos': [1.02, 0.0], 'message': '', 'provisional': True}
+E         last M05 wrong: {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'kitchen', 'label': '', 'pos': [0.0, -1.02], 'message': '', 'provisional': True}
+E         cell [1, 0] resolved workshop, truth none
+E         2/4 scene cells resolved (target 80%)
+E         blocked-centre cell [0, -1] not queried
+E         blocked-centre cell [4, -1] not queried
+E       assert not ["last M01 wrong: {'task_id': 'M01', 'task_type': 'object', 'scene_type': 'workshop', 'label': 'hand_tools', 'pos': [1...ene cells resolved (target 80%)', 'blocked-centre cell [0, -1] not queried', 'blocked-centre cell [4, -1] not queried']
+1 failed in 108.18s (0:01:48)
+[scene_query_node-4] [INFO] [scene_query]: scene_query started (replay): course on; scene boxes: course x1
+[reporter_node-5] [INFO] [reporter]: scene boxes: (2, 1) market 1 (leading)
+[reporter_node-5] [INFO] [reporter]: scene boxes: (0, -1) kitchen 1 (leading), (2, 1) market 4
+[reporter_node-5] [INFO] [reporter]: scene boxes: (0, -1) kitchen 2, (1, 0) workshop 1 (leading), (2, 1) market 4
