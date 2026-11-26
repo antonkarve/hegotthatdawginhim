@@ -1,0 +1,26 @@
+course VLM benchmark 2026-11-26 13:35
+server http://192.168.10.141:8000: health ok {"status":"ok","openai_configured":true,"model":"gpt-6.1-terra"}
+== box box2d 1024x768: 48 requests, answered 18
+  latency (client) median 3.63 s, p95 28.00 s, min 1.69 s, max 28.00 s (n 18)
+  processing_time_s (server) median 3.63 s, p95 28.00 s, min 1.69 s, max 28.00 s (n 18)
+  one at a time: about 17 queries a minute
+  JSON with an items list 18/48 (fenced 0)
+  replies with at least one in-range box 8/48
+  items 25: well-formed 25, in range 25, known label 25, usable after parsing 25
+  coordinate range used: {'none': 10, 'thousand': 8} (expected thousand)
+== box xyxy_px 1024x768: 48 requests, answered 16
+  latency (client) median 3.96 s, p95 23.52 s, min 2.11 s, max 23.52 s (n 16)
+  processing_time_s (server) median 3.96 s, p95 23.52 s, min 2.11 s, max 23.52 s (n 16)
+  one at a time: about 15 queries a minute
+  JSON with an items list 16/48 (fenced 0)
+  replies with at least one in-range box 8/48
+  items 27: well-formed 27, in range 27, known label 27, usable after parsing 27
+  coordinate range used: {'none': 8, 'thousand': 6, 'pixels': 2} (expected pixels)
+== cell 1024x768: 16 requests, answered 6
+  latency (client) median 5.86 s, p95 18.71 s, min 2.97 s, max 18.71 s (n 6)
+  processing_time_s (server) median 5.86 s, p95 18.71 s, min 2.96 s, max 18.71 s (n 6)
+  one at a time: about 10 queries a minute
+  valid replies 6/16
+  scene right 3/6 (robot cell, truth)
+Judge box accuracy on overlays/: the counts above check form only.
+

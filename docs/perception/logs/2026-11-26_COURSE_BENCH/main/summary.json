@@ -1,0 +1,105 @@
+{
+ "health": "ok {\"status\":\"ok\",\"openai_configured\":true,\"model\":\"gpt-6.1-terra\"}",
+ "groups": {
+  "box box2d 1024x768": {
+   "requests": 48,
+   "answered": 18,
+   "latency": {
+    "n": 18,
+    "median": 3.6285769774985965,
+    "p95": 28.001453200005926,
+    "min": 1.6868540860014036,
+    "max": 28.001453200005926,
+    "mean": 9.078202263499001
+   },
+   "server": {
+    "n": 18,
+    "median": 3.6265,
+    "p95": 28.0,
+    "min": 1.685,
+    "max": 28.0,
+    "mean": 9.076444444444443
+   },
+   "errors": [
+    "HTTP 429 group_cooldown: Group cooldown has not elapsed."
+   ],
+   "json_ok": 18,
+   "replies_with_boxes": 8,
+   "items": 25,
+   "wellformed": 25,
+   "in_range": 25,
+   "label_ok": 25,
+   "placed": 25,
+   "styles": {
+    "none": 10,
+    "thousand": 8
+   },
+   "fenced": 0
+  },
+  "box xyxy_px 1024x768": {
+   "requests": 48,
+   "answered": 16,
+   "latency": {
+    "n": 16,
+    "median": 3.9625708535168087,
+    "p95": 23.51740608102409,
+    "min": 2.1118727620050777,
+    "max": 23.51740608102409,
+    "mean": 7.88236818738369
+   },
+   "server": {
+    "n": 16,
+    "median": 3.9605,
+    "p95": 23.516,
+    "min": 2.11,
+    "max": 23.516,
+    "mean": 7.8805
+   },
+   "errors": [
+    "HTTP 429 group_cooldown: Group cooldown has not elapsed.",
+    "HTTP 504 openai_timeout: OpenAI request timed out."
+   ],
+   "json_ok": 16,
+   "replies_with_boxes": 8,
+   "items": 27,
+   "wellformed": 27,
+   "in_range": 27,
+   "label_ok": 27,
+   "placed": 27,
+   "styles": {
+    "none": 8,
+    "thousand": 6,
+    "pixels": 2
+   },
+   "fenced": 0
+  },
+  "cell 1024x768": {
+   "requests": 16,
+   "answered": 6,
+   "latency": {
+    "n": 6,
+    "median": 5.861556272488087,
+    "p95": 18.71210317700752,
+    "min": 2.9660661929810885,
+    "max": 18.71210317700752,
+    "mean": 7.992581832659198
+   },
+   "server": {
+    "n": 6,
+    "median": 5.859999999999999,
+    "p95": 18.71,
+    "min": 2.964,
+    "max": 18.71,
+    "mean": 7.990833333333334
+   },
+   "errors": [
+    "HTTP 429 group_cooldown: Group cooldown has not elapsed."
+   ],
+   "valid": 6,
+   "scene_right": [
+    3,
+    6
+   ]
+  }
+ }
+}

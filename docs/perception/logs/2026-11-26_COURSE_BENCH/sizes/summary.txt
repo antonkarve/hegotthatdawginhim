@@ -1,0 +1,16 @@
+course VLM benchmark 2026-11-26 13:50
+server http://192.168.10.141:8000: health ok {"status":"ok","openai_configured":true,"model":"gpt-6.1-terra"}
+== cell 1024x768: 32 requests, answered 32
+  latency (client) median 6.52 s, p95 16.87 s, min 2.88 s, max 18.59 s (n 32)
+  processing_time_s (server) median 6.52 s, p95 16.87 s, min 2.88 s, max 18.59 s (n 32)
+  one at a time: about 9 queries a minute
+  valid replies 32/32
+  scene right 20/32 (robot cell, truth)
+== cell 640x480: 32 requests, answered 32
+  latency (client) median 6.61 s, p95 21.99 s, min 2.93 s, max 23.87 s (n 32)
+  processing_time_s (server) median 6.61 s, p95 21.99 s, min 2.92 s, max 23.87 s (n 32)
+  one at a time: about 9 queries a minute
+  valid replies 32/32
+  scene right 20/32 (robot cell, truth)
+Judge box accuracy on overlays/: the counts above check form only.
+
