@@ -2482,3 +2482,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner's refinement of method 2: query a camera (front or side) only when it looks along a grid row or column from that line's centre and the line of sight adds cells not yet seen from that direction; mission_nav drives along cell centre lines, so stops give axis-aligned front and side views.
 - Tests: walk B: each line once, 26 queries, 3 of 4 scene cells with `box_min_frames` 1 (1 with 2); each line twice, gap 6 s, 29 queries, 3 of 4 with 2, no false cell; gaps 4 s and 8 s 2 and 1 of 4. Walk A: 1 of 4 throughout (7-12 aligned views in 92 s). Uniform front every 6 s: B 3 of 4 from 41 queries on every offset.
 - Open: a mission_nav-driven bag (grid driving) to test coverage selection where it is meant to work; side-camera placement re-check with the refitted mounts.
+
+## 2026-11-26 | P9 | Course experiment 2 extended with the coverage frames
+- By: Claude (agent), on Anton's instruction
+- Changed: `tools/scene_boxes.py query --keys` (send only listed frames; unlisted ones still advance the sampling so keys match a run with the same `--period`); `docs/perception/logs/2026-11-26_SPARSE_BOXES/coverage_keys_{A,B}.txt` (the coverage selection, each line twice, gap 6 s: A 10, B 29 frames) and `export_keys.py`; plan experiment 2 step 3.
+- Why: score the owner's line-of-sight method on course answers, not only Gemini's; the bags are on the RI_network workstation, so the query reads them there directly.
+- Tests: `--keys` against the mock on walk A: 10 of 10 listed frames found and sent, only those written; flake8 clean.
+- Open: HUMAN experiment 2 run.

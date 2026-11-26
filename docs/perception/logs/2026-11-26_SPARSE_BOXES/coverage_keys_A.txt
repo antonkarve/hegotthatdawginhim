@@ -1,0 +1,10 @@
+front_0000.89
+front_0007.01
+right_0020.94
+left_0036.32
+left_0042.51
+front_0060.12
+left_0071.11
+left_0077.32
+front_0084.50
+front_0090.93

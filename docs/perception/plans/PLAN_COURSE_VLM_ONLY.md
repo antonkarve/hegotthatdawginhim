@@ -106,7 +106,7 @@ colcon build --symlink-install --packages-up-to lite3_perception && source insta
 curl -s -m 5 http://192.168.10.141:8000/health
 ```
 
-**Steps.** The front camera every 2 s, box prompt in pixel coordinates (`xyxy_px`, the better format in the benchmark), one query at a time, starts at least 2.5 s apart, a 429 resent. Walk B is about 126 queries, walk A about 46: about 25 min in all. A run stopped part way resumes where it left off when started again with the same command.
+**Steps.** The front camera every 2 s, box prompt in pixel coordinates (`xyxy_px`, the better format in the benchmark), one query at a time, starts at least 2.5 s apart, a 429 resent. Walk B is about 126 queries, walk A about 46: about 25 min, plus about 6 min for step 3. A run stopped part way resumes where it left off when started again with the same command.
 
 1. Walk B:
 
@@ -118,15 +118,28 @@ curl -s -m 5 http://192.168.10.141:8000/health
 
 2. Walk A: the same with `A` in place of `B` (three places).
 
-3. Pack the answers (the frames are not needed) and send `course_sparse.tar.gz`:
+3. Coverage selection (owner's line-of-sight method; the frames it picks on these walks, all three cameras, each line twice, 6 s apart: B 29, A 10, about 6 min). `--period 1` must stay: the listed keys come from a 1 s sampling:
 
    ```bash
-   tar czf ~/course_sparse.tar.gz -C ~/perception_logs course_sparse_A/replies.jsonl course_sparse_B/replies.jsonl
+   for W in B A; do
+     python3 src/perception/lite3_perception/tools/scene_boxes.py query bags/walk_cells_${W}_2026-11-23 \
+         --truth docs/perception/truth/walk_cells_${W}_2026-11-23/truth.yaml \
+         --out ~/perception_logs/course_cover_${W} --period 1 --kinds box --box-format xyxy_px \
+         --keys docs/perception/logs/2026-11-26_SPARSE_BOXES/coverage_keys_${W}.txt
+   done
+   ```
+
+4. Pack the answers (the frames are not needed) and send `course_sparse.tar.gz`:
+
+   ```bash
+   tar czf ~/course_sparse.tar.gz -C ~/perception_logs \
+       course_sparse_A/replies.jsonl course_sparse_B/replies.jsonl \
+       course_cover_A/replies.jsonl course_cover_B/replies.jsonl
    ```
 
 **Record.** The archive; the last progress line of each run (queries, minutes); any error other than `ok` that repeats.
 
-**After (dev machine, agent).** Unpack into `~/perception_logs/`, place the boxes by replaying each bag (`scene_boxes.py run`), then `tools/sparse_boxes.py` with `--deltas 4 6 8 12 --patterns front` and the same rules as the Gemini sweep. Pass criterion: none (a measurement); it decides whether sparse front-camera boxes go into the reporter, at which rate and with which `box_min_frames`.
+**After (dev machine, agent).** Unpack into `~/perception_logs/`, place the boxes by replaying each bag (`scene_boxes.py run`), then `tools/sparse_boxes.py` with `--deltas 4 6 8 12 --patterns front` and the same rules as the Gemini sweep; the coverage answers are scored as they are (`scene_boxes.py score`, `--min-frames` 1 and 2), against Gemini's 3/0/1 (B) and 1/0/3 (A) on the same frames. Pass criterion: none (a measurement); it decides whether sparse front-camera boxes go into the reporter, at which rate and with which `box_min_frames`.
 
 ## Decisions it feeds (after the benchmark)
 

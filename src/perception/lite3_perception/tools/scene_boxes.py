@@ -13,7 +13,8 @@ query  samples each --cameras every --period s of bag time (inside the
        frames). One query at a time, starts at least --gap s apart; a
        429 cooldown refusal is resent (core/vlm_bench.py). Box answers
        are stored as box_2d for inject and score, the answer as sent in
-       raw_text.
+       raw_text. --keys sends only listed frames (keys depend on
+       --period).
 inject (a ROS node, started by run) publishes the boxes of each sampled
        frame on /perception/detections/<camera> when that image is
        played, with the image header, as the detector does; lidar_fusion
@@ -90,8 +91,14 @@ def _valid(truth, t: float) -> bool:
 
 
 def sample_frames(bag: str, truth, period: float, out_dir: str,
-                  cameras=None):
-    """Yield one dict per sampled frame, with the robot's arena pose."""
+                  cameras=None, keys=None):
+    """
+    Yield one dict per sampled frame, with the robot's arena pose.
+
+    With keys, only frames whose key is listed are written and yielded;
+    the others still advance the sampling, so keys match a run with the
+    same period.
+    """
     info = rosbag2_py.Info().read_metadata(bag, '')
     present = {t.topic_metadata.name for t in info.topics_with_message_count
                if t.message_count}
@@ -142,6 +149,8 @@ def sample_frames(bag: str, truth, period: float, out_dir: str,
             continue
         next_t[cam] = t + period
         key = f'{cam}_{t:07.2f}'
+        if keys is not None and key not in keys:
+            continue
         path = os.path.join(out_dir, key + '.jpg')
         cv2.imwrite(path, img, [cv2.IMWRITE_JPEG_QUALITY, 90])
         x, y = float(pose[0, 3]), float(pose[1, 3])
@@ -164,9 +173,16 @@ def cmd_query(args) -> int:
                                comp.group_id)
     pacer = bench.Pacer(args.gap)
     os.makedirs(args.out, exist_ok=True)
+    keys = None
+    if args.keys:
+        with open(args.keys) as f:
+            keys = {line.strip() for line in f if line.strip()}
     frames = [f for f in sample_frames(args.bag, truth, args.period,
                                        os.path.join(args.out, 'frames'),
-                                       args.cameras)]
+                                       args.cameras, keys)]
+    if keys is not None and len(frames) != len(keys):
+        print(f'{len(keys) - len(frames)} listed keys not found in the bag '
+              '(different --period?)', file=sys.stderr)
     jobs = [(fr, k) for fr in frames for k in args.kinds]
     print(f'{len(frames)} frames sampled; {len(jobs)} queries, one at a '
           f'time, starts at least {args.gap:g} s apart', flush=True)
@@ -479,6 +495,9 @@ def main() -> int:
                     help='query: least time between request starts, s')
     ap.add_argument('--url', default='', help='query: default '
                     'competition.yaml')
+    ap.add_argument('--keys', default='', help='query: only the frames '
+                    'listed in this file, one key per line (e.g. '
+                    'front_0007.01)')
     ap.add_argument('--timeout', type=float, default=20.0)
     args = ap.parse_args()
     args.out = os.path.expanduser(args.out)
