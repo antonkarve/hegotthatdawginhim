@@ -1,139 +1,32 @@
 """
 P2-A1..A3: closed loop through mission_nav's gate and mux, simulated robot.
 
-Chain under test, as on the robot:
-  align_node -> /launch_seq/cmd_vel -> locomotion_manager gate (LAUNCH_ALIGN
-  only) -> /cmd_vel/launch -> twist_mux -> locomotion_manager -> robot
-mission_nav's packages run unchanged with their shipped config; the robot
-output goes to a test topic that the simulated robot (sim_robot.py) follows.
-Needs twist_mux and lite3_locomotion installed. Run with ROS_LOCALHOST_ONLY=1
-and a ROS_DOMAIN_ID no live system uses.
+See closed_loop_common.py for the chain. Needs twist_mux and
+lite3_locomotion. Run with ROS_LOCALHOST_ONLY=1 and a ROS_DOMAIN_ID no live
+system uses.
 """
 
-import json
 import os
 import sys
 import time
 import unittest
 
-from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import Twist
-import launch
-from launch.actions import ExecuteProcess
-import launch_ros.actions
 import launch_testing
-import launch_testing.actions
 import launch_testing.asserts
-from lite3_interfaces.msg import LaunchStatus, MissionState
-from lite3_launch_seq import contract_qos
 import pytest
-import rclpy
-from std_msgs.msg import Bool, Float64, String
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import sim_robot  # noqa: E402
-
-ROBOT_TOPIC = '/launchtest/cmd_vel'
-CONFIG = os.path.join(get_package_share_directory('lite3_launch_seq'),
-                      'config', 'launch_seq.yaml')
-S = MissionState
-L = LaunchStatus
-
-
-def _loco(name):
-    return os.path.join(get_package_share_directory('lite3_locomotion'),
-                        'config', name)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from closed_loop_common import chain, L, Probe, S  # noqa: E402
 
 
 @pytest.mark.rostest
 def generate_test_description():
-    """Launch align_node, twist_mux, locomotion_manager and the sim robot."""
-    mux = launch_ros.actions.Node(
-        package='twist_mux', executable='twist_mux', name='twist_mux',
-        parameters=[_loco('twist_mux.yaml')],
-        remappings=[('cmd_vel_out', '/cmd_vel/mux')], output='screen')
-    manager = launch_ros.actions.Node(
-        package='lite3_locomotion', executable='locomotion_manager_node',
-        parameters=[_loco('locomotion.yaml'),
-                    {'robot_output_enabled': True,
-                     'robot_cmd_topic': ROBOT_TOPIC,
-                     'gait_cmd_topic': '/launchtest/simple_cmd'}],
-        output='screen')
-    align = launch_ros.actions.Node(
-        package='lite3_launch_seq', executable='align_node',
-        name='align_node', parameters=[CONFIG], output='screen')
-    sim = ExecuteProcess(
-        cmd=[sys.executable, os.path.join(HERE, 'sim_robot.py'),
-             '--robot-topic', ROBOT_TOPIC], output='screen')
-    return launch.LaunchDescription([
-        mux, manager, align, sim, launch_testing.actions.ReadyToTest()])
+    """Launch the chain with the shipped config."""
+    return chain()
 
 
-class TestClosedLoop(unittest.TestCase):
+class TestClosedLoop(Probe, unittest.TestCase):
     """Scenarios run one after another, each from a fresh entry."""
-
-    @classmethod
-    def setUpClass(cls):
-        """Create the probe node."""
-        rclpy.init()
-        n = cls.node = rclpy.create_node('closed_loop_probe')
-        cls.status, cls.robot, cls.yaw = [], [], [0.0]
-        n.create_subscription(L, '/launch_seq/status',
-                              lambda m: cls.status.append((time.monotonic(),
-                                                           m)),
-                              contract_qos.LAUNCH_STATUS)
-        n.create_subscription(Twist, ROBOT_TOPIC,
-                              lambda m: cls.robot.append((time.monotonic(),
-                                                          m)), 10)
-        n.create_subscription(Float64, '/sim/yaw_deg',
-                              lambda m: cls.yaw.__setitem__(0, m.data), 10)
-        cls.pub_state = n.create_publisher(MissionState, '/mission/state',
-                                           contract_qos.MISSION_STATE)
-        cls.pub_lock = n.create_publisher(Bool, '/mission_nav/pause', 10)
-        cls.pub_reset = n.create_publisher(String, '/sim/reset', 10)
-        cls.next_lock = 0.0
-
-    @classmethod
-    def tearDownClass(cls):
-        """Destroy the probe node."""
-        cls.node.destroy_node()
-        rclpy.shutdown()
-
-    def _spin(self, seconds, until=None):
-        """Spin, keeping the pause lock released; stop early on until()."""
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if time.monotonic() >= self.next_lock:
-                self.pub_lock.publish(Bool(data=False))
-                type(self).next_lock = time.monotonic() + 0.5
-            rclpy.spin_once(self.node, timeout_sec=0.01)
-            if until is not None and until():
-                return True
-        return False
-
-    def _state(self, s):
-        m = MissionState()
-        m.header.stamp = self.node.get_clock().now().to_msg()
-        m.state = s
-        self.pub_state.publish(m)
-
-    def _start(self, **sim):
-        """Leave LAUNCH_ALIGN, reset the sim, settle, enter; return t0."""
-        self._state(S.STATE_FINISHING)
-        self._spin(1.5)
-        self.pub_reset.publish(String(data=json.dumps(sim)))
-        self._spin(1.5)
-        self.status.clear()
-        self.robot.clear()
-        self._state(S.STATE_LAUNCH_ALIGN)
-        return time.monotonic()
-
-    def _latest(self):
-        return self.status[-1][1].status if self.status else None
-
-    def _ball_x(self, bearing_deg):
-        return 320.0 - (bearing_deg - self.yaw[0]) / sim_robot.DEG_PER_PX
 
     def test_a1_aligns_from_each_side(self):
         """P2-A1: ALIGNED within 15 s from -30, +8 and +30 deg."""

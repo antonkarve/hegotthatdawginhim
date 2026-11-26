@@ -199,3 +199,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - On the robot, camera messages are deserialised as arrays, so the node's input is not affected; its debug JPEG (about 15-40 KB, 2 Hz) now uses `array.array` too.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 173 tests, 172 pass; `test_closed_loop` fails because `twist_mux` is not installed ("package 'twist_mux' not found"). Not a pass; waits for the install.
 - Open: install `ros-humble-twist-mux` (owner) and run P2-A1..A3; P2-A4 as planned (ball at -55 deg) is outside the camera's view (HFOV 69.6 deg, so a ball beyond about +-32 deg is not seen at entry): to be redefined with the owner.
+
+## 2026-11-26 | P2 | T3: P2-A1..A4 pass through mission_nav's gate and mux
+- By: Claude Code (agent); WS approved the P2-A4 redefinition ("ok yes go with your plan") and installed `twist_mux`.
+- Changed: `test/closed_loop_common.py` (shared launch of the chain and probe); `test/test_closed_loop.py` (P2-A1..A3); new `test/test_closed_loop_yaw_limit.py` (P2-A4); plan P2 (A4 redefined).
+- Why:
+  - P2-A4 as planned put the ball at -55 deg, outside the camera's view (HFOV 69.6 deg), which repeats P2-A2. Redefined: limit 20 deg for the test, ball at 30 deg. As designed, launch_seq stops outward turns at the margin (`yaw_margin_deg` 5) and so never reaches the limit itself; it holds still and reports FAILED at 30 s (not "yaw limit reached", as first described to the owner).
+  - First A3 run failed on a test bug: the simulator kept `hide_ball` from A2. Every scenario now sends all simulator settings.
+- Tests (simulated robot: delay 0.15 s, smallest rate 0.05 rad/s, ball radius 20 px; mission_nav's `locomotion_manager_node` and `twist_mux` from `main`, unchanged):
+  - P2-A1 aligned from -30, +8 and +30 deg, each within 15 s, ball centred within 12 px, robot output `angular.z` only and at most 0.3: PASS.
+  - P2-A2 hidden ball: no motion, FAILED at 30 s: PASS.
+  - P2-A3 leaving LAUNCH_ALIGN mid-turn: robot output zero and IDLE within 0.5 s: PASS.
+  - P2-A4 yaw limit: PASS.
+  - Full suite `colcon test --packages-select lite3_launch_seq`: 174 tests, 0 failures, 0 skipped.
+- Open: T4 robustness sweep; T5 HUMAN procedures.

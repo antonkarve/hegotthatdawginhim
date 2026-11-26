@@ -60,7 +60,7 @@ Added here:
 - **P2-A1** (AUTO) Closed loop through mission_nav's gate and mux in the simulation, starting at -30, 0 and +30 deg. Pass: ALIGNED within 15 s each; final ball centre within `tolerance_px`; the robot output carries `angular.z` only, at most 0.3 rad/s; total yaw within 60 deg of entry.
 - **P2-A2** (AUTO) Ball removed from the panorama. Pass: SEARCHING, zero robot output, FAILED at 30 s.
 - **P2-A3** (AUTO) State leaves LAUNCH_ALIGN while ALIGNING. Pass: robot output zero within 0.5 s; launch_seq IDLE and silent.
-- **P2-A4** (AUTO) Ball near the yaw limit (start at -55 deg from the ball). Pass: the robot never turns past 60 deg from entry; FAILED with the yaw-limit reason or ALIGNED inside the limit.
+- **P2-A4** (AUTO, redefined with WS 2026-11-26: a ball at -55 deg is outside the camera's view, about +-32 deg, so it only repeats P2-A2) Yaw limit set to 20 deg for this test, ball at 30 deg. Pass: the robot turns towards it and stops turning outward at the margin; the true yaw never passes 20 deg; it holds still; FAILED by the 30 s limit.
 - **P2-H4** (HUMAN, ROBOT) Gyro check. Turn the robot about 90 deg by teleop with launch_seq running and logging. Pass: integrated `/imu/data` yaw within 5 deg of the turn measured on the floor (tape marks). This settles the spec's UNVERIFIED "does `/imu/data` give the yaw rate while turning".
 
 P1 robot gate, still open: **P1-H1** recording from the robot camera at the launch box, then **P1-A1** `bag_eval.py` on it and **P1-R1** overlay review.
