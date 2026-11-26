@@ -13,6 +13,7 @@ from .commands import Command
 
 # lite3_interfaces/MissionState values (docs/SPEC.md 7.2).
 STATE_UNKNOWN = 0
+STATE_FINISHING = 6
 STATE_PAUSED = 7
 STATE_MANUAL = 8
 STATE_NAMES = {
@@ -33,6 +34,7 @@ class Snapshot:
     mission_state: Optional[int] = None
     mission_started: bool = False
     auto_requested: bool = False
+    launch_seen: bool = False          # anything on /launch_seq/status
 
     @property
     def run_in_progress(self) -> bool:
@@ -76,6 +78,16 @@ def _check(name: str, s: Snapshot) -> Optional[str]:
     elif name == 'auto_requested':
         if not s.auto_requested:
             return 'auto mode not requested from this dashboard'
+    elif name == 'state_launch_alignable':
+        # docs/SPEC.md 7.3: from FINISHING once stopped in the final cell,
+        # MANUAL or PAUSED; mission_nav refuses the others.
+        if s.mission_state not in (STATE_FINISHING, STATE_PAUSED, STATE_MANUAL):
+            name_ = STATE_NAMES.get(s.mission_state, s.mission_state)
+            return (f'mission state is {name_}: launch alignment needs FINISHING '
+                    '(stopped in the final cell), MANUAL or PAUSED')
+    elif name == 'launch_seq_seen':
+        if not s.launch_seen:
+            return 'nothing from launch_seq (/launch_seq/status): is it running?'
     else:
         return f'unknown precondition {name}'
     return None

@@ -117,6 +117,15 @@ bash src/perception/lite3_perception/tools/bringup.sh reporting on    # once it 
 
 Dashboard: Reporter OFF (carrying) / Reporter ON; the status bar shows `reporting ...`.
 
+In the final cell the robot stops, turns to the opening and waits in FINISHING (`docs/SPEC.md` 7.3). When the team has set up for the launch:
+
+```bash
+rr auto-mode          # only if the robot was driven with the remote: it ignores our output in manual mode
+rr launch-align       # launch_seq turns the robot; launch the drone at ALIGNED
+```
+
+Dashboard: LAUNCH ALIGN (rr launch-align); the status bar shows `launch ...`.
+
 ## 7. After the run
 
 ```bash

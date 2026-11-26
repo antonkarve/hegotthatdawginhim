@@ -524,7 +524,7 @@ class MainWindow(QMainWindow):
             link_ok=self._link_ok(), nav_running=f.nav, nav_since_boot=f.nav_since_boot,
             rec_running=f.rec, mission_state=m.mission_state,
             mission_started=m.mission_start is not None,
-            auto_requested=self._auto_requested)
+            auto_requested=self._auto_requested, launch_seen=m.launch is not None)
 
     def _link_ok(self) -> bool:
         return self._fast_ok_at > 0 and \

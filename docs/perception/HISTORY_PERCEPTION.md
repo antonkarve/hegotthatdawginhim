@@ -2362,3 +2362,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: perception's reporting gate (10.10) depends on the topic, which mission control has published since 2026-11-23 but was only proposed in the mission_nav spec.
 - Tests: `pytest test/test_contract.py test/test_flake8.py test/test_pep257.py`: 17 passed (new `MISSION_START` QoS check included); `test/test_reporter_node.py`: 27 passed
 - Open: mission_nav's spec ("Mission start": "Not yet in the shared contract ... proposed") and its `contract_qos` (`LATCHED` used for the topic) are Luke's to update; the profile is the same, so nothing breaks.
+
+## 2026-11-26 | P7 | Dashboard LAUNCH ALIGN button
+- By: Claude (agent), on Anton's instruction
+- Changed: `lite3_dashboard`: `launch_align` button (`rr launch-align`, mode tier, allowed in a run), marked when the mission state is not FINISHING, MANUAL or PAUSED (`state_launch_alignable`) or nothing has come on `/launch_seq/status` (`launch_seq_seen`), with a note and a warning when auto mode was not requested from the dashboard (mission_nav's open issue 3: after teleop the robot ignores our output). `Snapshot.launch_seen`. `plans/BRINGUP_QUICK.md` step 6 and `plans/BRINGUP_WORKSTATION_DASHBOARD.md`.
+- Why: since Luke's change of 2026-11-26 (`launch_align_on_arrival: false`; contract 7.3 corrected in the same session) the robot waits in FINISHING for the operator's command, so the dashboard needs it (proposal `2026-11-26_operator_finish_launch_align` section 7).
+- Tests: `colcon test`-equivalent `pytest test` in `lite3_dashboard`: 92 passed (new `test_launch_align_states_and_launch_seq`; no-scrolling check with the extra button).
+- Open: the FINISHED button still runs only `bringup.sh finish` (perception's submissions); the proposal's `{rr: finish}` step (stop the robot, FINISHING with the lock) is not added, pending Anton's decision. HUMAN: the button on the robot after an arrival.

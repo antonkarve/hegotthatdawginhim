@@ -359,6 +359,24 @@ commands:
     steps: [{bringup: reporting on}]
     timeout_s: 20
 
+  # Launch alignment by the operator (docs/SPEC.md 7.3, 2026-11-26): after
+  # arrival the robot waits in FINISHING with the lock until this command,
+  # so the team can set up in between. Also from MANUAL or PAUSED (final cell
+  # reached by teleop). launch_seq then turns the robot (yaw only).
+  - id: launch_align
+    label: LAUNCH ALIGN (rr launch-align)
+    short: "LAUNCH ALIGN\n(rr launch-align)"
+    tier: mode
+    allowed_in_run: true
+    requires: [link_ok, state_launch_alignable, launch_seq_seen]
+    warns: [auto_requested]
+    steps: [{rr: launch-align}]
+    note: >-
+      After driving with the remote the robot is in manual mode and ignores
+      our output: Auto mode first.
+    after: Watch the launch status until ALIGNED, then launch the drone.
+    timeout_s: 20
+
   - id: go
     label: GO (rr go)
     short: "GO\n(rr go)"

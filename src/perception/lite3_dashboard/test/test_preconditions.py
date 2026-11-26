@@ -69,3 +69,20 @@ def test_run_lock(ids):
     paused = Snapshot(**{**READY, 'mission_state': 7, 'mission_started': True})
     assert not paused.run_in_progress
     assert decide(ids['bringup_down'], paused).allowed
+
+
+def test_launch_align_states_and_launch_seq(ids):
+    """LAUNCH ALIGN: FINISHING, MANUAL or PAUSED, launch_seq heard, auto requested."""
+    ok = {**READY, 'mission_state': 6, 'mission_started': True, 'launch_seen': True}
+    d = decide(ids['launch_align'], Snapshot(**ok))
+    assert d.allowed                                    # allowed in a run (FINISHING)
+    assert any('Auto mode first' in w for w in d.warnings)
+    for state in (7, 8):
+        assert decide(ids['launch_align'], Snapshot(**{**ok, 'mission_state': state})).allowed
+    for state, name in ((1, 'EXPLORING'), (3, 'ON_STAIRS'), (9, 'LAUNCH_ALIGN')):
+        d = decide(ids['launch_align'], Snapshot(**{**ok, 'mission_state': state}))
+        assert any(f'mission state is {name}' in b for b in d.blockers), state
+    d = decide(ids['launch_align'], Snapshot(**{**ok, 'launch_seen': False}))
+    assert any('launch_seq' in b for b in d.blockers)
+    d = decide(ids['launch_align'], Snapshot(**{**ok, 'auto_requested': False}))
+    assert d.allowed and any('auto mode not requested' in w for w in d.warnings)
