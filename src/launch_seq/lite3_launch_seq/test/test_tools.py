@@ -105,7 +105,8 @@ def test_image_and_folder_sources(tmp_path):
 
 def sphere_detect(bgr):
     """Run the shipped sphere detector."""
-    detect, p = _common.detector(_common.load_params())
+    detect, p = _common.detector(dict(_common.load_params(),
+                                      detector_backend='sphere'))
     return detect(bgr, p)
 
 
@@ -125,7 +126,8 @@ def test_autolabel_ball_and_negative_clips(tmp_path):
     _write_video(empty, [cv2.resize(synth.background(i), (1280, 720))
                          for i in range(4)])
     out = str(tmp_path / 'ds')
-    detect, p = _common.detector(_common.load_params())
+    detect, p = _common.detector(dict(_common.load_params(),
+                                      detector_backend='sphere'))
 
     s = autolabel.label_clip(ball, out, False, 2, detect, p)
     assert s['clip'] == 'red_ball' and s['kept'] == 3

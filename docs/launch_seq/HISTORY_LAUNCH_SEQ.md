@@ -104,3 +104,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Tests use a fixed-output OpenVINO model built in the test, so no trained model is needed to test the wrapper and node. Scores compared with 1e-3: the CPU plugin infers in bf16 here (0.8999 for 0.9).
 - Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P1Y-A5 (node test: no model before LAUNCH_ALIGN, loaded and turning towards the ball in it, released after) PASS. P0-S5 sphere time 53.9 ms against 50 ms, laptop still on battery (see the entry above); not loosened.
 - Open: Y3 (owner's phone clips and label review), Y5 (export of the trained model), Y8 (held-out comparison); P0-S5 rerun on mains power.
+
+## 2026-11-26 | P1-Y | Ball is blue: colour detector is the default and the YOLO labeller
+- By: Claude Code (agent), for WS
+- Changed: `config/launch_seq.yaml` (`detector_backend: colour`; `balloon.*` set to blue: hue 105-150, S >= 40, V >= 120, `min_area_px` 150 -> 200); `tools/autolabel.py` (`--backend`, default from config); tests (`synth.TARGET_BGR` blue; red is the other-colour decoy; synthetic clutter red boxes instead of blue; P0-A6 uses the blue ball); spec sections 2 and 4.
+- Why:
+  - Owner (2026-11-26): the ball is guaranteed blue, 1.2 m across, about 20 m from the launch box; the robot stops on the box within 0.3 m. Owner's 4 phone clips (848 x 464, 30 fps, 842 frames) were taken from the launch box.
+  - On those clips (every 3rd frame), the sphere (shape) detector fired on chair-back holes, ceiling lights, a logo and heads in 19/32 and 23/39 ball-free frames, and picked a chair hole over the ball in one ball clip. Hough plus a blue check: 0 false alarms but 2/137 in that clip (no crisp edge). Colour detector set to blue: 71/74 and 123/137 found, 0/71 false alarms. Owner's earlier shape-only decision rested on the colour changing; with blue guaranteed, colour is the strongest cue.
+  - `min_area_px` 200: blocks the one false blob seen (about 7 px radius, about 163 px2) and keeps P0-A3's smallest balloon (radius 8, about 231 px2); 250 would have dropped that gate case.
+  - The test changes move the target colour, not the pass criteria.
+  - The ball in the clips has radius about 31 px; the robot camera should see about 14 px from the same spot (fx 460, computed, UNVERIFIED). The YOLO training relies on scale augmentation and robot footage later.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P0-S5 (sphere time) still fails at 55.6 ms on battery, not loosened. Auto-labelled dataset `~/sphere_data/ds` (not committed): 194 ball frames, 71 ball-free; one review sheet checked by the agent, all 30 boxes on the ball.
+- Open: owner review of all sheets (Y3); more and longer clips at original quality for training and a held-out test.

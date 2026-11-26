@@ -34,9 +34,9 @@ def place(frac, radius):
             round(m + frac[1] * (synth.H - m - below)))
 
 
-def test_config_selects_sphere(cfg):
-    """The shipped config uses the shape detector."""
-    assert cfg['detector_backend'] == 'sphere'
+def test_config_selects_colour(cfg):
+    """The shipped config uses the colour detector (the ball is blue)."""
+    assert cfg['detector_backend'] == 'colour'
 
 
 @pytest.mark.parametrize('look', LOOKS)

@@ -51,17 +51,17 @@ def test_no_balloon(cfg):
 def test_red_rectangle_rejected(cfg):
     """P0-A4: a red rectangle (a sign, a box) is not a balloon."""
     img = synth.background(1)
-    cv2.rectangle(img, (200, 150), (400, 260), synth.RED_BGR, -1)
+    cv2.rectangle(img, (200, 150), (400, 260), synth.TARGET_BGR, -1)
     assert balloon.detect(img, params(cfg)) is None
     img = synth.background(1)
-    cv2.rectangle(img, (300, 200), (360, 260), synth.RED_BGR, -1)
+    cv2.rectangle(img, (300, 200), (360, 260), synth.TARGET_BGR, -1)
     assert balloon.detect(img, params(cfg)) is None, 'red square'
 
 
 def test_red_strip_rejected(cfg):
     """P0-A4: a thin red strip (tape, a cable) is not a balloon."""
     img = synth.background(2)
-    cv2.rectangle(img, (50, 300), (600, 312), synth.RED_BGR, -1)
+    cv2.rectangle(img, (50, 300), (600, 312), synth.TARGET_BGR, -1)
     assert balloon.detect(img, params(cfg)) is None
 
 
@@ -82,7 +82,7 @@ def test_larger_wins_then_track_holds(cfg):
 def test_other_hue_ignored(cfg):
     """A blue balloon is not the red target."""
     img = synth.draw_balloon(synth.background(4), (320, 240), 30,
-                             colour=(210, 60, 30))
+                             colour=synth.RED_BGR)
     assert balloon.detect(img, params(cfg)) is None
 
 

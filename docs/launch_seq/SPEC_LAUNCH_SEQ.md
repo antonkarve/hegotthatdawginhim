@@ -20,9 +20,9 @@ Out of scope: reaching the final cell, facing its opening, entering and leaving 
 | Property | Value | Status |
 |---|---|---|
 | Object | A round sphere (globe) on a thin tripod stand, beyond the final cell's opening | Owner, 2026-11-26 (photo in the hall, `test/fixtures/sphere_hall_640.jpg`) |
-| Colour | Has a light inside whose colour changes (white, red, blue and others); white and shaded from above when the light is off. Colour and lighting are not usable cues: detect by shape only | Owner, 2026-11-26 |
-| Size | About 0.6 m across (estimated from the photo) | UNVERIFIED |
-| Distance from the final cell | TODO(launch_seq) | UNVERIFIED |
+| Colour | Glowing **blue**, guaranteed in the competition (light inside; HSV about (120, 100, 228) in the owner's arena clips) | Owner, 2026-11-26 |
+| Size | 1.2 m diameter | Owner, 2026-11-26 |
+| Distance from the launch box | About 20 m; the robot stops on the launch box within 0.3 m. Ball radius in the robot camera about 14 px (fx 460, computed); 31 px in the owner's phone clips from the launch box | Owner, 2026-11-26; robot size UNVERIFIED |
 | Height above the floor | TODO(launch_seq) | UNVERIFIED |
 | Number of balloons in view | Assumed one target balloon; other balloons or objects of the same colour may be in view | UNVERIFIED |
 | Motion | May sway (indoor air currents, booklet v6.4 J.4); assumed tethered | UNVERIFIED |
@@ -56,11 +56,13 @@ src/launch_seq/
 
 ## 4. Detector
 
-`detector_backend` selects `sphere` (default) or `colour`. Classical OpenCV, no trained model. A trained model (OpenVINO, `models/*_openvino/`) is a fallback only if the chosen detector fails its P1 gate.
+`detector_backend` selects `colour` (default since 2026-11-26), `sphere` or `yolo` (plan P1-Y). Classical OpenCV, no trained model. A trained model (OpenVINO, `models/*_openvino/`) is a fallback only if the chosen detector fails its P1 gate.
+
+**Default: colour (2026-11-26).** The owner then set the ball to blue, guaranteed. On the owner's 4 arena clips from the launch box (every 3rd frame), shape alone fired on chair-back holes, ceiling lights, a round logo and heads in 19/32 and 23/39 ball-free frames and found the ball in 2 of 137 frames of one ball clip (soft edge against a bright wall). The colour detector set to blue (section 4.2) found it in 71/74 and 123/137 and fired in 0/71 ball-free frames.
 
 ### 4.1 Sphere detector (`core/sphere.py`), shape only
 
-Owner decision, 2026-11-26: the sphere's light and the room lighting change, so the outline is the only consistent cue. Built from the Hough idea in a script supplied by a friend of the owner (`tune_ball.py`), which on its own picked the largest circle and missed the sphere in the hall photo.
+Owner decision, 2026-11-26 (superseded the same day, see above): the sphere's light and the room lighting change, so the outline is the only consistent cue. Built from the Hough idea in a script supplied by a friend of the owner (`tune_ball.py`), which on its own picked the largest circle and missed the sphere in the hall photo.
 
 1. Brightest channel per pixel (HSV value), so a lit sphere of any hue stands out; plain grey can match the background (green on grey). Optional downscale (`detect_width_px`, 0 = full resolution) and blur.
 2. `cv2.HoughCircles` with `HOUGH_GRADIENT_ALT` proposes circles with radius in [`min_radius_px`, `max_radius_px`]. The classic `HOUGH_GRADIENT` ranked the sphere 122nd of 1601 proposals in the hall photo; ALT gives about 15, with the sphere in the top 3.
@@ -75,7 +77,10 @@ Owner decision, 2026-11-26: the sphere's light and the room lighting change, so 
 
 Limitation: a sphere of the same brightness as what is behind it has no edge and is missed. Full resolution costs about 40 ms per frame on the dev machine (hall photo), hence `detect_rate_hz` 10; at 480 px width a drawn ring outline passed (2026-11-26).
 
-### 4.2 Colour detector (`core/balloon.py`), alternative
+### 4.2 Colour detector (`core/balloon.py`), default
+
+Blue: hue 105-150, saturation at least 40, value at least 120, area at least 200 px (radius 8; a 7 px blue blob fired once in a ball-free clip).
+
 
 1. Optional downscale (`detect_width_px`) and blur.
 2. HSV threshold: one or two hue ranges (two for red, which wraps at 0/180), plus minimum saturation and value.
@@ -143,7 +148,7 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | `yaw_margin_deg` | 5 (no outward turn this close to the yaw limit) |
 | `gyro_bias_z`, `gyro_max_dt_s` | 0.0, 0.2 |
 | `input_timeout_s` | 0.5 |
-| `detector_backend` | `sphere` |
+| `detector_backend` | `colour` |
 | `sphere.*` | See config; radius range 10-150 px UNVERIFIED until P1 |
 | HSV ranges, `min_area_px`, `max_area_frac`, `min_circularity`, `min_solidity`, `max_aspect`, `max_rect_fill`, `track_gate_px`, `track_bonus` | Red defaults in config; set in P1 from recordings |
 
@@ -173,7 +178,7 @@ Test types as in `docs/perception/SPEC_PERCEPTION.md` section 15: **AUTO** (the 
 | P0-S4 | AUTO | Two equal spheres | The one near the previous detection wins |
 | P0-S5 | AUTO | Detector time on the hall photo, dev machine | Median at most 50 ms (target) |
 
-P0-A6 (node launch test) uses a synthetic sphere since the default backend changed. P0-A3, A4, A7 and A8 still test the colour detector.
+P0-A3, A4, A6, A7 and A8 test the colour detector, now with a blue target; the red balloon is the other-colour decoy and the synthetic clutter has red boxes instead of blue (2026-11-26). Pass criteria unchanged.
 
 ### P1: the real sphere (robot standing, no motion)
 

@@ -32,10 +32,11 @@ align_node:
     yaw_margin_deg: 5.0
     zero_burst_s: 0.5
 
-    # sphere: shape only, any colour (the target). yolo: ball-only YOLO11n,
-    # centre refined by the sphere detector (plan P1-Y; default once it
-    # passes P1Y-A3/A4). colour: HSV threshold below.
-    detector_backend: sphere
+    # colour: HSV threshold on the blue ball (default; owner 2026-11-26: the
+    # ball is guaranteed blue). sphere: shape only; fired on chair holes,
+    # lights and heads in the arena clips. yolo: ball-only YOLO11n (plan
+    # P1-Y), the default once it beats colour on held-out clips.
+    detector_backend: colour
 
     # Ball YOLO11n (plan P1-Y): launch_seq's own model, compiled on entering
     # STATE_LAUNCH_ALIGN and released on leaving it.
@@ -72,15 +73,18 @@ align_node:
       track_gate_px: 60.0
       track_bonus: 1.5
 
-    # Colour detector, kept as an alternative. Red by default (hue wraps).
+    # Colour detector: the blue ball. From the owner's 4 arena clips taken at
+    # the launch box (2026-11-26): ball HSV about (120, 100, 228); 71/74 and
+    # 123/137 frames found, 1 of 71 ball-free frames fired (a 7 px blob,
+    # below min_area_px).
     balloon:
-      hue_ranges: [0, 10, 170, 179] # pairs of [lo, hi], OpenCV hue 0-179
-      min_saturation: 120
-      min_value: 70
+      hue_ranges: [105, 150]        # pairs of [lo, hi], OpenCV hue 0-179
+      min_saturation: 40
+      min_value: 120
       detect_width_px: 320
       blur_px: 5
       morph_px: 5
-      min_area_px: 150.0            # full resolution
+      min_area_px: 200.0            # radius 8 px; the ball is about 14 (robot) to 31 (phone)
       max_area_frac: 0.5
       min_circularity: 0.6
       min_solidity: 0.85

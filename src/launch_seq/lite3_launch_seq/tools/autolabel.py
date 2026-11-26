@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Label ball clips with the sphere detector, as a YOLO dataset (plan P1-Y, Y2).
+Label ball clips with a classical detector, as a YOLO dataset (plan P1-Y, Y2).
 
   python3 tools/autolabel.py CLIP [CLIP ...] --out DATASET [--no-ball]
-                             [--every N] [--config FILE]
+                             [--every N] [--backend colour|sphere]
+                             [--config FILE]
 
 CLIP is a video, an image, a folder of images or a bag; each is cropped to
-640 x 480 like the robot camera. Every Nth frame is kept. For each clip:
+640 x 480 like the robot camera. Every Nth frame is kept. The labeller is
+config's detector_backend unless --backend is given. For each clip:
 
   DATASET/images/<clip>/<clip>_<frame>.jpg
   DATASET/labels/<clip>/<clip>_<frame>.txt   "0 cx cy w h" (normalised)
@@ -129,12 +131,16 @@ def main() -> int:
                     help='the clips never show the ball (negatives)')
     ap.add_argument('--every', type=int, default=3,
                     help='keep every Nth frame (default 3)')
+    ap.add_argument('--backend', choices=('colour', 'sphere'), default=None,
+                    help="labeller; default: config's detector_backend")
     ap.add_argument('--config', default=None)
     args = ap.parse_args()
     if args.every < 1:
         ap.error('--every must be at least 1')
     cfg = load_params(args.config) if args.config else load_params()
-    detect, params = detector(dict(cfg, detector_backend='sphere'))
+    if args.backend:
+        cfg = dict(cfg, detector_backend=args.backend)
+    detect, params = detector(cfg)
     summaries = []
     for clip in args.clips:
         s = label_clip(clip, args.out, args.no_ball, args.every, detect,

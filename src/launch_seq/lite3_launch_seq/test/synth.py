@@ -1,4 +1,4 @@
-"""Synthetic test images: a red balloon on a cluttered background."""
+"""Synthetic test images: the blue target on a cluttered background."""
 
 from typing import Tuple
 
@@ -7,6 +7,8 @@ import numpy as np
 
 W, H = 640, 480
 RED_BGR = (30, 30, 210)
+# The target: a ball glowing blue, HSV about (123, 100, 228).
+TARGET_BGR = (228, 139, 150)
 
 
 def background(seed: int = 0) -> np.ndarray:
@@ -16,9 +18,9 @@ def background(seed: int = 0) -> np.ndarray:
     for _ in range(25):
         x, y = int(rng.integers(0, W)), int(rng.integers(0, H))
         w, h = int(rng.integers(10, 120)), int(rng.integers(10, 120))
-        # Blues, greens, greys and browns only: hue away from red.
+        # Reds, greens, greys and browns only: hue away from the blue target.
         colour = [int(c) for c in rng.choice(
-            [(200, 120, 40), (60, 160, 60), (90, 90, 90), (40, 90, 140),
+            [(40, 40, 200), (60, 160, 60), (90, 90, 90), (40, 90, 140),
              (220, 220, 220), (30, 30, 30)])]
         cv2.rectangle(img, (x, y), (x + w, y + h), colour, -1)
     for _ in range(10):
@@ -35,7 +37,7 @@ def add_noise(img: np.ndarray, rng, sigma: float = 6.0) -> np.ndarray:
 
 
 def draw_balloon(img: np.ndarray, centre: Tuple[float, float],
-                 radius: float, colour=RED_BGR) -> np.ndarray:
+                 radius: float, colour=TARGET_BGR) -> np.ndarray:
     """Draw a slightly tall ellipse with a highlight, like a lit balloon."""
     out = img.copy()
     shift = 4
