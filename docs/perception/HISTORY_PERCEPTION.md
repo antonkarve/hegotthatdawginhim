@@ -2540,3 +2540,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner's rule (2026-11-27): a cell holding a survivor or QR code always holds a scene; best view of the cell (owner's choice).
 - Tests: T1-T2 `test_target_queries.py` 4 pass; T3 reporter (front-camera survivor beside the robot: one priority-1 request from the right camera) pass; T4 scene_query (targeted, clock box, cell in that order, one at a time) pass; T6 full suite 953 tests: 2 failures in the first run, pep257 (fixed) and `test_detector_node` (run while two bag replays loaded the CPU; passes alone, twice). T7 walk A mission replay with Gemini answers for all cameras (`box2d`, tolerance 1.0), targets on and off (`docs/perception/logs/2026-11-27_P9B_REPLAY_A/`): identical results; one targeted query (kitchen (0, -1), survivor seen by front, left frame chosen); both FAIL with the same baseline errors (a false workshop at (1, 0) and M05 on the kitchen, from Gemini answers with `box_min_frames` 1; course answers gave no false cell in experiment 2). Walk A's pose is valid only to 92.3 s and its cleaning-room survivor is at 206-221 s, so no walk A replay, live or recorded, can show the gain; walk B's survivor cells were already found. The gain is untested.
 - Open: a mission_nav-driven recording with lidar and truth (survivor in a cell the front camera does not face) to test it; owner decision on merging.
+
+## 2026-11-27 | P9b | Merge perception/targeted-boxes (owner's decision; gain untested)
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded to `3a71f0a`; branch deleted here and on origin.
+- Why: low risk before the run (acts only on cells with a persistent survivor or QR and no known scene, at most 2 queries each); its benefit is untested on real data (entry above).
+- Tests: `main` had not moved since the branch (`04d60b0`), so the branch's own results stand: T1-T4 pass, full suite 953 with the pep257 fix and the detector test passing alone, walk A replay identical with targets on and off.
+- Open: a mission_nav-driven recording with lidar on the robot and truth, to test the gain.
