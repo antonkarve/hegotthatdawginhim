@@ -2554,3 +2554,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: on 27 Nov the plain reset was refused twice between runs ("GO has been given in this stack") and the stacks were taken down and up instead (about 80 s each); the high-step choice was asked for on the dashboard by Luke.
 - Tests: `test_reset_clears_the_last_run_at_the_marker` parametrised over both reset ids; `colcon test --packages-select lite3_dashboard`: 93 tests, 0 failures, 0 skipped.
 - Open: the high-step buttons need mission_nav's `run_robot.sh hi-step` (on `main` since `d676406`) deployed on the robot; laptop dashboard to be rebuilt.
+
+## 2026-11-27 | P9b | Merge perception/dashboard-buttons
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded to `c1010d5`; branch deleted (never pushed).
+- Why: mission_nav's dashboard buttons request (entry above).
+- Tests: `main` had not moved since the branch (`b059a81`), so the branch's results stand: lite3_dashboard 93 tests, 0 failures.
+- Open: Luke to rebuild the laptop's dashboard; robot needs `main` for `rr hi-step`.
