@@ -35,11 +35,9 @@ Two things combine. Both were checked on a laptop with ROS 2 Humble.
    - With job control (`-i` on a tty), the bash puts its command in its own process group. So neither `timeout`'s signal nor the operator's Ctrl+C reach the hung `ros2 topic pub` reliably.
    - Laptop test without a tty: even `timeout -s KILL 3 bash -ic 'sleep 12'` left the `sleep 12` running.
 
-**Why the alias found no subscriber, when the 6-message pub line just before it did:** UNVERIFIED; it needs the robot. Two candidates:
-- (a) `bash -ic` reads `~/.bashrc`, which may set a different `ROS_DOMAIN_ID`, `ROS_LOCALHOST_ONLY` or DDS profile than `rr`'s environment.
-- (b) The domain bridge subscribes on domain 9 only while something publishes there (your history, 2026-11-18). After the pub line ended, it may not have re-subscribed in time for the new publisher.
-
-Check (a) with `grep -n "ROS_\|FASTRTPS\|RMW" ~/.bashrc` on the robot.
+**Why the alias found no subscriber, when the 6-message pub line just before it did:** still UNVERIFIED. Two candidates:
+- (a) `bash -ic` reads `~/.bashrc`, which might set a different ROS environment. **Ruled out (robot, 15:33 UTC):** `~/.bashrc` sets only `ROS_DOMAIN_ID=9` and sources `/opt/ros/humble`, `~/lite3_ws`, `~/ros2_ws` and our workspace. It sets no `ROS_LOCALHOST_ONLY`, no `FASTRTPS_*` and no `RMW_*`, so the alias inherits `rr`'s domain and DDS profile.
+- (b) The domain bridge subscribes on domain 9 only while something publishes there (your history, 2026-11-18). After the pub line ended, it may not have re-subscribed in time for the new publisher. **Most likely.** To check it on the robot: run `ros2 topic info -v /simple_cmd` right after `rr manual-mode` ends, and see whether `lite3_domain_bridge_9` is still listed as a subscriber.
 
 ## 3. Proposed fix (`run_robot.sh`, `mode()`)
 
