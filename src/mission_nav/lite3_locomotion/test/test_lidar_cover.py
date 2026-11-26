@@ -3,8 +3,9 @@
 import math
 
 from lite3_locomotion.core.lidar_cover import (
-    ABORTED, CoverDetector, DONE, front_share, REQ_PAUSE_SLAM,
-    REQ_RESUME_SLAM, SHAKE, ShakeOff, ShakeParams, STILL_COVERED)
+    ABORTED, AheadTracker, CoverDetector, DONE, front_share, nearest_ahead,
+    REQ_PAUSE_SLAM, REQ_RESUME_SLAM, scan_share, SHAKE, ShakeOff,
+    ShakeParams, STILL_COVERED)
 import pytest
 
 INC = math.radians(0.5)
@@ -122,3 +123,104 @@ def test_shake_aborts_on_a_refused_or_unanswered_request():
                         silent=(REQ_RESUME_SLAM,))
     assert out.error == f'{REQ_RESUME_SLAM}: no reply'
     assert DONE != out.stage
+
+
+def _all(ranges):
+    return scan_share(ranges, 0.45, 12.0)
+
+
+def test_wall_right_ahead_is_not_a_cover():
+    """Run9, 2026-11-26: nose to a wall, the sides still have returns."""
+    d = CoverDetector(cover_share=0.2, clear_share=0.6, hold_s=1.0,
+                      cover_all_share=0.08)
+    wall = _scan(0.2, sides=0.6)        # ahead inside the minimum range
+    assert _share(wall) == 0.0
+    assert _all(wall) == pytest.approx(0.5, abs=0.01)
+    for k in range(40):
+        assert not d.update(k * 0.1, _share(wall), _all(wall))
+    # Run9's numbers: no beam ahead, 0.17 to 0.22 of all beams.
+    for k in range(40, 80):
+        assert not d.update(k * 0.1, 0.0, 0.17)
+
+
+def test_cover_needs_the_whole_scan_nearly_empty():
+    d = CoverDetector(cover_share=0.2, clear_share=0.6, hold_s=1.0,
+                      cover_all_share=0.08)
+    draped = _scan(0.1, sides=0.1, back=0.1)
+    assert _all(draped) == 0.0
+    assert not d.update(0.0, _share(draped), _all(draped))
+    assert d.update(1.1, _share(draped), _all(draped))
+    # Clearing goes by the beams ahead, as before.
+    seen = _scan(1.0, sides=1.0)
+    assert d.update(1.2, _share(seen), _all(seen))
+    assert not d.update(2.3, _share(seen), _all(seen))
+    assert scan_share([], 0.45, 12.0) is None
+
+
+def _box(wall_x=None, side_y=None):
+    """Scan from the origin facing +x: a wall across x, walls along y."""
+    out = []
+    for i in range(N):
+        a = -math.pi + i * INC
+        r = math.inf
+        if wall_x is not None and math.cos(a) > 1e-6:
+            r = min(r, wall_x / math.cos(a))
+        if side_y is not None and abs(math.sin(a)) > 1e-6:
+            r = min(r, side_y / abs(math.sin(a)))
+        out.append(r)
+    return out
+
+
+def _lane(ranges):
+    return nearest_ahead(ranges, -math.pi, INC, 0.20, 0.45, 12.0)
+
+
+def test_nearest_ahead_is_the_wall_across_the_lane():
+    assert _lane(_box(wall_x=1.5)) == pytest.approx(1.5, abs=0.01)
+    assert _lane(_box(wall_x=0.94, side_y=0.51)) == pytest.approx(
+        0.94, abs=0.01)
+    assert nearest_ahead([], 0.0, INC, 0.20, 0.45, 12.0) is None
+
+
+def test_nearest_ahead_ignores_a_corridor_s_side_walls():
+    # Curtain simulation, 2026-11-26: a corridor 1.02 m wide, open ahead.
+    assert _lane(_box(side_y=0.51)) is None
+    # The end wall of the corridor counts, the sides still do not.
+    assert _lane(_box(wall_x=3.0, side_y=0.51)) == pytest.approx(
+        3.0, abs=0.01)
+
+
+def test_nearest_ahead_inside_the_minimum_range_is_no_return():
+    assert _lane(_box(wall_x=0.3, side_y=0.51)) is None
+
+
+def test_ahead_tracker_keeps_a_wall_that_came_inside_the_minimum_range():
+    t = AheadTracker(range_min=0.45, near_m=0.55)
+    for r in (0.94, 0.81, 0.69, 0.59, 0.46):       # run9, closing in
+        assert t.update(r) == r
+    for _ in range(20):
+        assert t.update(None) == 0.45
+    assert t.update(0.8) == 0.8                     # seen again
+
+
+def test_ahead_tracker_open_space_is_unknown():
+    t = AheadTracker(range_min=0.45, near_m=0.55)
+    assert t.update(None) is None
+    assert t.update(3.0) == 3.0
+    # Returns lost from far away: not a wall (a covered lidar, open floor).
+    assert t.update(None) is None
+    assert t.update(None) is None
+
+
+def test_ahead_tracker_lets_go_once_the_robot_has_gone_through():
+    """A curtain closes in like a wall, then the robot walks through it."""
+    t = AheadTracker(range_min=0.45, near_m=0.55)
+    assert t.update(0.46, (1.0, 0.0)) == 0.46
+    assert t.update(None, (1.2, 0.0)) == 0.45       # still short of it
+    assert t.update(None, (1.45, 0.0)) == 0.45
+    assert t.update(None, (1.5, 0.0)) is None       # past where it was
+    assert t.update(None, (1.2, 0.0)) is None       # and forgotten
+    # A wall: the robot cannot get that far, whatever the heading.
+    assert t.update(0.46, (1.0, 0.0)) == 0.46
+    for k in range(20):
+        assert t.update(None, (1.15, 0.01 * k)) == 0.45

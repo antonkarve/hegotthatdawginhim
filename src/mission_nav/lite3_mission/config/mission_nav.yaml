@@ -204,6 +204,8 @@ stairs_registry:
     stairs_min_confidence: 0.6      # KIND_STAIRS hints below this are ignored (owner, 2026-11-25: "a cutoff of 0.6 for now", for all three kinds; was 0.5)
     stairs_single: true             # one staircase (owner, 2026-11-25): the cell with the most evidence is kept, never changed while ON_STAIRS. Run4: hints for (2, -1) (real), (2, -2) (false, last) and (2, 0); newest-wins would have kept (2, -2). false: keep every cell
     terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
+    terrain_ignore_walked: true     # terrain and slots hints for the start cell, or a cell the robot has walked in the ordinary gait, are ignored (owner, 2026-11-26, run9: a false hint closed the start cell)
+    terrain_walked_radius_m: 0.25   # walked: within this of the cell centre while Nav2 drove (as cell_reach_m)
     terrain_min_confidence: 0.6     # KIND_UNEVEN_TERRAIN hints below this are ignored
     curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
     final_boundary_topic: /mission_nav/final_boundary   # std_msgs/Float64MultiArray, latched: [near i, near j, far i, far j, tape x, tape y] (arena) from the final boundary hint (docs/SPEC.md 7.3, 2026-11-25)

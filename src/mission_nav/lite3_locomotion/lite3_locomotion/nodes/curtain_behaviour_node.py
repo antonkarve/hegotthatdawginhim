@@ -43,8 +43,8 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from lite3_locomotion.core.lidar_cover import (
-    CoverDetector, front_share, REQ_PAUSE_SLAM, REQ_RESUME_SLAM, ShakeOff,
-    ShakeParams)
+    AheadTracker, CoverDetector, front_share, nearest_ahead, REQ_PAUSE_SLAM,
+    REQ_RESUME_SLAM, scan_share, ShakeOff, ShakeParams)
 from lite3_locomotion.core.straight_crossing import (
     Inputs, REQ_CROSSING_GAIT, REQ_NORMAL_GAIT, StraightCrossing,
     StraightParams)
@@ -119,6 +119,12 @@ class CurtainBehaviourNode(Node):
             'pose_timeout_s': DOUBLE,
             'cover_front_half_angle_rad': DOUBLE,
             'cover_share': DOUBLE,
+            'cover_all_share': DOUBLE,
+            'terrain_wall_front_m': DOUBLE,
+            'terrain_wall_half_width_m': DOUBLE,
+            'terrain_wall_near_m': DOUBLE,
+            'terrain_wall_hold_s': DOUBLE,
+            'terrain_wall_max_pitch_rad': DOUBLE,
             'clear_share': DOUBLE,
             'cover_hold_s': DOUBLE,
             'cover_publish_period_s': DOUBLE,
@@ -140,7 +146,10 @@ class CurtainBehaviourNode(Node):
         self._no_pose_since: Optional[float] = None
         self._share: Optional[float] = None
         self._detector = CoverDetector(p['cover_share'], p['clear_share'],
-                                       p['cover_hold_s'])
+                                       p['cover_hold_s'],
+                                       p['cover_all_share'])
+        self._ahead: Optional[float] = None     # free distance ahead
+        self._ahead_tracker: Optional[AheadTracker] = None
         self._cmd_pub = self.create_publisher(Twist, p['cmd_vel_topic'],
                                               CMD_QOS_DEPTH)
         self._covered_pub = self.create_publisher(
@@ -187,10 +196,20 @@ class CurtainBehaviourNode(Node):
         self._share = front_share(
             msg.ranges, msg.angle_min, msg.angle_increment,
             p['cover_front_half_angle_rad'], msg.range_min, msg.range_max)
+        if self._ahead_tracker is None:
+            self._ahead_tracker = AheadTracker(
+                msg.range_min, msg.range_min + p['terrain_wall_near_m'])
+        pose = self._pose()
+        self._ahead = self._ahead_tracker.update(nearest_ahead(
+            msg.ranges, msg.angle_min, msg.angle_increment,
+            p['terrain_wall_half_width_m'], msg.range_min, msg.range_max),
+            None if pose is None else pose[:2])
         was = self._detector.covered
-        if self._detector.update(self._now(), self._share) != was:
+        all_share = scan_share(msg.ranges, msg.range_min, msg.range_max)
+        if self._detector.update(self._now(), self._share,
+                                 all_share) != was:
             self.get_logger().warn(
-                'lidar covered: no returns ahead' if not was
+                'lidar covered: no returns ahead or around' if not was
                 else 'lidar clear again')
             self._publish_covered()
 
@@ -211,7 +230,8 @@ class CurtainBehaviourNode(Node):
     def _straight_params(self, speed: float, timeout_s: float,
                          stall_s: float, backoff_m: float, max_pitch: float,
                          use_gait: bool,
-                         return_gait: bool = True) -> StraightParams:
+                         return_gait: bool = True,
+                         wall_front_m: float = 0.0) -> StraightParams:
         p = self._params
         return StraightParams(
             speed_mps=speed, heading_gain=p['heading_gain'],
@@ -229,7 +249,9 @@ class CurtainBehaviourNode(Node):
             stop_hold_s=p['stop_hold_s'], gait_settle_s=p['gait_settle_s'],
             request_timeout_s=p['request_timeout_s'], use_gait=use_gait,
             return_gait=return_gait, pitch_hold_s=p['terrain_pitch_hold_s'],
-            gait_retries=p['gait_retries'], gait_retry_s=p['gait_retry_s'])
+            gait_retries=p['gait_retries'], gait_retry_s=p['gait_retry_s'],
+            wall_front_m=wall_front_m, wall_hold_s=p['terrain_wall_hold_s'],
+            wall_max_pitch_rad=p['terrain_wall_max_pitch_rad'])
 
     # Goals
 
@@ -286,7 +308,7 @@ class CurtainBehaviourNode(Node):
                 self._straight_params(
                     p['terrain_speed_mps'], p['terrain_timeout_s'],
                     p['terrain_stall_s'], 0.0, p['terrain_max_pitch_rad'],
-                    True),
+                    True, wall_front_m=p['terrain_wall_front_m']),
                 route, self._now())
         except ValueError as e:
             goal.abort()
@@ -330,9 +352,14 @@ class CurtainBehaviourNode(Node):
             self._goal.succeed()
         else:
             self._goal.abort()
+        pose = self._pose()
+        where = '' if success or pose is None else (
+            f' at map ({pose[0]:.2f}, {pose[1]:.2f}), heading '
+            f'{math.degrees(pose[2]):.0f} deg, free ahead '
+            f'{"unknown" if self._ahead is None else f"{self._ahead:.2f} m"}')
         self.get_logger().info(
             f'{self._kind} behaviour {"done" if success else "ended"}: '
-            f'{error or "success"}')
+            f'{error or "success"}{where}')
         self._machine = None
         if self._imu_sub is not None:
             self.destroy_subscription(self._imu_sub)
@@ -366,7 +393,7 @@ class CurtainBehaviourNode(Node):
                 front_share=float(self._share or 0.0)))
         else:
             out = m.step(Inputs(t, pose[0], pose[1], pose[2], self._pitch,
-                                replies))
+                                replies, self._ahead))
             tw.linear.x, tw.linear.y, tw.angular.z = out.vx, out.vy, out.wz
             if self._kind == 'curtain':
                 self._goal.publish_feedback(PushCurtain.Feedback(

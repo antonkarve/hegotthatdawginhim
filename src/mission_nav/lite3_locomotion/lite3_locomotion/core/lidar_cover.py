@@ -9,6 +9,13 @@ range, so the scan goes empty: the share of beams ahead that have a return
 falls from over 50 % (lowest seen in the three runs of 2026-11-24: 22 %,
 one sample; typically 84 to 88 %) to about none. What a covered lidar
 really returns is UNVERIFIED (no recording).
+
+A wall is not a cover (run9, 2026-11-26): the robot walked up to a wall,
+the wall came inside the slice's minimum range and the beams ahead went
+empty, while the beams to the sides still had returns. So the lidar counts
+as covered only if the whole scan is nearly empty as well (all_share).
+AheadTracker gives the free distance ahead for the terrain crossing's wall
+check, and remembers a wall that has come inside the minimum range.
 """
 
 from dataclasses import dataclass, field
@@ -41,6 +48,76 @@ def front_share(ranges: Sequence[float], angle_min: float,
     return None if total == 0 else hits / total
 
 
+def scan_share(ranges: Sequence[float], range_min: float,
+               range_max: float) -> Optional[float]:
+    """Return the share of all beams that have a return; None if no beam."""
+    if not len(ranges):
+        return None
+    hits = sum(1 for r in ranges
+               if math.isfinite(r) and range_min <= r <= range_max)
+    return hits / len(ranges)
+
+
+def nearest_ahead(ranges: Sequence[float], angle_min: float,
+                  angle_increment: float, half_width_m: float,
+                  range_min: float, range_max: float) -> Optional[float]:
+    """
+    Return how far ahead the nearest return in the robot's lane is, or None.
+
+    The lane is the strip half_width_m either side of the scan's x axis,
+    ahead of the robot: a sector would catch the side walls of a corridor
+    (curtain simulation, 2026-11-26). The distance is along the x axis.
+    """
+    best = None
+    for i, r in enumerate(ranges):
+        if not (math.isfinite(r) and range_min <= r <= range_max):
+            continue
+        a = angle_min + i * angle_increment
+        ahead, side = r * math.cos(a), r * math.sin(a)
+        if ahead > 0.0 and abs(side) <= half_width_m and \
+                (best is None or ahead < best):
+            best = ahead
+    return best
+
+
+@dataclass
+class AheadTracker:
+    """
+    Free distance ahead, remembering a wall inside the minimum range.
+
+    A return nearer than the slice's range_min is dropped, so a wall that
+    has come that near shows as no return at all. If the last return seen
+    ahead was within near_m, an empty sector means the wall is still there:
+    range_min is given (an upper bound) until a return is seen again, or
+    until the robot has moved further than that last return from where it
+    was seen (it went through: a curtain, not a wall).
+    """
+
+    range_min: float
+    near_m: float                   # a last return this near: wall inside
+    _last: Optional[float] = None
+    _at: Optional[tuple] = None     # where the robot was at that return
+
+    def update(self, nearest: Optional[float],
+               pose: Optional[tuple] = None) -> Optional[float]:
+        """
+        Take one scan's nearest return ahead; return the free distance.
+
+        pose: the robot's (x, y), if known, to tell a curtain passed
+        through from a wall still ahead.
+        """
+        if nearest is not None:
+            self._last, self._at = nearest, pose
+            return nearest
+        if self._last is not None and self._last <= self.near_m:
+            if pose is None or self._at is None or math.hypot(
+                    pose[0] - self._at[0], pose[1] - self._at[1]) <= \
+                    self._last:
+                return self.range_min
+        self._last = self._at = None
+        return None
+
+
 @dataclass
 class CoverDetector:
     """Covered after a low share has lasted hold_s; clear likewise."""
@@ -48,16 +125,21 @@ class CoverDetector:
     cover_share: float              # below this the lidar may be covered
     clear_share: float              # above this it sees again
     hold_s: float
+    cover_all_share: float = 1.0    # and the whole scan below this (1: off)
     covered: bool = False
     _since: Optional[float] = None
 
-    def update(self, t: float, share: Optional[float]) -> bool:
-        """Take one scan's share at time t; return whether covered."""
+    def update(self, t: float, share: Optional[float],
+               all_share: Optional[float] = None) -> bool:
+        """Take one scan's shares at time t; return whether covered."""
         if share is None:
             self._since = None
             return self.covered
-        changing = share < self.cover_share if not self.covered \
-            else share > self.clear_share
+        if not self.covered:
+            changing = share < self.cover_share and (
+                all_share is None or all_share < self.cover_all_share)
+        else:
+            changing = share > self.clear_share
         if not changing:
             self._since = None
         elif self._since is None:

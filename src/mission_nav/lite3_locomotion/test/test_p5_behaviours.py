@@ -13,6 +13,11 @@ service and parameter, the IMU and the scan are stand-ins too.
 5. Lidar covered: reported, SLAM paused, turned in arcs both ways, clear
    again, SLAM resumed.
 6. Lidar stays covered: gives up, SLAM stays paused.
+2b (2026-11-26, run9). A wall in the scan before the end of a terrain
+   crossing: stopped with "wall ahead" well short of it. The stand-in scan
+   now shows open floor (6 m) unless a test sets a wall; before, it showed
+   1.5 m all round whatever the robot's position, which the new wall check
+   reads as a wall inside a 2.04 m crossing.
 """
 
 import math
@@ -70,6 +75,7 @@ class Stubs:
         cb = ReentrantCallbackGroup()
         self.x = self.y = self.yaw = 0.0
         self.wall_x = None                  # the robot cannot pass this x
+        self.scan_wall_x = None             # a wall across x in the scan
         self.cmd = (0.0, 0.0, 0.0)
         self.cmds = []                      # (vx, vy, wz)
         self.yaws = []
@@ -120,6 +126,7 @@ class Stubs:
         """Put the robot at a pose and forget the record."""
         self.x, self.y, self.yaw = x, y, yaw
         self.wall_x = None
+        self.scan_wall_x = None
         self.cmds, self.yaws, self.gaits = [], [], []
         self.slam_paused, self.slam_toggles = False, 0
         self.scan_covered, self.turned = False, 0.0
@@ -158,7 +165,16 @@ class Stubs:
         scan.angle_min, scan.angle_increment = -math.pi, math.radians(0.5)
         scan.range_min, scan.range_max = 0.45, 12.0
         scan.angle_max = scan.angle_min + 719 * scan.angle_increment
-        scan.ranges = [math.inf if self.scan_covered else 1.5] * 720
+        scan.ranges = [math.inf if self.scan_covered else 6.0] * 720
+        if self.scan_wall_x is not None and not self.scan_covered:
+            # Seen straight ahead by a robot facing +x; nearer than the
+            # minimum range it gives no return.
+            d = self.scan_wall_x - self.x
+            for i in range(720):
+                a = scan.angle_min + i * scan.angle_increment
+                if abs(a) < math.radians(30):
+                    r = d / math.cos(a)
+                    scan.ranges[i] = r if r >= scan.range_min else math.inf
         self.scan_pub.publish(scan)
         imu = Imu()
         imu.orientation.w = 1.0
@@ -257,6 +273,22 @@ class TestBehaviours(unittest.TestCase):
         self.assertAlmostEqual(s.x, 1.02, delta=0.06)
         self.assertAlmostEqual(s.y, 1.02, delta=0.06)
         self.assertAlmostEqual(s.yaw, math.pi / 2, delta=0.1)
+        self._stopped()
+
+    def test_2b_terrain_stops_before_a_wall(self):
+        """A wall 1.26 m ahead of a 1.02 m crossing: stopped, not walked."""
+        s = self.s
+        s.reset()
+        s.covered_msgs.clear()
+        s.scan_wall_x = 1.26
+        s.wall_x = 1.26 - 0.285         # where the nose would meet it
+        res = s.call(s.terrain, CrossTerrain.Goal(
+            route=[_pose(0.0, 0.0), _pose(1.02, 0.0)]))
+        self.assertIsNotNone(res, 'no result')
+        self.assertFalse(res.success)
+        self.assertEqual(res.error, 'wall ahead')
+        self.assertLess(s.x, 0.15, 'walked on towards the wall')
+        self.assertFalse(any(s.covered_msgs), 'wall reported as a cover')
         self._stopped()
 
     def test_3_curtain(self):

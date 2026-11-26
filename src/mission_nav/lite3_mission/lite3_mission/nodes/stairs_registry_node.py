@@ -29,6 +29,7 @@ from lite3_mission.core.grid import Transform2D
 from lite3_mission.core.evidence import SingleFeature
 from lite3_mission.core.keepout import (
     build_mask, carve, cell_pairs, cells_pixels, footprint_pixels, Mask)
+from lite3_mission.core.walked import WalkedCells
 from lite3_mission.nodes.tf_util import lookup_2d
 
 
@@ -51,6 +52,8 @@ class StairsRegistryNode(Node):
             'stairs_min_confidence': DOUBLE,
             'terrain_cells_topic': STRING,
             'terrain_min_confidence': DOUBLE,
+            'terrain_ignore_walked': BOOL,
+            'terrain_walked_radius_m': DOUBLE,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
             'curtain_single': BOOL,
@@ -108,6 +111,10 @@ class StairsRegistryNode(Node):
         self._hints_sub = self.create_subscription(
             Hint, p['hints_topic'], self._on_hint, contract_qos.HINTS)
         self._last_cell = None          # the robot's cell at the last check
+        # Cells walked in the ordinary gait are not terrain (run9).
+        self._walked = WalkedCells(self._pitch, p['terrain_walked_radius_m'])
+        self._ordinary_gait = False     # Nav2 drives, ordinary gait
+        self._walked_logged = set()     # refused hints, logged once a cell
         self._pushing = False           # mission state PUSHING_CURTAIN
         self._ignored_side = None       # logged once per push
         self._on_stairs = False         # mission state ON_STAIRS
@@ -137,6 +144,17 @@ class StairsRegistryNode(Node):
             if msg.confidence >= p['terrain_min_confidence'] and \
                     far == cell and cell not in self._terrain and \
                     cell not in self._cells:
+                if p['terrain_ignore_walked'] and cell in self._walked:
+                    if cell not in self._walked_logged:
+                        self._walked_logged.add(cell)
+                        self.get_logger().warn(
+                            f'terrain hint {msg.hint_id} for cell {cell} '
+                            f'(confidence {msg.confidence:.2f}) ignored: '
+                            'the start cell' if cell == self._walked.start
+                            else f'terrain hint {msg.hint_id} for cell '
+                            f'{cell} (confidence {msg.confidence:.2f}) '
+                            'ignored: walked in the ordinary gait')
+                    return
                 if self._robot_cell() == cell:
                     # Closing the cell now would shut the robot in (Nav2
                     # cannot plan out of its own keepout). The hint comes
@@ -250,6 +268,9 @@ class StairsRegistryNode(Node):
     def _on_state(self, msg: MissionState) -> None:
         self._pushing = msg.state == MissionState.STATE_PUSHING_CURTAIN
         self._on_stairs = msg.state == MissionState.STATE_ON_STAIRS
+        self._ordinary_gait = msg.state in (
+            MissionState.STATE_EXPLORING, MissionState.STATE_APPROACHING,
+            MissionState.STATE_FINISHING)
         if not self._pushing:
             self._ignored_side = None
 
@@ -299,8 +320,28 @@ class StairsRegistryNode(Node):
                 f'through the curtain: cell {cell} taken as terrain')
             self._publish_cells()
 
+    def _note_walked(self) -> None:
+        """Record the cell the robot walks in the ordinary gait."""
+        p = self._params
+        if not self._ordinary_gait:
+            return
+        tf = lookup_2d(self._tf_buffer, p['arena_frame'],
+                       p['footprint_frame'])
+        if tf is None:
+            return
+        here = (int(math.floor(tf.x / self._pitch + 0.5)),
+                int(math.floor(tf.y / self._pitch + 0.5)))
+        if here in self._terrain or here in self._cells:
+            return      # known terrain or stairs: walked, but not flat floor
+        cell = self._walked.note(tf.x, tf.y, True)
+        if cell is not None:
+            self.get_logger().info(
+                f'cell {cell} walked in the ordinary gait: terrain hints '
+                'for it are ignored from now on')
+
     def _on_timer(self) -> None:
         p = self._params
+        self._note_walked()
         self._note_curtain_passed()
         cells = self._lab_cells + self._cells + self._terrain
         if cells == self._mask_cells:

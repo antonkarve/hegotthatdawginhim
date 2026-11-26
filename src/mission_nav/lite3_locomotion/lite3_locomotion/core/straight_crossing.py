@@ -33,6 +33,13 @@ carries out what comes back: a body velocity and gait requests. Stages:
 The pose comes from SLAM, which keeps running; no ToF is used for now
 (P5-D6). The inputs leave room for one: a later check needs only another
 field in Inputs and a condition in GO.
+
+Wall check (run9, 2026-11-26: a crossing of a cell wrongly reported as
+terrain walked the robot into a wall): with wall_front_m set, GO aborts
+with WALL_AHEAD when the free distance ahead from the scan (Inputs.ahead_m)
+is less than what is left to walk straight on plus wall_front_m (the
+robot's length ahead of its centre), for wall_hold_s. Not checked while
+pitched more than wall_max_pitch_rad (on a tile the slice is tilted).
 """
 
 from dataclasses import dataclass, field
@@ -44,6 +51,7 @@ TURN, SWITCH, GO, BACKOFF, RETURN, DONE, ABORTED = (
 REQ_CROSSING_GAIT, REQ_NORMAL_GAIT = 'crossing_gait', 'normal_gait'
 NOT_STOPPED = 'not_stopped'           # the manager's refusal while moving (C4)
 STALLED = 'no progress'
+WALL_AHEAD = 'wall ahead'
 
 Point = Tuple[float, float]
 
@@ -83,6 +91,11 @@ class StraightParams:
     #                                    crossing in the high-step gait)
     pitch_hold_s: float = 0.0          # pitch over max_pitch_rad this long
     #                                    without a break aborts (IMU spikes)
+    wall_front_m: float = 0.0          # free distance needed beyond the way
+    #                                    left: the body ahead of its centre
+    #                                    plus a margin; 0: no wall check
+    wall_hold_s: float = 0.0           # too little room for this long aborts
+    wall_max_pitch_rad: float = 0.0    # no wall check when pitched more
 
 
 @dataclass
@@ -95,6 +108,7 @@ class Inputs:
     yaw: float
     pitch: float = 0.0
     replies: dict = field(default_factory=dict)   # request -> (ok, error)
+    ahead_m: Optional[float] = None    # free distance ahead from the scan
 
 
 @dataclass
@@ -142,6 +156,7 @@ class StraightCrossing:
         self._done_m = 0.0              # length of the legs walked
         self._progress_m = 0.0
         self._pitch_over_t: Optional[float] = None
+        self._wall_t: Optional[float] = None
         self._best = -math.inf          # stall check on the current leg
         self._best_t = t0
         self._back_from: Optional[float] = None
@@ -171,6 +186,31 @@ class StraightCrossing:
             self.route[self._leg + 2]
         return abs(_wrap(math.atan2(by - ay, bx - ax) - h0)) < \
             self.p.turn_tol_rad
+
+    def _straight_rest(self, along: float, length: float) -> float:
+        """Return what is left to walk without a turn, from the pose."""
+        rest = max(0.0, length - along)
+        h0 = self._leg_frame(*self.route[self._leg])[0]
+        for (ax, ay), (bx, by) in zip(self.route[self._leg + 1:],
+                                      self.route[self._leg + 2:]):
+            if abs(_wrap(math.atan2(by - ay, bx - ax) - h0)) >= \
+                    self.p.turn_tol_rad:
+                break
+            rest += math.hypot(bx - ax, by - ay)
+        return rest
+
+    def _wall(self, inp: Inputs, along: float, length: float) -> bool:
+        """Return whether the way left has been blocked for wall_hold_s."""
+        p = self.p
+        if p.wall_front_m <= 0.0 or inp.ahead_m is None or \
+                abs(inp.pitch) > p.wall_max_pitch_rad or \
+                inp.ahead_m >= self._straight_rest(along, length) + \
+                p.wall_front_m:
+            self._wall_t = None
+            return False
+        if self._wall_t is None:
+            self._wall_t = inp.t
+        return inp.t - self._wall_t >= p.wall_hold_s - 1e-6
 
     # Requests
 
@@ -283,6 +323,9 @@ class StraightCrossing:
                 self._pitch_over_t = None
             self._progress_m = self._done_m + max(0.0, min(along, length))
             out.progress_m = self._progress_m
+            if along < length - p.arrive_tol_m and \
+                    self._wall(inp, along, length):
+                return self._abort(WALL_AHEAD, t)
             if along >= length - p.arrive_tol_m:
                 self._done_m += length
                 last = self._leg + 2 >= len(self.route)

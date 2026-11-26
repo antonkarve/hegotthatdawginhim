@@ -4,7 +4,8 @@ import math
 
 from lite3_locomotion.core.straight_crossing import (
     ABORTED, BACKOFF, DONE, GO, Inputs, REQ_CROSSING_GAIT, REQ_NORMAL_GAIT,
-    RETURN, STALLED, StraightCrossing, StraightParams, SWITCH, TURN)
+    RETURN, STALLED, StraightCrossing, StraightParams, SWITCH, TURN,
+    WALL_AHEAD)
 import pytest
 
 DT = 0.1
@@ -306,3 +307,68 @@ def test_other_refusals_are_not_retried():
     out = sim.run()
     assert out.error == 'normal_gait refused: code_not_allowed'
     assert len([1 for _, n in sim.requests if n == REQ_NORMAL_GAIT]) == 1
+
+
+PW = StraightParams(**{**P.__dict__, 'use_gait': False, 'wall_front_m': 0.30,
+                       'wall_hold_s': 0.3, 'wall_max_pitch_rad': 0.15})
+
+
+def _walk(p, route, wall_x=None, ahead=None, pitch=0.0, limit_s=60.0):
+    """Walk a route along +x; ahead(x) gives the scan's free distance."""
+    m = StraightCrossing(p, route, 0.0)
+    x, t = route[0][0], 0.0
+    while t < limit_s:
+        a = ahead(x) if ahead else (None if wall_x is None else wall_x - x)
+        out = m.step(Inputs(t, x, 0.0, 0.0, pitch, {}, a))
+        if out.finished:
+            return out, x
+        x += out.vx * DT
+        t += DT
+    raise AssertionError('crossing did not finish')
+
+
+def test_wall_before_the_end_of_the_leg_stops_the_crossing():
+    """Run9, 2026-11-26: 0.70 m to walk, a wall 0.94 m ahead."""
+    out, x = _walk(PW, [(0.0, 0.0), (1.02, 0.0)], wall_x=0.32 + 0.94)
+    assert not out.success and out.error == WALL_AHEAD
+    # Stopped as soon as the room was short: far from the wall.
+    assert x < 0.1
+    assert (0.32 + 0.94) - x - 0.285 > 0.5
+
+
+def test_wall_beyond_the_next_cell_centre_does_not_stop_it():
+    # The far wall of the cell the leg ends in: 0.51 m past its centre.
+    out, x = _walk(PW, [(0.0, 0.0), (1.02, 0.0)], wall_x=1.02 + 0.51)
+    assert out.success and x == pytest.approx(1.0, abs=0.03)
+
+
+def test_wall_inside_the_minimum_range_stops_it():
+    # The tracker's upper bound (0.45 m) with 0.4 m still to walk.
+    out, x = _walk(PW, [(0.0, 0.0), (1.02, 0.0)],
+                   ahead=lambda x: None if x < 0.6 else 0.45)
+    assert out.error == WALL_AHEAD and x == pytest.approx(0.63, abs=0.03)
+
+
+def test_wall_check_needs_the_hold_and_a_level_robot():
+    # One short scan: not enough.
+    seen = []
+
+    def blip(x):
+        seen.append(x)
+        return 0.5 if len(seen) == 20 else 3.0
+    out, _ = _walk(PW, [(0.0, 0.0), (1.02, 0.0)], ahead=blip)
+    assert out.success
+    # Pitched on a tile: the slice is tilted, no check.
+    out, _ = _walk(PW, [(0.0, 0.0), (1.02, 0.0)], ahead=lambda x: 0.5,
+                   pitch=0.3)
+    assert out.success
+
+
+def test_wall_check_counts_the_legs_straight_on_and_is_off_by_default():
+    # Two legs straight on, 2.04 m: a wall 1.5 m ahead is in the way.
+    route = [(0.0, 0.0), (1.02, 0.0), (2.04, 0.0)]
+    out, x = _walk(PW, route, wall_x=1.5)
+    assert out.error == WALL_AHEAD and x < 0.1
+    off = StraightParams(**{**P.__dict__, 'use_gait': False})
+    out, _ = _walk(off, [(0.0, 0.0), (1.02, 0.0)], ahead=lambda x: 0.45)
+    assert out.success

@@ -236,6 +236,12 @@ curtain_behaviour:
     terrain_timeout_s: 60.0
     terrain_stall_s: 5.0
     terrain_max_pitch_rad: 0.7      # 40 deg. Front legs up a ~20 cm platform pitched the body 30-32 deg nose up (run1, 2026-11-25); 0.5 aborted that normal step-up. Below the stairs abort (0.8)
+    # Wall check of the terrain crossing (run9, 26 Nov: a false terrain hint walked the robot into a wall). Not used for the curtain push.
+    terrain_wall_front_m: 0.30      # the scan's free distance ahead must exceed the way left to walk straight by this (body ahead of its centre 0.285 m); 0: no check. A wall beyond the end of a leg is 0.51 m from a cell centre
+    terrain_wall_half_width_m: 0.20     # returns in the lane this far either side of straight ahead (body half width 0.195 m); a lane, not a sector, so a corridor's side walls do not count. Run9's scans: 0.25 catches returns 0.3 m to the side throughout, 0.20 and less give the wall alone (0.94 m closing to 0.41 m)
+    terrain_wall_near_m: 0.10       # the last return ahead within this of the slice's range_min, then none: the wall is inside range_min
+    terrain_wall_hold_s: 0.3
+    terrain_wall_max_pitch_rad: 0.15    # no check when pitched more (stepping onto a tile tilts the slice)
     terrain_pitch_hold_s: 0.2       # the pitch abort needs the limit exceeded this long without a break (IMU spikes)
     gait_retries: 3                 # a gait request refused as not_stopped is sent again, up to this many times (run4, 25 Nov: after a crossing in the high-step gait the robot took about 2 s to settle; the request at stop_hold_s came during a 1.5 cm settling step)
     gait_retry_s: 1.0               # after this long
@@ -259,6 +265,7 @@ curtain_behaviour:
     # Covered lidar (P5-D9, P5-D10)
     cover_front_half_angle_rad: 0.785   # beams within 45 degrees of straight ahead
     cover_share: 0.2                # under this share of them with a return, for cover_hold_s: covered (lowest seen in the 2026-11-24 runs: 0.22, one sample; typical 0.84-0.88)
+    cover_all_share: 0.08           # and under this share of ALL beams with a return: a wall right ahead empties only the beams ahead (run9, 26 Nov: 0.17-0.22 of all beams nose to a wall, 0.35-0.44 before); what a covered lidar returns is UNVERIFIED
     clear_share: 0.6                # over this, for cover_hold_s: clear again
     cover_hold_s: 1.0
     cover_publish_period_s: 1.0     # the verdict is also published on every change

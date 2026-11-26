@@ -43,6 +43,9 @@ HINTS = [  # (id, kind, near, far, position, confidence)
     (14, Hint.KIND_CURTAIN, (1, 0), (1, 1), (1.02, 0.51), 0.85),
     (15, Hint.KIND_FINAL_BOUNDARY, (5, 2), (6, 2), (5.6, 2.07), 0.75),
     (16, Hint.KIND_SLOTS, (3, 2), (3, 2), (3.06, 2.04), 0.55),   # cut-off
+    # The start cell is flat floor, whatever the confidence (run9,
+    # 2026-11-26): ignored.
+    (17, Hint.KIND_UNEVEN_TERRAIN, (0, 0), (0, 0), (0.0, 0.0), 0.9),
 ]
 
 
@@ -122,7 +125,9 @@ class TestPerceptionLink(unittest.TestCase):
                 any('final cell (5, 2)' in m for n, m in logs
                     if n == 'exploration') and \
                 any('attention 21' in m for n, m in logs
-                    if n == 'mission_control')
+                    if n == 'mission_control') and \
+                any('hint 17' in m for n, m in logs
+                    if n == 'stairs_registry')
 
         start = time.monotonic() + STARTUP_S
         while time.monotonic() < start:
@@ -150,6 +155,9 @@ class TestPerceptionLink(unittest.TestCase):
                                 if n == 'exploration'), summary)
             self.assertTrue(any('attention 21' in m for n, m in logs
                                 if n == 'mission_control'), summary)
+            self.assertTrue(any('hint 17' in m and 'the start cell' in m
+                                for n, m in logs if n == 'stairs_registry'),
+                            summary)
             self.assertFalse(any('ignored' in m for n, m in logs
                                  if n == 'mission_control'), summary)
         finally:
