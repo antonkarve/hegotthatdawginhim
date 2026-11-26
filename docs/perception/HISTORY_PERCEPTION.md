@@ -2411,3 +2411,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the fit is a local search, so it should start from the measured pitch (`RECORD_OVERLAY_BAG.md` step 1.2).
 - Tests: `pytest test/test_extrinsics.py`: 19 passed.
 - Open: overlay bag and fit.
+
+## 2026-11-26 | P2 | Side-camera rotations refitted on p2_overlay_2026-11-26 (new mounts)
+- By: Anton (bag, tape, inclinometer); Claude (agent)
+- Changed: `config/calibration/extrinsics.yaml` rotations: left [-1.0, 8.5, 90.0], right [-0.75, 11.0, -92.0] (roll, pitch, yaw deg); xyz unchanged from the 2026-11-26 tape [-0.033, +-0.080, 0.102]; header and `source` updated.
+- Why: mounts swapped. Bag `p2_overlay_2026-11-26` (114.5 s, all 8 topics, `/tf_static` 4; side cameras about 60 Hz; lidar 5.8 Hz and front camera 6.6 Hz, arriving in bursts with gaps up to about 1 s, probably the recorder falling behind; enough for still frames). Fit `overlay.py --fit --times 5 12 35 42 65 72 95 102` from roll 0, inclinometer pitch (8 / 9 deg) and yaw +-90.
+  - Left: score 0.1118 to 0.1130 (the inclinometer guess was already close). Single-frame fits: roll -6.0 to 1.25 (65 s the outlier), pitch 7.25 to 10.75, yaw 90.0 to 93.0. Overlays checked by eye on 5, 35, 65 and 95 s: the curtained table end, panel corner, cart frame and stanchions sit on their lidar depth edges.
+  - Right: score 0.0863 to 0.0906. Single-frame fits: roll -0.75 to 2.25, pitch 8.5 to 11.5, yaw -92.0 to -99.0. A fit started at yaw -100.25 (the fit from the old pre-swap guess) stays there with a higher score (0.1008) and tighter single-frame yaw (-99.25 to -103.5, one frame at -105.5), but renders at yaw -92, -96 and -100 on 5, 42 and 95 s show -92 matching the stanchions, pillars and panel post, and -96 / -100 putting the lidar edges visibly left of them. Kept -92.
+  - Deviation from `RECORD_OVERLAY_BAG.md` 5.2: neither camera meets "single-frame fits within about 1.5 deg" (pitch spread 3.5 deg left and 3 deg right; right yaw 7 deg); accepted on the overlays, pending Anton's approval. No frames dropped.
+  - First fit run used the pre-swap values by mistake (the shared checkout had been switched to `main` by another session); discarded. The fit was then run from a separate worktree of this branch with `--extrinsics` given explicitly.
+- Tests: `pytest test/test_extrinsics.py`: 19 passed.
+- Open: owner approval of the right yaw choice and the spread deviation; merge; update and rebuild the NUC. Optional check on the robot: `overlay.py` export of a live short bag, or the detector's side-camera hints on known objects.
