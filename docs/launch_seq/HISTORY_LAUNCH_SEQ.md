@@ -381,3 +381,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `align_node` subscribes to `camera_info_topic` (default `/camera/color/camera_info`) with the camera, only in LAUNCH_ALIGN. Each detection is rescaled to the reference camera (`camera_fx_px` 460, 640 px, the camera the pixel settings were tuned for) by `camera_fx_px / fx`, via `to_reference()`. So the 1280x720 camera (fx 690) needs no config copy any more. Without camera_info the pixels are used as they are. `/launch_seq/status` `error_px` is in reference pixels.
 - Tests: new `test_reference_scale.py` (2) and `test_camera_info.py` (fx 920 halves `error_px` 160 to 80): pass. Laptop full suite: the known laptop timing failures only (P2-A2, P2-A4, sphere timing). Robot run to follow.
 - Open: the owners' agreement and Luke's change (sections 2.0 and 2.1 of the note).
+
+## 2026-11-27 | P2 | Final handover: automatic alignment on arrival, dashboard button as fallback
+- By: Claude Code (agent), on WS's instruction
+- Owner decisions: alignment starts automatically on arrival in the final cell (mission_nav's `launch_align_on_arrival: true`); the dashboard's LAUNCH ALIGN button (`rr launch-align`) is the manual fallback. Checked in the dashboard code: its preconditions (mission FINISHING, MANUAL or PAUSED, and launch_seq seen) fit launch_seq as it is, so launch_seq needs no change.
+- Changed: `proposals/2026-11-27_final_handover/README.md` (requests to mission_nav and perception, the workflow, known limits). The hand-started launch_seq on the robot was stopped so it cannot clash with one started by `rr up`. Robot left on `main` `b059a81`, mission PAUSED, no local changes.
+- Tests: none new.
+- Open:
+  - Luke: `launch_align_on_arrival: true`; launch_seq in `rr up` / `rr down`; the rr mode hang.
+  - All owners: `docs/SPEC.md` 7.3 rows.
+  - Anton: IMU load and the camera facts in SPEC 3.
+  - launch_seq, not run on the robot (owner's decision): P2-H2, P2-H3, and one alignment with the camera_info scaling.
