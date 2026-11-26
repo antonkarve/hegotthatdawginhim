@@ -374,3 +374,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Perception running drops the IMU to 11 Hz (tell Anton).
   - P2-H2 and P2-H3 not run on the robot.
 - Data on the laptop: `~/sphere_data/launch_seq_logs/20261126/` and `~/sphere_data/launch_seq_bags/` (`p2_h1_l9_1_2021`, `p2_h1_l37_1_2037`, `p2_h1_0_2_1551`).
+
+## 2026-11-27 | P2 | Focal length from camera_info; automatic launch on arrival requested
+- By: Claude Code (agent), on WS's instruction (owner: "launch sequence should start when it reaches the end point automatically")
+- Found: mission_nav already has `launch_align_on_arrival` in `lite3_mission/config/mission_nav.yaml`, read at start-up, `false` by the owner decision of 2026-11-26. The contract (`docs/SPEC.md` 7.3) says operator command only. Turning it on is mission_nav's file and a shared contract change. Requested in `proposals/2026-11-27_competition_handover/README.md` section 2.0, together with starting launch_seq at `rr up` (section 2.1).
+- Changed: `align_node` subscribes to `camera_info_topic` (default `/camera/color/camera_info`) with the camera, only in LAUNCH_ALIGN. Each detection is rescaled to the reference camera (`camera_fx_px` 460, 640 px, the camera the pixel settings were tuned for) by `camera_fx_px / fx`, via `to_reference()`. So the 1280x720 camera (fx 690) needs no config copy any more. Without camera_info the pixels are used as they are. `/launch_seq/status` `error_px` is in reference pixels.
+- Tests: new `test_reference_scale.py` (2) and `test_camera_info.py` (fx 920 halves `error_px` 160 to 80): pass. Laptop full suite: the known laptop timing failures only (P2-A2, P2-A4, sphere timing). Robot run to follow.
+- Open: the owners' agreement and Luke's change (sections 2.0 and 2.1 of the note).

@@ -6,6 +6,7 @@ align_node:
     image_topic: /camera/color/image_raw
     image_transport: compressed     # raw 640x480 starved the robot's IMU link (2026-11-26)
     imu_topic: /imu/data
+    camera_info_topic: /camera/color/camera_info   # actual fx, read in LAUNCH_ALIGN
     cmd_vel_topic: /launch_seq/cmd_vel
     status_topic: /launch_seq/status
     debug_image_topic: /launch_seq/debug/image/compressed
@@ -45,7 +46,10 @@ align_node:
     pulse_gain: 0.8
     pulse_max_s: 0.5
     settle_s: 0.6                   # covers the robot delay plus a frame
-    camera_fx_px: 460.0             # 640 px, HFOV 69.6 deg (docs/SPEC.md 3)
+    # Reference focal length: the pixel settings above are tuned for it
+    # (640 px, HFOV 69.6 deg). Detections are rescaled from the actual fx in
+    # camera_info, so other resolutions keep the same angles.
+    camera_fx_px: 460.0
 
     # yolo: ball-only YOLO11n trained colour-blind (default since the ball
     # may be blue, red, green, pink, yellow or white; plan P1-Y, Y9).
