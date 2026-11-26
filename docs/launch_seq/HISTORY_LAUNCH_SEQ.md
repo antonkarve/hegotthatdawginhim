@@ -92,3 +92,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Training environment: venv `~/venvs/launch_seq-train` (torch 2.14.1+cpu, ultralytics 8.4.215, 1.5 GB); it carries its own numpy 2.2.6 and cv2 5.1.0; system numpy 1.21.5 and cv2 4.5.4 unchanged.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 156 tests, 155 pass. P0-S5 (sphere detector time, target 50 ms) FAILED at 54-58 ms with the laptop on battery ("Discharging"); the detector code is unchanged since it measured 43 ms on 2026-11-26 and a plain-Python benchmark is also slower. Not loosened; to be rerun on mains power.
 - Open: rerun P0-S5 on mains power.
+
+## 2026-11-26 | P1-Y | Y4 training script, Y6 ball YOLO wrapper, Y7 node backend
+- By: Claude Code (agent)
+- Changed: new `tools/train_ball.py`, `core/ball_yolo.py`, `test/fixed_model.py`, `test/test_ball_yolo.py`, `test/test_align_node_yolo.py`, `requirements.txt`, `tools/requirements-train.txt`; `align_node.py` (`detector_backend: yolo`; detectors behind one load/unload/detect interface); `config/launch_seq.yaml` (`yolo.*`; default still `sphere`).
+- Why:
+  - Train/validation split by clip, not frame, so validation measures clips the model never saw; owner-rejected frames skipped.
+  - Smoke run on synthetic clips (auto-label, train 1 epoch, export) found that Ultralytics' `single_cls` renames the class to "item"; removed, the dataset already has one class "ball". The smoke model was not kept.
+  - The model is compiled in the detection thread on entering LAUNCH_ALIGN and released on leaving, so loading never delays the control timer; a failed load is logged once and leaves the node SEARCHING (FAILED at 30 s). YOLO scores map to confidence 0.5 at `min_score`, 1 at 1, as the other detectors, so the aligner's `min_confidence` keeps its meaning.
+  - Hough refinement inside the box (radius 0.35-0.65 of the box, centre within a quarter box of YOLO's); box centre otherwise.
+  - Tests use a fixed-output OpenVINO model built in the test, so no trained model is needed to test the wrapper and node. Scores compared with 1e-3: the CPU plugin infers in bf16 here (0.8999 for 0.9).
+- Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P1Y-A5 (node test: no model before LAUNCH_ALIGN, loaded and turning towards the ball in it, released after) PASS. P0-S5 sphere time 53.9 ms against 50 ms, laptop still on battery (see the entry above); not loosened.
+- Open: Y3 (owner's phone clips and label review), Y5 (export of the trained model), Y8 (held-out comparison); P0-S5 rerun on mains power.

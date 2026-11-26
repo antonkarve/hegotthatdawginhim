@@ -6,9 +6,12 @@ Parameters are declared typed with no defaults; values come from config/.
 """
 
 import math
+import os
 import threading
+import time
 from typing import Optional
 
+from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist
 from lite3_interfaces.msg import LaunchStatus, MissionState
 import rclpy
@@ -21,13 +24,14 @@ from sensor_msgs.msg import CompressedImage, Image, Imu
 
 from lite3_launch_seq import contract_qos
 from lite3_launch_seq.core import aligner as al
-from lite3_launch_seq.core import balloon, images, sphere
+from lite3_launch_seq.core import balloon, ball_yolo, images, sphere
 from lite3_launch_seq.core.heading import GyroHeading
 
 D = Parameter.Type.DOUBLE
 I = Parameter.Type.INTEGER  # noqa: E741
 S = Parameter.Type.STRING
 IA = Parameter.Type.INTEGER_ARRAY
+B = Parameter.Type.BOOL
 
 PARAMS = {
     'mission_state_topic': S, 'image_topic': S, 'image_transport': S,
@@ -56,11 +60,33 @@ PARAMS = {
     'sphere.min_orientation_cover': D, 'sphere.max_interior_std': D,
     'sphere.min_contrast': D, 'sphere.track_gate_px': D,
     'sphere.track_bonus': D,
+    'yolo.model': S, 'yolo.class_name': S, 'yolo.min_score': D,
+    'yolo.nms_iou': D, 'yolo.threads': I, 'yolo.refine': B,
+    'yolo.refine_margin': D, 'yolo.track_gate_px': D,
+    'yolo.track_bonus': D,
 }
 
 
 def _stamp_s(stamp) -> float:
     return stamp.sec + stamp.nanosec * 1e-9
+
+
+class _Stateless:
+    """A detector function with nothing to load (sphere, colour)."""
+
+    loaded = True
+
+    def __init__(self, fn, params) -> None:
+        self.fn, self.params = fn, params
+
+    def load(self) -> None:
+        pass
+
+    def unload(self) -> None:
+        pass
+
+    def detect(self, bgr, previous):
+        return self.fn(bgr, self.params, previous)
 
 
 class AlignNode(Node):
@@ -80,17 +106,32 @@ class AlignNode(Node):
         if v['status_rate_hz'] < 1.0:
             raise ValueError('status_rate_hz must be at least 1 (contract)')
 
-        if v['detector_backend'] == 'sphere':
-            sp = sphere.SphereParams(**self._group(v, 'sphere.'))
-            sp.validate()
-            self._detector = (sphere.detect, sp)
-        elif v['detector_backend'] == 'colour':
+        backend = v['detector_backend']
+        sp = sphere.SphereParams(**self._group(v, 'sphere.'))
+        sp.validate()
+        # The YOLO model is compiled on entering STATE_LAUNCH_ALIGN and
+        # released on leaving it (plan P1-Y); the others hold no model.
+        self._lazy = backend == 'yolo'
+        self._load_failed = False
+        if backend == 'sphere':
+            self._detector = _Stateless(sphere.detect, sp)
+        elif backend == 'colour':
             bp = self._group(v, 'balloon.')
             hue = bp.pop('hue_ranges')
-            self._detector = (balloon.detect,
-                              balloon.BalloonParams.from_flat(hue, **bp))
+            self._detector = _Stateless(
+                balloon.detect, balloon.BalloonParams.from_flat(hue, **bp))
+        elif backend == 'yolo':
+            yp = self._group(v, 'yolo.')
+            model = yp.pop('model')
+            if not os.path.isabs(model):
+                model = os.path.join(
+                    get_package_share_directory('lite3_launch_seq'),
+                    'models', model)
+            self._detector = ball_yolo.BallYolo(
+                ball_yolo.BallYoloParams(model_dir=model, **yp), sp)
         else:
-            raise ValueError("detector_backend must be 'sphere' or 'colour'")
+            raise ValueError(
+                "detector_backend must be 'sphere', 'yolo' or 'colour'")
         self.aligner = al.Aligner(al.AlignerParams(
             kp=v['kp'], max_w=v['max_w'], min_w=v['min_w'],
             tolerance_px=v['tolerance_px'], hold_s=v['hold_s'],
@@ -192,7 +233,30 @@ class AlignNode(Node):
 
     def _detect(self) -> None:
         with self._lock:
-            if not self._in_align or self._frame is None:
+            in_align = self._in_align
+            frame = self._frame
+        if not in_align:
+            self._load_failed = False
+            if self._lazy and self._detector.loaded:
+                self._detector.unload()
+                self.get_logger().info('detector model released')
+            return
+        if not self._detector.loaded:
+            if self._load_failed:
+                return
+            t0 = time.monotonic()
+            try:
+                self._detector.load()
+            except Exception as e:  # any load failure: no detections
+                self._load_failed = True
+                self.get_logger().error(f'detector model failed to load: {e}')
+                return
+            self.get_logger().info('detector model loaded in %.2f s'
+                                   % (time.monotonic() - t0))
+        if frame is None:
+            return
+        with self._lock:
+            if self._frame is None:
                 return
             msg, rx = self._frame
             self._frame = None
@@ -208,8 +272,7 @@ class AlignNode(Node):
             self.get_logger().warning(f'image dropped: {e}',
                                       throttle_duration_sec=5.0)
             return
-        detect, params = self._detector
-        det = detect(bgr, params, previous)
+        det = self._detector.detect(bgr, previous)
         width = bgr.shape[1]
         with self._lock:
             if not self._in_align:

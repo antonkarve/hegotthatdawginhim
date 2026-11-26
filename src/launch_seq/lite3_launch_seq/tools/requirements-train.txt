@@ -1,0 +1,11 @@
+# Training and export only (tools/train_ball.py), in a venv, never --user:
+# these bring their own numpy and OpenCV, which must not shadow the system
+# ones ROS uses.
+#   python3 -m venv --without-pip ~/venvs/launch_seq-train
+#   ~/venvs/launch_seq-train/bin/python get-pip.py
+#   ~/venvs/launch_seq-train/bin/python -m pip install torch torchvision \
+#       --index-url https://download.pytorch.org/whl/cpu
+#   ~/venvs/launch_seq-train/bin/python -m pip install -r tools/requirements-train.txt
+# Installed 2026-11-26: torch 2.14.1+cpu, torchvision from the same index.
+ultralytics==8.4.215
+openvino==2026.4.1

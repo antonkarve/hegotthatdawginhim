@@ -32,8 +32,23 @@ align_node:
     yaw_margin_deg: 5.0
     zero_burst_s: 0.5
 
-    # sphere: shape only, any colour (the target). colour: HSV threshold below.
+    # sphere: shape only, any colour (the target). yolo: ball-only YOLO11n,
+    # centre refined by the sphere detector (plan P1-Y; default once it
+    # passes P1Y-A3/A4). colour: HSV threshold below.
     detector_backend: sphere
+
+    # Ball YOLO11n (plan P1-Y): launch_seq's own model, compiled on entering
+    # STATE_LAUNCH_ALIGN and released on leaving it.
+    yolo:
+      model: ball_y11n_416_openvino   # under share/lite3_launch_seq/models/
+      class_name: ball
+      min_score: 0.35                 # UNVERIFIED until trained
+      nms_iou: 0.5
+      threads: 2
+      refine: true                    # sphere detector inside the box
+      refine_margin: 0.3
+      track_gate_px: 60.0
+      track_bonus: 1.5
 
     # Sphere detector (spec 4). Radius range UNVERIFIED until P1: a sphere of
     # about 0.6 m spans r = 138 px at 1 m and 14 px at 10 m (fx 460).

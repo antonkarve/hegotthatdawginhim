@@ -1,0 +1,9 @@
+# Pinned pip dependencies for lite3_launch_seq (runtime, robot and dev).
+# Install for the user only, so no system module is replaced:
+#   python3 -m pip install --user -r src/launch_seq/lite3_launch_seq/requirements.txt
+#
+# openvino: ball YOLO runtime (detector_backend: yolo). Same pins as
+# perception, so one install serves both; works with the system numpy 1.21.5
+# and cv2 4.5.4 (checked here 2026-11-26).
+openvino==2026.4.1
+openvino-telemetry==2025.2.0
