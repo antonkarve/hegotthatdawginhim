@@ -9,6 +9,10 @@ TIERS = ('stop', 'read', 'stack', 'mode', 'motion', 'live', 'practice')
 
 RR = 'bash src/mission_nav/tools/run_robot.sh'
 BRINGUP = 'bash src/perception/lite3_perception/tools/bringup.sh'
+# A "ros2 topic pub --once" left behind by a killed alias publishes its mode
+# code whenever a subscriber appears. The [d] keeps the pattern from matching
+# the command line of the shell that runs pkill.
+ALIAS_LEFTOVER = 'topic pub /simple_cm[d].*--once'
 
 _WORD = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _INT = re.compile(r'^-?[0-9]{1,3}$')
@@ -63,6 +67,8 @@ class HostEnv:
 
     workspace: str
     ros_domain_id: int
+    alias_timeout_s: float = 15.0      # SIGTERM to a lab alias after this
+    alias_kill_after_s: float = 3.0    # then SIGKILL (an interactive bash ignores SIGTERM)
 
     def prefix(self) -> str:
         """Return the environment of the robot guide, Part 4, as a shell prefix."""
@@ -121,10 +127,10 @@ def _check_step(cid: str, step: Mapping, param_names: set) -> tuple:
     if len(step) != 1:
         raise CommandError(f'{cid}: a step has exactly one kind, got {sorted(step)}')
     kind, text = next(iter(step.items()))
-    if kind not in ('rr', 'bringup', 'alias', 'shell', 'local'):
+    if kind not in ('rr', 'bringup', 'alias', 'mode_alias', 'shell', 'local'):
         raise CommandError(f'{cid}: unknown step kind {kind}')
     text = str(text).strip()
-    if kind == 'alias' and not _ALIAS.match(text):
+    if kind in ('alias', 'mode_alias') and not _ALIAS.match(text):
         raise CommandError(f'{cid}: bad alias name {text!r}')
     for name in _PLACEHOLDER.findall(text):
         if name not in param_names and name not in CONTEXT_NAMES:
@@ -161,18 +167,40 @@ def resolve(cmd: Command, env: HostEnv,
             steps.append(Step(label=f'(laptop) {body}', script=local_env.prefix() + body,
                               local=True))
             continue
+        if kind in ('alias', 'mode_alias'):
+            label = f'bash -ic {shlex.quote(body)}'
+            steps.append(Step(label=label,
+                              script=env.prefix() + _alias_script(kind, body, env)))
+            continue
         if kind == 'rr':
             line = f'{RR} {body}'
         elif kind == 'bringup':
             line = f'{BRINGUP} {body}'
-        elif kind == 'alias':
-            # Aliases are not expanded in a non-interactive shell, and a stock
-            # ~/.bashrc returns early in one: run them in an interactive bash.
-            line = f'bash -ic {shlex.quote(body)}'
         else:
             line = body
         steps.append(Step(label=line, script=env.prefix() + line))
     return steps
+
+
+def _alias_script(kind: str, name: str, env: HostEnv) -> str:
+    """
+    Return the script of a lab alias step that cannot hang.
+
+    Aliases are not expanded in a non-interactive shell, and a stock
+    ~/.bashrc returns early in one, so they run in an interactive bash. The
+    alias is a "ros2 topic pub --once", which waits for a subscriber with no
+    limit: the bash gets no terminal (stdin /dev/null), a SIGKILL after the
+    ignored SIGTERM, and any leftover publisher is removed. A mode_alias
+    follows a pub line that already sent the mode code, so its failure is
+    only a warning.
+    """
+    run = (f'timeout -k {env.alias_kill_after_s:g} {env.alias_timeout_s:g} '
+           f'bash -ic {shlex.quote(name)} < /dev/null; rc=$?; '
+           f'pkill -f {shlex.quote(ALIAS_LEFTOVER)}; ')
+    if kind == 'alias':
+        return run + '(exit $rc)'
+    return (run + f'[ $rc -eq 0 ] || echo "WARNING: {name} did not finish '
+            f'(exit $rc); the pub line before it sent the mode code"')
 
 
 def by_id(commands: Sequence[Command]) -> Dict[str, Command]:

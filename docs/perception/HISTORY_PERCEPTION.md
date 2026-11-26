@@ -2576,3 +2576,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner agreed the changes (entry above).
 - Tests: `main` had not moved since the branch (`21799e1`), so the branch's results stand (7 passed, lint clean); not re-run.
 - Open: HUMAN check of the IMU rate in LAUNCH_ALIGN on the robot; `docs/SPEC.md` 3 and 7.3 proposals to all owners.
+
+## 2026-11-27 | P9 | Dashboard: lab alias steps cannot hang; pub line before lite3_manual
+- By: Claude (agent), on Anton's instruction ("yes, implement it")
+- Changed: `lite3_dashboard/core/commands.py`: alias steps run as `timeout -k 3 15 bash -ic <alias> < /dev/null`, then remove a leftover `ros2 topic pub /simple_cmd ... --once`; new step kind `mode_alias` (same, failure only a warning: a pub line before it sent the code). `HostEnv.alias_timeout_s` / `alias_kill_after_s` from `hosts.nuc` in `dashboard.yaml`. `dashboard.yaml`: Manual takeover gets the pub line with the manual code (553716738, `run_robot.sh` `MANUAL_CODE`) between `rr manual` and the alias, as `rr manual-mode`; both pub lines under `timeout 15`; auto and manual use `mode_alias`; timeouts: auto and manual takeover 55 s, lite3_manual / eai / xai 30 s.
+- Why: launch_seq handover 2026-11-27 and proposal `2026-11-26_rr_mode_hang`: the aliases are `ros2 topic pub --once`, which waits for a subscriber with no limit. The dashboard has no terminal on the robot (no job-control hang), but its timeout killed only the laptop's ssh, which could leave the publisher on the robot to send a stale mode code later; and Manual takeover had no pub line, so a stalled alias meant no manual mode. `rr manual-mode` in a terminal stays mission_nav's (`run_robot.sh`).
+- Tests: `test_commands.py`, `test_preconditions.py`: 48 passed (new: a hanging alias ends at the limit, `alias` fails and `mode_alias` warns; an alias still expands from `~/.bashrc` with stdin `/dev/null`); ament_flake8, ament_pep257 clean. Owner: minimum tests only.
+- Open: HUMAN: Manual takeover and Auto mode from the dashboard on the robot (App shows the mode; `pgrep -af "topic pub /simple_cmd"` empty afterwards). UNVERIFIED: that the pub line alone switches the mode.

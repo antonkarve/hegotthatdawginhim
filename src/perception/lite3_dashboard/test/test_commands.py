@@ -4,8 +4,12 @@ import shlex
 
 import pytest
 
+import os
+import subprocess
+import time
+
 from lite3_dashboard.core.commands import (
-    BRINGUP, by_id, CommandError, HostEnv, load_commands, resolve, RR)
+    _alias_script, BRINGUP, by_id, CommandError, HostEnv, load_commands, resolve, RR)
 from lite3_dashboard.core.ssh import LocalTarget, SshTarget
 
 ENV = HostEnv('~/hegotthatdawginhim', 9)
@@ -53,11 +57,14 @@ def test_expected_lines(cfg):
                                      context=ARENA_B)] == \
         [f'{BRINGUP} up -- dry_run:=false arena:=B']
     labels = [s.label for s in resolve(ids['auto_mode'], ENV)]
-    assert labels[0].startswith('ros2 topic pub -r 2 -t 6 /simple_cmd ')
+    assert labels[0].startswith('timeout 15 ros2 topic pub -r 2 -t 6 /simple_cmd ')
     assert '553716739' in labels[0]
     assert labels[1] == "bash -ic lite3_auto"
-    assert [s.label for s in resolve(ids['manual_takeover'], ENV)] == \
-        [f'{RR} manual', 'bash -ic lite3_manual']
+    labels = [s.label for s in resolve(ids['manual_takeover'], ENV)]
+    assert labels[0] == f'{RR} manual'
+    assert labels[1].startswith('timeout 15 ros2 topic pub -r 2 -t 6 /simple_cmd ')
+    assert '553716738' in labels[1]
+    assert labels[2] == 'bash -ic lite3_manual'
     assert [s.label for s in resolve(ids['rec'], ENV, {'name': 'run_2'})] == \
         [f'{RR} rec run_2']
     assert [s.label for s in resolve(ids['practice_curtain'], ENV,
@@ -194,3 +201,29 @@ def test_live_bringups_take_the_arena(cfg):
         with pytest.raises(CommandError):
             resolve(c, ENV)
     assert cfg['scoring'] == {'arenas': ['A', 'B'], 'default_arena': 'A'}
+
+
+@pytest.mark.parametrize('kind,ok', [('alias', False), ('mode_alias', True)])
+def test_hanging_alias_is_killed(tmp_path, kind, ok):
+    """An alias that never returns ends at the limit; only a mode_alias passes."""
+    (tmp_path / '.bashrc').write_text("alias lite3_hang='sleep 30'\n")
+    env = HostEnv(str(tmp_path), 9, alias_timeout_s=1, alias_kill_after_s=1)
+    t0 = time.monotonic()
+    r = subprocess.run(['bash', '-c', _alias_script(kind, 'lite3_hang', env)],
+                       env={**os.environ, 'HOME': str(tmp_path)},
+                       capture_output=True, text=True, timeout=20)
+    assert time.monotonic() - t0 < 5
+    assert (r.returncode == 0) == ok
+    if ok:
+        assert 'WARNING: lite3_hang did not finish' in r.stdout
+
+
+def test_alias_runs_from_bashrc(tmp_path):
+    """The alias is expanded from ~/.bashrc although stdin is /dev/null."""
+    (tmp_path / '.bashrc').write_text("alias lite3_ok='echo alias-ran'\n")
+    env = HostEnv(str(tmp_path), 9)
+    r = subprocess.run(['bash', '-c', _alias_script('alias', 'lite3_ok', env)],
+                       env={**os.environ, 'HOME': str(tmp_path)},
+                       capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0
+    assert 'alias-ran' in r.stdout

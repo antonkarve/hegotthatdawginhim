@@ -73,7 +73,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             connect_timeout_s=int(s.get('connect_timeout_s', 5)),
             server_alive_interval_s=int(s.get('server_alive_interval_s', 5)),
             server_alive_count_max=int(s.get('server_alive_count_max', 3)))
-        env = HostEnv(host['workspace'], int(host['ros_domain_id']))
+        env = HostEnv(host['workspace'], int(host['ros_domain_id']),
+                      float(host.get('alias_timeout_s', 15.0)),
+                      float(host.get('alias_kill_after_s', 3.0)))
         name = target.destination
 
     from python_qt_binding.QtWidgets import QApplication
