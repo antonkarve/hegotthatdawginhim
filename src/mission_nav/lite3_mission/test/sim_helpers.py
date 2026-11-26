@@ -61,7 +61,8 @@ def sim_description(arena: str,
     in Gazebo (gz_world.py; needs FAKE_ROBOT_3D in robot_env), gz_camera
     adds the front camera, gz_side_cameras (a mount file in perception's
     extrinsics format) the side cameras. exploration: extra parameters
-    for the exploration node, {name: YAML value text}.
+    for the exploration node, {name: YAML value text}; the environment
+    variable LITE3_SIM_EXPLORATION ("name=value;name=value") adds more.
 
     competition=True is a competition run on a competition-shaped arena
     (3 x 5 cells plus the final cell): nothing about the layout is
@@ -81,7 +82,13 @@ def sim_description(arena: str,
         text = ('exploration:\n  ros__parameters:\n'
                 f'    final_cell_set: true\n    final_cell: [{i}, {j}]\n'
                 '    arena_block_short_cells: 0\n')
-    for name, value in (exploration or {}).items():
+    extra = dict(exploration or {})
+    # A/B runs without editing a test: LITE3_SIM_EXPLORATION="name=value;...".
+    for item in os.environ.get('LITE3_SIM_EXPLORATION', '').split(';'):
+        if '=' in item:
+            name, value = item.split('=', 1)
+            extra[name.strip()] = value.strip()
+    for name, value in extra.items():
         text += f'    {name}: {value}\n'
     if allowed:
         flat = ', '.join(str(v) for c in allowed for v in c)
