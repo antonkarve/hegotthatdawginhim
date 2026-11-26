@@ -145,10 +145,12 @@ curl -s -m 5 http://192.168.10.141:8000/health
 
 Walk B through the whole stack on the workstation, the course server answering the reporter's own requests (front-camera scene boxes, the group gate, 35 s timeout, tilt check, pinned scans). About 5 min. Not while the robot's perception stack runs: both use the group ID.
 
+Start with `lite3` (the workstation's `/usr/local` NumPy 2 and OpenCV 5 otherwise break the import, 2026-11-27); it sets domain 9, so the test's own domain comes after it:
+
 ```bash
-cd ~/hegotthatdawginhim
+lite3
+python3 -c "import numpy, scipy.sparse, cv2, openvino, zxingcpp; print(numpy.__version__, cv2.__version__)"   # expect 1.21.5 4.5.4
 git fetch origin && git checkout perception/course-vlm-only && git pull
-source /opt/ros/humble/setup.bash
 colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
 mkdir -p ~/perception_logs/r5_live_B
 export ROS_DOMAIN_ID=63 ROS_LOCALHOST_ONLY=1 LITE3_VLM_MODE=live \
