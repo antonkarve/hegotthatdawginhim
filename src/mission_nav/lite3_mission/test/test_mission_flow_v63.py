@@ -82,7 +82,12 @@ def generate_test_description():
         launch_ros.actions.Node(
             package='lite3_mission', executable='mission_control_node',
             parameters=[_share('config', 'mission_nav.yaml'),
-                        {'arena_yaml_path': arena_yaml}],
+                        {'arena_yaml_path': arena_yaml,
+                         # These scenarios test the manual path (the
+                         # launch_align service after an arrival), which
+                         # stays; by itself on arrival is the default since
+                         # 2026-11-27 and is seen in the simulations.
+                         'launch_align_on_arrival': False}],
             output='screen'),
         *[launch_ros.actions.Node(
             package='tf2_ros', executable='static_transform_publisher',

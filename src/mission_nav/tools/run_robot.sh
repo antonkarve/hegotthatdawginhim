@@ -23,6 +23,11 @@
 #                                   Both refuse until our stack has started since
 #                                   the robot booted (domain bridge QoS, guide Part 2).
 #   run_robot.sh stop               pause: robot held still by our stack
+#   run_robot.sh launch-seq up|down|status   launch_seq (the yaw alignment
+#                                   at the launch box): started by up once the
+#                                   stack is ready and stopped by down; by hand
+#                                   here. Never started in LAUNCH_ALIGN.
+#                                   MN_LAUNCH_SEQ=0: up does not start it
 #   run_robot.sh finish             end the run where the robot stands (in the
 #                                   final cell, rule 3): stopped, lock set
 #   run_robot.sh launch-align       hand over to launch_seq from manual, pause or
@@ -65,6 +70,7 @@ PIDFILE=$LOGS/stack.pid
 RECPID=$LOGS/rec.pid
 PERCPID=$LOGS/perception.pid
 CAMPID=$LOGS/side_cameras.pid
+LSPID=$LOGS/launch_seq.pid
 # AI state as last commanded, kept across restarts of the stack. In /tmp: a
 # power cycle of the robot clears it (the robot then starts outside AI,
 # UNVERIFIED).
@@ -132,6 +138,7 @@ up() {
     if grep -q "Nav2 active" "$out" && grep -q "arena frame published" "$out"; then
       echo "READY after ${t} s"
       grep -E "robot output|heartbeat|lab_ai_gait|lab only|keepout mask|arena frame published|Nav2 active" "$out" | sed 's/^.*\]: //' | sort -u
+      [ "${MN_LAUNCH_SEQ:-1}" = 0 ] || launch_seq up
       return 0
     fi
     sleep 2; t=$((t + 2))
@@ -141,8 +148,43 @@ up() {
   return 1
 }
 
+# launch_seq (WS's section) turns the robot to the ball in LAUNCH_ALIGN.
+# With launch_align_on_arrival the robot enters that state by itself, so
+# launch_seq must be running before the run: up starts it once the stack is
+# ready (the mission is PAUSED then) and down stops it. It idles, reading no
+# camera, until LAUNCH_ALIGN. Started in LAUNCH_ALIGN it would begin to turn
+# the robot at once: refused there (launch_seq's notes of 26 and 27 Nov).
+launch_seq() {
+  local sub=${1:-status}
+  case "$sub" in
+    up)
+      if running "$LSPID"; then echo "launch_seq already running (pid $(cat "$LSPID"))"; return 0; fi
+      local f; f=$(log)
+      if [ -n "$f" ] && [ "$(grep -o 'mission state: [A-Z_]*' "$f" | tail -1 | cut -d' ' -f3)" = LAUNCH_ALIGN ]; then
+        echo "launch_seq NOT started: the mission is in LAUNCH_ALIGN and it would turn the robot at once (rr stop first)"
+        return 1
+      fi
+      if ! ros2 pkg prefix lite3_launch_seq > /dev/null 2>&1; then
+        echo "WARNING: lite3_launch_seq is not built here: launch alignment would turn nothing"
+        return 1
+      fi
+      robot_profile > /dev/null       # as the stack (already set inside up)
+      # Not launch_*.log: that name is the stack's log (log(), bringup.sh).
+      local out="$LOGS/lseq_$(date +%Y%m%d_%H%M%S).log"
+      setsid nohup ros2 launch lite3_launch_seq launch_seq.launch.py \
+        > "$out" 2>&1 < /dev/null &
+      echo $! > "$LSPID"
+      echo "launch_seq started (pid $!), log $out" ;;
+    down) stop_group "$LSPID"; echo "launch_seq stopped" ;;
+    status)
+      if running "$LSPID"; then echo "launch_seq running (pid $(cat "$LSPID"))"; else echo "launch_seq NOT running"; fi ;;
+    *) echo "usage: run_robot.sh launch-seq up|down|status"; return 2 ;;
+  esac
+}
+
 down() {
   recstop >/dev/null 2>&1
+  stop_group "$LSPID"
   if ! running "$PIDFILE"; then echo "not running"; rm -f "$PIDFILE"; return 0; fi
   local pid; pid=$(cat "$PIDFILE")
   kill -INT -- "-$pid" 2>/dev/null || kill -INT "$pid"
@@ -195,7 +237,14 @@ mode() {
     "{cmd_code: $code, size: 0, type: 0}" > /dev/null 2>&1 \
     || echo "WARNING: the pub line did not finish (exit $?)"
   echo "alias: $alias"
-  timeout 20 bash -ic "$alias" 2>&1 | grep -v "no job control\|cannot set terminal process group" | tail -5
+  # In a terminal the alias's interactive bash was stopped by job control
+  # and timeout's SIGTERM never acted: rr hung here every time (launch_seq's
+  # notes of 26 and 27 Nov; with stdin from /dev/null it completed 4 of 4 on
+  # the robot). The alias is "ros2 topic pub --once", which waits for a
+  # subscriber with no limit: killed hard after the time, and any left over.
+  timeout -k 3 15 bash -ic "$alias" < /dev/null 2>&1 \
+    | grep -v "no job control\|cannot set terminal process group" | tail -5
+  pkill -f "topic pub /simple_cmd.*--once" 2>/dev/null || true
   echo "Check that the App shows $which mode."
 }
 
@@ -339,6 +388,7 @@ status() {
   if running "$PIDFILE"; then echo "stack running (pid $(cat "$PIDFILE"))"; else echo "stack NOT running"; fi
   running "$PERCPID" && echo "perception running (pid $(cat "$PERCPID"))"
   running "$RECPID" && echo "recording (pid $(cat "$RECPID"))"
+  if running "$PIDFILE" || running "$LSPID"; then launch_seq status; fi
   in_ai && echo "AI state: ON (as last commanded)"
   local f; f=$(log)
   [ -n "$f" ] || return 0
@@ -369,6 +419,7 @@ case "$cmd" in
   up) up "$@" ;;
   go) call start ;;
   hi-step) hi_step "$@" ;;
+  launch-seq) launch_seq "$@" ;;
   manual) call manual ;;
   manual-mode) mode manual ;;
   auto-mode) mode auto ;;
@@ -385,5 +436,5 @@ case "$cmd" in
   curtain) curtain "$@" ;;
   cpu) cpu ;;
   perception) perception "$@" ;;
-  *) sed -n '2,60p' "$0"; exit 2 ;;
+  *) sed -n '2,65p' "$0"; exit 2 ;;
 esac

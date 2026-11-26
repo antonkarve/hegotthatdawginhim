@@ -11,6 +11,7 @@ import datetime
 import os
 from pathlib import Path
 import subprocess
+import time
 
 import pytest
 
@@ -235,10 +236,58 @@ def test_hi_step_is_kept_for_the_next_up_and_switched_in_a_running_stack(ws):
     assert rc == 2
 
 
+def test_up_starts_launch_seq_once_ready_and_down_stops_it(ws):
+    rc, out = rr(ws, 'up')
+    assert rc == 0 and 'READY' in out and 'launch_seq started' in out, out
+    launch = []
+    for _ in range(50):             # the launch runs in the background
+        launch = [c for c in calls(ws) if c.startswith('ros2 launch')]
+        if len(launch) >= 2:
+            break
+        time.sleep(0.1)
+    assert launch[0].startswith('ros2 launch lite3_mission ')
+    assert launch[1].startswith(
+        'ros2 launch lite3_launch_seq launch_seq.launch.py | '), launch
+    # With rr's Fast DDS profile, as the stack.
+    assert launch[1].endswith('fastdds_robot.xml'), launch
+    logs = Path(ws[1]['MN_LOGS'])
+    assert (logs / 'launch_seq.pid').exists()
+    # Its log must not be taken for the stack's (launch_*.log).
+    assert len(list(logs.glob('launch_*.log'))) == 1
+    assert len(list(logs.glob('lseq_*.log'))) == 1
+    rc, out = rr(ws, 'status')
+    assert 'launch_seq running' in out, out
+    # Not twice.
+    rc, out = rr(ws, 'launch-seq', 'up')
+    assert 'already running' in out
+    rc, out = rr(ws, 'down')
+    assert not (logs / 'launch_seq.pid').exists()
+    # Switched off, or stopped by hand.
+    ws[2].write_text('')
+    rc, out = rr(ws, 'up', env={'MN_LAUNCH_SEQ': '0'})
+    assert rc == 0 and 'launch_seq started' not in out, out
+    assert len([c for c in calls(ws) if c.startswith('ros2 launch')]) == 1
+    rc, out = rr(ws, 'launch-seq', 'status')
+    assert 'launch_seq NOT running' in out
+    rr(ws, 'down')
+
+
+def test_launch_seq_is_not_started_in_launch_align(ws):
+    logs = Path(ws[1]['MN_LOGS'])
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / 'launch_20990101_000000.log').write_text(
+        '[mission_control]: mission state: PAUSED\n'
+        '[mission_control]: mission state: LAUNCH_ALIGN\n')
+    rc, out = rr(ws, 'launch-seq', 'up')
+    assert rc == 1 and 'NOT started' in out, out
+    assert not [c for c in calls(ws) if c.startswith('ros2 launch')]
+
+
 def test_usage_lists_the_new_commands_and_ends_at_the_launch_args(ws):
     rc, out = rr(ws, 'no-such-command')
     assert rc == 2
     assert 'run_robot.sh finish' in out and 'run_robot.sh launch-align' in out
     assert 'run_robot.sh hi-step on|off|status' in out
+    assert 'run_robot.sh launch-seq up|down|status' in out
     assert out.rstrip().endswith('run_robot.sh up stairs_gait:=false'), out
     assert 'set -u' not in out

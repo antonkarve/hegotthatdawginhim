@@ -22,7 +22,7 @@ ROBOT=${ROBOT:-user@192.168.10.79}
 ROBOT_WS=${ROBOT_WS:-hegotthatdawginhim}    # under the robot user's home
 BRANCH=${BRANCH:-main}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5"
-PACKAGES="lite3_mission lite3_locomotion lite3_perception"
+PACKAGES="lite3_mission lite3_locomotion lite3_perception lite3_launch_seq"
 
 [ -d src/mission_nav ] || { echo "run from the repository root"; exit 2; }
 git fetch -q origin "$BRANCH"
