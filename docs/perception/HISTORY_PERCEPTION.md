@@ -2489,3 +2489,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: score the owner's line-of-sight method on course answers, not only Gemini's; the bags are on the RI_network workstation, so the query reads them there directly.
 - Tests: `--keys` against the mock on walk A: 10 of 10 listed frames found and sent, only those written; flake8 clean.
 - Open: HUMAN experiment 2 run.
+
+## 2026-11-26 | P9 | Course experiment 2: sparse front-camera boxes on course answers
+- By: Anton (query run on the RI_network workstation, walks A and B, front camera every 2 s, `xyxy_px`); Claude (agent: lidar placement by replay here, `scene_boxes.py run`, domain 61 localhost; scoring `tools/sparse_boxes.py`)
+- Changed: `docs/perception/logs/2026-11-26_COURSE_SPARSE/` (answers, located records, sweep).
+- Why: whether the scene-box method works at the course server's rate, on its own answers.
+- Tests: answers: B 122/125, A 44/46 (5 read timeouts at the tool's 20 s; 5 cooldown refusals, all resent); all valid JSON; median 2.6 s (B) and 4.3 s (A), about 11 s with items; back to back about 5.4-7.5 s a query, 8-11 a minute. Located: B 80 of 85 boxes with a position, A 38 of 42. Scene cells right / wrong / missing (unique greedy, every start offset): B 3/0/1 for one query every 2, 4, 6 or 8 s with `box_min_frames` 1 (2 at 4 s also 3; at 6 s median 2), A 2/0/2 every 2 s, median 1 at 4-12 s; no wrong scene and no false cell in any setting, `box_min_frames` 1 included (Gemini answers gave false cells at 1). Missed: B market (4, 2), A workshop and cleaning room: no front-camera box at all (out of the front camera's view on these walks). Labels in the found cells: survivors and hazard signs found (B clinic radioactive, B kitchen flammable and survivor, A kitchen high_voltage and survivor).
+- Open: the coverage-selected frames (`course_cover_{A,B}`) were not in the returned archives; the decision on sparse boxes in the reporter.

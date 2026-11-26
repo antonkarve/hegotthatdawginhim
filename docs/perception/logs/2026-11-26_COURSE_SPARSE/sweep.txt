@@ -1,0 +1,34 @@
+== B
+/home/anton/perception_logs/course_sparse_B: 125 frames, grid 2.0 s; all frames, min_frames 4: right/wrong/missing 3/0/1, false {}
+every 2 s front min_frames 1: 126 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/1
+every 2 s front min_frames 2: 126 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/1
+every 2 s front min_frames 4: 126 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/1
+every 4 s front min_frames 1: 63 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/2
+every 4 s front min_frames 2: 63 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/2
+every 4 s front min_frames 4: 63 queries; right min/med/max 1/1/1; wrong max 0; offsets with a false cell 0/2
+every 6 s front min_frames 1: 42 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/3
+every 6 s front min_frames 2: 42 queries; right min/med/max 2/2/3; wrong max 0; offsets with a false cell 0/3
+every 6 s front min_frames 4: 42 queries; right min/med/max 0/0/1; wrong max 0; offsets with a false cell 0/3
+every 8 s front min_frames 1: 32 queries; right min/med/max 3/3/3; wrong max 0; offsets with a false cell 0/4
+every 8 s front min_frames 2: 32 queries; right min/med/max 1/1.5/3; wrong max 0; offsets with a false cell 0/4
+every 8 s front min_frames 4: 32 queries; right min/med/max 0/0/0; wrong max 0; offsets with a false cell 0/4
+every 12 s front min_frames 1: 21 queries; right min/med/max 1/2.5/3; wrong max 1; offsets with a false cell 0/6
+every 12 s front min_frames 2: 21 queries; right min/med/max 0/1/2; wrong max 0; offsets with a false cell 0/6
+every 12 s front min_frames 4: 21 queries; right min/med/max 0/0/0; wrong max 0; offsets with a false cell 0/6
+== A
+/home/anton/perception_logs/course_sparse_A: 46 frames, grid 2.0 s; all frames, min_frames 4: right/wrong/missing 1/0/3, false {}
+every 2 s front min_frames 1: 46 queries; right min/med/max 2/2/2; wrong max 0; offsets with a false cell 0/1
+every 2 s front min_frames 2: 46 queries; right min/med/max 1/1/1; wrong max 0; offsets with a false cell 0/1
+every 2 s front min_frames 4: 46 queries; right min/med/max 1/1/1; wrong max 0; offsets with a false cell 0/1
+every 4 s front min_frames 1: 23 queries; right min/med/max 1/1.5/2; wrong max 0; offsets with a false cell 0/2
+every 4 s front min_frames 2: 23 queries; right min/med/max 1/1/1; wrong max 0; offsets with a false cell 0/2
+every 4 s front min_frames 4: 23 queries; right min/med/max 0/0.5/1; wrong max 0; offsets with a false cell 0/2
+every 6 s front min_frames 1: 16 queries; right min/med/max 1/1/2; wrong max 0; offsets with a false cell 0/3
+every 6 s front min_frames 2: 16 queries; right min/med/max 1/1/1; wrong max 0; offsets with a false cell 0/3
+every 6 s front min_frames 4: 16 queries; right min/med/max 0/0/0; wrong max 0; offsets with a false cell 0/3
+every 8 s front min_frames 1: 12 queries; right min/med/max 1/1/2; wrong max 0; offsets with a false cell 0/4
+every 8 s front min_frames 2: 12 queries; right min/med/max 0/1/1; wrong max 0; offsets with a false cell 0/4
+every 8 s front min_frames 4: 12 queries; right min/med/max 0/0/0; wrong max 0; offsets with a false cell 0/4
+every 12 s front min_frames 1: 8 queries; right min/med/max 1/1/2; wrong max 0; offsets with a false cell 0/6
+every 12 s front min_frames 2: 8 queries; right min/med/max 0/0/1; wrong max 0; offsets with a false cell 0/6
+every 12 s front min_frames 4: 8 queries; right min/med/max 0/0/0; wrong max 0; offsets with a false cell 0/6
