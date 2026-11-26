@@ -10,7 +10,7 @@ import math
 import os
 import threading
 import time
-from typing import Optional
+from typing import Optional, Tuple
 
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist
@@ -22,7 +22,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CompressedImage, Image, Imu
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Imu
 
 from lite3_launch_seq import contract_qos
 from lite3_launch_seq.core import aligner as al
@@ -37,7 +37,8 @@ B = Parameter.Type.BOOL
 
 PARAMS = {
     'mission_state_topic': S, 'image_topic': S, 'image_transport': S,
-    'imu_topic': S, 'cmd_vel_topic': S, 'status_topic': S,
+    'imu_topic': S, 'camera_info_topic': S, 'cmd_vel_topic': S,
+    'status_topic': S,
     'debug_image_topic': S,
     'control_rate_hz': D, 'detect_rate_hz': D, 'status_rate_hz': D,
     'debug_rate_hz': D, 'debug_width_px': I, 'debug_jpeg_quality': I,
@@ -70,6 +71,21 @@ PARAMS = {
     'yolo.refine_margin': D, 'yolo.track_gate_px': D,
     'yolo.track_bonus': D,
 }
+
+
+def to_reference(cx: float, width: int, fx_actual: Optional[float],
+                 fx_ref: float) -> Tuple[float, int]:
+    """
+    Error from the image centre and image width, in the reference camera.
+
+    The aligner's pixel parameters were tuned for a camera of focal length
+    fx_ref (640 px wide, 69.6 deg). Scaling by fx_ref / fx_actual gives the
+    same angle on any resolution (the robot camera became 1280 x 720,
+    fx 690, on 2026-11-27). Without camera_info the pixels are used as they
+    are.
+    """
+    s = fx_ref / fx_actual if fx_actual else 1.0
+    return (cx - width / 2.0) * s, int(round(width * s))
 
 
 def _stamp_s(stamp) -> float:
@@ -185,6 +201,8 @@ class AlignNode(Node):
             self._image_type = Image
             self._image_topic = v['image_topic']
         self._image_sub = None
+        self._info_sub = None
+        self._fx_actual: Optional[float] = None   # from camera_info
         self.create_subscription(Imu, v['imu_topic'], self._on_imu,
                                  qos_profile_sensor_data,
                                  callback_group=sensors)
@@ -245,11 +263,29 @@ class AlignNode(Node):
                 self._image_type, self._image_topic, self._on_image,
                 qos_profile_sensor_data,
                 callback_group=MutuallyExclusiveCallbackGroup())
+        if self._info_sub is None:
+            self._info_sub = self.create_subscription(
+                CameraInfo, self.v['camera_info_topic'], self._on_info,
+                qos_profile_sensor_data,
+                callback_group=MutuallyExclusiveCallbackGroup())
 
     def _unsubscribe_camera(self) -> None:
         if self._image_sub is not None:
             self.destroy_subscription(self._image_sub)
             self._image_sub = None
+        if self._info_sub is not None:
+            self.destroy_subscription(self._info_sub)
+            self._info_sub = None
+
+    def _on_info(self, msg: CameraInfo) -> None:
+        fx = float(msg.k[0])
+        if fx > 0.0:
+            with self._lock:
+                if self._fx_actual != fx:
+                    self.get_logger().info(
+                        'camera fx %.1f px at %d x %d'
+                        % (fx, msg.width, msg.height))
+                self._fx_actual = fx
 
     def _on_image(self, msg) -> None:
         now = self._now()
@@ -318,6 +354,10 @@ class AlignNode(Node):
         det = self._detector.detect(bgr, previous)
         width = bgr.shape[1]
         with self._lock:
+            fx = self._fx_actual
+        err, width_ref = to_reference(det.cx if det is not None else 0.0,
+                                      width, fx, self.v['camera_fx_px'])
+        with self._lock:
             if not self._in_align:
                 return
             self._last_bgr = bgr
@@ -325,8 +365,8 @@ class AlignNode(Node):
             if det is not None:
                 self._det_stamp = msg.header.stamp
                 self._obs = al.Observation(
-                    received_s=rx, error_px=det.cx - width / 2.0,
-                    confidence=det.confidence, image_width=width)
+                    received_s=rx, error_px=err,
+                    confidence=det.confidence, image_width=width_ref)
 
     # Control
 

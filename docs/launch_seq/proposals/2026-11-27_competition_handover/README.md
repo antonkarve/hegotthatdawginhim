@@ -17,17 +17,20 @@ This updates `2026-11-27_launch_seq_update/README.md` with today's robot results
 
 ## 2. For mission_nav (Luke): urgent
 
-1. **Starting launch_seq.** `rr up` does not start it.
-   - Today the operator starts it by hand, in a robot terminal with `rr`'s environment, **after `rr up` and never while the mission is in LAUNCH_ALIGN** (it would start aligning at once):
+0. **New owner decision (WS, 2026-11-27): launch alignment starts automatically on arrival.** Your code already has it:
+   - `launch_align_on_arrival` in `src/mission_nav/lite3_mission/config/mission_nav.yaml` (read at start-up only), currently `false`.
+   - **Request:** set it to `true` once all three owners agree. The contract rows "Launch handover" and "Manual entry to launch alignment" in `docs/SPEC.md` 7.3 change with it; that is a shared file and needs the usual agreement and `ALLOW_SHARED`.
+   - With it on, **launch_seq must already be running when the robot arrives**, so item 1 is needed. The operator command `rr launch-align` stays as the manual path.
+1. **Starting launch_seq at `rr up` (request).** `rr up` does not start it.
+   - Please start it in `up()` once the stack is READY, and stop it in `down()`. The command needs only the plain launch file now: since `main` after `87b5273`, launch_seq reads the camera's real focal length from `/camera/color/camera_info`, so no config copy is needed:
 
      ```bash
-     cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
-     export ROS_DOMAIN_ID=9 FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/src/mission_nav/tools/fastdds_robot.xml
-     sed 's/^\(\s*camera_fx_px:\s*\)[0-9.]*/\1690.0/' install/lite3_launch_seq/share/lite3_launch_seq/config/launch_seq.yaml > /tmp/launch_seq_fx690.yaml
-     ros2 launch lite3_launch_seq launch_seq.launch.py config:=/tmp/launch_seq_fx690.yaml
+     ros2 launch lite3_launch_seq launch_seq.launch.py
      ```
 
-   - If you add it to `rr up`, use these lines, after READY.
+     Use `rr`'s environment (`ROS_DOMAIN_ID` 9, `fastdds_robot.xml`). A sketch is in `2026-11-26_robot_integration/README.md` section 2.1.
+   - **Never start it while the mission is in LAUNCH_ALIGN:** it would start aligning at once. Starting at READY is safe.
+   - Until `rr up` does it, the operator runs that command by hand in a robot terminal after `rr up`.
 2. **`rr manual-mode` / `rr auto-mode` hang in a terminal.** This happened every time today.
    - **Cause, confirmed:** the alias's `bash -ic` is stopped by job control (`ps` state `T`), so `timeout`'s SIGTERM never acts.
    - **Fix:** run the alias with `< /dev/null`. Run from a script with stdin `/dev/null`, `rr manual-mode` and `rr auto-mode` completed normally on the robot, 4 times out of 4. The diff is in `docs/launch_seq/proposals/2026-11-26_rr_mode_hang/README.md`.
@@ -41,14 +44,14 @@ This updates `2026-11-27_launch_seq_update/README.md` with today's robot results
    - perception down: `/imu/data` **182 Hz**, joint states 177 Hz, front camera 27.5 Hz.
 
    This hurts mission_nav's odometry, and it hurts launch_seq: input marked stale, heading samples missing. **Please check, and if you can, idle or slow perception while `/mission/state` is STATE_LAUNCH_ALIGN.**
-2. **The front camera is 1280x720** (`camera_info` fx 690, about 86 deg wide). `docs/SPEC.md` section 3 still says 640x480 and 69.6 deg. If you changed it, please propose the SPEC update; it is shared. launch_seq works around it with `camera_fx_px: 690` (section 2.1). Please do not change the resolution again before the run without telling WS.
+2. **The front camera is 1280x720** (`camera_info` fx 690, about 86 deg wide). `docs/SPEC.md` section 3 still says 640x480 and 69.6 deg. If you changed it, please propose the SPEC update; it is shared. launch_seq now adapts by itself from `camera_info`, but please keep publishing `/camera/color/camera_info`.
 3. **Dashboard LAUNCH ALIGN button.** Before using it, check that `/launch_seq/status` publishes (`status: 0`, IDLE). If not, launch_seq is not running: see section 2.1.
 
 ## 4. Operator sequence at the launch box
 
 1. The robot stands on the launch box. The ball is **switched on and in clear view**: nobody between the robot and the ball.
-2. launch_seq is running (section 2.1) and IDLE.
-3. Put the robot in **auto mode** (`rr auto-mode`; workaround in section 2.2 if it hangs).
-4. Send LAUNCH ALIGN: `rr launch-align`, or the dashboard button.
+2. launch_seq is running (section 2.1) and IDLE before the run starts.
+3. **Automatic (section 2.0, once enabled):** on arrival the robot turns to the opening, then enters LAUNCH_ALIGN by itself and launch_seq aligns.
+4. **Manual path:** robot in **auto mode** (`rr auto-mode`; workaround in section 2.2 if it hangs), then `rr launch-align` or the dashboard button.
 5. Wait for **ALIGNED**: 8-20 s from the tests. FAILED at 30 s means the ball was not seen; the robot stays still. Then `rr stop`.
 6. Remote in hand throughout. `rr stop` or the remote ends it at once.
