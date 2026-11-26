@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 from lite3_launch_seq.core import balloon, images, sphere  # noqa: E402
 
-DEFAULT_CONFIG = os.path.join(os.path.dirname(HERE), 'config',
+PKG_DIR = os.path.dirname(HERE)
+DEFAULT_CONFIG = os.path.join(PKG_DIR, 'config',
                               'launch_seq.yaml')
 DEFAULT_TOPIC = '/camera/color/image_raw/compressed'
 

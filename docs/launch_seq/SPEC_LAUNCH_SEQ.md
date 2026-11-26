@@ -79,7 +79,7 @@ Limitation: a sphere of the same brightness as what is behind it has no edge and
 
 ### 4.2 Colour detector (`core/balloon.py`), default
 
-Blue: hue 105-150, saturation at least 40, value at least 120, area at least 200 px (radius 8; a 7 px blue blob fired once in a ball-free clip).
+Blue: hue 116-140, saturation at least 30, value at least 190, area at least 120 px. Tuned on the owner's Arena A clips, checked on Arena B (2026-11-26): ball in 118/118 and 122/123 frames, 0 of 253 ball-free frames fired. The first setting (hue 105-150, S 40, V 120) fired on jeans, window glass and blue floor items in 17-19 % of the longer ball-free clips.
 
 
 1. Optional downscale (`detect_width_px`) and blur.

@@ -73,18 +73,20 @@ align_node:
       track_gate_px: 60.0
       track_bonus: 1.5
 
-    # Colour detector: the blue ball. From the owner's 4 arena clips taken at
-    # the launch box (2026-11-26): ball HSV about (120, 100, 228); 71/74 and
-    # 123/137 frames found, 1 of 71 ball-free frames fired (a 7 px blob,
-    # below min_area_px).
+    # Colour detector: the blue ball, tuned on the owner's Arena A clips from
+    # the launch box and checked on the Arena B clips (2026-11-26). Ball
+    # pixels: hue 124-128 (about 120 in chat-compressed clips), saturation
+    # 44-82, value 219-236. Jeans, window glass and blue floor items sit at
+    # hue 105-111 and are darker. Arena B: ball in 118/118 and 122/123
+    # frames, 0 of 253 ball-free frames fired.
     balloon:
-      hue_ranges: [105, 150]        # pairs of [lo, hi], OpenCV hue 0-179
-      min_saturation: 40
-      min_value: 120
+      hue_ranges: [116, 140]        # pairs of [lo, hi], OpenCV hue 0-179
+      min_saturation: 30
+      min_value: 190                # the ball glows
       detect_width_px: 320
       blur_px: 5
       morph_px: 5
-      min_area_px: 200.0            # radius 8 px; the ball is about 14 (robot) to 31 (phone)
+      min_area_px: 120.0            # radius 6 px; the ball is about 14-22 (robot) to 31 (phone)
       max_area_frac: 0.5
       min_circularity: 0.6
       min_solidity: 0.85

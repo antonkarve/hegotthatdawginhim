@@ -123,3 +123,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner reviewed all 22 sheets; no frames rejected (`reject.txt` empty). Held out for P1Y-A3/A4: `Arena_B_ball_2` and `Arena_B_no_ball` (clips never trained on).
 - Tests: none yet
 - Open: ball-free footage is thin (71 frames, compressed); owner to film original ball-free clips.
+
+## 2026-11-26 | P1-Y | Blue thresholds tuned on real ball-free clips; held-out comparison tool
+- By: Claude Code (agent)
+- Changed: `config/launch_seq.yaml` (`balloon.hue_ranges` [105, 150] -> [116, 140], `min_saturation` 40 -> 30, `min_value` 120 -> 190, `min_area_px` 200 -> 120); new `tools/compare_heldout.py`; `tools/_common.py` (`PKG_DIR`); spec 4.2.
+- Why:
+  - Owner's original ball-free clips (`Arena B no ball 2.mov`, `Arean A no ball 2.MOV`, 4K 60 fps, every 6th frame: 214 and 236 frames) made the first blue setting fire in 36/214 and 46/236 frames: jeans, window glass, blue floor items, hue 105-111. The short chat-compressed ball-free clips (71 frames) had shown none.
+  - Ball pixels in `Arena_A_ball_2`: hue 124-128, saturation 44-82, value 219-236 (about 120 hue in the compressed clips). Tuned on the Arena A clips only, then checked once on Arena B: 118/118, 122/123 ball frames, 0/214 and 0/39 false. On Arena A: 174/174, 71/71, 1/236, 0/32.
+  - `min_area_px` 120 instead of 200: with the brightness floor, the edges of P0-A3's radius-8 synthetic balloon fall below threshold, so 200 failed that gate case; 120 passes it and gives the same counts on every real clip. Colour now does the filtering the size floor did.
+  - `compare_heldout.py`: scores backends on held-out dataset clips with the P1-A1 targets; flags P1Y-A3/A4. Labels come from the colour detector, which favours it (its misses are not in the dataset, its centres are the labels).
+- Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P0-S5 (sphere time) fails on battery as before.
+- Open: retrain YOLO with the new ball-free clips; the first run was started before they arrived.
