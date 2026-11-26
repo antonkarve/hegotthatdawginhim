@@ -1,0 +1,182 @@
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450707.317242, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6057363349827938}
+{"backend": "course", "cell": [0, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.55,\"evidence\":\"A plain wall fills most of the view, with no room-specific features visible.\"}", "error": "", "latency_s": 2.5619034210103564}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450710.320867, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450707.817859, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.5276554300216958}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450713.825077, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450711.822694, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.212739089009119}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450715.593868, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.8147438039886765}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450717.829904, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.728636996995192}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450720.099257, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6673768509936053}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450722.335306, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.669470183987869}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450725.839486, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450724.337687, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.5244730660051573}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450727.574928, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.404333229002077}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450730.344921, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.5181143140071072}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450733.581937, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450732.347329, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.9941358630021568}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450735.817254, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.2014868690166622}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450738.321447, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.4703531620034482}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450740.089257, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.044188628991833}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450742.326718, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.579502128995955}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450746.098391, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450743.595081, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.7862891959957778}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450747.598957, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.297799625986954}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450749.834211, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.4981910090136807}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450753.572478, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450751.837097, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.730868839978939}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450755.574845, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.3874176089884713}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450758.34479, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.7735990439832676}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450759.579601, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.5950153760204557}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450764.319882, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [1, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.65,\"evidence\":\"Only a bare arena wall and a small portion of the cell are visible.\"}", "error": "", "latency_s": 2.6956975309876725}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450766.322251, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450761.84906, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.9239458320080303}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450768.32388, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.7915417439944576}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450772.327098, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450770.324768, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 2.559095246018842}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450773.829135, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.205364446999738}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450777.600328, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450780.334254, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450782.068644, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450784.337152, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450785.572481, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450788.342399, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450790.074335, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450791.580749, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [1, 1], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.82,\"evidence\":\"The visible cell appears empty, with no room-specific props.\"}", "error": "", "latency_s": 18.453389962989604}
+{"backend": "course", "cell": [0, 1], "ok": false, "text": "", "error": "stopped", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450776.072034, "ok": true, "text": "{\"items\":[{\"label\":\"printed_person\",\"scene_type\":\"none\",\"box\":[694,93,764,137]},{\"label\":\"flammable\",\"scene_type\":\"none\",\"box\":[901,116,948,156]}]}", "error": "", "latency_s": 3.9994104850047734}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450708.618824, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 3.8541365760029294}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450711.889432, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [0, 0], "ok": true, "text": "{\n  \"scene_type\": \"none\",\n  \"object_labels\": [],\n  \"hazard_labels\": [],\n  \"printed_person_visible\": false,\n  \"qr_visible\": false,\n  \"confidence\": 0.45,\n  \"evidence\": \"A blank wall fills most of the view, with no room-identifying props visible.\"\n}", "error": "", "latency_s": 2.7625982759927865}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450714.125432, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450709.620027, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 2.143053880019579}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450715.627234, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.3788951439782977}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450719.632043, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450718.13026, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.5286699029966258}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450722.135048, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.9675276469788514}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450724.371054, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 2.1664198600046802}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450725.639258, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6955090099945664}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450727.641661, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.2469860890123527}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450729.644084, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.7897976220119745}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450733.643671, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450735.883989, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450732.147073, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 4.024797419988317}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450737.619623, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.5331056599970907}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450740.123375, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6964731510088313}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450742.393478, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.7614211129839532}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450743.627491, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.7648289179778658}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450747.631365, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450746.131758, "ok": true, "text": "{\"items\":[]}", "error": "", "latency_s": 1.4929175300057977}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450750.135519, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.5246410349791404}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450753.639211, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450751.636975, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.340341109986184}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450756.375764, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6232987649855204}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450758.383182, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.979936428979272}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450760.380702, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.918706454016501}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450764.386617, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [1, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.9,\"evidence\":\"The cell appears empty, with bare walls and no identifiable room furnishings.\"}", "error": "", "latency_s": 2.5474336160114035}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450766.388986, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450761.88245, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.3715209230140317}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450768.390637, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6959454299940262}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450770.391501, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.33895409698016}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450773.895895, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450776.133739, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450777.633693, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450780.400989, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450781.634796, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450772.39384, "ok": true, "text": "{\"items\":[{\"label\":\"printed_person\",\"scene_type\":\"none\",\"box\":[730,129,762,166]},{\"label\":\"printed_person\",\"scene_type\":\"none\",\"box\":[758,152,813,181]}]}", "error": "", "latency_s": 11.054638892994262}
+{"backend": "course", "cell": [1, 1], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.9,\"evidence\":\"The visible cell has empty floor space and partitions, with no identifiable room furnishings.\"}", "error": "", "latency_s": 3.0130997769883834}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450785.872829, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450788.142175, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450789.869886, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450791.647506, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450794.386298, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450784.370517, "ok": true, "text": "{\"items\":[{\"label\":\"scene_prop\",\"scene_type\":\"workshop\",\"box\":[370,0,596,326]},{\"label\":\"hand_tools\",\"scene_type\":\"workshop\",\"box\":[429,81,587,126]},{\"label\":\"printed_person\",\"scene_type\":\"none\",\"box\":[952,103,1023,279]}]}", "error": "", "latency_s": 9.031440160004422}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450798.379168, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [0, 1], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":true,\"qr_visible\":true,\"confidence\":0.88,\"evidence\":\"An empty metal shelf and a printed person are visible, with no room-specific furnishings.\"}", "error": "", "latency_s": 4.059115898999153}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450800.381512, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450802.391633, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450804.392838, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450805.627626, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450808.135286, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450796.179372, "ok": true, "text": "{\"items\":[{\"label\":\"scene_prop\",\"scene_type\":\"workshop\",\"box\":[227,0,631,478]},{\"label\":\"scene_prop\",\"scene_type\":\"workshop\",\"box\":[244,131,341,211]},{\"label\":\"hand_tools\",\"scene_type\":\"workshop\",\"box\":[397,102,497,143]},{\"label\":\"hand_tools\",\"scene_type\":\"workshop\",\"box\":[337,148,440,185]},{\"label\":\"hand_tools\",\"scene_type\":\"workshop\",\"box\":[480,126,586,171]},{\"label\":\"hand_tools\",\"scene_type\":\"workshop\",\"box\":[439,110,583,153]}]}", "error": "", "latency_s": 9.390892538998742}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450811.637456, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450814.143119, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450816.379597, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450817.647708, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450820.149161, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450810.137657, "ok": true, "text": "{\"items\":[{\"label\":\"radioactive\",\"scene_type\":\"none\",\"box\":[241,177,277,217]}]}", "error": "", "latency_s": 13.257866486994317}
+{"backend": "course", "cell": [1, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.9,\"evidence\":\"The visible cell has bare flooring and walls with no identifiable room props.\"}", "error": "", "latency_s": 2.0935374739929102}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450824.388352, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450826.390754, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450827.893821, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450830.128017, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450821.884072, "ok": true, "text": "{\"items\":[{\"label\":\"scene_prop\",\"scene_type\":\"clinic\",\"box\":[543,19,870,391]},{\"label\":\"radioactive\",\"scene_type\":\"none\",\"box\":[736,226,815,296]},{\"label\":\"scene_prop\",\"scene_type\":\"clinic\",\"box\":[812,391,895,420]}]}", "error": "", "latency_s": 7.326176543982001}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450832.397705, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.395606175006833}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450835.633875, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450837.869994, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450839.871957, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450841.874602, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450844.144044, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450834.399373, "ok": true, "text": "{\"items\":[{\"label\":\"scene_prop\",\"scene_type\":\"kitchen\",\"box\":[539,0,710,179]}]}", "error": "", "latency_s": 11.741988016001415}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450848.384306, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [1, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.86,\"evidence\":\"No room-specific furnishings or props are visible inside the cell.\"}", "error": "", "latency_s": 2.6854691339831334}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450850.119457, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450851.621243, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450854.390092, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450845.645744, "ok": true, "text": "{\"items\":[{\"label\":\"printed_person\",\"scene_type\":\"none\",\"box\":[42,81,250,276]},{\"label\":\"scene_prop\",\"scene_type\":\"kitchen\",\"box\":[457,0,932,368]},{\"label\":\"flammable\",\"scene_type\":\"none\",\"box\":[509,113,578,184]}]}", "error": "", "latency_s": 6.128731551987585}
+{"backend": "course", "cell": [2, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.55,\"evidence\":\"A large plain wall is visible, with no room-specific props in view.\"}", "error": "", "latency_s": 3.246875290002208}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450858.394415, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450855.891311, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.117060494987527}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450862.397665, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [3, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[\"flammable\"],\"printed_person_visible\":true,\"qr_visible\":false,\"confidence\":0.78,\"evidence\":\"The cell has an empty shelf, with no visible furnishings identifying a particular room.\"}", "error": "", "latency_s": 3.339126079023117}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450864.133064, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450865.634863, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450868.373015, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450870.375188, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450872.377589, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450859.628285, "ok": true, "text": "{\"items\":[{\"label\":\"radioactive\",\"scene_type\":\"none\",\"box\":[469,100,495,126]}]}", "error": "", "latency_s": 8.672936271992512}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450873.645765, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.5529022959817667}
+{"backend": "course", "cell": [3, 1], "ok": true, "text": "{\n  \"scene_type\": \"kitchen\",\n  \"object_labels\": [\"utensils\"],\n  \"hazard_labels\": [\"flammable\"],\n  \"printed_person_visible\": false,\n  \"qr_visible\": false,\n  \"confidence\": 0.99,\n  \"evidence\": \"A stove, oven, and hanging kitchen utensils are visible.\"\n}", "error": "", "latency_s": 3.448472416988807}
+{"backend": "course", "cell": [2, 1], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.94,\"evidence\":\"The visible cell has wooden barriers but no identifiable room furnishings or props.\"}", "error": "", "latency_s": 2.6900385819899384}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450884.391928, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.4121746809978504}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450887.895958, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [2, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.94,\"evidence\":\"The visible cell has an empty floor and bare walls, with no room-specific props.\"}", "error": "", "latency_s": 2.6940532690205146}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450889.631367, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450885.626292, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.51801459302078}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450893.871422, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [3, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.92,\"evidence\":\"The cell appears to be an empty passage with plain walls and no room-specific props.\"}", "error": "", "latency_s": 3.2025046839844435}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450891.633735, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.5857022600248456}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450898.143276, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450896.145832, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.9010811930056661}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450899.912052, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.560336736991303}
+{"backend": "course", "cell": [3, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.9,\"evidence\":\"A plain barrier and pipe are visible, with no identifiable room furnishings.\"}", "error": "", "latency_s": 3.135481958015589}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450908.120747, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450905.647588, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.378737615974387}
+{"backend": "course", "cell": [4, 0], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.2,\"evidence\":\"The view is mostly obscured by a plain dark surface, with no room features identifiable.\"}", "error": "", "latency_s": 2.83174153600703}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450912.125248, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450910.390073, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.4370586440199986}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450916.396364, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450914.12701, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.5133655770041514}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450918.131539, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.4791332180029713}
+{"backend": "course", "cell": [4, 0], "ok": true, "text": "{\n  \"scene_type\": \"none\",\n  \"object_labels\": [],\n  \"hazard_labels\": [],\n  \"printed_person_visible\": false,\n  \"qr_visible\": false,\n  \"confidence\": 0.9,\n  \"evidence\": \"The visible cell contains a metal ramp and walls, with no room-specific props.\"\n}", "error": "", "latency_s": 2.731798124004854}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450919.900289, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.800887193006929}
+{"backend": "course", "cell": [4, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.92,\"evidence\":\"The visible cell contains only walls and floor, with no identifiable room props.\"}", "error": "", "latency_s": 2.2171074869984295}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450932.38068, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450930.145264, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.189096858986886}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450934.14945, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.6914877220115159}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450937.619887, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [4, 2], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.7,\"evidence\":\"Only a blank wall is visible, with no identifiable room props.\"}", "error": "", "latency_s": 3.6687806870031636}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450939.89261, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450935.884504, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.531929738004692}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450943.897496, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"backend": "course", "cell": [5, 1], "ok": true, "text": "{\"scene_type\":\"none\",\"object_labels\":[],\"hazard_labels\":[],\"printed_person_visible\":false,\"qr_visible\":false,\"confidence\":0.65,\"evidence\":\"No identifiable room props are visible in the obstructed view.\"}", "error": "", "latency_s": 3.942872108978918}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450946.133894, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450941.628433, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.2572186450124718}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450950.138438, "ok": false, "text": "", "error": "dropped: queue full", "latency_s": 0.0}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450948.369591, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.348025062994566}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450952.141192, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.1830851589911617}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450953.642978, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.2214386150008067}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450955.878961, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 1.641956667008344}
+{"kind": "box", "backend": "course", "camera": "front", "stamp": 1795450958.148336, "ok": true, "text": "{\"items\": []}", "error": "", "latency_s": 2.3324187350226566}

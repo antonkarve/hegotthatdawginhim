@@ -1,0 +1,102 @@
+[scene_query_node-4] [INFO] [scene_query]: scene_query started (live): course on; scene boxes: course x1
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: idle
+[reporter_node-5] [INFO] [reporter]: query cell (0, 0) (centre, 0.01 m, frames 1795450709.13, now 1795450709.22) request 1: ['left']
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: idle
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 3 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 4 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 7 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 14 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 15 front: dropped: queue full
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 1; course boxes: failed: dropped 5, ok 10
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 21 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 24 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (1, 0) (centre, 0.15 m, frames 1795450763.53, now 1795450763.62) request 2: ['front']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 29 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 30 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: qr cell: 'My friend is in the market.' now in (0, 1) (front, placed at (0.32, 1.45) in (0, 1))
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 1; course boxes: failed: dropped 4, ok 11
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 34 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (1, 1) (closest, 0.45 m, frames 1795450776.33, now 1795450776.82) request 3: ['right']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 35 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 36 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 37 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: qr cell: 'My friend is in the market.' now in (1, 1) (front, placed at (0.39, 1.46) in (1, 1))
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 38 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 40 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 41 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 42 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 43 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (0, 1) (closest, 0.46 m, frames 1795450793.53, now 1795450795.62) request 4: ['front', 'left', 'right']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 44 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: scene boxes: (0, 1) workshop 1 (leading)
+[reporter_node-5] [INFO] [reporter]: qr link: 'My friend is in the market.' -> survivor cell (0, 1)
+[reporter_node-5] [INFO] [reporter]: submit M03: workshop  (0, 1) '' score 3 provisional
+[reporter_node-5] [INFO] [reporter]: submit M04:   None 'My friend is in the market.' score 57 confirmed
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 1; course boxes: failed: dropped 10, ok 4
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 46 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 47 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 48 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 49 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 50 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 51 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (1, 2) (centre, 0.24 m, frames 1795450813.33, now 1795450813.42) request 5: ['front']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 53 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 54 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 55 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 56 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 57 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 59 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 60 front: dropped: queue full
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 2; course boxes: failed: dropped 13, ok 2
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 61 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 62 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: scene boxes: (0, 1) workshop 2, (0, 2) clinic 1 (leading)
+[reporter_node-5] [INFO] [reporter]: submit M02: clinic radioactive (0, 2) '' score 1 provisional
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 65 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (1, 2) (centre, 0.19 m, frames 1795450838.73, now 1795450838.82) request 6: ['left']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 66 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 67 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 68 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 69 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (2, 2) (closest, 0.26 m, frames 1795450841.13, now 1795450847.22) request 7: ['left']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 71 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 72 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (3, 2) (closest, 0.37 m, frames 1795450848.33, now 1795450854.22) request 8: ['front', 'left']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 73 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 74 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: scene boxes: (0, 1) workshop 2, (0, 2) clinic 1 (leading), (3, 2) kitchen 1 (leading)
+[reporter_node-5] [INFO] [reporter]: submit M05: kitchen  (3, 2) '' score 9.5 provisional
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 1; course boxes: failed: dropped 11, ok 4
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 76 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 78 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 79 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 80 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 81 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 82 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 83 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (3, 1) (neighbour, 0.80 m, frames 1795450874.93, now 1795450875.62) request 9: ['left']
+[reporter_node-5] [INFO] [reporter]: query cell (2, 1) (closest, 0.55 m, frames 1795450882.93, now 1795450883.42) request 10: ['right']
+[reporter_node-5] [INFO] [reporter]: query cell (2, 0) (centre, 0.19 m, frames 1795450884.93, now 1795450885.02) request 11: ['front', 'left']
+[reporter_node-5] [INFO] [reporter]: query cell (3, 0) (neighbour, 0.79 m, frames 1795450884.33, now 1795450885.02) request 12: ['left']
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 4; course boxes: failed: dropped 7, ok 4
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 87 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 88 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 90 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 92 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (3, 0) (closest, 0.58 m, frames 1795450905.93, now 1795450906.22) request 13: ['left']
+[reporter_node-5] [INFO] [reporter]: query cell (4, 0) (closest, 0.44 m, frames 1795450907.12, now 1795450909.02) request 14: ['front']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 95 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 97 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 99 front: dropped: queue full
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 4; course boxes: failed: dropped 7, ok 7
+[reporter_node-5] [INFO] [reporter]: query cell (4, 0) (centre, 0.14 m, frames 1795450921.93, now 1795450922.02) request 15: ['front', 'right']
+[reporter_node-5] [INFO] [reporter]: query cell (4, 2) (neighbour, 0.78 m, frames 1795450929.93, now 1795450930.62) request 16: ['left']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 103 front: dropped: queue full
+[reporter_node-5] [INFO] [reporter]: query cell (4, 2) (neighbour, 0.79 m, frames 1795450932.13, now 1795450937.22) request 17: ['left']
+[reporter_node-5] [INFO] [reporter]: query cell (5, 1) (closest, 0.31 m, frames 1795450937.93, now 1795450938.42) request 18: ['right']
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 106 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 107 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 109 front: dropped: queue full
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 110 front: dropped: queue full
+[scene_query_node-4] [INFO] [scene_query]: scene_query: course: ok 4; course boxes: failed: dropped 5, ok 6
+[scene_query_node-4] [WARN] [scene_query.course_boxes]: course box request 112 front: dropped: queue full
