@@ -64,3 +64,35 @@ Robot-camera footage replaces the phone clips for the P1 gate (P1-H1, P1-A1) whe
 - With only one ball and one hall, the model may learn the room rather than the ball: clips with the ball in different places and the ball-free clips reduce this; held-out clips measure it.
 - Time: competition 27 Nov. If training does not finish or fails A3/A4, the robot runs Hough only.
 - Perception's detector still runs in LAUNCH_ALIGN (checked on main, 2026-11-26): two models on the NUC at once unless Anton changes it.
+
+## Addendum 2026-11-26: the ball changes colour (Y9)
+
+**Change of scope (owner, 2026-11-26):** the ball is no longer guaranteed blue. It may be blue, red, green, pink, yellow or white. The owner chose a colour-blind YOLO model ("Retrain YOLO, colour-blind"). There is no footage of the other colours, so the owner asked for the ball to be recoloured digitally in the existing clips.
+
+**Why not the colour detector:** measured on the owner's clips (every third frame), with the shipped shape checks:
+
+| Hue setting | Detected, ball clips | False, ball-free clips |
+|---|---|---|
+| blue only (shipped) | 90-100 % | 0-0.2 % |
+| any hue | 95-100 % | 72-100 % |
+| any hue, saturation ≥ 80 | 4-100 % | 20-85 % |
+
+Without a hue band it locks onto floor reflections and windows. White cannot be told apart by colour at all.
+
+| Task | What | Test |
+|---|---|---|
+| Y9a | `tools/recolour.py`: recolour only the labelled ball (feathered ellipse, 1.2 times the box) to red, green, pink, yellow and white. The background stays as filmed. Training ball clips get 2 recoloured copies per frame (colours in turn). The held-out ball clip gets one clip per colour. | unit test: hue at the centre, background unchanged |
+| Y9b | Fine-tune from `ball_y11n_416` best weights, 25 epochs, same held-out clips as Y4 plus their recoloured versions. Export `models/ball_mc_y11n_416_openvino/`, checksums in `tools/models.yaml`. | P1Y-A2 |
+| Y9c | Score per colour on the held-out clips. If the gates pass, `detector_backend: yolo` with the new model becomes the default. The colour detector stays selectable. | gates below |
+
+Gate tests added:
+
+- **P1Y-A7** (AUTO) On the held-out recoloured clips (Arena B ball 2), **for each colour**: detected in at least 90 % of frames; median centre error at most 10 px.
+- **P1Y-A8** (AUTO) On the real held-out clips: the P1Y-A3 targets (real blue ball at least 90 %; false detections at most 1 % of the 253 ball-free frames; error at most 10 px).
+- **P1Y-A6** applies unchanged to the new model.
+
+Risks:
+
+- Recoloured footage is a stand-in for the real ball's other colours: LED colours, glare and the camera's white balance differ. It is checked on real footage only when the owner can film one.
+- White is the hardest case: a white glowing ball looks like ceiling lights and windows to a colour test. Only the shape and the context tell it apart. The ball-free clips measure false alarms, not white specifically.
+- The YOLO backend costs about 29 ms per frame on the laptop. It runs only in LAUNCH_ALIGN. Its time on the NUC is not yet measured.

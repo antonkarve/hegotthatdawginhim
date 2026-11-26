@@ -354,3 +354,5 @@ Then tell me. I will check every log, run the bag evaluation, make the overlay v
 | `nudging` with no motion | Note it, as in C |
 | Build or pull fails | Stop; send me `01_pull.log` / `02_build.log` |
 | Need to take launch_seq out | Just don't start T2; the rest of the stack is unaffected |
+| `rr manual-mode` / `rr auto-mode` stops after `alias: lite3_...` and Ctrl+C does nothing | The mode was already sent. In another terminal on the robot: `pkill -KILL -f "bash -ic lite3_"; pkill -f "topic pub /simple_cmd"`. See `proposals/2026-11-26_rr_mode_hang/README.md` |
+| Typed several commands in a row | Type each `rr` command alone and wait for the prompt: typed-ahead commands run later, unexpectedly |

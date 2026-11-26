@@ -6,6 +6,7 @@ Run with the training venv, not the system Python:
 
   ~/venvs/launch_seq-train/bin/python tools/train_ball.py DATASET
       [--val-clips A,B] [--epochs 50] [--imgsz 416] [--name ball_y11n_416]
+      [--init WEIGHTS]
 
 DATASET is what tools/autolabel.py wrote. Training and validation are split
 by clip, never by frame, so validation frames come from clips the model
@@ -105,6 +106,8 @@ def main() -> int:
     ap.add_argument('--imgsz', type=int, default=416)
     ap.add_argument('--batch', type=int, default=16)
     ap.add_argument('--name', default='ball_y11n_416')
+    ap.add_argument('--init', default='yolo11n.pt',
+                    help='starting weights, e.g. an earlier best.pt')
     ap.add_argument('--runs', default=os.path.expanduser(
         '~/sphere_data/runs'))
     args = ap.parse_args()
@@ -129,7 +132,7 @@ def main() -> int:
                 'nc: 1\nnames:\n  0: ball\n')
 
     from ultralytics import YOLO
-    model = YOLO('yolo11n.pt')
+    model = YOLO(args.init)
     model.train(data=data, epochs=args.epochs, imgsz=args.imgsz,
                 batch=args.batch, device='cpu', workers=2,
                 project=args.runs, name=args.name, exist_ok=True,
@@ -157,6 +160,7 @@ def main() -> int:
     print(f'  imgsz: {args.imgsz}\n  int8: false\n  classes: 1')
     print(f'  train_clips: {train}\n  val_clips: {val}')
     print(f'  epochs: {args.epochs}')
+    print(f'  init: {args.init}')
     print('  val_map50: %.3f' % metrics.box.map50)
     print('  files:')
     for fn in sorted(os.listdir(dest)):

@@ -11,8 +11,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
 
 import _common  # noqa: E402
 import autolabel  # noqa: E402
+import numpy as np  # noqa: E402
 import bag_eval  # noqa: E402
 from lite3_launch_seq.core import balloon  # noqa: E402
+import recolour  # noqa: E402
 import synth  # noqa: E402
 
 
@@ -170,3 +172,61 @@ def test_models_match_checksums():
             with open(os.path.join(pkg, 'models', name, fn), 'rb') as f:
                 assert hashlib.sha256(f.read()).hexdigest() == digest, \
                     f'{name}/{fn} does not match tools/models.yaml'
+
+
+def _ball_scene():
+    """Draw a blue glowing disc on a grey floor; return it and its box."""
+    img = np.full((480, 640, 3), 120, np.uint8)
+    cv2.circle(img, (320, 200), 40, (230, 140, 150), -1)
+    cv2.circle(img, (320, 200), 15, (250, 235, 240), -1)    # pale core
+    box = (320 / 640, 200 / 480, 80 / 640, 80 / 480)
+    return img, box
+
+
+@pytest.mark.parametrize('colour,hue', [('red', 0), ('green', 60),
+                                        ('pink', 165), ('yellow', 28)])
+def test_recolour_changes_only_the_ball(colour, hue):
+    """Y9a: the ball takes the hue; the background stays as it was."""
+    img, box = _ball_scene()
+    out = recolour.recolour(img, box, colour, np.random.default_rng(0))
+    hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV)
+    h = int(hsv[200, 320 + 28, 0])          # in the ring, outside the core
+    assert min(abs(h - hue), 180 - abs(h - hue)) <= 6
+    assert hsv[200, 348, 1] > 100            # saturated where the ball was
+    assert hsv[200, 320, 1] < hsv[200, 348, 1]   # core stays paler
+    assert (out[:, :200] == img[:, :200]).all()
+    assert (out[400:] == img[400:]).all()
+
+
+def test_recolour_white():
+    """Y9a: white drops the saturation and keeps the ball bright."""
+    img, box = _ball_scene()
+    out = recolour.recolour(img, box, 'white', np.random.default_rng(0))
+    hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV)
+    assert hsv[200, 348, 1] < 40
+    assert hsv[200, 348, 2] >= cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[200, 348, 2]
+
+
+def test_recolour_dataset(tmp_path):
+    """Y9a: mixed copies for ball clips, one clip per colour when asked."""
+    ds = tmp_path / 'ds'
+    img, box = _ball_scene()
+    for clip, ball in (('ballclip', True), ('heldout', True),
+                       ('empty', False)):
+        (ds / 'images' / clip).mkdir(parents=True)
+        (ds / 'labels' / clip).mkdir(parents=True)
+        for i in range(3):
+            cv2.imwrite(str(ds / 'images' / clip / f'{clip}_{i}.jpg'), img)
+            (ds / 'labels' / clip / f'{clip}_{i}.txt').write_text(
+                '0 %f %f %f %f\n' % box if ball else '')
+    (ds / 'clips.jsonl').write_text(''.join(
+        '{"clip": "%s", "ball": %s}\n' % (c, 'true' if b else 'false')
+        for c, b in (('ballclip', 1), ('heldout', 1), ('empty', 0))))
+    out = tmp_path / 'out'
+    counts = recolour.build(str(ds), str(out), ['red', 'white'], 2,
+                            ['heldout'])
+    assert counts == {'ballclip__mix': 6, 'heldout__red': 3,
+                      'heldout__white': 3}
+    assert len(list((out / 'images' / 'empty').glob('*.jpg'))) == 3
+    lab = (out / 'labels' / 'heldout__red' / 'heldout_0__red.txt')
+    assert lab.read_text().startswith('0 ')
