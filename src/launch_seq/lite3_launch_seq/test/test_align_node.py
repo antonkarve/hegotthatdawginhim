@@ -4,6 +4,7 @@ P0-A6: align_node with fake mission state, synthetic images and a fake IMU.
 Run with ROS_LOCALHOST_ONLY=1 and a ROS_DOMAIN_ID no live system uses.
 """
 
+import array
 import math
 import os
 import sys
@@ -75,7 +76,9 @@ class TestAlignNode(unittest.TestCase):
         img.height, img.width = bgr.shape[:2]
         img.encoding = 'bgr8'
         img.step = img.width * 3
-        img.data = bgr.tobytes()
+        # array.array, not bytes: publishing bytes costs about 130 ms per
+        # frame in rclpy and delays this probe's own callbacks.
+        img.data = array.array('B', bgr.tobytes())
         cls.img = img
 
     @classmethod

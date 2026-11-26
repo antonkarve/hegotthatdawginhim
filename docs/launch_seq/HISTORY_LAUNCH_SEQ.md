@@ -187,3 +187,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - After the rebase, the first build failed on a stale symlink to the deleted pretrained model folder; cleared `build/` and `install/` of `lite3_launch_seq` only.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 172 tests, 0 failures, 0 skipped (incl. 6 new simulation tests).
 - Open: T3 needs `twist_mux` installed on this laptop (owner).
+
+## 2026-11-26 | P2 | T3 closed-loop test written; simulator stall found and fixed
+- By: Claude Code (agent)
+- Changed: `test/test_closed_loop.py` (new: P2-A1..A3 through mission_nav's `locomotion_manager_node` and `twist_mux`, unchanged, robot output on a test topic); `test/sim_robot.py` (`/sim/reset`; image data as `array.array`); `test/test_align_node.py`, `test/test_align_node_yolo.py` (same image fix); `align_node.py` (debug JPEG as `array.array`); `package.xml` (`test_depend` `lite3_locomotion`, `twist_mux`).
+- Why:
+  - A first run of `align_node` with the simulated robot (no mux) never reached ALIGNED: it oscillated about 2-3 deg around the ball. An offline loop (same detector, aligner, world and dynamics, no ROS) aligned in 3.7 s, so the controller was not the cause. Measured the simulator: camera 9.6 Hz (not 15) with 86 ms latency, IMU 6.2 Hz (not 50).
+  - Root cause: assigning `bytes` to a `uint8[]` message field in rclpy costs about 89 ms for a 640 x 480 image, plus 42 ms to serialise; `array.array('B', ...)` costs 0.7 ms and 3 ms. The publish blocked the simulator's single thread.
+  - After the fix: aligned from -30 deg in 3.8 s, final error 2.6 px (true, from the simulated yaw).
+  - The node tests used the same slow pattern at 15 Hz, which delays the test probe's own callbacks; the probe timestamps commands when it processes them. This is the likely cause of the intermittent P0-A6 failure ("commands after leaving the state") logged earlier today: late processing, not late commands.
+  - On the robot, camera messages are deserialised as arrays, so the node's input is not affected; its debug JPEG (about 15-40 KB, 2 Hz) now uses `array.array` too.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 173 tests, 172 pass; `test_closed_loop` fails because `twist_mux` is not installed ("package 'twist_mux' not found"). Not a pass; waits for the install.
+- Open: install `ros-humble-twist-mux` (owner) and run P2-A1..A3; P2-A4 as planned (ball at -55 deg) is outside the camera's view (HFOV 69.6 deg, so a ball beyond about +-32 deg is not seen at entry): to be redefined with the owner.

@@ -5,6 +5,7 @@ A fixed-output model reports a ball right of centre whatever the image.
 Run with ROS_LOCALHOST_ONLY=1 and a ROS_DOMAIN_ID no live system uses.
 """
 
+import array
 import os
 import sys
 import tempfile
@@ -75,7 +76,9 @@ class TestYoloBackend(unittest.TestCase):
         img.height, img.width = bgr.shape[:2]
         img.encoding = 'bgr8'
         img.step = img.width * 3
-        img.data = bgr.tobytes()
+        # array.array, not bytes: publishing bytes costs about 130 ms per
+        # frame in rclpy and delays this probe's own callbacks.
+        img.data = array.array('B', bgr.tobytes())
         cls.img = img
 
     @classmethod

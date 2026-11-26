@@ -5,6 +5,7 @@ Thin wrapper: converts messages to plain values, calls core/, publishes.
 Parameters are declared typed with no defaults; values come from config/.
 """
 
+import array
 import math
 import os
 import threading
@@ -347,7 +348,9 @@ class AlignNode(Node):
         msg = CompressedImage()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.format = 'jpeg'
-        msg.data = images.encode_jpeg(img, self.v['debug_jpeg_quality'])
+        # array.array: rclpy copies bytes element by element.
+        msg.data = array.array(
+            'B', images.encode_jpeg(img, self.v['debug_jpeg_quality']))
         self.pub_debug.publish(msg)
 
 

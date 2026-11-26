@@ -11,11 +11,17 @@ topic, after a delay and below a smallest rate it ignores. It publishes:
   /imu/data                 50 Hz, angular_velocity.z = yaw rate + bias
   /sim/yaw_deg              std_msgs/Float64, 50 Hz: true yaw, for tests
 
+and takes /sim/reset (std_msgs/String, JSON with any of bearing_deg,
+ball_radius, hide_ball, delay, min_rate, gyro_bias): new world and
+dynamics, robot still at yaw 0.
+
 World and dynamics are plain classes, testable without ROS.
 """
 
 import argparse
+import array
 import collections
+import json
 import math
 import os
 from typing import Optional, Tuple
@@ -126,10 +132,20 @@ def main(argv: Optional[list] = None) -> None:
     from geometry_msgs.msg import Twist
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image, Imu
-    from std_msgs.msg import Float64
+    from std_msgs.msg import Float64, String
 
-    world = World(args.ball_radius, args.bearing_deg, args.hide_ball)
-    dyn = Dynamics(args.delay, args.min_rate, args.gyro_bias)
+    cfg = {'bearing_deg': args.bearing_deg, 'ball_radius': args.ball_radius,
+           'hide_ball': args.hide_ball, 'delay': args.delay,
+           'min_rate': args.min_rate, 'gyro_bias': args.gyro_bias}
+    sim = {}
+
+    def build() -> None:
+        sim['world'] = World(cfg['ball_radius'], cfg['bearing_deg'],
+                             cfg['hide_ball'])
+        sim['dyn'] = Dynamics(cfg['delay'], cfg['min_rate'],
+                              cfg['gyro_bias'])
+
+    build()
     rclpy.init()
     node = rclpy.create_node('sim_robot')
     clock = node.get_clock()
@@ -139,7 +155,14 @@ def main(argv: Optional[list] = None) -> None:
 
     node.create_subscription(
         Twist, args.robot_topic,
-        lambda m: dyn.command(now(), float(m.angular.z)), 10)
+        lambda m: sim['dyn'].command(now(), float(m.angular.z)), 10)
+
+    def reset(msg) -> None:
+        cfg.update(json.loads(msg.data))
+        build()
+        node.get_logger().info(f'sim reset: {cfg}')
+
+    node.create_subscription(String, '/sim/reset', reset, 10)
     pub_img = node.create_publisher(Image, '/camera/color/image_raw',
                                     qos_profile_sensor_data)
     pub_imu = node.create_publisher(Imu, '/imu/data',
@@ -149,27 +172,29 @@ def main(argv: Optional[list] = None) -> None:
 
     def physics() -> None:
         t = now()
-        dyn.step(t, t - last[0])
+        sim['dyn'].step(t, t - last[0])
         last[0] = t
 
     def camera() -> None:
-        bgr = world.view(dyn.yaw)
+        bgr = sim['world'].view(sim['dyn'].yaw)
         msg = Image()
         msg.header.stamp = clock.now().to_msg()
         msg.header.frame_id = 'camera_color_optical_frame'
         msg.height, msg.width = bgr.shape[:2]
         msg.encoding = 'bgr8'
         msg.step = msg.width * 3
-        msg.data = bgr.tobytes()
+        # array.array, not bytes: rclpy converts bytes element by element
+        # (about 130 ms per frame here, 2026-11-26), starving the timers.
+        msg.data = array.array('B', bgr.tobytes())
         pub_img.publish(msg)
 
     def imu() -> None:
         msg = Imu()
         msg.header.stamp = clock.now().to_msg()
         msg.header.frame_id = 'base_link'
-        msg.angular_velocity.z = dyn.gyro
+        msg.angular_velocity.z = sim['dyn'].gyro
         pub_imu.publish(msg)
-        pub_yaw.publish(Float64(data=math.degrees(dyn.yaw)))
+        pub_yaw.publish(Float64(data=math.degrees(sim['dyn'].yaw)))
 
     node.create_timer(0.01, physics)
     node.create_timer(1.0 / 15.0, camera)
