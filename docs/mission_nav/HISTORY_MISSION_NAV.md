@@ -1972,3 +1972,8 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why the manager, not mission control: it already follows the mission state, is the only node that commands the robot, and has the limits code; mission control never handles velocities.
 - Tests: `test_limits.py` +8 (clamp, NaN and infinities); new launch test `test_launch_gate.py` 5: dropped in FINISHING, EXPLORING and MANUAL; in LAUNCH_ALIGN `linear.x`/`linear.y` zeroed and 0.8 clamped to 0.3, -0.1 passed; zero after the mux timeout once launch_seq stops; zero within 0.3 s when the state leaves LAUNCH_ALIGN while launch_seq still commands; teleop wins and the lock blocks. Passed, with `test_p2_mux` (8, P2 gate), `test_launch`, `test_contract_topics` (5), `test_mission_flow_v63` (11), `lite3_locomotion` unit and lint 214, `lite3_mission_nav_common` lint.
 - Open: launch_seq end to end and on the robot (launch_seq in progress); the 60 deg and 30 s limits are launch_seq's, not enforced here.
+
+## 2026-11-26 | P5 | Merged to main: launch_seq gate
+- By: Claude Code (agent), laptop. Owner, Luke, 2026-11-26: "Yes, merge it to main".
+- Merged: `mission_nav/launch-gate`, fast-forward; final branch commit `eb3deb3`. `main` had not moved since the branch was made and tested, so no rebase and no re-run; tests as in the previous entry.
+- Open: launch_seq end to end and on the robot.
