@@ -258,3 +258,41 @@ def test_legend_and_survivors_tab(cfg, tmp_path):
     assert t.cells.item(0, 6).text() == 'M05 DRY_RUN'
     assert t.recent.rowCount() == 1 and t.recent.item(0, 8).text() == 'ok'
     win.close()
+
+
+def test_status_tab(cfg, tmp_path):
+    """Status tab after Cell: status-bar fields in full, latest rr status output."""
+    import time
+
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    win = MainWindow(cfg, load_commands(cfg['commands']), _fake_ws(tmp_path),
+                     LocalTarget().argv, RunModel(), 'test')
+    win.show()
+    win._on_fast(True, FAST)
+    win._on_slow(True, SLOW)
+    win._refresh()
+    app.processEvents()
+    tabs = [win._tabs.tabText(i) for i in range(win._tabs.count())]
+    assert tabs.index('Status') == tabs.index('Cell') + 1
+    rows = win._status_rows
+    assert set(rows) == set(win._f)
+    for key, label in rows.items():
+        assert label.text().startswith(win._f[key].text()), key
+    assert 'abc1234' in rows['commit'].text()
+    # The scoring row carries the arena in use (LIVE) and the selector check.
+    win._on_slow(True, SLOW.replace('scoring_mode=dry', 'scoring_mode=live')
+                 + 'scoring_arena=A\n')
+    win._arena_select.setCurrentText('B')
+    win._refresh()
+    assert rows['scoring'].text().startswith('scoring LIVE A (selector B)')
+    win._arena_select.setCurrentText('A')
+    win._press('rr_status')
+    deadline = time.time() + 10.0
+    while win._running and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    out = win._rr_status.toPlainText()
+    assert 'OK' in out and 'rr status' in out
+    win.close()

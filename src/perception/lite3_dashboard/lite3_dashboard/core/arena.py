@@ -265,6 +265,7 @@ class ArenaState:
         self._per_cell_max = per_cell_max
         self._results: Dict[Cell, Deque[dict]] = {}
         self._located: Dict[Cell, Deque[dict]] = {}
+        self._map_from_arena: Optional[Pose2] = None
 
     @property
     def pitch(self) -> float:
@@ -281,6 +282,45 @@ class ArenaState:
             self._map_version += 1
             self._map = MapGrid(frame, width, height, resolution, origin, img,
                                 self._map_version)
+
+    def on_arena_frame(self, map_from_arena: Pose2, tol_m: float = 0.05,
+                       tol_rad: float = math.radians(2.0)) -> bool:
+        """
+        Note map -> arena; a new one clears what belonged to the last run.
+
+        Every bring-up takes the arena frame afresh at the start pose. The
+        robot pose, trail, hints, results and markers of an earlier bring-up
+        (elsewhere, or before a restart) are in that run's arena frame and
+        would be drawn as if they belonged to this one (run6, 2026-11-26:
+        pose data at the start left from a stack brought up at another
+        spot). Returns True if the state was cleared.
+        """
+        with self._lock:
+            old = self._map_from_arena
+            self._map_from_arena = map_from_arena
+            if old is None:
+                return False
+            dyaw = math.remainder(map_from_arena[2] - old[2], 2 * math.pi)
+            if math.hypot(map_from_arena[0] - old[0],
+                          map_from_arena[1] - old[1]) <= tol_m and \
+                    abs(dyaw) <= tol_rad:
+                return False
+            self._map = None
+            self._map_version += 1
+            self._frames.clear()
+            self._robot, self._robot_at, self._robot_frame = None, 0.0, ''
+            self._trail.clear()
+            self._hints.clear()
+            self._attention.clear()
+            self._stairs, self._terrain, self._curtains = [], [], []
+            self._final = None
+            self._covered = None
+            self._cell_texts.clear()
+            self._markers.clear()
+            self._path, self._path_frame = [], ''
+            self._results.clear()
+            self._located.clear()
+            return True
 
     def set_frame(self, frame: str, pose: Pose2) -> None:
         """Store where a frame lies in the arena frame."""

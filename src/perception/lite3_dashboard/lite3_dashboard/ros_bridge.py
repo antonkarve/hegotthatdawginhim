@@ -83,6 +83,30 @@ BEST_EFFORT = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=5,
                          reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.VOLATILE)
 
+# The robot must never wait for the laptop (overnight plan D3, 2026-11-26):
+# in run6 and run7 the dashboard's reliable /tf and /map readers over Wi-Fi
+# are the likely reason odom_bridge's transform came 7 to 14 s late. The
+# high-rate and large topics are read best effort, so the robot's writers
+# never hold a sample for the laptop's acknowledgement.
+TF_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=100,
+                    reliability=ReliabilityPolicy.BEST_EFFORT,
+                    durability=DurabilityPolicy.VOLATILE)
+# /tf_static stays reliable and latched: sent once, a few hundred bytes,
+# and best effort could lose it for good.
+TF_STATIC_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=100,
+                           reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
+# The map: newest only, best effort and volatile; slam_toolbox publishes it
+# about once a second (run4: 145 maps in 214 s). A best-effort reader does not
+# get the latched last map (checked 2026-11-26 with test_bridge.py), so one
+# reliable latched subscription fetches it at start and is then dropped.
+MAP_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                     reliability=ReliabilityPolicy.BEST_EFFORT,
+                     durability=DurabilityPolicy.VOLATILE)
+ROSOUT_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=100,
+                        reliability=ReliabilityPolicy.BEST_EFFORT,
+                        durability=DurabilityPolicy.VOLATILE)
+
 
 class DashboardNode(Node):
     """Feeds the RunModel from the contract and perception topics."""
@@ -112,7 +136,7 @@ class DashboardNode(Node):
         sub(Report, topics['reports'], self._on_report, _qos(20, True))
         sub(TaskStatus, topics['task_status'], self._on_task_status, _qos(20, True))
         sub(String, topics['alerts'], self._on_alert, _qos(20, True))
-        sub(Log, topics['rosout'], self._on_rosout, _qos(100, False))
+        sub(Log, topics['rosout'], self._on_rosout, ROSOUT_QOS)
         if arena is not None:
             self._init_arena(topics, frames or {}, tf_period_s)
         if scenes is not None:
@@ -173,15 +197,22 @@ class DashboardNode(Node):
     def _init_arena(self, topics: Mapping[str, str], frames: Mapping[str, str],
                     tf_period_s: float) -> None:
         self._arena_frame = frames.get('arena', 'arena')
+        self._map_frame = frames.get('map', 'map')
+        self._map_once = None
+        self._map_once_done = False
         # base_footprint comes from mission_nav's odom_bridge; without it (a
         # perception-only session or bag replay) the robot's own base_link.
         self._robot_frames = [frames.get('robot', 'base_footprint')] + list(
             frames.get('robot_fallback', ['base_link']))
-        # The listener only subscribes to /tf and /tf_static.
+        # The listener only subscribes to /tf (best effort) and /tf_static.
         self._tf = Buffer(cache_time=Duration(seconds=10.0))
-        self._tf_listener = TransformListener(self._tf, self, spin_thread=False)
+        self._tf_listener = TransformListener(
+            self._tf, self, spin_thread=False, qos=TF_QOS,
+            static_qos=TF_STATIC_QOS)
         sub = self._sub
-        sub(OccupancyGrid, topics['map'], self._on_map, _qos(1, True))
+        sub(OccupancyGrid, topics['map'], self._on_map, MAP_QOS)
+        self._map_once = sub(OccupancyGrid, topics['map'], self._on_map_once,
+                             _qos(1, True))
         sub(Path, topics['plan'], self._on_path, BEST_EFFORT)
         sub(Hint, topics['hints'], self._on_hint, _qos(10, False))
         sub(AttentionRequest, topics['attention'], self._on_attention, _qos(20, True))
@@ -212,6 +243,24 @@ class DashboardNode(Node):
 
     def _on_tf_timer(self) -> None:
         now = time.time()
+        if self._map_once_done and self._map_once is not None:
+            self.destroy_subscription(self._map_once)
+            self._map_once = None
+        try:
+            t = self._tf.lookup_transform(self._map_frame, self._arena_frame,
+                                          Time())
+            r = t.transform.rotation
+            if self._a.on_arena_frame((t.transform.translation.x,
+                                       t.transform.translation.y,
+                                       yaw_from_quat(r.x, r.y, r.z, r.w))):
+                if self._survivors is not None:
+                    self._survivors.clear()
+                self._m.on_alert(
+                    'dashboard', 'WARN', 'new arena frame (the robot software '
+                    'was started again): map, trail, hints and survivor cells '
+                    'of the last run cleared', now)
+        except TransformException:
+            pass
         for frame in self._robot_frames:
             pose = self._lookup(frame)
             if pose is not None:
@@ -222,6 +271,12 @@ class DashboardNode(Node):
             if p is not None:
                 self._a.set_frame(frame, p)
         self._a.expire(now)
+
+    def _on_map_once(self, msg: OccupancyGrid) -> None:
+        """Take the latched map once; the subscription goes at the next tf tick."""
+        if self._map_once is not None:
+            self._on_map(msg)
+            self._map_once_done = True
 
     def _on_map(self, msg: OccupancyGrid) -> None:
         i = msg.info

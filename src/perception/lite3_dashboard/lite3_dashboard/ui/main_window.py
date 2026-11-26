@@ -11,8 +11,8 @@ from typing import Callable, Dict, List, Mapping, Optional
 from python_qt_binding.QtCore import Qt, QTimer
 from python_qt_binding.QtGui import QBrush, QColor, QFont, QKeySequence, QTextCursor
 from python_qt_binding.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
     QMenu, QScrollArea, QShortcut, QSizePolicy, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
@@ -44,6 +44,15 @@ COMMAND_GROUPS = (
 )
 PRACTICE_GROUP = ('Practice only (NOT allowed in competition)', ('practice',), 1)
 BUTTON_TEXT_WIDTH = 16      # characters per line before a label wraps
+# The Status tab: the status bar's fields in full, with what each one is.
+STATUS_ROWS = (('link', 'Link to the robot'), ('state', 'Mission state'),
+               ('clock', 'Run clock'), ('launch', 'Launch status'),
+               ('nav', 'Navigation stack'), ('perception', 'Perception stack'),
+               ('cameras', 'Side cameras'), ('rec', 'Recording'),
+               ('ai', 'AI gait (as rr last set it)'), ('scoring', 'Scoring mode'),
+               ('commit', 'Software commit'), ('vlm', 'VLM server'),
+               ('server', 'Scoring server'), ('cpu', 'Robot CPU and memory'),
+               ('ros', 'ROS messages'))
 
 
 def _button_text(label: str, width: int = BUTTON_TEXT_WIDTH) -> str:
@@ -258,6 +267,7 @@ class MainWindow(QMainWindow):
         self._cell_panel.setReadOnly(True)
         self._cell_panel.setPlainText('Click a cell on the map.')
         tabs.addTab(self._cell_panel, 'Cell')
+        tabs.addTab(self._build_status_tab(), 'Status')
 
         alerts = QWidget()
         lay = QVBoxLayout(alerts)
@@ -281,6 +291,33 @@ class MainWindow(QMainWindow):
         self._health_tab = HealthTab(self._stats)
         tabs.addTab(self._health_tab, 'Health')
         return tabs
+
+    def _build_status_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        form = QFormLayout()
+        self._status_rows: Dict[str, QLabel] = {}
+        for key, title in STATUS_ROWS:
+            value = QLabel('-')
+            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            value.setWordWrap(True)
+            self._status_rows[key] = value
+            form.addRow(title, value)
+        lay.addLayout(form)
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel('Latest "rr status" output'))
+        again = QPushButton('Refresh')
+        again.setToolTip('Runs rr status on the robot.')
+        again.clicked.connect(lambda: self._press('rr_status'))
+        bar.addWidget(again)
+        bar.addStretch(1)
+        lay.addLayout(bar)
+        self._rr_status = QPlainTextEdit()
+        self._rr_status.setReadOnly(True)
+        self._rr_status.setPlainText('Not run yet: press Refresh or the rr status button.')
+        lay.addWidget(self._rr_status, 1)
+        self._rr_status_buf: Dict[int, str] = {}
+        return w
 
     @staticmethod
     def _table(headers: List[str]) -> QTableWidget:
@@ -527,12 +564,24 @@ class MainWindow(QMainWindow):
         for n in notes or []:
             self._log(f'    note: {n}\n')
         run.output.connect(lambda _rid, text: self._log(text))
+        if c.id == 'rr_status':
+            self._rr_status_buf[run.run_id] = ''
+            run.output.connect(self._on_rr_status_output)
         run.finished.connect(lambda rid, ok, summary, cmd=c: self._finished(
             cmd, rid, ok, summary))
         run.start()
 
+    def _on_rr_status_output(self, rid: int, text: str) -> None:
+        if rid in self._rr_status_buf:
+            self._rr_status_buf[rid] += text
+
     def _finished(self, c: Command, rid: int, ok: bool, summary: str) -> None:
         self._running.pop(rid, None)
+        if rid in self._rr_status_buf:
+            stamp = datetime.datetime.now().strftime('%H:%M:%S')
+            self._rr_status.setPlainText(
+                f'[{stamp}] {"OK" if ok else "FAILED"}, {summary}\n\n'
+                + self._rr_status_buf.pop(rid))
         self._buttons[c.id].setEnabled(True)
         stamp = datetime.datetime.now().strftime('%H:%M:%S')
         self._log(f'[{stamp}] <<< {c.label}: {"OK" if ok else "FAILED"}, {summary}\n')
@@ -668,6 +717,9 @@ class MainWindow(QMainWindow):
         age = now - m.last_message_at if m.last_message_at else None
         f['ros'].show_value(f'ROS {m.messages} msgs, last {format_age(age)} ago',
                             GREY if age is None else '')
+        for key, label in self._status_rows.items():
+            tip = f[key].toolTip()
+            label.setText(f[key].text() + (f'  ({tip})' if tip else ''))
 
     def _refresh_tasks(self, now: float, m: ModelSnapshot) -> None:
         t = self._tasks

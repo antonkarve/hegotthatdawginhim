@@ -266,6 +266,12 @@ class SurvivorLog:
         self._log: Deque[Sighting] = deque(maxlen=keep)
         self._cells: Dict[Tuple[int, int], SurvivorCell] = {}
 
+    def clear(self) -> None:
+        """Forget every sighting and cell (a new run: the cells changed frame)."""
+        with self._lock:
+            self._log.clear()
+            self._cells.clear()
+
     def is_survivor(self, class_name: str) -> bool:
         """Return True for a survivor class."""
         return any(m in class_name for m in self._markers)

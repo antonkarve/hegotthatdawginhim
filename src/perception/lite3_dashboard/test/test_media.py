@@ -103,3 +103,5 @@ def test_survivor_log():
     assert [s.source for s in recent] == ['detector', 'vlm box', 'detector']
     log.on_detection(_sighting('survivor', score=0.7, t=20.0))
     assert [c.cell for c in log.cells()] == [(3, 2), (0, 1)]
+    log.clear()                                     # a new run: cells changed frame
+    assert log.cells() == [] and log.recent() == []

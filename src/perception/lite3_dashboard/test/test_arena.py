@@ -155,3 +155,23 @@ def test_cell_detail():
     assert text.index('cloud: FAILED') < text.index('course: clinic')
     empty = s.cell_detail((9, 9), [], now=100.0)
     assert empty[1].endswith('-')
+
+
+def test_new_arena_frame_clears_the_last_run():
+    """A restarted stack's new arena frame drops the old run's drawing (run6)."""
+    s = ar.ArenaState(1.02)
+    assert not s.on_arena_frame((1.0, 2.0, 0.3))           # first: nothing to clear
+    s.set_map('map', 10, 10, 0.05, (0.0, 0.0, 0.0), [0] * 100)
+    s.set_frame('map', (0.0, 0.0, 0.0))
+    s.set_robot((1.0, 0.0, 0.0), 10.0)
+    s.set_robot((2.0, 0.0, 0.0), 11.0)
+    s.on_hint(_hint(2, (3, 0), (3, 0)))
+    s.set_terrain_cells([4, 0])
+    assert not s.on_arena_frame((1.03, 2.0, 0.31))         # same frame, noise
+    assert len(s.snapshot().trail) == 2
+    assert s.on_arena_frame((4.0, -1.0, 1.2))              # brought up elsewhere
+    snap = s.snapshot()
+    assert snap.trail == [] and snap.robot is None and snap.map is None
+    assert not snap.hints and not snap.terrain_cells
+    s.set_robot((0.5, 0.0, 0.0), 12.0)                     # the new run draws again
+    assert s.snapshot().trail == [(0.5, 0.0)]
