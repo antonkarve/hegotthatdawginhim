@@ -125,6 +125,13 @@ outputs() {
   ros2 topic info /perception/hints 2>/dev/null | grep -q "Subscription count: [1-9]" \
     && ok "/perception/hints has a subscriber (mission_nav)" \
     || bad "/perception/hints has no subscriber: navigation is not listening"
+  # launch_seq is not started by any bring-up yet (launch_seq note,
+  # 2026-11-26): LAUNCH ALIGN does nothing without it.
+  if ros2 topic info /launch_seq/status 2>/dev/null | grep -q "Publisher count: [1-9]"; then
+    ok "launch_seq running (/launch_seq/status has a publisher)"
+  else
+    warn "launch_seq not running: LAUNCH ALIGN would turn nothing. Start it before the final cell: ros2 launch lite3_launch_seq launch_seq.launch.py"
+  fi
   # compute:=workstation runs image_relay here instead of the detector.
   if ros2 node list 2>/dev/null | grep -qx "/image_relay"; then
     r=$(timeout 8 ros2 topic hz /perception/detections/front 2>/dev/null | grep -m1 "average rate" | awk '{print $3}')

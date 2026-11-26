@@ -118,6 +118,7 @@ class DashboardNode(Node):
                  scenes: Optional[ScenesAndQr] = None,
                  stats: Optional[TopicStats] = None,
                  camera_topic: str = '/perception/debug/{camera}/image/compressed',
+                 camera_topics: Optional[Mapping[str, str]] = None,
                  survivors: Optional[SurvivorLog] = None) -> None:
         """Subscribe to the configured topics (contract QoS, docs/SPEC.md 7.1)."""
         super().__init__('lite3_dashboard', enable_rosout=False,
@@ -154,6 +155,8 @@ class DashboardNode(Node):
                 _qos(10, False))
         if feed is not None:
             self._camera_topic = camera_topic
+            # Cameras with their own topic (launch_seq's debug image).
+            self._camera_topics = dict(camera_topics or {})
             self._camera_sub = None
             self._camera_name: Optional[str] = None
             self.create_timer(0.2, self._reconcile_camera)
@@ -181,7 +184,7 @@ class DashboardNode(Node):
             self._camera_sub = None
         self._camera_name = want
         if want:
-            topic = self._camera_topic.format(camera=want)
+            topic = self._camera_topics.get(want) or self._camera_topic.format(camera=want)
             self._camera_sub = self._sub(
                 CompressedImage, topic,
                 lambda m, cam=want: self._feed.on_frame(

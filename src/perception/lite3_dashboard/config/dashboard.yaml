@@ -80,8 +80,13 @@ topics:
 # subscriber cannot throttle a publisher, and /cam_*/image_raw/compressed would
 # start full-rate JPEG encoding on the NUC.
 camera:
-  names: [front, left, right]
+  names: [front, left, right, launch]
   topic: /perception/debug/{camera}/image/compressed
+  # Own topics. launch: launch_seq's debug image (ball circled, status,
+  # error_px, yaw rate), JPEG 320 px, best effort, 2 Hz, only in LAUNCH_ALIGN
+  # (launch_seq note, 2026-11-26).
+  topics:
+    launch: /launch_seq/debug/image/compressed
   stale_after_s: 3.0
 
 scenes:

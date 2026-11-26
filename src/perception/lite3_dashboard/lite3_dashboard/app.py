@@ -104,7 +104,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         float(mcfg.get('tf_period_s', 0.2)),
                         feed=feed, scenes=scenes, stats=stats, survivors=survivors,
                         camera_topic=cfg.get('camera', {}).get(
-                            'topic', '/perception/debug/{camera}/image/compressed'))
+                            'topic', '/perception/debug/{camera}/image/compressed'),
+                        camera_topics=cfg.get('camera', {}).get('topics', {}))
         ros.start()
     laptop_ws = os.path.expanduser(cfg.get('laptop', {}).get('workspace',
                                                              '~/hegotthatdawginhim'))

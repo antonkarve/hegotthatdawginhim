@@ -24,7 +24,8 @@ from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from lite3_perception_interfaces.msg import TaskStatus  # noqa: E402
 from rcl_interfaces.msg import Log  # noqa: E402
 import rclpy  # noqa: E402
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # noqa: E402
+from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,  # noqa: E402
+                       ReliabilityPolicy)
 from rosidl_runtime_py.set_message import set_message_fields  # noqa: E402
 from sensor_msgs.msg import CompressedImage  # noqa: E402
 from std_msgs.msg import (Float64MultiArray, Header, Int32MultiArray,  # noqa: E402
@@ -235,12 +236,15 @@ def test_bridge_stage3(cfg):
     cams = {c: pub.create_publisher(CompressedImage,
                                     f'/perception/debug/{c}/image/compressed', 1)
             for c in ('front', 'left')}
+    cams['launch'] = pub.create_publisher(
+        CompressedImage, '/launch_seq/debug/image/compressed', qos_profile_sensor_data)
     p_req = pub.create_publisher(SceneRequest, '/perception/scene_requests', 10)
     p_res = pub.create_publisher(SceneResult, '/perception/scene_results', 10)
     p_qr = pub.create_publisher(QrDecode, '/perception/qr', 10)
     ros = RosThread(RunModel(), cfg['topics'], 30, ArenaState(1.02), cfg['frames'], 0.1,
                     feed=feed, scenes=scenes, stats=stats,
-                    camera_topic=cfg['camera']['topic'])
+                    camera_topic=cfg['camera']['topic'],
+                    camera_topics=cfg['camera']['topics'])
     ros.start()
     try:
         for p in (p_req, p_res, p_qr):
@@ -258,6 +262,12 @@ def test_bridge_stage3(cfg):
         feed.select('left')
         assert _wait(lambda: cams['front'].get_subscription_count() == 0
                      and cams['left'].get_subscription_count() == 1)
+        # launch_seq's debug image: its own topic, sensor-data QoS.
+        feed.select('launch')
+        assert _wait(lambda: cams['launch'].get_subscription_count() == 1
+                     and cams['left'].get_subscription_count() == 0)
+        assert _wait(lambda: (cams['launch'].publish(img), feed.latest())[1] is not None
+                     and feed.latest().camera == 'launch')
         feed.select(None)
         assert _wait(lambda: all(c.get_subscription_count() == 0 for c in cams.values()))
 
