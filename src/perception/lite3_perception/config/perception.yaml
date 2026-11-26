@@ -97,7 +97,7 @@ lidar_fusion:
     scene_boxes_topic_prefix: /perception/scene_boxes # + /<camera>: scene_query's placed-to-be boxes (10.9); "" = off
     scene_box_max_delay_s: 40.0                       # the scans around each scene box request's frame are kept this long for its late boxes (course server up to 30 s, client 35 s); other scans as cloud_max_age_s
     scene_box_requests_topic: /perception/scene_box_requests   # each request pins the scans around its frame ("" = no pins)
-    scene_box_pin_lag_s: 5.0                          # other scans kept this long, so a request (sent about 1-2 s after its frame) still finds them
+    scene_box_pin_lag_s: 8.0                          # other scans kept this long, so a request still finds them: clock requests 1-2 s after their frame, targeted ones up to frame_buffer_s (5)
     survivor_top_edge_px: 8.0                         # box top this close to the image top: rejected, height unknown (0: off; spec 9.3)
     height_check_classes: [survivor]                  # spec 9.3
     floor_ray_classes: [uneven_terrain, slots]        # position from the floor ray (spec 8.4)
@@ -185,6 +185,7 @@ scene_query:
     box_format: xyxy_px                               # box prompt coordinates: xyxy_px (pixels of the image as sent; tighter boxes in the 2026-11-26 benchmark) or box2d (0-1000)
     request_gap_s: 2.5                                # live: least time between request starts (course server group_cooldown, about 2 s, UNVERIFIED)
     cooldown_retries: 3                               # an HTTP 429 refusal is sent again this many times
+    target_max_queue: 2                               # targeted scene-box requests (plan P9b), sent before clock-driven ones
     box_replay_tolerance_s: 0.3                       # replay: the nearest recorded frame this close answers (under playback load the reporter can pick a neighbouring frame)
 
 reporter:
@@ -259,6 +260,14 @@ reporter:
     scene_box_max_height_px: 768
     scene_box_max_tilt_deg: 5.0                       # no request from a frame with the body tilted more than this (tilt_frame -> base_frame at the frame stamp; 0 = off)
     tilt_frame: base_footprint
+    # Targeted scene boxes (plan P9b, 2026-11-27): a cell holding a survivor or QR code always holds a scene
+    target_queries: true                              # a persistent survivor or qr_code placed in a cell with no known scene sends its best buffered view
+    target_max_per_cell: 2
+    target_min_gap_s: 4.0                             # between targeted queries of one cell
+    target_fov_frac: 0.8                              # the cell centre within this fraction of half the HFOV
+    target_min_range_m: 0.7                           # camera to cell centre
+    target_max_range_m: 3.0
+    target_prefer_other_margin: 0.1                   # a camera other than the detecting one wins within this offset (fraction of half the HFOV)
     scene_box_jpeg_quality: 90
     scene_box_max_range_m: 0.0                        # boxes placed farther than this are ignored (0: none)
     scene_class_prefix: 'vlm:'

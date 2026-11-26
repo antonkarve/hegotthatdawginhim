@@ -88,14 +88,15 @@ class Rig:
         self.pub.publish(msg)
         return time.monotonic()
 
-    def box_request(self, rid, stamp=5.0, camera='front'):
+    def box_request(self, rid, stamp=5.0, camera='front', priority=0,
+                    size=(1280, 720)):
         msg = SceneBoxRequest(request_id=rid, camera=camera, box_width=1280,
-                              box_height=720)
+                              box_height=720, priority=priority)
         msg.header.frame_id = 'camera_color_optical_frame'
         msg.header.stamp.sec = int(stamp)
         msg.header.stamp.nanosec = int(round((stamp % 1) * 1e9))
         msg.image.format = 'jpeg'
-        msg.image.data = _jpeg(1280, 720)
+        msg.image.data = _jpeg(*size)
         self.box_pub.publish(msg)
 
     def of(self, backend, rid=None):
@@ -377,3 +378,25 @@ def test_scene_box_replay_by_camera_and_stamp(env):
     time.sleep(0.3)
     assert len(r.boxes) == 1 and r.boxes[0].header.stamp.sec == 5
     assert course.requests == []
+
+
+def test_targeted_box_goes_before_clock_box_and_cell(env):
+    """Plan P9b T4: priorities targeted (2), clock box (1), cell (0)."""
+    course, make, _ = env
+    course.script = [('slow', 0.6, GOOD), ('ok', XYXY), ('ok', XYXY),
+                     ('ok', GOOD)]
+    r = make(timeout_s=2.0, box_timeout_s=2.0)
+    assert wait(lambda: r.box_pub.get_subscription_count() > 0)
+    r.request(1)
+    time.sleep(0.2)                       # cell 1 in progress
+    r.request(2)
+    r.box_request(3)                      # clock box, 1280 x 720
+    time.sleep(0.05)
+    r.box_request(4, camera='left', priority=1, size=(640, 480))
+    assert wait(lambda: r.of('course', 2) and len(course.requests) == 4,
+                5.0)
+    kinds = ['cell' if 'items' not in q['fields']['prompt'] else
+             ('target' if q['image_size'] == (640, 480) else 'box')
+             for q in course.requests]
+    assert kinds == ['cell', 'target', 'box', 'cell']
+    assert course.max_concurrent == 1

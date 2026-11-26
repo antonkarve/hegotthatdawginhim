@@ -704,6 +704,26 @@ def test_scene_box_requests_skip_a_tilted_body(make):
     assert got and all(m.camera == 'front' for m in got)
 
 
+def test_survivor_cell_gets_a_targeted_request_from_its_best_view(make):
+    """Plan P9b T3: the right camera faces the survivor's cell; one request."""
+    r = make(scene_box_requests_topic='/perception/scene_box_requests',
+             scene_box_rate_hz=0.01, scene_box_cameras=['front'])
+    r.optical_frames()
+    got = []
+    r.probe.create_subscription(SceneBoxRequest,
+                                '/perception/scene_box_requests',
+                                got.append, INTERNAL)
+    time.sleep(0.3)
+    for _ in range(6):
+        r.pose(0.0, 0.0)
+    for _ in range(3):                    # seen by the front camera
+        r.survivor((0.0, -2.04), frames=4, camera='front')
+        r.pose(0.0, 0.0)
+    time.sleep(0.5)
+    targeted = [m for m in got if m.priority == 1]
+    assert len(targeted) == 1 and targeted[0].camera == 'right'
+
+
 # Reporting gate (spec 10.10) ----------------------------------------------
 
 def _now_stamp(t=None):

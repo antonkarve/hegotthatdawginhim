@@ -57,7 +57,7 @@ from lite3_perception.ros_params import (
 
 MODES = ('live', 'replay', 'disabled')
 BACKENDS = ('course',)
-CELL_PRIORITY, BOX_PRIORITY = 0, 1
+CELL_PRIORITY, BOX_PRIORITY, TARGET_PRIORITY = 0, 1, 2
 
 
 def jpeg_size(jpeg: bytes):
@@ -121,6 +121,7 @@ class SceneQueryNode(Node):
             'box_format': STRING,
             'request_gap_s': DOUBLE,
             'cooldown_retries': INTEGER,
+            'target_max_queue': INTEGER,
         })
         self._competition = comp = load_or_exit(self, p['competition_path'])
         self._record_lock = threading.Lock()
@@ -192,22 +193,27 @@ class SceneQueryNode(Node):
         self._box_labels = sb.box_labels(v.object_labels, v.hazard_labels)
         self._box_pubs: Dict[str, object] = {}
         self._box_workers: Dict[str, list] = {}
+        # Targeted requests (plan P9b) have their own queue at a higher
+        # gate priority, so newer clock frames never push them out.
+        self._target_workers: Dict[str, object] = {}
         self._box_next = 0
         if mode == 'disabled' or not p['scene_box_requests_topic']:
             return
         replies = vb.load_box_replay(p['replay_path']) \
             if mode == 'replay' else {}
+
+        def make_backend(name):
+            # One backend per worker: replay backends hold per-request state.
+            if mode == 'replay':
+                return vb.BoxReplayBackend(name, replies.get(name, {}),
+                                           p['box_replay_tolerance_s'])
+            return vb.CourseBackend(comp.course_vlm_url, comp.group_id,
+                                    p['course_connect_timeout_s'])
+
         for name in names:
             workers = []
             for _ in range(max(1, p['box_workers'])):
-                if mode == 'replay':
-                    backend = vb.BoxReplayBackend(
-                        name, replies.get(name, {}),
-                        p['box_replay_tolerance_s'])
-                else:
-                    backend = vb.CourseBackend(
-                        comp.course_vlm_url, comp.group_id,
-                        p['course_connect_timeout_s'])
+                backend = make_backend(name)
                 breaker = vb.CircuitBreaker(p['fail_limit'], 'cooldown',
                                             p['box_cooldown_s'])
                 workers.append(vb.BackendWorker(
@@ -218,6 +224,14 @@ class SceneQueryNode(Node):
                     cooldown_retries=p['cooldown_retries']))
             if workers:
                 self._box_workers[name] = workers
+                self._target_workers[name] = vb.BackendWorker(
+                    make_backend(name), self._box_prompt, p['box_timeout_s'], 0,
+                    max(1, p['target_max_queue']),
+                    vb.CircuitBreaker(p['fail_limit'], 'cooldown',
+                                      p['box_cooldown_s']),
+                    self._on_box_result, self._on_breaker, gate=self._gate,
+                    priority=TARGET_PRIORITY,
+                    cooldown_retries=p['cooldown_retries'])
 
     def _make_backend(self, name, mode, replies):
         p, comp = self._params, self._competition
@@ -255,8 +269,9 @@ class SceneQueryNode(Node):
                                   v.object_labels, v.hazard_labels, *size)
         meta = (msg.header, msg.camera, msg.box_width, msg.box_height, size)
         self._box_next += 1
-        for workers in self._box_workers.values():
-            w = workers[self._box_next % len(workers)]
+        for name, workers in self._box_workers.items():
+            w = self._target_workers.get(name) if msg.priority > 0 else None
+            w = w or workers[self._box_next % len(workers)]
             w.submit(vb.Job(msg.request_id, (msg.camera, stamp), jpeg, meta,
                             prompt))
 
@@ -405,6 +420,8 @@ class SceneQueryNode(Node):
         for workers in getattr(self, '_box_workers', {}).values():
             for w in workers:
                 w.close()
+        for w in getattr(self, '_target_workers', {}).values():
+            w.close()
         super().destroy_node()
 
 

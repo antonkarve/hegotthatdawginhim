@@ -69,3 +69,9 @@ H1 procedure: as the live R5 of `PLAN_COURSE_VLM_ONLY.md` (starts with `lite3`, 
 - **Budget.** Targeted requests go before clock boxes. Anchors are few (a run has two survivors and one QR; detector false positives add some), and each cell gets at most 2, so about 6 queries in a run.
 - **A survivor seen through a doorway** places the anchor in the right cell only if lidar placement is right; a wrong anchor costs a query, and the box answer is still placed by lidar.
 - **Time.** About 2-3 hours with tests and replays. If it is not ready and replayed before the run, the merged `main` runs without it.
+
+## Cut scope (owner, 2026-11-27: at most 1 hour to develop and test)
+
+Built: anchors from persistent survivor and `qr_code` detections (not QR decodes); at most `target_max_per_cell` 2, `target_min_gap_s` 4 apart, none once the scene is known; the frame chosen from the buffered frames of every camera at the anchor moment only (no waiting for new frames: a persistent detection fires again on its next sighting); checks: FOV fraction, range, camera outside the cell, body level (no map wall check: lidar placement already rejects scene boxes seen past a near wall); `SceneBoxRequest.priority` and a targeted queue at gate priority 2; `scene_box_pin_lag_s` 8.
+
+Dropped: QR-decode anchors, the 10 s wait and open-target bookkeeping, the map wall check, the assignment tie-break (T5). Tests kept: T1 and T2 (reduced to the built checks), T3, T4, T6, T7 on walk A only; H1 on walk A only.
