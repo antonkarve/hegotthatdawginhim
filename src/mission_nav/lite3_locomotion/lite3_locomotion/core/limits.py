@@ -29,6 +29,21 @@ def _clip(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
 
 
+def no_reverse_at_start(vx: float, cell: Optional[Tuple[int, int]],
+                        start_cell: Tuple[int, int] = (0, 0)) -> float:
+    """
+    Return vx with any backward motion removed in the start cell.
+
+    Owner, 2026-11-26 (run10, run11: Nav2's back-up recovery reversed the
+    robot 0.30 m from its start pose into the wall behind): the robot never
+    reverses from where it starts, whatever asks for it. Without a known
+    cell (no arena pose yet) backward motion is refused as well.
+    """
+    if vx < 0.0 and (cell is None or tuple(cell) == tuple(start_cell)):
+        return 0.0
+    return vx
+
+
 def launch_yaw(angular_z: float, max_rps: float) -> float:
     """
     Return launch_seq's yaw rate as passed on (SPEC 7.3 launch commands).

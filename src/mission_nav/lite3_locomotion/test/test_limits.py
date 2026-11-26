@@ -5,7 +5,8 @@ import math
 import pytest
 
 from lite3_locomotion.core.limits import (
-    clamp, launch_yaw, Limits, StoppedDetector, tof_blocked, Watchdog, ZERO)
+    clamp, launch_yaw, Limits, no_reverse_at_start, StoppedDetector,
+    tof_blocked, Watchdog, ZERO)
 
 LIM = Limits(max_linear_mps=0.3, max_lateral_mps=0.15,
              max_angular_rps=0.5, terrain_max_speed_mps=0.15)
@@ -131,3 +132,12 @@ def test_tof_stale_or_missing_blocks():
     (float('nan'), 0.0), (float('inf'), 0.0), (float('-inf'), 0.0)])
 def test_launch_yaw_clamped_and_finite(wz, expected):
     assert launch_yaw(wz, 0.3) == pytest.approx(expected)
+
+
+def test_no_reverse_in_the_start_cell():
+    assert no_reverse_at_start(-0.05, (0, 0)) == 0.0
+    assert no_reverse_at_start(-0.05, None) == 0.0          # pose not known
+    assert no_reverse_at_start(0.2, (0, 0)) == 0.2
+    assert no_reverse_at_start(0.0, (0, 0)) == 0.0
+    assert no_reverse_at_start(-0.05, (1, 0)) == -0.05      # elsewhere
+    assert no_reverse_at_start(-0.05, (2, -1), start_cell=(2, -1)) == 0.0

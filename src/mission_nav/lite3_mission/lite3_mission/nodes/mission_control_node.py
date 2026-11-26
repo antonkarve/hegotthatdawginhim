@@ -28,7 +28,7 @@ from geometry_msgs.msg import PoseStamped
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_common.ros_params import (
-    BOOL, DOUBLE, STRING, declare_typed)
+    BOOL, DOUBLE, INTEGER, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
 from lite3_mission_nav_interfaces.action import (
     ClearLidar, CrossStairs, CrossTerrain, PushCurtain)
@@ -100,6 +100,10 @@ class MissionControlNode(Node):
             'curtain_wait_s': DOUBLE,
             'door_at_m': DOUBLE,
             'stairs_at_m': DOUBLE,
+            'terrain_at_m': DOUBLE,
+            'terrain_fail_pauses': BOOL,
+            'auto_retry_max': INTEGER,
+            'auto_retry_wait_s': DOUBLE,
             'start_gait_enabled': BOOL,
             'start_gait_settle_s': DOUBLE,
             'set_gait_service': STRING,
@@ -172,6 +176,10 @@ class MissionControlNode(Node):
         # start asks exploration to retry the cells it wrote off, once
         # (owner, 2026-11-26; run4, run7).
         self._ended_short = False
+        # Automatic retries after exploration ended short (owner,
+        # 2026-11-26): as many as auto_retry_max in a row; a goal reached in
+        # between gives them all back.
+        self._auto_retries = 0
         self._wait_since_s: Optional[float] = None
         self._nav2_state = 'down'   # down, starting, up, resetting
         self._nav2_tried_s = -1e9
@@ -304,6 +312,7 @@ class MissionControlNode(Node):
                     'start after exploration ended short: retrying the '
                     'cells written off')
             self._wait_since_s = None
+            self._auto_retries = 0
             self._event(Event.START, 'start service')
             self._announce_start()
             self._request_start_gait()
@@ -615,6 +624,19 @@ class MissionControlNode(Node):
         if res.kind == NextGoal.Response.KIND_NONE:
             left = list(zip(res.unreached_cells[0::2],
                             res.unreached_cells[1::2]))
+            p = self._params
+            if left and self._auto_retries < p['auto_retry_max']:
+                # What the operator did by hand in run10 and run11: go
+                # again. The written-off cells get their tries back.
+                self._auto_retries += 1
+                self._last_outcome = NextGoal.Request.OUTCOME_RETRY
+                self._hold_until = self._now() + p['auto_retry_wait_s']
+                self.get_logger().warn(
+                    f'exploration ended short with {len(left)} cells left '
+                    f'{left}: retrying by itself in '
+                    f'{p["auto_retry_wait_s"]:.0f} s (try '
+                    f'{self._auto_retries} of {p["auto_retry_max"]})')
+                return
             self._ended_short = bool(left)
             self._event(
                 Event.EXPLORATION_DONE,
@@ -650,12 +672,16 @@ class MissionControlNode(Node):
             terrain = res.kind == NextGoal.Response.KIND_TERRAIN
             self._door = (TERRAIN if terrain else CURTAIN,
                           (res.cell_x, res.cell_y), list(res.route))
-            if terrain and self._at(res.goal):
-                # The robot stands at the start of the route, inside the
-                # terrain cell (after a curtain push): Nav2 cannot plan
-                # there, and there is nowhere to drive to.
+            if terrain and self._at(res.goal, self._params['terrain_at_m']):
+                # The robot stands near the start of the route (inside the
+                # terrain cell after a curtain push, or in the cell before
+                # it): no Nav2 approach. The terrain behaviour switches the
+                # gait where the robot stands and lines up itself (owner,
+                # 2026-11-26: the terrain gait needs no careful line-up, and
+                # Nav2's approach and its back-up recovery are what failed).
                 self.get_logger().info(
-                    f'leaving the terrain cell {self._door[1]}')
+                    f'at the terrain cell {self._door[1]}: no Nav2 approach, '
+                    'terrain gait from here')
                 self._door_step(TERRAIN_APPROACH, True, '')
                 return
             self.get_logger().info(
@@ -764,6 +790,9 @@ class MissionControlNode(Node):
         self._seq += 1
         self._goal_handle = None
         self._goal_purpose = None
+        if succeeded and purpose in (EXPLORE, FINAL, STAIRS_CROSS,
+                                     TERRAIN_CROSS, CURTAIN_PUSH):
+            self._auto_retries = 0          # progress: retries given back
         outcome = (NextGoal.Request.OUTCOME_REACHED if succeeded else
                    NextGoal.Request.OUTCOME_FAILED)
         if purpose == EXPLORE:
@@ -912,12 +941,20 @@ class MissionControlNode(Node):
                 self._last_outcome = NextGoal.Request.OUTCOME_REACHED
                 self._event(Event.TERRAIN_DONE,
                             f'terrain cell {cell} crossed')
-            elif self._door_engaged:
+            elif self._door_engaged and self._params['terrain_fail_pauses']:
                 # Stop for the operator: the robot may stand inside the
                 # terrain cell in the terrain gait.
                 self._last_outcome = NextGoal.Request.OUTCOME_FAILED
                 self._event(Event.FAULT,
                             f'terrain crossing in {cell} failed: {error}')
+            elif self._door_engaged:
+                # Carry on (owner, 2026-11-26): the robot stays in the
+                # terrain gait, which is safe on flat floor too, and
+                # exploration chooses again from where it stands.
+                self._last_outcome = NextGoal.Request.OUTCOME_FAILED
+                self._event(Event.TERRAIN_DONE,
+                            f'terrain crossing in {cell} failed: {error}; '
+                            'exploring on in the terrain gait')
             else:
                 self._last_outcome = NextGoal.Request.OUTCOME_FAILED
                 self._event(Event.TERRAIN_DONE,
@@ -932,6 +969,14 @@ class MissionControlNode(Node):
                         f'curtain from cell {cell} passed' if succeeded else
                         f'curtain from cell {cell} not passed: {error}')
             return
+        if not succeeded and done == TERRAIN_APPROACH and \
+                self._at(route[0], self._params['terrain_at_m']):
+            # Nav2 gave up within reach of the route's start: near enough
+            # for the terrain behaviour, which lines up itself.
+            self.get_logger().info(
+                f'terrain approach for cell {cell} failed near the route: '
+                'terrain gait from here')
+            succeeded = True
         if not succeeded:
             self._door_failed(f'{done} failed for cell {cell}')
         elif done == TERRAIN_APPROACH:

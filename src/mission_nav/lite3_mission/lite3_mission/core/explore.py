@@ -959,12 +959,16 @@ class Explorer:
 
         The operator's start after exploration ended short (NextGoal
         OUTCOME_RETRY; owner, 2026-11-26): cells given up after failed goals
-        become goals again, each with max_attempts new tries. Frontiers,
-        stairs, terrain and curtain failures are kept.
+        become goals again, each with max_attempts new tries, and terrain
+        crossings given up get theirs back too (2026-11-26: a failed
+        crossing no longer pauses the run). Frontier, stairs and curtain
+        failures are kept.
         """
         cells = sorted(self.book.blocked)
         self.book.blocked.clear()
         self.book.attempts.clear()
+        for door in [d for d in self._door_failures if d[0] == TERRAIN]:
+            del self._door_failures[door]
         return cells
 
     def unreached(self, x: float, y: float) -> List[Tuple[CellIndex, str]]:

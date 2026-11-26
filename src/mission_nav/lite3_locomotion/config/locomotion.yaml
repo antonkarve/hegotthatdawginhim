@@ -13,6 +13,7 @@ locomotion_manager:
     imu_confirm_samples: 3          # this many dropped samples in a row that agree: taken (a real fast change)
     odom_topic: /mission_nav/odom   # measured speed for the stop check (C4)
     mission_state_topic: /mission/state
+    start_no_reverse: true          # hard rule (owner, 2026-11-26; run10, run11): no backward velocity reaches the robot while it is in the start cell (0, 0), or while its cell is not known, whatever the source
     # launch_seq gate (SPEC 7.3 launch commands; perception's proposal 2026-11-26, section 4): /launch_seq/cmd_vel goes on to the mux's launch input only in LAUNCH_ALIGN, angular.z only
     launch_cmd_topic: /launch_seq/cmd_vel
     launch_mux_topic: /cmd_vel/launch
@@ -242,6 +243,13 @@ curtain_behaviour:
     terrain_wall_near_m: 0.10       # the last return ahead within this of the slice's range_min, then none: the wall is inside range_min
     terrain_wall_hold_s: 0.3
     terrain_wall_max_pitch_rad: 0.15    # no check when pitched more (stepping onto a tile tilts the slice)
+    # Terrain gait first and until down (owner, 2026-11-26; run11: the tile lay one cell beyond the cell reported and the normal gait was asked for on top of it)
+    terrain_gait_first: true        # the terrain gait where the robot stands, before the turn and the sidestep onto the line
+    terrain_align_tol_m: 0.04       # line-up tolerance in the terrain gait (0.03 for the curtain; test_p5_behaviours wants 0.05 m at the end)
+    terrain_tilt_on_rad: 0.26       # 15 deg: tilted (everywhere else is flat; run11: 22-32 deg on the tile's edges, 4-5 deg on top)
+    terrain_tilt_off_rad: 0.17      # 10 deg: level again; one up-and-level is a climb, the next a descent
+    terrain_extend_max_m: 1.02      # at the end of the route, a robot still up walks straight on at most this far (one cell); the wall check stays on
+    terrain_level_m: 0.30           # and this far after coming down, before the normal gait
     terrain_pitch_hold_s: 0.2       # the pitch abort needs the limit exceeded this long without a break (IMU spikes)
     gait_retries: 3                 # a gait request refused as not_stopped is sent again, up to this many times (run4, 25 Nov: after a crossing in the high-step gait the robot took about 2 s to settle; the request at stop_hold_s came during a 1.5 cm settling step)
     gait_retry_s: 1.0               # after this long

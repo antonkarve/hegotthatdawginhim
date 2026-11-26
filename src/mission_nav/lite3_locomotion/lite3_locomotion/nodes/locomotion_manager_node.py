@@ -40,8 +40,8 @@ from lite3_locomotion.core.gait import (
     AI_EXIT, allow_list_for, allowed, plan_gait, read_ai_state,
     write_ai_state)
 from lite3_locomotion.core.limits import (
-    clamp, launch_yaw, Limits, StoppedDetector, tof_blocked, Velocity,
-    Watchdog, ZERO)
+    clamp, launch_yaw, Limits, no_reverse_at_start, StoppedDetector,
+    tof_blocked, Velocity, Watchdog, ZERO)
 from lite3_locomotion.core.unstick import (
     choose_escape, EscapeMove, NO_PROGRESS, ProgressWatch, TurnStallDetector,
     UnstickParams)
@@ -73,6 +73,7 @@ class LocomotionManagerNode(Node):
             'imu_confirm_samples': INTEGER,
             'odom_topic': STRING,
             'mission_state_topic': STRING,
+            'start_no_reverse': BOOL,
             'launch_cmd_topic': STRING,
             'launch_mux_topic': STRING,
             'launch_max_angular_rps': DOUBLE,
@@ -192,6 +193,10 @@ class LocomotionManagerNode(Node):
                 'with robot_output:=true)')
         self._cmd: Velocity = ZERO
         self._on_terrain = False
+        # The terrain gait as last commanded: its speed limit holds for as
+        # long as it is on, whatever the mission state (a crossing may end
+        # with the robot still on a tile, in doubt).
+        self._terrain_gait = False
         self._tof: Optional[List[List[float]]] = None
         self._tof_time: Optional[float] = None
         # Stuck turns (core/unstick.py): heading, position and scan points.
@@ -425,7 +430,8 @@ class LocomotionManagerNode(Node):
             if tof_blocked(self._tof, p['tof_rows'], p['tof_stop_distance_m'],
                            age, p['tof_max_age_s']):
                 return ZERO
-        return clamp(cmd, self._limits, self._on_terrain)
+        return clamp(cmd, self._limits,
+                     self._on_terrain or self._terrain_gait)
 
     def _fresh_points(self, t: float) -> Optional[list]:
         """Scan points plus nearby keepout cells; None if the scan is old."""
@@ -500,6 +506,16 @@ class LocomotionManagerNode(Node):
             return
         t = self._now()
         vx, vy, wz = self._unstuck(t, self._output_velocity(t))
+        if self._params['start_no_reverse'] and vx < 0.0:
+            # Hard rule (owner, 2026-11-26): never backwards in the start
+            # cell, whatever asked for it (Nav2's back-up, a behaviour, the
+            # escape step).
+            held = no_reverse_at_start(vx, self._robot_cell())
+            if held != vx:
+                self.get_logger().warn(
+                    f'backward command {vx:.2f} m/s refused in the start '
+                    'cell', throttle_duration_sec=2.0)
+            vx = held
         msg = Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
         self._robot_pub.publish(msg)
@@ -616,6 +632,8 @@ class LocomotionManagerNode(Node):
                 if response.success:
                     self._set_in_ai(in_ai)
         if response.success:
+            self._terrain_gait = \
+                request.gait == SetGait.Request.GAIT_TERRAIN
             self.get_logger().info(f'set_gait {request.gait}: sent')
         else:
             self.get_logger().warn(

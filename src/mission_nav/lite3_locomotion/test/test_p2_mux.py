@@ -58,6 +58,10 @@ def generate_test_description():
         package='lite3_locomotion', executable='locomotion_manager_node',
         parameters=[_config('lite3_locomotion', 'locomotion.yaml'),
                     {'robot_output_enabled': True,
+                     # No arena pose in this test: the start-cell rule
+                     # (test_start_no_reverse.py) would refuse the backward
+                     # commands these gate tests use.
+                     'start_no_reverse': False,
                      'robot_cmd_topic': ROBOT_TOPIC,
                      'gait_cmd_topic': GAIT_TOPIC}],
         output='screen')

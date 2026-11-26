@@ -20,6 +20,8 @@ from lite3_mission_nav_common.spin import run
 from lite3_interfaces.msg import Hint, MissionState
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Imu
 from std_msgs.msg import Float64MultiArray, Int32MultiArray
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import MarkerArray
@@ -29,7 +31,7 @@ from lite3_mission.core.grid import Transform2D
 from lite3_mission.core.evidence import SingleFeature
 from lite3_mission.core.keepout import (
     build_mask, carve, cell_pairs, cells_pixels, footprint_pixels, Mask)
-from lite3_mission.core.walked import WalkedCells
+from lite3_mission.core.walked import LevelCrossings, WalkedCells
 from lite3_mission.nodes.tf_util import lookup_2d
 
 
@@ -54,6 +56,10 @@ class StairsRegistryNode(Node):
             'terrain_min_confidence': DOUBLE,
             'terrain_ignore_walked': BOOL,
             'terrain_walked_radius_m': DOUBLE,
+            'terrain_level_drop': BOOL,
+            'terrain_level_radius_m': DOUBLE,
+            'terrain_tilt_on_rad': DOUBLE,
+            'imu_topic': STRING,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
             'curtain_single': BOOL,
@@ -114,6 +120,13 @@ class StairsRegistryNode(Node):
         # Cells walked in the ordinary gait are not terrain (run9).
         self._walked = WalkedCells(self._pitch, p['terrain_walked_radius_m'])
         self._ordinary_gait = False     # Nav2 drives, ordinary gait
+        # Tilt decides what is a tile (run10, run11): a terrain cell whose
+        # middle is passed level is dropped again.
+        self._level = LevelCrossings(self._pitch, p['terrain_level_radius_m'],
+                                     p['terrain_tilt_on_rad'])
+        self._tilt = 0.0                # largest tilt since the last check
+        self._imu_sub = self.create_subscription(
+            Imu, p['imu_topic'], self._on_imu, qos_profile_sensor_data)
         self._walked_logged = set()     # refused hints, logged once a cell
         self._pushing = False           # mission state PUSHING_CURTAIN
         self._ignored_side = None       # logged once per push
@@ -320,6 +333,36 @@ class StairsRegistryNode(Node):
                 f'through the curtain: cell {cell} taken as terrain')
             self._publish_cells()
 
+    def _on_imu(self, msg: Imu) -> None:
+        q = msg.orientation
+        n = math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+        if abs(n - 1.0) > 0.05:
+            return                      # not an orientation (IMU glitch)
+        pitch = math.asin(max(-1.0, min(1.0, 2 * (q.w * q.y - q.z * q.x))))
+        roll = math.atan2(2 * (q.w * q.x + q.y * q.z),
+                          1 - 2 * (q.x * q.x + q.y * q.y))
+        self._tilt = max(self._tilt, abs(pitch), abs(roll))
+
+    def _note_level(self) -> None:
+        """Drop a terrain cell the robot has just crossed level."""
+        p = self._params
+        tf = lookup_2d(self._tf_buffer, p['arena_frame'],
+                       p['footprint_frame'])
+        tilt, self._tilt = self._tilt, 0.0
+        if tf is None:
+            return
+        left = self._level.note(tf.x, tf.y, tilt)
+        if left is None or not p['terrain_level_drop'] or \
+                left not in self._terrain or not self._level.level(left):
+            return
+        self._terrain.remove(left)
+        self._walked.add(left)
+        self.get_logger().warn(
+            f'terrain cell {left} crossed level (tilt under '
+            f'{math.degrees(p["terrain_tilt_on_rad"]):.0f} deg in its '
+            'middle): not terrain, dropped; hints for it are ignored')
+        self._publish_cells()
+
     def _note_walked(self) -> None:
         """Record the cell the robot walks in the ordinary gait."""
         p = self._params
@@ -341,6 +384,7 @@ class StairsRegistryNode(Node):
 
     def _on_timer(self) -> None:
         p = self._params
+        self._note_level()
         self._note_walked()
         self._note_curtain_passed()
         cells = self._lab_cells + self._cells + self._terrain

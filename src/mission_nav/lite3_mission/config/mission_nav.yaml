@@ -17,6 +17,10 @@ mission_control:
     clear_lidar_action: /mission_nav/clear_lidar
     lidar_covered_topic: /mission_nav/lidar_covered   # std_msgs/Bool, latched, from curtain_behaviour (plan P5-D9)
     door_at_m: 0.3                  # a terrain route that starts this near the robot is walked without a Nav2 approach: the robot stands inside the terrain cell (after a curtain push)
+    terrain_at_m: 0.6               # a terrain route that starts this near the robot (it is in the cell before, or in the terrain cell) gets no Nav2 approach, and an approach that fails this near counts as arrived: the terrain behaviour switches the gait where the robot stands and lines up itself (owner, 2026-11-26)
+    terrain_fail_pauses: false      # false (owner, 2026-11-26): a terrain crossing that fails after the gait switch is a failed goal, and exploration goes on in the terrain gait; true: PAUSED for the operator, as before
+    auto_retry_max: 3               # exploration ended short with cells left: this many retries by itself (OUTCOME_RETRY, as rr go does), a goal reached in between gives them back; then PAUSED (owner, 2026-11-26)
+    auto_retry_wait_s: 5.0          # wait before each of them
     stairs_at_m: 0.3                # a stairs line-up goal this near the robot gets no Nav2 approach, and a Nav2 approach that fails this near it counts as arrived: the stairs behaviour turns, sidesteps and moves onto the line-up point itself (at most 0.08 m/s, 15 s). On the robot Nav2 failed the last 0.2 m twice and its back-up recovery reversed the robot into a wall (2026-11-25). 0: always by Nav2
     curtain_wait_s: 5.0             # lined up at a curtain: wait this long for a hint under curtain_hint_max_age_s old, else do not push
     start_gait_enabled: true        # request the run's ordinary gait (locomotion.yaml normal_gait_code) at each start (plan P5-D7)
@@ -206,6 +210,10 @@ stairs_registry:
     terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
     terrain_ignore_walked: true     # terrain and slots hints for the start cell, or a cell the robot has walked in the ordinary gait, are ignored (owner, 2026-11-26, run9: a false hint closed the start cell)
     terrain_walked_radius_m: 0.25   # walked: within this of the cell centre while Nav2 drove (as cell_reach_m)
+    terrain_level_drop: true        # tilt decides what is a tile (owner, 2026-11-26; run10, run11: every terrain hint that could be checked was wrong, at 0.59-0.92): a terrain cell whose middle the robot passes without tilting is dropped and its hints ignored
+    terrain_level_radius_m: 0.35    # the middle: within this of the cell centre (tilt near a side is the front legs on the next cell's tile)
+    terrain_tilt_on_rad: 0.26       # 15 deg, pitch or roll (flat floor at most 5 deg, the tile 12-32 deg)
+    imu_topic: /imu/data
     terrain_min_confidence: 0.6     # KIND_UNEVEN_TERRAIN hints below this are ignored
     curtain_sides_topic: /mission_nav/curtain_sides   # std_msgs/Int32MultiArray, latched: [ai, aj, bi, bj, ...], the two cells of each curtain (plan P5-D8)
     final_boundary_topic: /mission_nav/final_boundary   # std_msgs/Float64MultiArray, latched: [near i, near j, far i, far j, tape x, tape y] (arena) from the final boundary hint (docs/SPEC.md 7.3, 2026-11-25)

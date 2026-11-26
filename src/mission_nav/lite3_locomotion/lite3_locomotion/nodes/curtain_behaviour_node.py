@@ -99,6 +99,12 @@ class CurtainBehaviourNode(Node):
             'terrain_stall_s': DOUBLE,
             'terrain_max_pitch_rad': DOUBLE,
             'terrain_pitch_hold_s': DOUBLE,
+            'terrain_gait_first': BOOL,
+            'terrain_align_tol_m': DOUBLE,
+            'terrain_tilt_on_rad': DOUBLE,
+            'terrain_tilt_off_rad': DOUBLE,
+            'terrain_extend_max_m': DOUBLE,
+            'terrain_level_m': DOUBLE,
             'gait_retries': INTEGER,
             'gait_retry_s': DOUBLE,
             'heading_gain': DOUBLE,
@@ -231,13 +237,25 @@ class CurtainBehaviourNode(Node):
                          stall_s: float, backoff_m: float, max_pitch: float,
                          use_gait: bool,
                          return_gait: bool = True,
-                         wall_front_m: float = 0.0) -> StraightParams:
+                         wall_front_m: float = 0.0,
+                         terrain: bool = False) -> StraightParams:
         p = self._params
+        # The terrain crossing: gait first, a loose line-up, and the terrain
+        # gait kept until the robot is down from the tile (owner, 26 Nov).
+        extra = {} if not terrain else {
+            'gait_first': p['terrain_gait_first'],
+            'tilt_on_rad': p['terrain_tilt_on_rad'],
+            'tilt_off_rad': p['terrain_tilt_off_rad'],
+            'extend_max_m': p['terrain_extend_max_m'],
+            'level_m': p['terrain_level_m']}
         return StraightParams(
+            **extra,
             speed_mps=speed, heading_gain=p['heading_gain'],
             max_turn_rps=p['max_turn_rps'],
             go_max_turn_rps=p['go_max_turn_rps'],
-            turn_tol_rad=p['turn_tol_rad'], align_tol_m=p['align_tol_m'],
+            turn_tol_rad=p['turn_tol_rad'],
+            align_tol_m=p['terrain_align_tol_m'] if terrain
+            else p['align_tol_m'],
             align_gain=p['align_gain'],
             align_speed_mps=p['align_speed_mps'],
             arrive_tol_m=p['arrive_tol_m'],
@@ -308,7 +326,8 @@ class CurtainBehaviourNode(Node):
                 self._straight_params(
                     p['terrain_speed_mps'], p['terrain_timeout_s'],
                     p['terrain_stall_s'], 0.0, p['terrain_max_pitch_rad'],
-                    True, wall_front_m=p['terrain_wall_front_m']),
+                    True, wall_front_m=p['terrain_wall_front_m'],
+                    terrain=True),
                 route, self._now())
         except ValueError as e:
             goal.abort()
@@ -357,6 +376,12 @@ class CurtainBehaviourNode(Node):
             f' at map ({pose[0]:.2f}, {pose[1]:.2f}), heading '
             f'{math.degrees(pose[2]):.0f} deg, free ahead '
             f'{"unknown" if self._ahead is None else f"{self._ahead:.2f} m"}')
+        m = self._machine
+        if getattr(m, 'extended_m', 0.0) > 0.05:
+            where += f'; walked {m.extended_m:.2f} m past the end of the ' \
+                'route until down from the tile'
+        if getattr(m, 'kept_gait', False):
+            where += '; still up at the limit: terrain gait kept (in doubt)'
         self.get_logger().info(
             f'{self._kind} behaviour {"done" if success else "ended"}: '
             f'{error or "success"}{where}')

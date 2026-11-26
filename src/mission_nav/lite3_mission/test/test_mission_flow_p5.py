@@ -70,6 +70,7 @@ TERRAIN_ROUTE = [(0.0, 0.0), (2.04, 0.0)]       # from where the robot stands
 FAR_ROUTE = [(1.02, 1.02), (1.02, 3.06)]        # needs a Nav2 approach first
 CURTAIN_ROUTE = [(1.02, 0.0), (2.04, 0.0)]      # between (1, 0) and (2, 0)
 SETTLE_S = 1.0
+RETRY_WAIT_S = 1.0              # auto_retry_wait_s in this test (5 s on the robot)
 
 
 def _share(*p):
@@ -88,7 +89,8 @@ def generate_test_description():
             parameters=[_share('config', 'mission_nav.yaml'),
                         {'arena_yaml_path': arena_yaml,
                          'start_gait_settle_s': SETTLE_S,
-                         'curtain_wait_s': 2.0}],
+                         'curtain_wait_s': 2.0,
+                         'auto_retry_wait_s': RETRY_WAIT_S}],
             output='screen'),
         *[launch_ros.actions.Node(
             package='tf2_ros', executable='static_transform_publisher',
@@ -341,16 +343,20 @@ class TestFlowP5(unittest.TestCase):
                                     S.STATE_ON_TERRAIN, S.STATE_EXPLORING])
 
     def test_2_terrain_failures(self):
-        """Failed in the terrain gait: PAUSED. Refused before: carry on."""
+        """Failed in the terrain gait, or refused before it: carry on."""
+        # Until 2026-11-26 a crossing that failed in the terrain gait
+        # paused the run; the owner then had it carry on (run10: two pauses
+        # that rr go resolved). terrain_fail_pauses true gives the pause.
         s = self.s
         self.assertTrue(s.restart([R.KIND_TERRAIN, R.KIND_CELL]))
         self.assertTrue(s.wait(s.in_behaviour.is_set), 'no crossing')
         s.ok = False
         s.finish.set()
-        self.assertTrue(s.wait(lambda: s.states[-1] == S.STATE_PAUSED))
-        self.assertTrue(s.wait(lambda: s.locks[-1]))
-        time.sleep(0.8)
-        self.assertEqual(len(s.outcomes), 1, 'asked for a goal after a fault')
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 2))
+        self.assertEqual(s.outcomes[1], Q.OUTCOME_FAILED)
+        self.assertEqual(s.states[-1], S.STATE_EXPLORING)
+        self.assertNotIn(S.STATE_PAUSED, s.states[-2:])
+        self.assertFalse(s.locks[-1])
 
         self.assertTrue(s.restart([R.KIND_TERRAIN, R.KIND_CELL]))
         self.assertTrue(s.wait(s.in_behaviour.is_set), 'no crossing')
@@ -493,12 +499,19 @@ class TestFlowP5(unittest.TestCase):
         self.assertFalse(s.locks[-1])
 
     def test_9_go_after_ended_short_retries_once(self):
-        """Start after an ended-short exploration: OUTCOME_RETRY once."""
+        """Ended short: three retries by itself, PAUSED; go retries once."""
+        # 2026-11-26 (owner): the retry rr go gave in run10 and run11 now
+        # comes by itself, auto_retry_max (3) times, before the pause.
         s = self.s
         s.unreached = [3, 1]
-        self.assertTrue(s.restart([R.KIND_NONE]))
-        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 1 and
-                               s.states[-1] == S.STATE_PAUSED))
+        self.assertTrue(s.restart([R.KIND_NONE] * 4))
+        self.assertTrue(s.wait(lambda: len(s.outcomes) >= 4 and
+                               s.states[-1] == S.STATE_PAUSED,
+                               timeout=10.0 + 3 * RETRY_WAIT_S))
+        self.assertEqual(s.outcomes[:4], [Q.OUTCOME_NONE] +
+                         [Q.OUTCOME_RETRY] * 3)
+        time.sleep(RETRY_WAIT_S + 1.0)
+        self.assertEqual(len(s.outcomes), 4, 'a fourth retry by itself')
         s.unreached = []
         for expected in (Q.OUTCOME_RETRY, Q.OUTCOME_NONE):
             asked = len(s.outcomes)

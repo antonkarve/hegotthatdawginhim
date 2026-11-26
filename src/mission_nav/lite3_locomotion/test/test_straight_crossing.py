@@ -372,3 +372,86 @@ def test_wall_check_counts_the_legs_straight_on_and_is_off_by_default():
     off = StraightParams(**{**P.__dict__, 'use_gait': False})
     out, _ = _walk(off, [(0.0, 0.0), (1.02, 0.0)], ahead=lambda x: 0.45)
     assert out.success
+
+
+PT = StraightParams(**{**P.__dict__, 'tilt_on_rad': 0.26, 'tilt_off_rad': 0.17,
+                       'extend_max_m': 1.02, 'level_m': 0.3})
+
+
+def _tile(p, route, tile, limit_s=200.0):
+    """Walk +x; tile = (from, to) in x: pitched at its edges, level on top."""
+    m = StraightCrossing(p, route, 0.0)
+    x, t, replies, reqs = route[0][0], 0.0, {}, []
+
+    def pitch(x):
+        if tile is None:
+            return 0.0
+        a, b = tile
+        if a - 0.15 <= x < a + 0.15:
+            return -0.45            # nose up: climbing on
+        if b - 0.15 <= x < b + 0.15:
+            return 0.45             # nose down: coming off
+        return 0.07 if a <= x < b else 0.0
+    while t < limit_s:
+        out = m.step(Inputs(t, x, 0.0, 0.0, pitch(x), replies))
+        replies = {name: (True, '') for name in out.requests}
+        reqs += out.requests
+        if out.finished:
+            return out, x, reqs
+        x += out.vx * DT
+        t += DT
+    raise AssertionError('crossing did not finish')
+
+
+def test_flat_crossing_ends_at_the_end_of_the_route():
+    out, x, reqs = _tile(PT, [(0.0, 0.0), (2.04, 0.0)], None)
+    assert out.success and not out.kept_gait
+    assert x == pytest.approx(2.02, abs=0.03)
+    assert reqs == [REQ_CROSSING_GAIT, REQ_NORMAL_GAIT]
+
+
+def test_tile_inside_the_route_is_crossed_as_before():
+    out, x, reqs = _tile(PT, [(0.0, 0.0), (2.04, 0.0)], (0.6, 1.5))
+    assert out.success and not out.kept_gait
+    assert x == pytest.approx(2.02, abs=0.03)
+    assert reqs[-1] == REQ_NORMAL_GAIT
+
+
+def test_run11_tile_one_cell_on_is_walked_off_before_the_normal_gait():
+    """The route ends at 2.04 m, on top of a tile from 1.6 m to 2.6 m."""
+    out, x, reqs = _tile(PT, [(0.0, 0.0), (2.04, 0.0)], (1.6, 2.6))
+    assert out.success and not out.kept_gait
+    # Down at about 2.75 m, then 0.3 m further on level floor.
+    assert x == pytest.approx(3.05, abs=0.06)
+    assert out.extended_m == pytest.approx(1.0, abs=0.08)
+    assert reqs == [REQ_CROSSING_GAIT, REQ_NORMAL_GAIT]
+
+
+def test_still_up_at_the_limit_keeps_the_terrain_gait():
+    """A tile longer than the extension: in doubt, no normal gait."""
+    out, x, reqs = _tile(PT, [(0.0, 0.0), (2.04, 0.0)], (1.6, 9.0))
+    assert out.success and out.kept_gait
+    assert x == pytest.approx(2.04 + 1.02, abs=0.05)
+    assert reqs == [REQ_CROSSING_GAIT]
+
+
+def test_gait_first_switches_before_turning_onto_the_line():
+    p = StraightParams(**{**PT.__dict__, 'gait_first': True})
+    m = StraightCrossing(p, [(0.0, 0.0), (1.02, 0.0)], 0.0)
+    assert m.stage == SWITCH
+    # Standing 0.1 m off the line and 0.4 rad off the heading.
+    x, y, yaw, t, replies, stages = 0.0, 0.10, 0.4, 0.0, {}, []
+    while t < 120.0:
+        out = m.step(Inputs(t, x, y, yaw, 0.0, replies))
+        replies = {name: (True, '') for name in out.requests}
+        if not stages or stages[-1] != out.stage:
+            stages.append(out.stage)
+        if out.finished:
+            break
+        c, s = math.cos(yaw), math.sin(yaw)
+        x += (c * out.vx - s * out.vy) * DT
+        y += (s * out.vx + c * out.vy) * DT
+        yaw += out.wz * DT
+        t += DT
+    assert out.success
+    assert stages[:3] == [SWITCH, TURN, GO]

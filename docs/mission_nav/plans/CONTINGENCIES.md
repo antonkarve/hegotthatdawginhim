@@ -7,6 +7,7 @@ For the operator and the spotter on competition day. One section per case: how y
 Rules that hold in every case:
 
 - **The remote's stand/sit button is always the first stop.** It works even while our software runs and when the link is down.
+- **The robot never reverses in the start cell** (since 26 Nov evening): a backward command there is refused, whoever sends it (`rr status`: `backward command ... refused in the start cell`). If it stands still at the start with that line repeating, Nav2 is asking to back up: `rr stop`, check the transform age (case 4), `rr go`.
 - **Use `rr stop` and `rr go`, never `rr restart`, once the run has begun.** `rr restart` throws the map away and takes the pose where the robot stands **as the new start cell (0, 0)**. Away from the start cell, every cell after that is wrong (run3, 25 Nov). It is only for a new attempt with the robot back on the start cell, and only with perception down (guide Part 8). Once a run has begun, `rr restart` prints a warning and, at a terminal, waits 10 s so you can press Ctrl-C.
 - Every `rr go` asks again for the run's ordinary gait and gives it about 3 s to settle before the first goal. The map, the cells already passed and the hints are kept across `rr stop` / `rr go` and across manual driving: SLAM keeps running the whole time.
 
@@ -82,7 +83,7 @@ Rules that hold in every case:
 2. Drive it out: case 3 (`rr manual-mode`, the remote, `rr auto-mode`), to open floor near the cells it has not reached.
 3. Dashboard **GO (rr go)** [Continue], or `rr go`.
 
-**If exploration ended short** (state `PAUSED` by itself with cells left, as in run4 and run7): **`rr go` once more.** It asks exploration to retry the cells it wrote off: their failure counts are cleared and exploration resumes (owner's decision, 26 Nov). If they are really blocked, it ends short again after two more tries per cell. Then decide yourself: drive the robot nearer (case 3) and `rr go`, or accept.
+**If exploration ended short** (cells left): since 26 Nov evening the software retries by itself, three times, 5 s apart (`rr status`: `exploration ended short ...: retrying by itself`); a terrain crossing that fails no longer pauses either, the robot explores on in the terrain gait. Only after the three retries is the state `PAUSED`. Then: **`rr go` once more.** It asks exploration to retry the cells it wrote off: their failure counts are cleared and exploration resumes (owner's decision, 26 Nov). If they are really blocked, it ends short again after two more tries per cell. Then decide yourself: drive the robot nearer (case 3) and `rr go`, or accept.
 
 - Both halves are on `main` (26 Nov): mission control sends the retry request on that `rr go`, and exploration clears the write-offs. On a robot running code without them, that `rr go` ends short again at once.
 - If the robot instead **stopped in the final cell** (state `FINISHING`, lock on) with cells left, the run has ended. `rr go` is refused there, and nothing is retried (owner's decision, 26 Nov).

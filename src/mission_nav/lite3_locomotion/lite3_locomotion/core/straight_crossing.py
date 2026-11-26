@@ -40,6 +40,20 @@ with WALL_AHEAD when the free distance ahead from the scan (Inputs.ahead_m)
 is less than what is left to walk straight on plus wall_front_m (the
 robot's length ahead of its centre), for wall_hold_s. Not checked while
 pitched more than wall_max_pitch_rad (on a tile the slice is tilted).
+
+Owner, 2026-11-26 (run11: the tile lay one cell beyond the cell reported,
+the crossing ended on top of it and the normal gait was asked for there):
+
+- gait_first: the crossing gait is asked for where the robot stands,
+  before the turn and the sidestep onto the line (the terrain gait does not
+  need a careful line-up; SWITCH comes before TURN).
+- With tilt_on_rad set, the crossing counts tilt episodes (|pitch| over
+  tilt_on_rad, then under tilt_off_rad): climbing onto a tile is one,
+  coming down is another. At the end of the route, a robot that is tilted,
+  or has climbed and not come down, walks straight on until it is down and
+  has gone level_m further, at most extend_max_m beyond the end. If it is
+  still up then, the crossing ends without the normal gait (in doubt: the
+  terrain gait stays on; Output.kept_gait).
 """
 
 from dataclasses import dataclass, field
@@ -96,6 +110,12 @@ class StraightParams:
     #                                    plus a margin; 0: no wall check
     wall_hold_s: float = 0.0           # too little room for this long aborts
     wall_max_pitch_rad: float = 0.0    # no wall check when pitched more
+    gait_first: bool = False           # crossing gait before turn and line-up
+    tilt_on_rad: float = 0.0           # |pitch| over this: tilted; 0: the
+    #                                    route's end is the end (no extension)
+    tilt_off_rad: float = 0.0          # under this: level again
+    extend_max_m: float = 0.0          # walked on at most this far past the end
+    level_m: float = 0.0               # and this far after coming down
 
 
 @dataclass
@@ -124,6 +144,8 @@ class Output:
     success: bool = False
     error: str = ''
     progress_m: float = 0.0            # walked along the legs so far
+    kept_gait: bool = False            # ended without the normal gait (in doubt)
+    extended_m: float = 0.0            # walked past the end of the route
 
 
 def _wrap(a: float) -> float:
@@ -157,6 +179,13 @@ class StraightCrossing:
         self._progress_m = 0.0
         self._pitch_over_t: Optional[float] = None
         self._wall_t: Optional[float] = None
+        self._tilted = False            # in a tilt episode now
+        self._episodes = 0              # tilt episodes completed
+        self._down_at: Optional[float] = None   # along, when it came down
+        self.kept_gait = False
+        self.extended_m = 0.0
+        if p.gait_first and p.use_gait:
+            self.stage = SWITCH
         self._best = -math.inf          # stall check on the current leg
         self._best_t = t0
         self._back_from: Optional[float] = None
@@ -211,6 +240,35 @@ class StraightCrossing:
         if self._wall_t is None:
             self._wall_t = inp.t
         return inp.t - self._wall_t >= p.wall_hold_s - 1e-6
+
+    def _note_tilt(self, pitch: float) -> None:
+        """Count tilt episodes: up onto a tile is one, down another."""
+        p = self.p
+        if p.tilt_on_rad <= 0.0:
+            return
+        if not self._tilted and abs(pitch) > p.tilt_on_rad:
+            self._tilted = True
+        elif self._tilted and abs(pitch) < p.tilt_off_rad:
+            self._tilted = False
+            self._episodes += 1
+
+    def _up(self) -> bool:
+        """Return whether the robot is tilted, or has climbed and is not down."""
+        return self._tilted or self._episodes % 2 == 1
+
+    def _end(self, t: float, kept_gait: bool) -> Output:
+        """End the last leg: the normal gait, or none when in doubt."""
+        p = self.p
+        self.kept_gait = kept_gait and p.use_gait
+        if p.use_gait and p.return_gait and not kept_gait:
+            self._go(RETURN, t)
+            self._returning = False
+            return Output(stage=RETURN, progress_m=self._progress_m,
+                          extended_m=self.extended_m)
+        self._go(DONE, t)
+        return Output(stage=DONE, finished=True, success=True,
+                      progress_m=self._progress_m, kept_gait=self.kept_gait,
+                      extended_m=self.extended_m)
 
     # Requests
 
@@ -275,7 +333,9 @@ class StraightCrossing:
         if self.stage in (DONE, ABORTED):
             return Output(stage=self.stage, finished=True,
                           success=self.stage == DONE, error=self.error,
-                          progress_m=self._progress_m)
+                          progress_m=self._progress_m,
+                          kept_gait=self.kept_gait,
+                          extended_m=self.extended_m)
         err = self._replies(inp)
         if err:
             return self._abort(err, t)
@@ -307,7 +367,10 @@ class StraightCrossing:
                 self.engaged = self._request_after_hold(
                     out, REQ_CROSSING_GAIT, t)
             elif self._settled(REQ_CROSSING_GAIT, t):
-                self._start_leg(t)
+                if p.gait_first:
+                    self._go(TURN, t)       # line up in the crossing gait
+                else:
+                    self._start_leg(t)
                 out.stage = self.stage
             return out
 
@@ -321,31 +384,40 @@ class StraightCrossing:
                     return self._abort('pitch', t)
             else:
                 self._pitch_over_t = None
+            was_up = self._up()
+            self._note_tilt(inp.pitch)
+            if was_up and not self._up():
+                self._down_at = self._done_m + along    # came down here
             self._progress_m = self._done_m + max(0.0, min(along, length))
             out.progress_m = self._progress_m
-            if along < length - p.arrive_tol_m and \
-                    self._wall(inp, along, length):
+            last = self._leg + 2 >= len(self.route)
+            past = along - (length - p.arrive_tol_m)    # beyond the leg's end
+            if past < 0.0 and self._wall(inp, along, length):
                 return self._abort(WALL_AHEAD, t)
-            if along >= length - p.arrive_tol_m:
+            if past >= 0.0 and not last:
                 self._done_m += length
-                last = self._leg + 2 >= len(self.route)
                 straight_on = self._same_direction_next()
-                if not last:
-                    self._leg += 1
-                    if straight_on:
-                        self._start_leg(t)
-                        out.vx = p.speed_mps
-                    else:
-                        self._go(TURN, t)
-                elif p.use_gait and p.return_gait:
-                    self._go(RETURN, t)
-                    self._returning = False
+                self._leg += 1
+                if straight_on:
+                    self._start_leg(t)
+                    out.vx = p.speed_mps
                 else:
-                    self._go(DONE, t)
-                    return Output(stage=DONE, finished=True, success=True,
-                                  progress_m=self._progress_m)
+                    self._go(TURN, t)
                 out.stage = self.stage
                 return out
+            if past >= 0.0:
+                # The end of the route. Up on a tile (or tilted): walk on
+                # until down and level_m further, at most extend_max_m.
+                self.extended_m = max(0.0, past)
+                if p.tilt_on_rad <= 0.0 or (
+                        not self._up() and self._episodes == 0):
+                    return self._end(t, kept_gait=False)    # never tilted
+                walked = self._done_m + along
+                if not self._up() and self._down_at is not None and \
+                        walked - self._down_at >= p.level_m:
+                    return self._end(t, kept_gait=False)    # down and clear
+                if past >= p.extend_max_m or self._wall(inp, along, along):
+                    return self._end(t, kept_gait=self._up())
             if along > self._best + p.stall_progress_m:
                 self._best, self._best_t = along, t
             elif t - self._best_t > p.stall_s:
@@ -374,5 +446,6 @@ class StraightCrossing:
             elif self._settled(REQ_NORMAL_GAIT, t):
                 self._go(DONE, t)
                 return Output(stage=DONE, finished=True, success=True,
-                              progress_m=self._progress_m)
+                              progress_m=self._progress_m,
+                              extended_m=self.extended_m)
         return out

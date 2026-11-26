@@ -37,7 +37,7 @@ slam_toolbox:
     min_laser_range: 0.45 # matches slice range_min
     max_laser_range: 12.0 # matches slice range_max
     minimum_time_interval: 0.5
-    transform_timeout: 0.2
+    transform_timeout: 2.0 # s; map -> odom is stamped scan time + this. Was 0.2. On the robot the lidar reaches us 0.8-1.2 s late (run10, run11, 26 Nov: p95 1.4 s, max 3 s), so with 0.2 the transform was always about 1 s old, Nav2's controller refused it ("Transform data too old", "extrapolation into the future"), every first goal failed at once and the back-up recovery reversed the robot. The correction itself changes slowly; stamping it ahead costs nothing while it is fresh
     tf_buffer_duration: 30.
     stack_size_to_use: 40000000 #// program needs a larger stack size to serialize large maps
     enable_interactive_mode: false # saves CPU on the NUC

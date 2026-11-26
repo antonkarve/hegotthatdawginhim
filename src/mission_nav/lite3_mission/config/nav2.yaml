@@ -103,7 +103,7 @@ controller_server:
       lookahead_time: 1.5
       use_velocity_scaled_lookahead_dist: false
       rotate_to_heading_angular_vel: 0.4
-      transform_tolerance: 0.2
+      transform_tolerance: 0.5         # was 0.2; with slam.yaml transform_timeout 2.0 the map -> odom stamp is no longer behind (26 Nov)
       min_approach_linear_velocity: 0.05
       approach_velocity_scaling_dist: 0.3
       use_collision_detection: true
