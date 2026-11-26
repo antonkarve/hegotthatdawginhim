@@ -84,3 +84,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Pretrained `yolo11n_coco_416_openvino` copied into `models/` for the test above (checksums match perception's `models.yaml`); not committed, since it is not used.
 - Tests: none yet
 - Open: perception's detector still runs in LAUNCH_ALIGN (main, 2026-11-26); owner to raise the handover with Anton.
+
+## 2026-11-26 | P1-Y | Y1 video and phone frames; Y2 auto-label tool
+- By: Claude Code (agent)
+- Changed: `tools/_common.py` (`frames()` reads videos, images, image folders and bags; `robot_frame()` centre-crops to 4:3 and scales to 640 x 480); new `tools/autolabel.py` (sphere detector labels clips as a one-class YOLO dataset, with numbered review sheets and `reject.txt`); `test/test_tools.py`.
+- Why: training data comes from the owner's phone first; frames are shaped like the robot camera's so the model sees the same geometry. Video times come from frame index and rate: OpenCV's position time read 0 for mp4v. Frames in ball clips where Hough finds nothing are left out rather than labelled empty, since the ball may be in them.
+- Training environment: venv `~/venvs/launch_seq-train` (torch 2.14.1+cpu, ultralytics 8.4.215, 1.5 GB); it carries its own numpy 2.2.6 and cv2 5.1.0; system numpy 1.21.5 and cv2 4.5.4 unchanged.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 156 tests, 155 pass. P0-S5 (sphere detector time, target 50 ms) FAILED at 54-58 ms with the laptop on battery ("Discharging"); the detector code is unchanged since it measured 43 ms on 2026-11-26 and a plain-Python benchmark is also slower. Not loosened; to be rerun on mains power.
+- Open: rerun P0-S5 on mains power.

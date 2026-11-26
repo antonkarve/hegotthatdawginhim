@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
 
 import _common  # noqa: E402
+import autolabel  # noqa: E402
 import bag_eval  # noqa: E402
 from lite3_launch_seq.core import balloon  # noqa: E402
 import synth  # noqa: E402
@@ -59,3 +60,96 @@ def test_score():
     assert m['detect_rate'] == pytest.approx(2 / 3)
     assert m['false_rate'] == pytest.approx(0.5)
     assert m['median_err_px'] == pytest.approx(2.5)
+
+
+def _phone_frame(i):
+    """Make a 1280 x 720 frame with a white sphere at (640 + 20 i, 360)."""
+    img = cv2.resize(synth.background(i), (1280, 720))
+    return synth.draw_sphere(img, (640 + 20 * i, 360), 60)
+
+
+def test_video_frames_robot_shape(tmp_path):
+    """A 16:9 video is read frame by frame and cropped to 640 x 480."""
+    path = str(tmp_path / 'clip.mp4')
+    w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), 10,
+                        (1280, 720))
+    for i in range(6):
+        w.write(_phone_frame(i))
+    w.release()
+    got = list(_common.frames(path))
+    assert len(got) == 6
+    assert all(bgr.shape == (480, 640, 3) for _, bgr in got)
+    assert got[-1][0] > got[0][0]
+    # 720 high -> crop 960 wide from x 160, then scale by 2/3.
+    det = sphere_detect(got[0][1])
+    assert det is not None and abs(det.cx - (640 - 160) * 2 / 3) <= 3
+
+
+def test_robot_frame_shapes():
+    """Landscape, portrait and robot-sized frames all end up 640 x 480."""
+    for shape in ((720, 1280, 3), (1920, 1080, 3), (480, 640, 3)):
+        out = _common.robot_frame(cv2.resize(synth.background(0),
+                                             (shape[1], shape[0])))
+        assert out.shape == (480, 640, 3)
+
+
+def test_image_and_folder_sources(tmp_path):
+    """A single image and a folder of images are read and reshaped."""
+    for i in range(3):
+        cv2.imwrite(str(tmp_path / f'{i}.jpg'), _phone_frame(i))
+    one = list(_common.frames(str(tmp_path / '0.jpg')))
+    many = list(_common.frames(str(tmp_path)))
+    assert len(one) == 1 and len(many) == 3
+    assert many[2][1].shape == (480, 640, 3)
+
+
+def sphere_detect(bgr):
+    """Run the shipped sphere detector."""
+    detect, p = _common.detector(_common.load_params())
+    return detect(bgr, p)
+
+
+def _write_video(path, frames_bgr):
+    h, w = frames_bgr[0].shape[:2]
+    out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), 10, (w, h))
+    for f in frames_bgr:
+        out.write(f)
+    out.release()
+
+
+def test_autolabel_ball_and_negative_clips(tmp_path):
+    """Ball clip: YOLO boxes on the ball; ball-free clip: empty labels."""
+    ball = str(tmp_path / 'red ball.mp4')
+    _write_video(ball, [_phone_frame(i) for i in range(6)])
+    empty = str(tmp_path / 'hall.mp4')
+    _write_video(empty, [cv2.resize(synth.background(i), (1280, 720))
+                         for i in range(4)])
+    out = str(tmp_path / 'ds')
+    detect, p = _common.detector(_common.load_params())
+
+    s = autolabel.label_clip(ball, out, False, 2, detect, p)
+    assert s['clip'] == 'red_ball' and s['kept'] == 3
+    assert s['missed_no_detection'] == 0 and s['review_sheets'] == 1
+    lab = (tmp_path / 'ds' / 'labels' / 'red_ball' /
+           'red_ball_00002.txt').read_text().split()
+    assert lab[0] == '0'
+    cx, cy, w, h = (float(v) for v in lab[1:])
+    # Frame 2: sphere at (680, 360) of 1280 x 720 -> (346.7, 240) of 640 x 480.
+    assert abs(cx * 640 - (680 - 160) * 2 / 3) <= 3
+    assert abs(cy * 480 - 240) <= 3
+    assert abs(w * 640 - 80) <= 6 and abs(h * 480 - 80) <= 6
+    assert (tmp_path / 'ds' / 'images' / 'red_ball' /
+            'red_ball_00002.jpg').exists()
+
+    s = autolabel.label_clip(empty, out, True, 1, detect, p)
+    assert s['kept'] == 4 and s['false_alarms_in_ball_free_clip'] == 0
+    assert (tmp_path / 'ds' / 'labels' / 'hall' /
+            'hall_00003.txt').read_text() == ''
+
+
+def test_yolo_line_clips_to_image():
+    """A ball at the edge gets a box that stays inside the image."""
+    vals = [float(v) for v in autolabel.yolo_line(10, 240, 30, 640, 480)
+            .split()[1:]]
+    x0 = (vals[0] - vals[2] / 2) * 640
+    assert abs(x0) < 1e-6 and abs(vals[2] * 640 - 40) < 1e-6
