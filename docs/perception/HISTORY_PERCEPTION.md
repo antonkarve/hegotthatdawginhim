@@ -2325,3 +2325,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `ui/main_window.py`: Status tab after Cell: every status-bar field in full with its name and tooltip text, and the latest `rr status` output with a Refresh button (runs the `rr_status` command, one click).
 - Tests: `test_arena.py` +1 (a new arena frame clears the last run; the same frame within tolerance does not), `test_media.py` (survivor log cleared), `test_window.py` +1 (Status tab after Cell, one row per status-bar field, `rr status` output shown after Refresh); `test_bridge.py` unchanged and passing (the latched map still arrives). Run on the applied branch: `colcon test --packages-select lite3_dashboard` 87 tests, 0 failures (85 on main + 2 new; flake8, pep257 and test_bridge included).
 - Open: HUMAN: during a run over Wi-Fi, the map and robot pose keep updating and the robot's `/tf` stays fresh with the dashboard connected; a `rr restart` clears the map and trail with the alert.
+
+## 2026-11-26 | tooling | perception/dashboard-ops (mission_nav's D3 dashboard patch) merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: fast-forward of main to 565d018 (best-effort map and tf, clearing the last run on a new arena frame, Status tab; Anton's approvals in that entry) plus this entry; branch deleted (never pushed)
+- Why: owner approved the patch and asked to merge
+- Tests: main had not moved since the AUTO run on 565d018 (`colcon test --packages-select lite3_dashboard` 87 tests, 0 failures), so not re-run
+- Open: HUMAN H5 with Luke on the next robot run (map and pose keep updating over Wi-Fi; odom -> base_footprint under about 0.1 s old with the dashboard connected; `rr restart` clears the map and trail with the alert; Status tab shows `rr status` after Refresh; record a screenshot and the tf ages). Update the laptop dashboard; nothing changes on the NUC
