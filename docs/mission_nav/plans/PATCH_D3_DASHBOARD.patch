@@ -1,344 +1,20 @@
 diff --git a/docs/perception/HISTORY_PERCEPTION.md b/docs/perception/HISTORY_PERCEPTION.md
-index 3092480..a8d4109 100644
+index aa632fa..28f81b3 100644
 --- a/docs/perception/HISTORY_PERCEPTION.md
 +++ b/docs/perception/HISTORY_PERCEPTION.md
-@@ -2224,3 +2224,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
- - Changed: `main` fast-forwarded `794fb00` -> this commit (branch `perception/workstation-guide`): `0d4ccd7` (guide, three dashboard commands, test), this entry
- - Tests: as in the previous entry; `main` had not moved, so the AUTO tests were not re-run
- - Open: as in the previous entry
+@@ -2302,3 +2302,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
+ - Why: owner asked to merge and push
+ - Tests: main had not moved, so the AUTO tests run on 2170141 (reporter and bringup script tests, lint; dashboard 84, 0 failures) stand, not re-run
+ - Open: deploy to the NUC and update the laptop dashboard; proposal to Luke
 +
-+## 2026-11-26 | tooling | Dashboard for the run: best-effort map and tf, plain grouped buttons, Status tab, one confirmation
-+- By: Luke's agent (Claude Code, mission_nav desktop, overnight plan `docs/mission_nav/plans/PLAN_OVERNIGHT_20261126.md` D3), approved by Anton (Luke, 2026-11-26). Written as a patch (`docs/mission_nav/plans/PATCH_D3_DASHBOARD.patch`): a clone with `lite3.owner=perception` was refused by the agent's permission system, so nothing was committed to perception from mission_nav.
-+- Changed:
-+  - `ros_bridge.py`: `/tf` best effort (TransformListener `qos`), `/tf_static` reliable and latched as before (sent once, tiny), `/map` best effort volatile keep-last 1, `/rosout` best effort: the robot's writers never wait for the laptop (run6 and run7: `odom -> base_footprint` 7 to 14 s late with the dashboard's reliable readers over Wi-Fi; inference, mission_nav L1 tests the robot side). A best-effort reader does not receive the latched map (checked: `test_bridge.py` failed with a best-effort transient-local reader), so one reliable latched `/map` subscription takes the map once at start and is then destroyed; after that slam_toolbox's periodic map (about 1 Hz, run4: 145 in 214 s) arrives best effort.
-+  - `core/arena.py` `on_arena_frame`, called from the tf timer: a new `map -> arena` (the robot software started again, possibly elsewhere) clears the map, trail, robot pose, hints, attention, cells, markers and results of the last run, with an alert. Before, the old latched `map -> arena` stayed in the buffer until the new one came, so the new robot pose was drawn in the old frame and added to the old trail (the likely "residual pose data" at the start of run6).
-+  - Buttons by group with plain labels (`dashboard.yaml` `group`, `core/commands.py` `GROUPS`): Start (Deploy, Start robot software with or without side cameras / workstation detector, LIVE variants in red), Run (Start run, Pause, Continue), Robot mode (Auto, Manual: `rr auto-mode` / `rr manual-mode`, mission_nav L2 on `mission_nav/async-dds`), Recording, Checks (Status, Check everything, CPU and memory), After the run (Shut down robot software, Copy logs); everything else under "More (advanced)", folded away; practice commands as before; two buttons per row so the labels show in full. The command is in each button's tooltip. Old mode buttons kept under More.
-+  - At most one confirmation: `motion` (Start run, Continue) is one Yes/No dialog instead of typing GO; `live` is one dialog with LIVE in red instead of typing LIVE; a blocked command shows one "run anyway?" dialog listing the blockers (logged as OVERRIDE) instead of a typed reason followed by the confirmation. Stop and Pause: one click, no dialog.
-+  - Status tab after Cell: every status-bar field in full with its name (and tooltip text), and the latest `rr status` output with a Refresh button.
-+- Tests: `test_commands.py` updated (go: `dialog`, live bring-ups: `live`; the typed words are gone by the owner's decision) and +3 (groups and plain labels, mode buttons through rr, unknown group rejected); `test_arena.py` +1 (new arena frame clears the last run); `test_window.py` +1 (Status tab, labels, tooltips, one dialog per press, none for Pause, blocked override as one dialog). All 83 dashboard tests pass, `test_bridge.py` included (isolated domain, shared-memory transport), flake8 and pep257 clean (desktop, 2026-11-26). Replay: run4's bag played on an isolated domain, the patched dashboard offscreen: the map (148 x 274) and the robot pose (`base_footprint`, x 0.12 -> 2.08 m, 35 trail points) drawn, hints shown; at the end its only `/map` subscription was the best-effort one; screenshots taken.
-+- Open: HUMAN H5 (map visible during a run over Wi-Fi, labels, Status tab); the Robot mode buttons need `rr auto-mode` / `rr manual-mode` (L2) on the robot.
-diff --git a/src/perception/lite3_dashboard/config/dashboard.yaml b/src/perception/lite3_dashboard/config/dashboard.yaml
-index b6516fa..f2a134b 100644
---- a/src/perception/lite3_dashboard/config/dashboard.yaml
-+++ b/src/perception/lite3_dashboard/config/dashboard.yaml
-@@ -103,6 +103,11 @@ map:
-   hint_fade_s: 2.0        # hints older than this are drawn faded
- 
- # Commands. Tiers (plan 3.1): stop, read, stack, mode, motion, live, practice.
-+# Tiers set the preconditions and the confirmation (stop and read: none; live:
-+# one dialog with LIVE in red; the others: one dialog). group places the button
-+# (overnight plan D3, 2026-11-26): start, run, mode, recording, checks, after,
-+# more (folded away). Labels are plain words; the command itself is in the
-+# button's tooltip.
- # Each step is one of
- #   rr: <args>         bash src/mission_nav/tools/run_robot.sh <args>
- #   bringup: <args>    bash src/perception/lite3_perception/tools/bringup.sh <args>
-@@ -113,54 +118,69 @@ map:
- # requires / warns: precondition names (core/preconditions.py).
- commands:
-   - id: stop
--    label: STOP (rr stop)
-+    label: STOP (pause the robot)
-     tier: stop
-     steps: [{rr: stop}]
-     timeout_s: 20
- 
-   - id: rr_status
--    label: rr status
-+    label: Status
-+    group: checks
-     tier: read
-     steps: [{rr: status}]
-     timeout_s: 20
-   - id: perception_status
--    label: rr perception status
-+    label: Perception status
-+    group: more
-     tier: read
-     steps: [{rr: perception status}]
-     timeout_s: 20
-   - id: bringup_status
--    label: bringup.sh status
-+    label: Bring-up status
-+    group: more
-     tier: read
-     steps: [{bringup: status}]
-     timeout_s: 60
-   - id: bringup_check
--    label: bringup.sh check
-+    label: Check everything
-+    group: checks
-     tier: read
-     steps: [{bringup: check}]
-     timeout_s: 60
-   - id: cpu
--    label: rr cpu
-+    label: CPU and memory
-+    group: checks
-     tier: read
-     steps: [{rr: cpu}]
-     timeout_s: 30
-   - id: aliases
--    label: show lab aliases
-+    label: Show lab aliases
-+    group: more
-     tier: read
-     steps: [{shell: "bash -ic 'alias' 2>/dev/null | grep -i lite3 || echo 'no lite3 aliases found'"}]
-     timeout_s: 15
-   - id: robot_commit
--    label: robot commit
-+    label: Robot commit
-+    group: more
-     tier: read
-     steps: [{shell: "git log --oneline -1 && git status --short | grep -v '^??' || true"}]
-     timeout_s: 15
- 
-+  - id: deploy
-+    label: Deploy to the robot
-+    group: start
-+    tier: stack
-+    steps: [{local: "ROBOT={robot} bash src/mission_nav/tools/deploy_robot.sh"}]
-+    timeout_s: 1200
-   - id: bringup_up
--    label: bringup.sh up (dry run)
-+    label: Start robot software
-+    group: start
-     tier: stack
-     steps: [{bringup: up}]
-     timeout_s: 240
-   - id: bringup_up_no_side
--    label: bringup.sh up --no-side-cameras
-+    label: Start robot software, no side cameras
-+    group: start
-     tier: stack
-     steps: [{bringup: up --no-side-cameras}]
-     timeout_s: 240
-@@ -168,59 +188,70 @@ commands:
-   # "bringup.sh workstation" there first; up stops if it is not reachable
-   # or runs another commit.
-   - id: bringup_up_workstation
--    label: bringup.sh up --workstation (dry run)
-+    label: Start robot software, detector on the workstation
-+    group: start
-     tier: stack
-     steps: [{bringup: up --workstation}]
-     timeout_s: 270
-   - id: bringup_up_workstation_no_side
--    label: bringup.sh up --no-side-cameras --workstation
-+    label: Start robot software, no side cameras, detector on the workstation
-+    group: start
-     tier: stack
-     steps: [{bringup: up --no-side-cameras --workstation}]
-     timeout_s: 270
-   - id: bringup_down
--    label: bringup.sh down
-+    label: Shut down robot software
-+    group: after
-     tier: stack
-     steps: [{bringup: down}]
-     timeout_s: 90
-   - id: rr_up
--    label: rr up
-+    label: Start navigation only (rr up)
-+    group: more
-     tier: stack
-     steps: [{rr: up}]
-     timeout_s: 150
-   - id: rr_restart
--    label: rr restart
-+    label: Restart navigation (map and state cleared)
-+    group: more
-     tier: stack
-     steps: [{rr: restart}]
-     timeout_s: 180
-   - id: rr_down
--    label: rr down
-+    label: Stop navigation only (rr down)
-+    group: more
-     tier: stack
-     steps: [{rr: down}]
-     timeout_s: 60
-   - id: perception_up
--    label: rr perception up (dry run)
-+    label: Start perception only
-+    group: more
-     tier: stack
-     steps: [{rr: perception up}]
-     timeout_s: 90
-   - id: perception_down
--    label: rr perception down
-+    label: Stop perception only
-+    group: more
-     tier: stack
-     steps: [{rr: perception down}]
-     timeout_s: 60
-   - id: rec
--    label: rr rec <name>
-+    label: Start recording
-+    group: recording
-     tier: stack
-     params: [{name: name, kind: word, default: run1}]
-     steps: [{rr: "rec {name}"}]
-     timeout_s: 20
-   - id: recstop
--    label: rr recstop
-+    label: Stop recording
-+    group: recording
-     tier: stack
-     steps: [{rr: recstop}]
-     timeout_s: 20
- 
-   - id: auto_mode
--    label: Auto mode (pub line + lite3_auto)
-+    label: Auto mode, old way (pub line + lite3_auto)
-+    group: more
-     tier: mode
-     requires: [nav_since_boot]
-     steps:
-@@ -231,7 +262,8 @@ commands:
-     after: Check that the App shows auto mode.
-     timeout_s: 40
-   - id: manual_takeover
--    label: Manual takeover (rr manual + lite3_manual)
-+    label: Manual takeover, old way (rr manual + lite3_manual)
-+    group: more
-     tier: mode
-     allowed_in_run: true
-     requires: [nav_since_boot]
-@@ -239,7 +271,8 @@ commands:
-     after: Drive with the remote.
-     timeout_s: 40
-   - id: lite3_manual
--    label: lite3_manual
-+    label: lite3_manual alias only
-+    group: more
-     tier: mode
-     allowed_in_run: true
-     requires: [nav_since_boot]
-@@ -247,6 +280,7 @@ commands:
-     timeout_s: 20
-   - id: lite3_eai
-     label: Enter AI (lite3_eai)
-+    group: more
-     tier: mode
-     requires: [nav_since_boot, auto_requested]
-     steps: [{alias: lite3_eai}]
-@@ -256,6 +290,7 @@ commands:
-     timeout_s: 20
-   - id: lite3_xai
-     label: Exit AI (lite3_xai)
-+    group: more
-     tier: mode
-     requires: [nav_since_boot]
-     steps: [{alias: lite3_xai}]
-@@ -265,32 +300,67 @@ commands:
-     timeout_s: 20
- 
-   - id: go
--    label: GO (rr go)
-+    label: Start run
-+    group: run
-     tier: motion
-     requires: [nav_since_boot, nav_running, link_ok, state_startable]
-     warns: [rec_running, auto_requested]
-     steps: [{rr: go}]
-     timeout_s: 20
-+  # rr stop is the pause: the robot is held still by our stack.
-+  - id: pause
-+    label: Pause
-+    group: run
-+    tier: stop
-+    steps: [{rr: stop}]
-+    timeout_s: 20
-+  - id: continue
-+    label: Continue
-+    group: run
-+    tier: motion
-+    requires: [nav_since_boot, nav_running, link_ok, state_startable]
-+    steps: [{rr: go}]
-+    timeout_s: 20
-+
-+  # Robot mode through rr (mission_nav overnight L2, branch
-+  # mission_nav/async-dds): the pub line with the mode's code, then the alias;
-+  # manual turns our output off first. Both refuse before our stack has run
-+  # since boot.
-+  - id: mode_auto
-+    label: Auto mode
-+    group: mode
-+    tier: mode
-+    requires: [nav_since_boot]
-+    steps: [{rr: auto-mode}]
-+    after: Check that the App shows auto mode.
-+    timeout_s: 40
-+  - id: mode_manual
-+    label: Manual mode
-+    group: mode
-+    tier: mode
-+    allowed_in_run: true
-+    requires: [nav_since_boot]
-+    steps: [{rr: manual-mode}]
-+    after: Drive with the remote. Check that the App shows manual mode.
-+    timeout_s: 40
- 
-   - id: bringup_up_live
--    label: bringup.sh up -- dry_run:=false (LIVE scoring)
-+    label: Start robot software, LIVE scoring
-+    group: start
-     tier: live
-     steps: [{bringup: "up -- dry_run:=false"}]
-     timeout_s: 240
-   - id: bringup_up_workstation_live
--    label: bringup.sh up --workstation -- dry_run:=false (LIVE scoring)
-+    label: Start robot software, detector on the workstation, LIVE scoring
-+    group: start
-     tier: live
-     steps: [{bringup: "up --workstation -- dry_run:=false"}]
-     timeout_s: 270
- 
-   # Laptop side: these run on the laptop, in laptop.workspace.
--  - id: deploy
--    label: deploy main to the robot (laptop)
--    tier: stack
--    steps: [{local: "ROBOT={robot} bash src/mission_nav/tools/deploy_robot.sh"}]
--    timeout_s: 1200
-   - id: copy_logs
--    label: copy robot logs to the laptop
-+    label: Copy logs to the laptop
-+    group: after
-     tier: read
-     steps:
-       - local: >-
-@@ -299,25 +369,26 @@ commands:
-           {robot}:~/mn_logs/ ~/robot_logs/{date}/mn_logs/
-     timeout_s: 1800
-   - id: rviz
--    label: open RViz (arena preset)
-+    label: Open RViz
-+    group: more
-     tier: read
-     steps: [{local: "setsid nohup rviz2 -d {rviz} > /dev/null 2>&1 < /dev/null & echo started rviz2"}]
-     timeout_s: 15
- 
-   - id: practice_stairs
--    label: rr stairs <i> <j>
-+    label: "Practice: stairs in cell <i> <j>"
-     tier: practice
-     params: [{name: i, kind: int}, {name: j, kind: int}]
-     steps: [{rr: "stairs {i} {j}"}]
-     timeout_s: 30
-   - id: practice_terrain
--    label: rr terrain <i> <j>
-+    label: "Practice: terrain in cell <i> <j>"
-     tier: practice
-     params: [{name: i, kind: int}, {name: j, kind: int}]
-     steps: [{rr: "terrain {i} {j}"}]
-     timeout_s: 30
-   - id: practice_curtain
--    label: rr curtain <i> <j> <k> <l>
-+    label: "Practice: curtain between <i> <j> and <k> <l>"
-     tier: practice
-     params: [{name: i, kind: int}, {name: j, kind: int},
-              {name: k, kind: int}, {name: l, kind: int}]
++## 2026-11-26 | tooling | Dashboard: best-effort map and tf, a new run clears the last one, Status tab
++- By: Claude Code (Luke's agent, mission_nav), as a patch for Anton to review and apply (overnight plan D3, `docs/mission_nav/plans/PATCH_D3_DASHBOARD.patch`); rebased onto `main` `77fafc0`. The overnight version's one-confirmation dialogs, button groups, plain labels, Pause/Continue and Robot mode buttons are dropped: Anton's one-click commands, column layout, short labels and mode buttons on `main` cover them.
++- Changed: `src/perception/lite3_dashboard/`:
++  - `ros_bridge.py`: `/tf` (depth 100), `/map` (newest only) and `/rosout` read best effort and volatile, so the robot's writers never wait for the laptop's acknowledgements over Wi-Fi (mission_nav run6 and run7: odom_bridge's transform 7 to 14 s late while the dashboard was connected; likely cause, not proven). `/tf_static` stays reliable and latched. A best-effort reader does not get the latched last map, so one reliable latched `/map` subscription takes it at start and is destroyed at the next tf tick.
++  - `core/arena.py` `on_arena_frame`, called from the tf timer: a new `map -> arena` (moved more than 5 cm or 2 degrees, i.e. the robot software was started again) clears the last run's map, trail, robot pose, hints, attention, features, markers, path and results, with an alert. Before, they were drawn in the new run's frame (mission_nav run6: "residual pose data" at the start). `core/media.py` `SurvivorLog.clear()`, called at the same time (its cells are in the old run's frame); the QR and scene logs are kept (timestamped, not drawn on the map).
++  - `ui/main_window.py`: Status tab after Cell: every status-bar field in full with its name and tooltip text, and the latest `rr status` output with a Refresh button (runs the `rr_status` command, one click).
++- Tests: `test_arena.py` +1 (a new arena frame clears the last run; the same frame within tolerance does not), `test_media.py` (survivor log cleared), `test_window.py` +1 (Status tab after Cell, one row per status-bar field, `rr status` output shown after Refresh); `test_bridge.py` unchanged and passing (the latched map still arrives).
++- Open: HUMAN: during a run over Wi-Fi, the map and robot pose keep updating and the robot's `/tf` stays fresh with the dashboard connected; a `rr restart` clears the map and trail with the alert.
 diff --git a/src/perception/lite3_dashboard/lite3_dashboard/core/arena.py b/src/perception/lite3_dashboard/lite3_dashboard/core/arena.py
 index 805ac7d..1e12e63 100644
 --- a/src/perception/lite3_dashboard/lite3_dashboard/core/arena.py
@@ -397,75 +73,25 @@ index 805ac7d..1e12e63 100644
      def set_frame(self, frame: str, pose: Pose2) -> None:
          """Store where a frame lies in the arena frame."""
          with self._lock:
-diff --git a/src/perception/lite3_dashboard/lite3_dashboard/core/commands.py b/src/perception/lite3_dashboard/lite3_dashboard/core/commands.py
-index d013549..d4bd1e5 100644
---- a/src/perception/lite3_dashboard/lite3_dashboard/core/commands.py
-+++ b/src/perception/lite3_dashboard/lite3_dashboard/core/commands.py
-@@ -7,17 +7,28 @@ from typing import Dict, List, Mapping, Optional, Sequence
+diff --git a/src/perception/lite3_dashboard/lite3_dashboard/core/media.py b/src/perception/lite3_dashboard/lite3_dashboard/core/media.py
+index 105356f..599260f 100644
+--- a/src/perception/lite3_dashboard/lite3_dashboard/core/media.py
++++ b/src/perception/lite3_dashboard/lite3_dashboard/core/media.py
+@@ -266,6 +266,12 @@ class SurvivorLog:
+         self._log: Deque[Sighting] = deque(maxlen=keep)
+         self._cells: Dict[Tuple[int, int], SurvivorCell] = {}
  
- TIERS = ('stop', 'read', 'stack', 'mode', 'motion', 'live', 'practice')
- 
--# Confirmation per tier (plan 3.1): '' none, 'dialog', or the word to type.
-+# Confirmation per tier: '' none, 'dialog' (one Yes/No dialog) or 'live' (one
-+# dialog with the word LIVE in red). At most one confirmation click, no typed
-+# words (Luke, 2026-11-26, overnight plan D3; Anton approved dashboard changes
-+# by mission_nav's agents).
- CONFIRM = {
-     'stop': '',
-     'read': '',
-     'stack': 'dialog',
-     'mode': 'dialog',
--    'motion': 'GO',
--    'live': 'LIVE',
-+    'motion': 'dialog',
-+    'live': 'live',
-     'practice': 'dialog',
- }
- 
-+# Button groups in the order shown (overnight plan D3). A command without a
-+# group goes to "more", which is folded away.
-+GROUPS = ('start', 'run', 'mode', 'recording', 'checks', 'after', 'more')
-+GROUP_TITLES = {
-+    'start': 'Start', 'run': 'Run', 'mode': 'Robot mode', 'recording': 'Recording',
-+    'checks': 'Checks', 'after': 'After the run', 'more': 'More (advanced)',
-+}
++    def clear(self) -> None:
++        """Forget every sighting and cell (a new run: the cells changed frame)."""
++        with self._lock:
++            self._log.clear()
++            self._cells.clear()
 +
- RR = 'bash src/mission_nav/tools/run_robot.sh'
- BRINGUP = 'bash src/perception/lite3_perception/tools/bringup.sh'
- 
-@@ -65,10 +76,11 @@ class Command:
-     allowed_in_run: bool = False
-     after: str = ''
-     note: str = ''
-+    group: str = 'more'
- 
-     @property
-     def confirm(self) -> str:
--        """Return the confirmation this command needs ('', 'dialog' or a word)."""
-+        """Return the confirmation this command needs ('', 'dialog' or 'live')."""
-         return CONFIRM[self.tier]
- 
- 
-@@ -120,12 +132,16 @@ def load_commands(entries: Sequence[Mapping]) -> List[Command]:
-         steps = tuple(_check_step(cid, s, {p.name for p in params}) for s in e['steps'])
-         if not steps:
-             raise CommandError(f'{cid}: no steps')
-+        group = str(e.get('group', 'more'))
-+        if group not in GROUPS:
-+            raise CommandError(f'{cid}: unknown group {group}')
-         out.append(Command(
-             id=cid, label=str(e['label']), tier=tier, steps=steps,
-             timeout_s=float(e['timeout_s']), params=params,
-             requires=tuple(e.get('requires', [])), warns=tuple(e.get('warns', [])),
-             allowed_in_run=bool(e.get('allowed_in_run', False)),
--            after=str(e.get('after', '')).strip(), note=str(e.get('note', '')).strip()))
-+            after=str(e.get('after', '')).strip(), note=str(e.get('note', '')).strip(),
-+            group=group))
-     if not any(c.tier == 'stop' for c in out):
-         raise CommandError('the table has no stop command')
-     return out
+     def is_survivor(self, class_name: str) -> bool:
+         """Return True for a survivor class."""
+         return any(m in class_name for m in self._markers)
 diff --git a/src/perception/lite3_dashboard/lite3_dashboard/ros_bridge.py b/src/perception/lite3_dashboard/lite3_dashboard/ros_bridge.py
-index c778691..c347e66 100644
+index 9ced930..2cdca0b 100644
 --- a/src/perception/lite3_dashboard/lite3_dashboard/ros_bridge.py
 +++ b/src/perception/lite3_dashboard/lite3_dashboard/ros_bridge.py
 @@ -83,6 +83,30 @@ BEST_EFFORT = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=5,
@@ -499,7 +125,7 @@ index c778691..c347e66 100644
  
  class DashboardNode(Node):
      """Feeds the RunModel from the contract and perception topics."""
-@@ -111,7 +135,7 @@ class DashboardNode(Node):
+@@ -112,7 +136,7 @@ class DashboardNode(Node):
          sub(Report, topics['reports'], self._on_report, _qos(20, True))
          sub(TaskStatus, topics['task_status'], self._on_task_status, _qos(20, True))
          sub(String, topics['alerts'], self._on_alert, _qos(20, True))
@@ -508,7 +134,7 @@ index c778691..c347e66 100644
          if arena is not None:
              self._init_arena(topics, frames or {}, tf_period_s)
          if scenes is not None:
-@@ -169,15 +193,22 @@ class DashboardNode(Node):
+@@ -173,15 +197,22 @@ class DashboardNode(Node):
      def _init_arena(self, topics: Mapping[str, str], frames: Mapping[str, str],
                      tf_period_s: float) -> None:
          self._arena_frame = frames.get('arena', 'arena')
@@ -534,7 +160,7 @@ index c778691..c347e66 100644
          sub(Path, topics['plan'], self._on_path, BEST_EFFORT)
          sub(Hint, topics['hints'], self._on_hint, _qos(10, False))
          sub(AttentionRequest, topics['attention'], self._on_attention, _qos(20, True))
-@@ -208,6 +239,22 @@ class DashboardNode(Node):
+@@ -212,6 +243,24 @@ class DashboardNode(Node):
  
      def _on_tf_timer(self) -> None:
          now = time.time()
@@ -548,16 +174,18 @@ index c778691..c347e66 100644
 +            if self._a.on_arena_frame((t.transform.translation.x,
 +                                       t.transform.translation.y,
 +                                       yaw_from_quat(r.x, r.y, r.z, r.w))):
++                if self._survivors is not None:
++                    self._survivors.clear()
 +                self._m.on_alert(
 +                    'dashboard', 'WARN', 'new arena frame (the robot software '
-+                    'was started again): map, trail and hints of the last run '
-+                    'cleared', now)
++                    'was started again): map, trail, hints and survivor cells '
++                    'of the last run cleared', now)
 +        except TransformException:
 +            pass
          for frame in self._robot_frames:
              pose = self._lookup(frame)
              if pose is not None:
-@@ -219,6 +266,12 @@ class DashboardNode(Node):
+@@ -223,6 +272,12 @@ class DashboardNode(Node):
                  self._a.set_frame(frame, p)
          self._a.expire(now)
  
@@ -571,43 +199,22 @@ index c778691..c347e66 100644
          i = msg.info
          self._a.set_map(msg.header.frame_id, i.width, i.height, i.resolution,
 diff --git a/src/perception/lite3_dashboard/lite3_dashboard/ui/main_window.py b/src/perception/lite3_dashboard/lite3_dashboard/ui/main_window.py
-index c50298d..7018b57 100644
+index 429a27e..f376dd2 100644
 --- a/src/perception/lite3_dashboard/lite3_dashboard/ui/main_window.py
 +++ b/src/perception/lite3_dashboard/lite3_dashboard/ui/main_window.py
-@@ -1,6 +1,7 @@
- """Main window, stage 1: status bar, Tasks and Alerts tabs, commands and console."""
- 
- import datetime
-+from html import escape as html_escape
- import os
- import subprocess
- import time
-@@ -9,14 +10,14 @@ from typing import Callable, Dict, List, Mapping, Optional
+@@ -11,7 +11,7 @@ from typing import Callable, Dict, List, Mapping, Optional
  from python_qt_binding.QtCore import Qt, QTimer
  from python_qt_binding.QtGui import QBrush, QColor, QFont, QKeySequence, QTextCursor
  from python_qt_binding.QtWidgets import (
 -    QAbstractItemView, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout,
--    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
 +    QAbstractItemView, QCheckBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-+    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
-     QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSplitter, QTableWidget,
-     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
- 
- from ..core import probe
- from ..core.arena import ArenaSnapshot, ArenaState
--from ..core.commands import Command, HostEnv, resolve
-+from ..core.commands import Command, GROUP_TITLES, GROUPS, HostEnv, resolve
- from ..core.media import CameraFeed, ScenesAndQr, TopicStats
- from ..core.model import format_age, ModelSnapshot, run_clock, RunModel
- from ..core.preconditions import decide, Snapshot, STATE_NAMES
-@@ -30,9 +31,16 @@ STATE_COLOURS = {'PAUSED': AMBER, 'MANUAL': AMBER, 'LAUNCH_ALIGN': BLUE,
-                  'UNKNOWN': GREY}
- TASK_COLOURS = {'ACCEPTED': GREEN, 'PENDING': '#f9a825', 'FAILING': AMBER,
-                 'REJECTED': RED, 'INVALID': RED, 'DRY_RUN': GREY, 'NONE': ''}
--TIER_TITLES = {'read': 'Read', 'stack': 'Bring-up', 'mode': 'Robot mode',
--               'motion': 'Run', 'live': 'Live scoring',
--               'practice': 'Practice only (NOT allowed in competition)'}
-+PRACTICE_TITLE = 'Practice only (NOT allowed in competition)'
+     QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+     QMenu, QScrollArea, QShortcut, QSizePolicy, QSplitter, QTableWidget,
+     QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+@@ -44,6 +44,15 @@ COMMAND_GROUPS = (
+ )
+ PRACTICE_GROUP = ('Practice only (NOT allowed in competition)', ('practice',), 1)
+ BUTTON_TEXT_WIDTH = 16      # characters per line before a label wraps
 +# The Status tab: the status bar's fields in full, with what each one is.
 +STATUS_ROWS = (('link', 'Link to the robot'), ('state', 'Mission state'),
 +               ('clock', 'Run clock'), ('launch', 'Launch status'),
@@ -619,8 +226,8 @@ index c50298d..7018b57 100644
 +               ('ros', 'ROS messages'))
  
  
- def _laptop_commit() -> str:
-@@ -225,6 +233,7 @@ class MainWindow(QMainWindow):
+ def _button_text(label: str, width: int = BUTTON_TEXT_WIDTH) -> str:
+@@ -258,6 +267,7 @@ class MainWindow(QMainWindow):
          self._cell_panel.setReadOnly(True)
          self._cell_panel.setPlainText('Click a cell on the map.')
          tabs.addTab(self._cell_panel, 'Cell')
@@ -628,7 +235,7 @@ index c50298d..7018b57 100644
  
          alerts = QWidget()
          lay = QVBoxLayout(alerts)
-@@ -247,6 +256,33 @@ class MainWindow(QMainWindow):
+@@ -282,6 +292,33 @@ class MainWindow(QMainWindow):
          tabs.addTab(self._health_tab, 'Health')
          return tabs
  
@@ -647,14 +254,14 @@ index c50298d..7018b57 100644
 +        bar = QHBoxLayout()
 +        bar.addWidget(QLabel('Latest "rr status" output'))
 +        again = QPushButton('Refresh')
-+        again.setToolTip('Runs the Status command (rr status) on the robot.')
++        again.setToolTip('Runs rr status on the robot.')
 +        again.clicked.connect(lambda: self._press('rr_status'))
 +        bar.addWidget(again)
 +        bar.addStretch(1)
 +        lay.addLayout(bar)
 +        self._rr_status = QPlainTextEdit()
 +        self._rr_status.setReadOnly(True)
-+        self._rr_status.setPlainText('Not run yet: press Refresh or Checks > Status.')
++        self._rr_status.setPlainText('Not run yet: press Refresh or the rr status button.')
 +        lay.addWidget(self._rr_status, 1)
 +        self._rr_status_buf: Dict[int, str] = {}
 +        return w
@@ -662,122 +269,9 @@ index c50298d..7018b57 100644
      @staticmethod
      def _table(headers: List[str]) -> QTableWidget:
          t = QTableWidget(0, len(headers))
-@@ -284,14 +320,14 @@ class MainWindow(QMainWindow):
-                                  'use the remote.')
-         left_l.addWidget(self._stop_note)
-         groups: Dict[str, QGroupBox] = {}
--        for tier in ('motion', 'mode', 'stack', 'read', 'live', 'practice'):
--            g = QGroupBox(TIER_TITLES[tier])
-+        for name in GROUPS + ('practice',):
-+            g = QGroupBox(PRACTICE_TITLE if name == 'practice' else GROUP_TITLES[name])
-             g.setLayout(QGridLayout())
--            groups[tier] = g
-+            groups[name] = g
-         for c in self._commands:
--            if c.tier == 'stop':
-+            if c is stop_cmd:
-                 continue
--            g = groups[c.tier]
-+            g = groups['practice' if c.tier == 'practice' else c.group]
-             grid = g.layout()
-             n = grid.count()
-             cell = QWidget()
-@@ -299,6 +335,10 @@ class MainWindow(QMainWindow):
-             row.setContentsMargins(0, 0, 0, 0)
-             b = QPushButton(c.label)
-             b.setToolTip(self._tooltip(c))
-+            if c.tier == 'live':
-+                b.setStyleSheet(f'color:{RED}; font-weight:bold;')
-+            elif c.tier == 'stop':
-+                b.setStyleSheet(f'color:{RED};')
-             b.clicked.connect(lambda _=False, cid=c.id: self._press(cid))
-             self._buttons[c.id] = b
-             row.addWidget(b, 1)
-@@ -310,12 +350,21 @@ class MainWindow(QMainWindow):
-                 row.addWidget(e)
-                 edits[p.name] = e
-             self._param_edits[c.id] = edits
--            grid.addWidget(cell, n // 3, n % 3)
-+            grid.addWidget(cell, n // 2, n % 2)      # two columns: labels in full
-         self._practice = QCheckBox('show practice-only commands')
-         self._practice.toggled.connect(groups['practice'].setVisible)
-         groups['practice'].setVisible(False)
--        for tier in ('motion', 'mode', 'stack', 'read', 'live'):
--            cl.addWidget(groups[tier])
-+        self._more = QCheckBox('show more commands (single stacks, aliases, AI, old '
-+                               'mode buttons)')
-+        self._more.toggled.connect(groups['more'].setVisible)
-+        groups['more'].setVisible(False)
-+        for name in GROUPS:
-+            if name == 'more':
-+                continue
-+            if groups[name].layout().count():
-+                cl.addWidget(groups[name])
-+        cl.addWidget(self._more)
-+        cl.addWidget(groups['more'])
-         cl.addWidget(self._practice)
-         cl.addWidget(groups['practice'])
-         cl.addStretch(1)
-@@ -343,7 +392,7 @@ class MainWindow(QMainWindow):
- 
-     @staticmethod
-     def _tooltip(c: Command) -> str:
--        lines = [f'tier: {c.tier}', 'steps:'] + [f'  {k}: {t}' for k, t in c.steps]
-+        lines = ['Runs:'] + [f'  {k}: {t}' for k, t in c.steps] + [f'tier: {c.tier}']
-         if c.requires:
-             lines.append('requires: ' + ', '.join(c.requires))
-         if c.note:
-@@ -406,15 +455,18 @@ class MainWindow(QMainWindow):
-                 return
-             d = decide(c, self.snapshot())
-             if not d.allowed:
--                reason, ok = QInputDialog.getText(
-+                # At most one confirmation (overnight plan D3): the blocked
-+                # dialog is also the confirmation.
-+                text = '\n'.join(s.label for s in steps)
-+                r = QMessageBox.warning(
-                     self, f'{c.label}: blocked',
-                     'Blocked:\n- ' + '\n- '.join(d.blockers) +
--                    '\n\nTo run it anyway, type the reason (logged):')
--                if not ok or not reason.strip():
-+                    f'\n\nRun it anyway (logged)?\n\n{text}',
-+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-+                if r != QMessageBox.Yes:
-                     return
--                self._log(f'OVERRIDE {c.id}: {reason.strip()} '
--                          f'(blockers: {"; ".join(d.blockers)})\n')
--            if not self._confirm(c, steps, d.warnings):
-+                self._log(f'OVERRIDE {c.id} (blockers: {"; ".join(d.blockers)})\n')
-+            elif not self._confirm(c, steps, d.warnings):
-                 return
-         self._start(c, steps)
- 
-@@ -425,10 +477,18 @@ class MainWindow(QMainWindow):
-         if c.confirm == 'dialog':
-             r = QMessageBox.question(self, c.label, f'Run on the robot?\n\n{text}')
-             return r == QMessageBox.Yes
--        if c.confirm:
--            word, ok = QInputDialog.getText(
--                self, c.label, f'{text}\n\nType {c.confirm} to run:')
--            return ok and word.strip() == c.confirm
-+        if c.confirm == 'live':
-+            box = QMessageBox(self)
-+            box.setWindowTitle(c.label)
-+            box.setIcon(QMessageBox.Warning)
-+            box.setTextFormat(Qt.RichText)
-+            box.setText(f'<p><span style="color:{RED}; font-size:24px; '
-+                        'font-weight:bold;">LIVE</span> scoring: answers go to '
-+                        'the scoring server.</p><p>Run on the robot?</p><pre>'
-+                        + html_escape(text) + '</pre>')
-+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-+            box.setDefaultButton(QMessageBox.No)
-+            return box.exec_() == QMessageBox.Yes
-         return True
- 
-     def _start(self, c: Command, steps) -> None:
-@@ -442,12 +502,24 @@ class MainWindow(QMainWindow):
-         stamp = datetime.datetime.now().strftime('%H:%M:%S')
-         self._log(f'\n[{stamp}] >>> {c.label} (#{run.run_id})\n')
+@@ -511,12 +548,24 @@ class MainWindow(QMainWindow):
+         for n in notes or []:
+             self._log(f'    note: {n}\n')
          run.output.connect(lambda _rid, text: self._log(text))
 +        if c.id == 'rr_status':
 +            self._rr_status_buf[run.run_id] = ''
@@ -797,21 +291,10 @@ index c50298d..7018b57 100644
 +            self._rr_status.setPlainText(
 +                f'[{stamp}] {"OK" if ok else "FAILED"}, {summary}\n\n'
 +                + self._rr_status_buf.pop(rid))
-         if self._tier_busy.get(c.tier) == rid:
-             del self._tier_busy[c.tier]
          self._buttons[c.id].setEnabled(True)
-@@ -455,7 +527,9 @@ class MainWindow(QMainWindow):
+         stamp = datetime.datetime.now().strftime('%H:%M:%S')
          self._log(f'[{stamp}] <<< {c.label}: {"OK" if ok else "FAILED"}, {summary}\n')
-         if ok and c.id == 'auto_mode':
-             self._auto_requested = True
--        if ok and c.id in ('manual_takeover', 'lite3_manual'):
-+        if ok and c.id == 'mode_auto':
-+            self._auto_requested = True
-+        if ok and c.id in ('manual_takeover', 'lite3_manual', 'mode_manual'):
-             self._auto_requested = False
-         if ok and c.after:
-             self._log(f'    next: {c.after}\n')
-@@ -559,6 +633,9 @@ class MainWindow(QMainWindow):
+@@ -647,6 +696,9 @@ class MainWindow(QMainWindow):
          age = now - m.last_message_at if m.last_message_at else None
          f['ros'].show_value(f'ROS {m.messages} msgs, last {format_age(age)} ago',
                              GREY if age is None else '')
@@ -849,127 +332,52 @@ index d216ac6..e10a308 100644
 +    assert not snap.hints and not snap.terrain_cells
 +    s.set_robot((0.5, 0.0, 0.0), 12.0)                     # the new run draws again
 +    assert s.snapshot().trail == [(0.5, 0.0)]
-diff --git a/src/perception/lite3_dashboard/test/test_commands.py b/src/perception/lite3_dashboard/test/test_commands.py
-index 59ab19f..e9fa794 100644
---- a/src/perception/lite3_dashboard/test/test_commands.py
-+++ b/src/perception/lite3_dashboard/test/test_commands.py
-@@ -18,8 +18,10 @@ def test_table_loads(cfg):
-     cmds = load_commands(cfg['commands'])
-     ids = by_id(cmds)
-     assert ids['stop'].tier == 'stop' and ids['stop'].confirm == ''
--    assert ids['go'].confirm == 'GO'
--    assert ids['bringup_up_live'].confirm == 'LIVE'
-+    # At most one confirmation click, no typed words (overnight plan D3).
-+    assert ids['go'].confirm == 'dialog'
-+    assert ids['bringup_up_live'].confirm == 'live'
-+    assert ids['pause'].confirm == '' and ids['continue'].confirm == 'dialog'
-     for cid in ('auto_mode', 'manual_takeover', 'lite3_manual', 'lite3_eai',
-                 'lite3_xai'):
-         assert ids[cid].tier == 'mode'
-@@ -142,13 +144,51 @@ def test_laptop_commands(cfg):
- 
- 
- def test_workstation_bringup_commands(cfg):
--    """The compute:=workstation bring-ups: stack tier, live one typed."""
-+    """The compute:=workstation bring-ups: stack tier, live one confirmed in red."""
-     ids = by_id(load_commands(cfg['commands']))
-     assert ids['bringup_up_workstation'].tier == 'stack'
-     assert ids['bringup_up_workstation_no_side'].tier == 'stack'
--    assert ids['bringup_up_workstation_live'].confirm == 'LIVE'
-+    assert ids['bringup_up_workstation_live'].confirm == 'live'
-     assert [s.label for s in resolve(ids['bringup_up_workstation'], ENV)] == \
-         [f'{BRINGUP} up --workstation']
-     assert [s.label for s in resolve(ids['bringup_up_workstation_live'],
-                                      ENV)] == \
-         [f'{BRINGUP} up --workstation -- dry_run:=false']
-+
-+
-+def test_groups_and_plain_labels(cfg):
-+    """Buttons in the plan's groups (overnight plan D3), labels in plain words."""
-+    cmds = load_commands(cfg['commands'])
-+    ids = by_id(cmds)
-+    groups = {}
-+    for c in cmds:
-+        groups.setdefault(c.group, []).append(c.id)
-+    assert groups['start'][:2] == ['deploy', 'bringup_up']
-+    assert {'bringup_up_no_side', 'bringup_up_workstation',
-+            'bringup_up_workstation_no_side', 'bringup_up_live'} <= set(groups['start'])
-+    assert groups['run'] == ['go', 'pause', 'continue']
-+    assert groups['mode'] == ['mode_auto', 'mode_manual']
-+    assert groups['recording'] == ['rec', 'recstop']
-+    assert groups['checks'] == ['rr_status', 'bringup_check', 'cpu']
-+    assert groups['after'] == ['bringup_down', 'copy_logs']
-+    for c in cmds:
-+        if c.group != 'more' and c.tier != 'practice':
-+            assert 'rr ' not in c.label and '.sh' not in c.label, c.label
-+    assert ids['go'].label == 'Start run'
-+
-+
-+def test_mode_buttons_use_rr(cfg):
-+    """Auto and Manual go through rr auto-mode / manual-mode (overnight L2)."""
-+    ids = by_id(load_commands(cfg['commands']))
-+    assert [s.label for s in resolve(ids['mode_auto'], ENV)] == [f'{RR} auto-mode']
-+    assert [s.label for s in resolve(ids['mode_manual'], ENV)] == [f'{RR} manual-mode']
-+    assert [s.label for s in resolve(ids['pause'], ENV)] == [f'{RR} stop']
-+    assert [s.label for s in resolve(ids['continue'], ENV)] == [f'{RR} go']
-+    assert ids['mode_manual'].allowed_in_run and not ids['mode_auto'].allowed_in_run
-+    for cid in ('mode_auto', 'mode_manual'):
-+        assert 'nav_since_boot' in ids[cid].requires
-+
-+
-+def test_unknown_group_rejected():
-+    with pytest.raises(CommandError):
-+        load_commands(_one(group='bogus'))
+diff --git a/src/perception/lite3_dashboard/test/test_media.py b/src/perception/lite3_dashboard/test/test_media.py
+index f145e63..e187b6d 100644
+--- a/src/perception/lite3_dashboard/test/test_media.py
++++ b/src/perception/lite3_dashboard/test/test_media.py
+@@ -103,3 +103,5 @@ def test_survivor_log():
+     assert [s.source for s in recent] == ['detector', 'vlm box', 'detector']
+     log.on_detection(_sighting('survivor', score=0.7, t=20.0))
+     assert [c.cell for c in log.cells()] == [(3, 2), (0, 1)]
++    log.clear()                                     # a new run: cells changed frame
++    assert log.cells() == [] and log.recent() == []
 diff --git a/src/perception/lite3_dashboard/test/test_window.py b/src/perception/lite3_dashboard/test/test_window.py
-index b37717d..78d7371 100644
+index 4d84687..82424b5 100644
 --- a/src/perception/lite3_dashboard/test/test_window.py
 +++ b/src/perception/lite3_dashboard/test/test_window.py
-@@ -161,3 +161,48 @@ def test_fit_ignores_a_large_slam_map(cfg, tmp_path):
-     assert x0 > -3 and x1 < 8 and y0 > -4 and y1 < 6     # arena-sized, not 37 m
-     assert x0 < 0 < 4.1 < x1
-     app.processEvents()
+@@ -248,3 +248,34 @@ def test_legend_and_survivors_tab(cfg, tmp_path):
+     assert t.cells.item(0, 6).text() == 'M05 DRY_RUN'
+     assert t.recent.rowCount() == 1 and t.recent.item(0, 8).text() == 'ok'
+     win.close()
 +
 +
-+def test_status_tab_groups_and_one_confirmation(cfg, tmp_path, monkeypatch):
-+    """Overnight plan D3: Status tab, grouped buttons, at most one dialog."""
-+    from python_qt_binding.QtWidgets import QInputDialog, QMessageBox
++def test_status_tab(cfg, tmp_path):
++    """Status tab after Cell: status-bar fields in full, latest rr status output."""
++    import time
 +
 +    app = QApplication.instance() or QApplication([])
 +    cfg = {**cfg, 'log_dir': str(tmp_path),
 +           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
-+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
-+                     LocalTarget().argv, RunModel(), 'test', clock=lambda: 2000.0)
++    win = MainWindow(cfg, load_commands(cfg['commands']), _fake_ws(tmp_path),
++                     LocalTarget().argv, RunModel(), 'test')
++    win.show()
 +    win._on_fast(True, FAST)
 +    win._on_slow(True, SLOW)
 +    win._refresh()
 +    app.processEvents()
 +    tabs = [win._tabs.tabText(i) for i in range(win._tabs.count())]
 +    assert tabs.index('Status') == tabs.index('Cell') + 1
-+    assert win._status_rows['scoring'].text() == 'scoring DRY RUN'
-+    assert win._status_rows['commit'].text().startswith('robot abc1234')
-+    assert win._buttons['go'].text() == 'Start run'
-+    assert 'run_robot.sh' not in win._buttons['go'].text()
-+    assert 'rr: go' in win._buttons['go'].toolTip()
-+    # No typed words anywhere; one dialog per press, none for Pause.
-+    asked, started = [], []
-+    monkeypatch.setattr(QInputDialog, 'getText', lambda *a, **k: asked.append('typed')
-+                        or ('', False))
-+    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: asked.append('q')
-+                        or QMessageBox.Yes)
-+    monkeypatch.setattr(QMessageBox, 'warning', lambda *a, **k: asked.append('w')
-+                        or QMessageBox.Yes)
-+    monkeypatch.setattr(QMessageBox, 'exec_', lambda box: asked.append('live')
-+                        or QMessageBox.Yes)
-+    monkeypatch.setattr(win, '_start', lambda c, steps: started.append(c.id))
-+    win._press('pause')
-+    assert asked == [] and started == ['pause']
-+    win._press('go')
-+    assert asked == ['q'] and started[-1] == 'go'
-+    win._press('bringup_up_live')
-+    assert asked == ['q', 'live'] and started[-1] == 'bringup_up_live'
-+    # Blocked (our stack not started since boot): the one dialog says so.
-+    win._on_fast(True, FAST.replace('nav_since_boot=1', 'nav_since_boot=0'))
-+    win._press('mode_auto')
-+    assert asked == ['q', 'live', 'w'] and started[-1] == 'mode_auto'
-+    assert 'typed' not in asked
++    rows = win._status_rows
++    assert set(rows) == set(win._f)
++    for key, label in rows.items():
++        assert label.text().startswith(win._f[key].text()), key
++    assert 'abc1234' in rows['commit'].text()
++    win._press('rr_status')
++    deadline = time.time() + 10.0
++    while win._running and time.time() < deadline:
++        app.processEvents()
++        time.sleep(0.02)
++    out = win._rr_status.toPlainText()
++    assert 'OK' in out and 'rr status' in out
 +    win.close()

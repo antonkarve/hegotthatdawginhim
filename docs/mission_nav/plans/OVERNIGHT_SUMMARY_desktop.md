@@ -65,6 +65,8 @@ Desktop agent, `~/lite3_ws`, tasks D1 to D3 of `PLAN_OVERNIGHT_20261126.md` (on 
 
 ## D3. Dashboard (patch)
 
+> **Update 2026-11-26 (after the night):** Anton's dashboard changes on `main` (`2ca11f4` to `2170141`: one-click commands, column layout with short labels, Auto/Manual buttons, Survivors tab, FINISHED button) cover this patch's dialogs, groups, labels, Pause/Continue and mode buttons, so those were dropped. The patch now holds only (1) best-effort `/tf`, `/map`, `/rosout`, (2) a new arena frame clears the last run (now including the Survivors tab's cells), (3) the Status tab. It applies to `main` `23f9d2e`; the dashboard suite passes on it (86, incl. `test_bridge`, flake8, pep257). The details below describe the overnight version.
+
 - Branch `mission_nav/dashboard-patch` (from `origin/main`), commit `18f7a50`: `docs/mission_nav/plans/PATCH_D3_DASHBOARD.patch` and its history entry.
 - **To apply** (you or Anton's agent, in a perception-owner clone): `git fetch origin && git checkout -b perception/dashboard-ops origin/main && git show origin/mission_nav/dashboard-patch:docs/mission_nav/plans/PATCH_D3_DASHBOARD.patch | git apply`, then build `lite3_dashboard`. It applies cleanly to `4189df9` and includes the perception history entry ("by Luke's agent, approved by Anton").
 - **What it changes:**
@@ -114,9 +116,8 @@ H2 needs `mission_nav/start-cell` (or `explore-retry`, which contains it); H6 ne
 - **Steps:** run exploration with the dashboard connected over Wi-Fi.
 - **Expected:**
   - Map and robot pose drawn during the run.
-  - Buttons in the groups above, with plain labels.
-  - Status tab after Cell.
-  - Start run asks once; LIVE asks once with LIVE in red; STOP and Pause never ask.
+  - Status tab after Cell, with the latest `rr status` after Refresh.
+  - After `rr restart`, the old map and trail are cleared with an alert.
   - With L1's `tf_age.py` running on the robot, `odom -> base_footprint` stays under 0.1 s with the dashboard connected (this belongs with H1).
 - **Pass:** as expected above.
 - **Record:** a screenshot and the `tf_age` output.
