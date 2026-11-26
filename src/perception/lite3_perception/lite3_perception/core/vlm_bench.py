@@ -16,8 +16,9 @@ Formats:
 
 import json
 import statistics
+import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from lite3_perception.core import scene_boxes as sb
 from lite3_perception.core.validation import unwrap_fence
@@ -79,6 +80,7 @@ class BoxReport:
     n_in_range: int = 0               # well-formed and inside the format's range
     style: str = 'none'               # coord_style of all box numbers
     items: List[sb.Item] = field(default_factory=list)   # pixel boxes
+    box2d_items: List[dict] = field(default_factory=list)  # as box_2d 0-1000
     error: str = ''
 
 
@@ -142,6 +144,7 @@ def analyse_box_reply(text: str, fmt: str, sent_w: int, sent_h: int,
         normalised.append({'label': it['label'],
                            'scene_type': it['scene_type'], 'box_2d': box2d})
     rep.style = coord_style(every, sent_w, sent_h)
+    rep.box2d_items = normalised
     rep.items = sb.parse_items(json.dumps({'items': normalised}), frame_w,
                                frame_h, labels, scenes)
     return rep
@@ -163,3 +166,54 @@ def format_latency(s: Dict[str, float]) -> str:
         return 'no values'
     return (f'median {s["median"]:.2f} s, p95 {s["p95"]:.2f} s, min '
             f'{s["min"]:.2f} s, max {s["max"]:.2f} s (n {s["n"]})')
+
+
+class Pacer:
+    """
+    Keeps request starts at least gap_s apart (course server, 12.5).
+
+    The course server refuses a group's request that starts less than
+    about 2 s after its previous one (HTTP 429 group_cooldown; measured
+    2026-11-26, the exact interval UNVERIFIED).
+    """
+
+    def __init__(self, gap_s: float,
+                 clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        """Set the gap; no request sent yet."""
+        self.gap_s = gap_s
+        self._clock, self.sleep = clock, sleep
+        self._last: Optional[float] = None
+
+    def wait(self) -> None:
+        """Sleep until a request may start, and mark it started."""
+        now = self._clock()
+        if self._last is not None and now - self._last < self.gap_s:
+            self.sleep(self.gap_s - (now - self._last))
+            now = self._clock()
+        self._last = now
+
+
+def is_cooldown(error: str) -> bool:
+    """Whether a reply error is the course server's HTTP 429."""
+    return error.startswith('HTTP 429')
+
+
+def query_paced(backend, jpeg: bytes, prompt: str, timeout_s: float,
+                pacer: Pacer, cooldown_retries: int = 3):
+    """
+    Send one query through the pacer; resend after a cooldown refusal.
+
+    Returns (reply, number of 429 refusals). Each resend waits for the
+    pacer, or for Retry-After when the server sends one.
+    """
+    refusals = 0
+    while True:
+        pacer.wait()
+        reply = backend.query(jpeg, prompt, timeout_s)
+        if reply.ok or not is_cooldown(reply.error) \
+                or refusals >= cooldown_retries:
+            return reply, refusals
+        refusals += 1
+        if reply.retry_after_s:
+            pacer.sleep(reply.retry_after_s)

@@ -92,6 +92,42 @@ python3 src/perception/lite3_perception/tools/course_vlm_bench.py \
 tar czf bags/course_bench_samples_2026-11-26.tar.gz -C bags course_bench_samples_2026-11-26
 ```
 
+## HUMAN: sparse boxes on the course server (experiment 2)
+
+Offline result on Gemini answers (`docs/perception/logs/2026-11-26_SPARSE_BOXES/`): front camera only, one box query every 6-8 s, 2 frames to assign a scene, gives a median 3 of 4 scene cells on walk B, against 4 of 4 at full rate, with no wrong or false scene. Selective (wall-based) sampling did worse. This experiment gets the course server's answers for the same frames so `tools/sparse_boxes.py` can score them the same way.
+
+**Setup.** The RI_network workstation, with the walk bags at `~/hegotthatdawginhim/bags/walk_cells_A_2026-11-23` and `bags/walk_cells_B_2026-11-23`, and the branch at the commit that adds `tools/sparse_boxes.py` or later:
+
+```bash
+cd ~/hegotthatdawginhim
+git fetch origin && git checkout perception/course-vlm-only && git pull
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+curl -s -m 5 http://192.168.10.141:8000/health
+```
+
+**Steps.** The front camera every 2 s, box prompt in pixel coordinates (`xyxy_px`, the better format in the benchmark), one query at a time, starts at least 2.5 s apart, a 429 resent. Walk B is about 126 queries, walk A about 46: about 25 min in all. A run stopped part way resumes where it left off when started again with the same command.
+
+1. Walk B:
+
+   ```bash
+   python3 src/perception/lite3_perception/tools/scene_boxes.py query bags/walk_cells_B_2026-11-23 \
+       --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
+       --out ~/perception_logs/course_sparse_B --period 2 --cameras front --kinds box --box-format xyxy_px
+   ```
+
+2. Walk A: the same with `A` in place of `B` (three places).
+
+3. Pack the answers (the frames are not needed) and send `course_sparse.tar.gz`:
+
+   ```bash
+   tar czf ~/course_sparse.tar.gz -C ~/perception_logs course_sparse_A/replies.jsonl course_sparse_B/replies.jsonl
+   ```
+
+**Record.** The archive; the last progress line of each run (queries, minutes); any error other than `ok` that repeats.
+
+**After (dev machine, agent).** Unpack into `~/perception_logs/`, place the boxes by replaying each bag (`scene_boxes.py run`), then `tools/sparse_boxes.py` with `--deltas 4 6 8 12 --patterns front` and the same rules as the Gemini sweep. Pass criterion: none (a measurement); it decides whether sparse front-camera boxes go into the reporter, at which rate and with which `box_min_frames`.
+
 ## Decisions it feeds (after the benchmark)
 
 - **Scene boxes back on?** Only if one format gives in-range boxes on most replies, they sit on the props by eye, and the latency allows a useful rate: one query at a time per group, shared with the cell queries. At 3.5 s that is about 17 queries a minute in total, against Gemini's 180 a minute at 1 Hz x 3 cameras. That would mean `xyxy_px` in production if it beats `box2d`, one camera (front) or a mosaic per box request, and a much lower `scene_box_rate_hz`, with `box_min_frames` and `box_confirm_frames` re-tuned.
