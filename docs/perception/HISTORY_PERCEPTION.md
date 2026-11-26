@@ -2391,3 +2391,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: WS agreed (relayed by Anton, 2026-11-26). Perception's FINISHED button relies on `rr finish` behaving as the row says.
 - Tests: none (documentation)
 - Open: WS's agreement to `/mission/start` (its changelog row names Anton and Luke).
+
+## 2026-11-26 | P7 | perception/arena-reset merged to main (owner override of the HUMAN tests)
+- By: Claude (agent), on Anton's instruction ("merge to main")
+- Changed: rebased onto origin/main b7fdae3 (6 mission_nav commits, mission_nav paths only; `run_robot.sh` unchanged), fast-forward of main: start-cell reset, reporting gate and operator switch, MISSION_START QoS, LAUNCH ALIGN button, one-button FINISHED, launch_seq debug image and check, shared contract commit (`/mission/start`; launch alignment only by operator command; operator finish), plus this entry; branch deleted (never pushed)
+- Why: owner asked to merge. Override logged (AGENTS.md 4.3): merged before the HUMAN tests on the robot (reset in the start cell, reporting switch during a carry, FINISHED, LAUNCH ALIGN)
+- Tests: re-run on the rebased code (5fa0bc9): `colcon test --packages-select lite3_perception lite3_dashboard`: perception 808, 0 failures, 10 skipped (bag tests, `LITE3_BAG_WALK_CELLS` not set; not a pass); dashboard 92, 0 failures
+- Open: the HUMAN tests above; deploy to the NUC and update the laptop dashboard; WS's agreement to `/mission/start` (changelog names Anton and Luke); who starts launch_seq on the robot
