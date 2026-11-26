@@ -234,3 +234,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P2-A4 (yaw limit) failed once in a full-suite run ("not FAILED within 34 s"); it passed alone and back to back with P2-A1..A3 (FAILED at 30.0 s after entry each time), and then in the full suite. Not explained. The watch window is now 40 s with the status history in the message; the pass criterion (FAILED at most 31.5 s after entry) is unchanged.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 217 tests, 0 failures, 0 skipped (P2-A1..A5 pass).
 - Open: `pulse_w` 0.18 rad/s must be a rate the robot follows (P2-H1 logs); T5 HUMAN procedures.
+
+## 2026-11-26 | P2 | T5: HUMAN test procedures written
+- By: Claude Code (agent)
+- Changed: `docs/launch_seq/plans/PLAN_P2_LAUNCH_SEQ.md` (appendix: setup, P1-H1 with the P2-H4 gyro check, P2-H1..H3, after the session).
+- Why: AGENTS.md 4.3 asks for a procedure per HUMAN test. Facts used, checked on `main` 2026-11-26: `run_robot.sh` commands (`up`, `manual-mode`, `auto-mode`, `manual`, `stop`, `launch-align`); `rr rec` does not record the camera or launch_seq topics, so the procedures give their own `ros2 bag record`; `rr` runs with `ROS_DOMAIN_ID` 9 and the Fast DDS profile `src/mission_nav/tools/fastdds_robot.xml`, so launch_seq is started with the same.
+- Tests: none
+- Open: `/camera/color/image_raw/compressed` on the robot (seen in a bag of 2026-11-11; checked again in setup); the robot can test the code only after the branch is pushed or merged.
