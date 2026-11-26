@@ -90,7 +90,7 @@ For WS, on the robot. Each test says what to set up, what to do, what counts as 
 
 ### A. Setup (once per session)
 
-Code to test: branch `launch_seq/sphere-detector`, commit `0fe2375` or later (`git log -1 --oneline`). The robot gets it only after the branch is pushed (or merged).
+Code to test: `main`, commit `d136168` or later. Step-by-step commands with log files: `docs/launch_seq/ROBOT_SESSION_GUIDE.md` (it supersedes the setup commands below).
 
 On the robot computer, in the workspace root:
 

@@ -259,3 +259,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: WS decided to merge before the robot session (P1-H1, P2-H1..H4 not yet run) so that the robot and the other sections have the package on `main` before the freeze on 26 Nov. The P2 gate is not passed; AGENTS.md 4.3 override, logged here. Fixes found in the robot session go on a new branch from `main` (`launch_seq/robot-tuning`) and merge before the freeze. Fallbacks if the robot misbehaves: do not start launch_seq or press LAUNCH ALIGN; a config fix; or `git revert` of the launch_seq commits (never a force-push).
 - Tests: `origin/main` unchanged since the rebase (`aa68c2b`), so the AUTO tests were not rerun: 217 passed on `32ee6e9` (see the entry above); `c117760` and this entry change docs only.
 - Open: P2 HUMAN tests; GATE P2 entry after them.
+
+## 2026-11-26 | P2 | Robot session guide; two AUTO failures on the laptop
+- By: Claude Code (agent)
+- Changed: new `docs/launch_seq/ROBOT_SESSION_GUIDE.md` (pull `main` on the robot, build, AUTO tests in domain 77 localhost-only, stack and launch_seq, checks, HUMAN tests B-E, session report, every step logged to `~/launch_seq_logs/<date>/`); plan P2 appendix A points to it.
+- Why: WS asked for copy-paste commands for the robot, with results saved to log files.
+- Tests: the guide's AUTO command run as written on `main` `d136168`: 223 tests, 0 errors, 2 failures, 0 skipped:
+  - `test_sphere.py::test_detector_time`: 55.1 ms against 50 ms (sphere backend, not the default; laptop load).
+  - `test_closed_loop` P2-A1, bearing +30: ALIGNED in 4.1 s, but the true ball position afterwards was 12.03 px from centre against 12 px. The aligner holds anywhere within `tolerance_px` of its detected centre, so a sub-pixel detector offset at the edge of the band can fail the true-position check. Not changed yet: the test is not loosened; a code fix is for the owner to decide.
+- Open: the A1 edge case (proposed: hold only inside a tighter band than `tolerance_px`, report ALIGNED as now); the sphere timing.
