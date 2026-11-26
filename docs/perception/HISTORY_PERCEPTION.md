@@ -2404,3 +2404,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the old fitted rotations belong to the old brackets; the new overlay bag will be fitted from this guess.
 - Tests: `pytest test/test_extrinsics.py`: 19 passed.
 - Open: overlay bag and rotation fit (step 5.2-5.3). Until the fit, the published rotations are nominal, so lidar fusion on the side cameras is approximate.
+
+## 2026-11-26 | P2 | Inclinometer pitch in the fit's starting guess
+- By: Anton (measurement); Claude (agent)
+- Changed: `config/calibration/extrinsics.yaml`: starting pitch left 8 deg, right 9 deg (lens down, REP 103 positive), roll 0, yaw +-90 unchanged; header and `source` updated.
+- Why: the fit is a local search, so it should start from the measured pitch (`RECORD_OVERLAY_BAG.md` step 1.2).
+- Tests: `pytest test/test_extrinsics.py`: 19 passed.
+- Open: overlay bag and fit.
