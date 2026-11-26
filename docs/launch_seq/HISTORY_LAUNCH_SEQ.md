@@ -281,3 +281,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: on the robot, with launch_seq running (raw subscription, about 0.9 MB per frame from the motion board through `lite3_domain_bridge_9`) and a bag recording, `/imu/data` and `/joint_states` fell to 1-14 Hz, the camera to 0.7 Hz, ping to the board 27-97 ms; mission_nav logged "no IMU sample" 22 times. With launch_seq stopped: IMU 200 Hz, joint states 198 Hz, compressed camera 25 Hz, ping 3 ms (`~/launch_seq_logs/20261126/10_rate_test_without_launch_seq.log` on the robot). No alignment was run in that state. The depth topics (3.4 MB per point cloud) had no subscriber and are not used.
 - Tests: laptop, `colcon test --packages-select lite3_launch_seq`: 223 tests, 1 failure: `test_sphere.py::test_detector_time` 55.7 ms against 50 ms (sphere backend, not used; passed on the robot). All node, closed-loop (A1-A4) and sweep tests pass with compressed images.
 - Open: rerun on the robot after deployment; confirm IMU about 200 Hz with launch_seq running, and in LAUNCH_ALIGN.
+
+## 2026-11-26 | P2 | Merged the camera fix; rates on the robot with it running
+- By: Claude Code (agent), on WS's instruction ("Merge to main, pull on robot")
+- Changed: `main` fast-forwarded `d136168..96dbe5a` (main had not moved; AUTO tests as in the entry above). Robot pulled `96dbe5a`, rebuilt `lite3_launch_seq`, launch_seq restarted.
+- Tests: on the robot, launch_seq running and IDLE, stack up: camera subscriptions raw 0, compressed 0; `/imu/data` 179 Hz, `/joint_states` 175 Hz, compressed camera 16.8 Hz while `ros2 topic hz` itself read it; ping to the board 2-27 ms (`12_rates_with_fixed_launch_seq.log`). Not yet measured: the rates while in LAUNCH_ALIGN (needs `rr launch-align`, which moves the robot: WS).
+- Open: P2 HUMAN tests; check `/imu/data` stays near 200 Hz during the first alignment (session report).
