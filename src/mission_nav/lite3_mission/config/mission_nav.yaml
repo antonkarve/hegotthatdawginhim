@@ -21,6 +21,30 @@ mission_control:
     terrain_fail_pauses: false      # false (owner, 2026-11-26): a terrain crossing that fails after the gait switch is a failed goal, and exploration goes on in the terrain gait; true: PAUSED for the operator, as before
     auto_retry_max: 3               # exploration ended short with cells left: this many retries by itself (OUTCOME_RETRY, as rr go does), a goal reached in between gives them back; then PAUSED (owner, 2026-11-26)
     auto_retry_wait_s: 5.0          # wait before each of them
+    # Terrain cells driven through by Nav2 (owner, 2026-11-26): the terrain gait from the cell before, the ordinary gait again only off the tile (core/terrain_gait.py)
+    terrain_drive_through: true     # false: the gait is left to the scripted terrain crossing (with exploration terrain_drive_through false, stairs_registry terrain_keepout true)
+    terrain_cells_topic: /mission_nav/terrain_cells
+    imu_topic: /imu/data
+    imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py), as the behaviours
+    imu_max_rate_rps: 6.0
+    imu_max_gap_s: 0.5
+    imu_confirm_samples: 3
+    plan_topic: /plan               # Nav2's path to the goal now driven (nav_msgs/Path, map)
+    free_max: 25                    # map values, as exploration's
+    occupied_min: 65
+    terrain_ahead_m: 0.8            # terrain gait when the path enters a terrain cell within this: in the cell before, at the latest 0.29 m before its centre on a straight way in
+    terrain_clear_m: 0.35           # ordinary gait only with the robot's centre this far from every terrain cell (body half length 0.285 m)
+    terrain_level_m: 0.30           # and after this much level travel once it has come down
+    terrain_tilt_on_rad: 0.26       # 15 deg, pitch or roll: tilted (run11: 22-32 deg on a tile's edges, 4-5 deg on top; flat floor at most 5 deg)
+    terrain_tilt_off_rad: 0.17      # 10 deg: level again; one up-and-level is the climb, the next the descent
+    terrain_flat_reset_m: 1.0       # this much level travel in one go: on the floor, whatever was counted (a tile is one cell, 1.02 m, edges included)
+    terrain_props_inset_m: 0.20     # props: occupied map area more than this inside the cell's sides (walls are 5-10 cm thick in the map)
+    terrain_props_min_m2: 0.01      # this much of it (4 map pixels): the terrain gait stays on in that cell; UNVERIFIED on the robot's maps
+    gait_stop_hold_s: 1.5           # the goal is cancelled and the robot stands this long before the gait request (the manager needs it stopped, C4)
+    gait_settle_s: 2.5              # wait after the reply before the goal is sent again (as the crossings)
+    gait_retries: 5                 # a request refused as not_stopped is sent again this many times
+    gait_retry_s: 1.0               # this long apart
+    gait_request_timeout_s: 5.0     # no reply for this long: carried on without the change
     stairs_at_m: 0.3                # a stairs line-up goal this near the robot gets no Nav2 approach, and a Nav2 approach that fails this near it counts as arrived: the stairs behaviour turns, sidesteps and moves onto the line-up point itself (at most 0.08 m/s, 15 s). On the robot Nav2 failed the last 0.2 m twice and its back-up recovery reversed the robot into a wall (2026-11-25). 0: always by Nav2
     curtain_wait_s: 5.0             # lined up at a curtain: wait this long for a hint under curtain_hint_max_age_s old, else do not push
     start_gait_enabled: true        # request the run's ordinary gait (locomotion.yaml normal_gait_code) at each start (plan P5-D7)
@@ -92,7 +116,8 @@ exploration:
     stairs_cells_topic: /mission_nav/stairs_cells   # from the stairs registry: no goals or paths in these cells
     stairs_lineup_distance_m: 0.51  # line-up point this far before the stairs cell's side: the centre of the cell before, the one place with room to turn on the spot (0.477 m corner radius, 0.48 m left with the keepout margin). The stairs behaviour turns, squares up and backs off if the first riser is too near
     stairs_lineup_search_m: 0.15    # a safe pixel this near the line-up point is accepted
-    terrain_cells_topic: /mission_nav/terrain_cells   # from the stairs registry: no goals or paths in these cells; crossed by script
+    terrain_cells_topic: /mission_nav/terrain_cells   # from the stairs registry
+    terrain_drive_through: true     # true (owner, 2026-11-26; run10: eight terrain cells closed left nothing reachable): terrain cells are cells like any other, with goals in their centres and paths through them; mission control switches the gait (mission_control terrain_drive_through). false: no goals or paths in these cells, crossed by script (plan P5-D3). Keep the same as mission_control terrain_drive_through and the opposite of stairs_registry terrain_keepout
     curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
     final_boundary_topic: /mission_nav/final_boundary   # from the stairs registry: the final cell, the cell beyond its opening and the measured tape midpoint; the final goal is final_boundary_stop_m short of the tape and the tape side is never crossed
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
@@ -208,6 +233,7 @@ stairs_registry:
     stairs_min_confidence: 0.6      # KIND_STAIRS hints below this are ignored (owner, 2026-11-25: "a cutoff of 0.6 for now", for all three kinds; was 0.5)
     stairs_single: true             # one staircase (owner, 2026-11-25): the cell with the most evidence is kept, never changed while ON_STAIRS. Run4: hints for (2, -1) (real), (2, -2) (false, last) and (2, 0); newest-wins would have kept (2, -2). false: keep every cell
     terrain_cells_topic: /mission_nav/terrain_cells   # std_msgs/Int32MultiArray, latched: [i0, j0, ...]; terrain cells are kept out of by Nav2 and crossed by script (plan P5-D1, D3)
+    terrain_keepout: false          # false (owner, 2026-11-26): terrain cells are not in the keepout mask, Nav2 drives through them; true: closed to Nav2, crossed by script (the opposite of terrain_drive_through above)
     terrain_ignore_walked: true     # terrain and slots hints for the start cell, or a cell the robot has walked in the ordinary gait, are ignored (owner, 2026-11-26, run9: a false hint closed the start cell)
     terrain_walked_radius_m: 0.25   # walked: within this of the cell centre while Nav2 drove (as cell_reach_m)
     terrain_level_drop: true        # tilt decides what is a tile (owner, 2026-11-26; run10, run11: every terrain hint that could be checked was wrong, at 0.59-0.92): a terrain cell whose middle the robot passes without tilting is dropped and its hints ignored

@@ -103,6 +103,7 @@ class ExplorationNode(Node):
             'cell_route_via_centres': BOOL,
             'final_centre_tol_m': DOUBLE,
             'terrain_cells_topic': STRING,
+            'terrain_drive_through': BOOL,
             'curtain_sides_topic': STRING,
             'final_boundary_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
@@ -204,6 +205,7 @@ class ExplorationNode(Node):
         self._stairs_sub = self.create_subscription(
             Int32MultiArray, p['stairs_cells_topic'], self._on_stairs,
             contract_qos.LATCHED)
+        self._terrain_shown = frozenset()   # terrain cells driven through
         self._terrain_sub = self.create_subscription(
             Int32MultiArray, p['terrain_cells_topic'], self._on_terrain,
             contract_qos.LATCHED)
@@ -306,6 +308,15 @@ class ExplorationNode(Node):
 
     def _on_terrain(self, msg: Int32MultiArray) -> None:
         cells = frozenset(cell_pairs(list(msg.data)))
+        if self._params['terrain_drive_through']:
+            # Cells like any other for goals and paths (owner, 2026-11-26);
+            # mission control switches the gait. The explorer is not told.
+            if cells != self._terrain_shown:
+                self._terrain_shown = cells
+                self.get_logger().info(
+                    f'terrain cells {sorted(cells)}: goals and paths as for '
+                    'any cell, walked in the terrain gait')
+            return
         if cells != self._explorer.terrain_cells:
             self._explorer.terrain_cells = cells
             self._map_dirty = True

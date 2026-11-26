@@ -14,7 +14,11 @@ crossed the same way, by their own behaviours (ON_TERRAIN, PUSHING_CURTAIN;
 PLAN_P5_MISSION_NAV.md): a curtain only on a hint under curtain_hint_max_age_s
 old. If the lidar is reported covered while exploring, the goal is dropped and
 the robot turns in arcs until it sees again. At each start the run's ordinary
-gait is requested. The manual service hands the robot
+gait is requested. With terrain_drive_through, terrain cells are driven
+through by Nav2 like any other cell and this node switches the gait
+(core/terrain_gait.py): the Nav2 goal is cancelled, the robot stands, the
+gait is requested and the same goal is sent again. The manual service hands
+the robot
 to the operator (MANUAL: lock set, locomotion output off); start resumes.
 The first accepted start of the run is also announced once on the mission
 start topic (latched), so perception knows when to begin reporting.
@@ -27,6 +31,7 @@ from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_mission_nav_common import contract_qos
+from lite3_mission_nav_common.imu_guard import ImuGuard, imu_stamp_s
 from lite3_mission_nav_common.ros_params import (
     BOOL, DOUBLE, INTEGER, STRING, declare_typed)
 from lite3_mission_nav_common.spin import run
@@ -35,21 +40,27 @@ from lite3_mission_nav_interfaces.action import (
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 from nav2_msgs.action import NavigateToPose, Spin
 from nav2_msgs.srv import ManageLifecycleNodes
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from std_msgs.msg import Bool, Header
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Imu
+from std_msgs.msg import Bool, Header, Int32MultiArray
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
 from lite3_mission.core.attention import (
     ACCEPT, AttentionParams, AttentionPolicy, CANCEL_ACTIVE, Request)
 from lite3_mission.core.cells import load_cell_pitch
-from lite3_mission.core.frames import quat_from_rpy
+from lite3_mission.core.frames import quat_from_rpy, rpy_from_quat
+from lite3_mission.core.grid import Grid, GridThresholds
 from lite3_mission.core.hints import Hint as PlainHint
 from lite3_mission.core.hints import HintStore
 from lite3_mission.core.state_machine import Event, MissionStateMachine
 from lite3_mission.core.states import ContractState
+from lite3_mission.core.terrain_gait import (
+    choose_gait, clear_of, GaitParams, GaitView, props_area_m2, TERRAIN
+    as TERRAIN_GAIT, terrain_ahead, TiltTrack)
 from lite3_mission.nodes.tf_util import lookup_2d
 
 PAUSE_QOS_DEPTH = 1
@@ -73,6 +84,11 @@ TERRAIN, CURTAIN = 'terrain', 'curtain'
 # to exploration as a failure of that side.
 STAIRS_SENSOR_ERRORS = ('no ToF data', 'no scan to confirm the step')
 DETOUR_PURPOSES = (DETOUR, FACE)
+# Nav2 goals during which the gait may be switched (cancelled and sent again).
+GAIT_NAV_PURPOSES = (EXPLORE, FINAL, DETOUR, STAIRS_APPROACH,
+                     CURTAIN_APPROACH)
+ERR_NOT_STOPPED = 'not_stopped'     # the manager's refusal while moving (C4)
+PLAN_MAX_POINTS = 200
 
 
 def _seconds(stamp) -> float:
@@ -102,6 +118,29 @@ class MissionControlNode(Node):
             'stairs_at_m': DOUBLE,
             'terrain_at_m': DOUBLE,
             'terrain_fail_pauses': BOOL,
+            'terrain_drive_through': BOOL,
+            'terrain_cells_topic': STRING,
+            'imu_topic': STRING,
+            'imu_norm_tol': DOUBLE,
+            'imu_max_rate_rps': DOUBLE,
+            'imu_max_gap_s': DOUBLE,
+            'imu_confirm_samples': INTEGER,
+            'plan_topic': STRING,
+            'free_max': INTEGER,
+            'occupied_min': INTEGER,
+            'terrain_ahead_m': DOUBLE,
+            'terrain_clear_m': DOUBLE,
+            'terrain_level_m': DOUBLE,
+            'terrain_tilt_on_rad': DOUBLE,
+            'terrain_tilt_off_rad': DOUBLE,
+            'terrain_flat_reset_m': DOUBLE,
+            'terrain_props_inset_m': DOUBLE,
+            'terrain_props_min_m2': DOUBLE,
+            'gait_stop_hold_s': DOUBLE,
+            'gait_settle_s': DOUBLE,
+            'gait_retries': INTEGER,
+            'gait_retry_s': DOUBLE,
+            'gait_request_timeout_s': DOUBLE,
             'auto_retry_max': INTEGER,
             'auto_retry_wait_s': DOUBLE,
             'start_gait_enabled': BOOL,
@@ -252,6 +291,35 @@ class MissionControlNode(Node):
         self._curtain_wait_until: Optional[float] = None
         # No goal before this time: the gait requested at the start settles.
         self._hold_until = 0.0
+        # Terrain cells driven through (terrain_drive_through): the gait as
+        # last requested, the tilt, Nav2's plan and a gait change under way.
+        self._terrain_cells = frozenset()
+        self._in_terrain_gait = False
+        self._start_gait_terrain = False
+        self._tilt = 0.0                # largest tilt since the last loop
+        self._tilt_track = TiltTrack(
+            p['terrain_tilt_on_rad'], p['terrain_tilt_off_rad'],
+            p['terrain_flat_reset_m'])
+        self._gait_params = GaitParams(
+            pitch, p['terrain_ahead_m'], p['terrain_clear_m'],
+            p['terrain_level_m'], p['terrain_props_min_m2'])
+        self._nav_goal = None           # (pose, purpose) of the Nav2 goal
+        self._plan = None               # its plan: map points
+        self._map_msg = None
+        self._gait_change = None        # dict, see _begin_gait_change
+        self._gait_note = ''            # why the terrain gait stays, logged
+        # The IMU is read only once a terrain cell is known, to spare the
+        # robot's computer (history 2026-11-24, NUC load).
+        self._imu_sub = None
+        self._imu_guard = ImuGuard(
+            p['imu_norm_tol'], p['imu_max_rate_rps'], p['imu_max_gap_s'],
+            p['imu_confirm_samples'])
+        if p['terrain_drive_through']:
+            self._terrain_sub = self.create_subscription(
+                Int32MultiArray, p['terrain_cells_topic'],
+                self._on_terrain_cells, contract_qos.LATCHED)
+            self._plan_sub = self.create_subscription(
+                Path, p['plan_topic'], self._on_plan, 1)
 
         self._publish_state()
         self._pause_timer = self.create_timer(
@@ -339,14 +407,26 @@ class MissionControlNode(Node):
                 not self._set_gait.service_is_ready():
             return
         self._hold_until = self._now() + p['start_gait_settle_s']
-        fut = self._set_gait.call_async(
-            SetGait.Request(gait=SetGait.Request.GAIT_NORMAL))
+        # A start on or beside a tile (after a stop there) keeps the
+        # terrain gait.
+        robot = self._robot_in_arena()
+        self._start_gait_terrain = p['terrain_drive_through'] and (
+            self._tilt_track.up or (robot is not None and not clear_of(
+                robot[0], robot[1], self._terrain_cells, self._pitch,
+                p['terrain_clear_m'])))
+        fut = self._set_gait.call_async(SetGait.Request(
+            gait=SetGait.Request.GAIT_TERRAIN if self._start_gait_terrain
+            else SetGait.Request.GAIT_NORMAL))
         fut.add_done_callback(self._on_start_gait)
 
     def _on_start_gait(self, future) -> None:
         res = future.result()
+        self._in_terrain_gait = self._start_gait_terrain
         if res is not None and res.success:
-            self.get_logger().info('ordinary gait requested at the start')
+            self.get_logger().info(
+                'terrain gait requested at the start (on or beside a '
+                'terrain cell)' if self._start_gait_terrain else
+                'ordinary gait requested at the start')
             return
         # Without robot output there is no gait to set: carry on at once.
         self._hold_until = 0.0
@@ -372,6 +452,7 @@ class MissionControlNode(Node):
         self._door_engaged = False
         self._curtain_wait_until = None
         self._final_face_until = None
+        self._gait_change = None
         self._cancel_goal()
         self._attention.end_active(self._now())
         self._event(Event.STOP, 'stop service')
@@ -388,6 +469,7 @@ class MissionControlNode(Node):
         self._door = None
         self._curtain_wait_until = None
         self._final_face_until = None
+        self._gait_change = None
         self._event(Event.MANUAL, 'manual service')
         response.success = True
         response.message = 'manual: output off; call start to resume'
@@ -406,6 +488,7 @@ class MissionControlNode(Node):
             self.get_logger().warn(f'finish refused: {response.message}')
             return response
         # The goal is abandoned without an outcome: the run is over.
+        self._gait_change = None
         self._cancel_goal()
         self._attention.end_active(self._now())
         dropped = self._attention.drop_queued()
@@ -452,7 +535,10 @@ class MissionControlNode(Node):
         self._check_nav2_timeout(now)
         self._start_nav2(now)
         self._check_next_goal_timeout(now)
+        self._note_tilt()
         if not self._sm.driving:
+            return
+        if self._gait_step(now):
             return
         if self._goal_purpose is not None:
             overrun = self._attention.active_overrun(now) \
@@ -610,7 +696,8 @@ class MissionControlNode(Node):
             self._on_final_heading(future.result())
             return
         if self._sm.state != ContractState.EXPLORING or \
-                self._goal_purpose is not None:
+                self._goal_purpose is not None or \
+                self._gait_change is not None:
             return
         res = future.result()
         if res is None:
@@ -696,6 +783,22 @@ class MissionControlNode(Node):
     # Nav2
 
     def _send_goal(self, pose: PoseStamped, purpose: str) -> None:
+        self._nav_goal = (pose, purpose)
+        self._plan = None
+        if self._gait_change is not None:
+            # A goal that comes during a gait switch (a detour accepted
+            # just then) waits for it and is sent in place of the old one.
+            self._gait_change['resume'] = (pose, purpose)
+            return
+        if self._params['terrain_drive_through'] and \
+                purpose in GAIT_NAV_PURPOSES:
+            # The gait for the first stretch is set before the robot moves.
+            want = self._gait_wanted(pose)
+            if want is not None and \
+                    (want[0] == TERRAIN_GAIT) != self._in_terrain_gait:
+                self._begin_gait_change(want[0] == TERRAIN_GAIT, want[1],
+                                        (pose, purpose))
+                return
         goal = NavigateToPose.Goal()
         goal.pose = pose
         self._send_action(self._nav, goal, purpose)
@@ -793,6 +896,15 @@ class MissionControlNode(Node):
         if succeeded and purpose in (EXPLORE, FINAL, STAIRS_CROSS,
                                      TERRAIN_CROSS, CURTAIN_PUSH):
             self._auto_retries = 0          # progress: retries given back
+        # The behaviours set gaits themselves: the stairs and a completed
+        # terrain crossing end in the ordinary gait, a curtain push in the
+        # terrain gait (a wrong guess costs one more request, no more).
+        if purpose == STAIRS_CROSS and succeeded:
+            self._in_terrain_gait = False
+        elif purpose == TERRAIN_CROSS:
+            self._in_terrain_gait = self._door_engaged and not succeeded
+        elif purpose == CURTAIN_PUSH and succeeded:
+            self._in_terrain_gait = True
         outcome = (NextGoal.Request.OUTCOME_REACHED if succeeded else
                    NextGoal.Request.OUTCOME_FAILED)
         if purpose == EXPLORE:
@@ -1032,6 +1144,201 @@ class MissionControlNode(Node):
             self._door_failed(
                 f'no fresh curtain hint at cell {cell}: not pushing')
 
+    # Gait with terrain cells driven through (core/terrain_gait.py)
+
+    def _on_terrain_cells(self, msg: Int32MultiArray) -> None:
+        d = list(msg.data)
+        cells = frozenset(zip(d[0::2], d[1::2]))
+        if cells and self._imu_sub is None:
+            self._imu_sub = self.create_subscription(
+                Imu, self._params['imu_topic'], self._on_imu,
+                qos_profile_sensor_data)
+        if cells != self._terrain_cells:
+            self._terrain_cells = cells
+            self.get_logger().info(
+                f'terrain cells {sorted(cells)}: terrain gait in and '
+                'before them')
+
+    def _on_imu(self, msg: Imu) -> None:
+        q = msg.orientation
+        if not self._imu_guard.accept(imu_stamp_s(msg),
+                                      (q.x, q.y, q.z, q.w)):
+            return                      # a nonsense sample
+        roll, pitch, _ = rpy_from_quat((q.x, q.y, q.z, q.w))
+        self._tilt = max(self._tilt, abs(pitch), abs(roll))
+
+    def _on_plan(self, msg: Path) -> None:
+        if self._goal_purpose not in GAIT_NAV_PURPOSES or not msg.poses:
+            return
+        step = max(1, len(msg.poses) // PLAN_MAX_POINTS)
+        self._plan = [(ps.pose.position.x, ps.pose.position.y)
+                      for ps in msg.poses[::step]]
+
+    def _note_tilt(self) -> None:
+        """Follow the tilt and the level travel, whatever the state."""
+        if self._imu_sub is None:
+            return
+        robot = self._robot_in_arena()
+        if robot is not None:
+            tilt, self._tilt = self._tilt, 0.0
+            self._tilt_track.note(robot[0], robot[1], tilt)
+
+    def _gait_wanted(self, pose: Optional[PoseStamped] = None):
+        """
+        Return (gait, why) for where the robot stands and is heading, or None.
+
+        pose: a goal about to be sent (the straight line to it is checked);
+        without it, the goal now driven, by Nav2's plan once it has come.
+        """
+        p = self._params
+        robot = self._robot_in_arena()
+        map_from_arena = lookup_2d(self._tf_buffer, p['map_frame'],
+                                   p['arena_frame'])
+        if robot is None or map_from_arena is None:
+            return None
+        inv = map_from_arena.inverse()
+        path = None
+        if pose is not None:
+            path = [(pose.pose.position.x, pose.pose.position.y)]
+        elif self._goal_purpose in GAIT_NAV_PURPOSES and \
+                self._nav_goal is not None:
+            g = self._nav_goal[0].pose.position
+            path = self._plan or [(g.x, g.y)]
+        ahead = None
+        if path:
+            pts = [tuple(float(v) for v in inv.apply(x, y)) for x, y in path]
+            ahead = terrain_ahead(pts, robot, self._terrain_cells,
+                                  self._pitch, p['terrain_ahead_m'])
+        tt = self._tilt_track
+
+        def view(props: float) -> GaitView:
+            return GaitView(self._in_terrain_gait, robot,
+                            self._terrain_cells, ahead, tt.up,
+                            tt.episodes > 0, tt.level_m, props)
+
+        want = choose_gait(self._gait_params, view(0.0))
+        if want[0] != TERRAIN_GAIT and self._in_terrain_gait and \
+                self._map_msg is not None:
+            # About to go back to the ordinary gait: only in a cell
+            # without props (owner, 2026-11-26).
+            m = self._map_msg
+            grid = Grid.from_flat(
+                m.info.width, m.info.height, m.info.resolution,
+                m.info.origin.position.x, m.info.origin.position.y, m.data)
+            cell = (int(math.floor(robot[0] / self._pitch + 0.5)),
+                    int(math.floor(robot[1] / self._pitch + 0.5)))
+            want = choose_gait(self._gait_params, view(props_area_m2(
+                grid, GridThresholds(p['free_max'], p['occupied_min']),
+                map_from_arena, cell, self._pitch,
+                p['terrain_props_inset_m'])))
+        return want
+
+    def _gait_step(self, now: float) -> bool:
+        """Carry on or begin a gait change; True while one is under way."""
+        if not self._params['terrain_drive_through']:
+            return False
+        if self._gait_change is not None:
+            self._gait_change_step(now)
+            return True
+        if self._sm.state not in (ContractState.EXPLORING,
+                                  ContractState.APPROACHING,
+                                  ContractState.FINISHING) or \
+                self._goal_purpose not in (None,) + GAIT_NAV_PURPOSES or \
+                self._curtain_wait_until is not None or \
+                self._final_face_until is not None or \
+                now < self._hold_until or self._lidar_covered or \
+                not (self._terrain_cells or self._in_terrain_gait):
+            return False
+        want = self._gait_wanted()
+        if want is None:
+            return False
+        terrain = want[0] == TERRAIN_GAIT
+        if terrain == self._in_terrain_gait:
+            if terrain and want[1] != self._gait_note:
+                self._gait_note = want[1]
+                self.get_logger().info(f'terrain gait kept: {want[1]}')
+            return False
+        if not terrain and self._goal_purpose is None:
+            # Standing between goals: the next goal may lead straight back
+            # onto the terrain. Decided when it is sent (_send_goal).
+            return False
+        resume = self._nav_goal if self._goal_purpose is not None else None
+        self._begin_gait_change(terrain, want[1], resume)
+        return True
+
+    def _begin_gait_change(self, terrain: bool, why: str, resume) -> None:
+        """Stop, request the gait, then send the goal again (resume)."""
+        if self._goal_purpose is not None:
+            self._cancel_goal()
+        self._gait_note = ''
+        self._gait_change = {
+            'terrain': terrain, 'resume': resume, 'tries': 0,
+            'future': None, 'sent_s': 0.0, 'settling': False,
+            'at': self._now() + self._params['gait_stop_hold_s']}
+        self.get_logger().info(
+            f'{"terrain" if terrain else "ordinary"} gait: {why}; '
+            'standing for the switch')
+
+    def _gait_change_step(self, now: float) -> None:
+        p = self._params
+        ch = self._gait_change
+        if ch['future'] is not None:
+            if now - ch['sent_s'] > p['gait_request_timeout_s']:
+                self._set_gait.remove_pending_request(ch['future'])
+                ch['future'] = None
+                self._gait_changed(ch, False, 'no reply')
+            return
+        if now < ch['at']:
+            return
+        if ch['settling']:
+            self._gait_change = None
+            if ch['resume'] is not None:
+                self._send_goal(*ch['resume'])
+            return
+        if not self._set_gait.service_is_ready():
+            self._gait_changed(ch, False, 'gait service not available')
+            return
+        ch['sent_s'] = now
+        ch['future'] = self._set_gait.call_async(SetGait.Request(
+            gait=SetGait.Request.GAIT_TERRAIN if ch['terrain']
+            else SetGait.Request.GAIT_NORMAL))
+        ch['future'].add_done_callback(self._on_gait_reply)
+
+    def _on_gait_reply(self, future) -> None:
+        ch = self._gait_change
+        if ch is None or future is not ch['future']:
+            return                      # stopped, or timed out and dropped
+        ch['future'] = None
+        res = future.result()
+        if res is not None and res.success:
+            self._gait_changed(ch, True, '')
+        elif res is not None and res.error == ERR_NOT_STOPPED and \
+                ch['tries'] < self._params['gait_retries']:
+            ch['tries'] += 1
+            ch['at'] = self._now() + self._params['gait_retry_s']
+        else:
+            self._gait_changed(ch, False,
+                               'no response' if res is None else res.error)
+
+    def _gait_changed(self, ch: dict, ok: bool, error: str) -> None:
+        """
+        Take the gait as changed and let it settle before the goal.
+
+        A request that failed is not repeated (without robot output there
+        is no gait to set; a robot that will not take the gait is not
+        stopped again and again): the run carries on.
+        """
+        name = 'terrain' if ch['terrain'] else 'ordinary'
+        self._in_terrain_gait = ch['terrain']
+        ch['settling'] = True
+        if ok:
+            ch['at'] = self._now() + self._params['gait_settle_s']
+            self.get_logger().info(f'{name} gait requested')
+        else:
+            ch['at'] = self._now()
+            self.get_logger().warn(
+                f'{name} gait not set ({error}): carrying on without it')
+
     # Covered lidar (P5-D9, P5-D10)
 
     def _on_lidar_covered(self, msg: Bool) -> None:
@@ -1054,6 +1361,7 @@ class MissionControlNode(Node):
             self._last_outcome = NextGoal.Request.OUTCOME_NONE
         self._stairs = None
         self._door = None
+        self._gait_change = None
         if self._sm.state == ContractState.FINISHING:
             self._event(Event.FINAL_FAILED, 'lidar covered on the way to '
                         'the final cell')
@@ -1172,6 +1480,8 @@ class MissionControlNode(Node):
             f'report task={msg.task_id} status={msg.status}')
 
     def _on_map(self, msg: OccupancyGrid) -> None:
+        if self._params['terrain_drive_through']:
+            self._map_msg = msg         # read for props in the robot's cell
         self.get_logger().debug(
             f'map {msg.info.width}x{msg.info.height}')
 

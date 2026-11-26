@@ -10,12 +10,14 @@ the curtain is in view.
 
 The cell behind the curtain, (2, 0), is taken as a terrain cell (owner,
 2026-11-25): the push is walked in the high-step gait and ends in that
-cell, and the robot leaves it by a terrain crossing.
+cell. Terrain cells are driven through like any other cell (owner,
+2026-11-26): Nav2 drives the robot out of it, still in the high-step gait.
 
 Checked: the curtain is pushed through once (PUSHING_CURTAIN) in the
 high-step gait asked for in the cell before; the covered lidar is reported
-and cleared by turning; the robot leaves the terrain cell by one crossing
-(ON_TERRAIN) and has the ordinary gait back in the cell after; the map
+and cleared by turning; the robot leaves the terrain cell without a
+scripted crossing (no ON_TERRAIN) and has the ordinary gait back in the
+cell after; the map
 gains no wall away from the real walls and the curtain; no collision; the
 run ends stopped in the final cell (3, 0).
 """
@@ -115,13 +117,16 @@ class TestCurtain(unittest.TestCase):
         self.assertEqual(states.count(MissionState.STATE_PUSHING_CURTAIN), 1,
                          summary)
         self.assertEqual(rec.curtain_passes, 1, summary)
-        self.assertEqual(states.count(MissionState.STATE_ON_TERRAIN), 1,
+        # Terrain cells are driven through (owner, 2026-11-26): no scripted
+        # crossing out of the cell behind the curtain. Until then this was
+        # one ON_TERRAIN and a second high-step request in that cell.
+        self.assertEqual(states.count(MissionState.STATE_ON_TERRAIN), 0,
                          summary)
         # Ordinary gait at the start; high step for the push, asked for in
-        # the cell before the curtain, and again leaving the terrain cell;
+        # the cell before the curtain and kept through the cell behind it;
         # the ordinary gait back in the cell after it.
         self.assertEqual(codes, [(REG_LOW, (0, 0)), (HIGH_STEP, NEAR),
-                                 (HIGH_STEP, FAR), (REG_LOW, FINAL)],
+                                 (REG_LOW, FINAL)],
                          summary)
         # Covered after the pass, seen by the node, clear again at the end.
         self.assertIn(True, covered, summary)

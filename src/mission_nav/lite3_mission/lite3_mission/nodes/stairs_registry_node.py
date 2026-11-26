@@ -56,6 +56,7 @@ class StairsRegistryNode(Node):
             'terrain_min_confidence': DOUBLE,
             'terrain_ignore_walked': BOOL,
             'terrain_walked_radius_m': DOUBLE,
+            'terrain_keepout': BOOL,
             'terrain_level_drop': BOOL,
             'terrain_level_radius_m': DOUBLE,
             'terrain_tilt_on_rad': DOUBLE,
@@ -168,7 +169,7 @@ class StairsRegistryNode(Node):
                             f'{cell} (confidence {msg.confidence:.2f}) '
                             'ignored: walked in the ordinary gait')
                     return
-                if self._robot_cell() == cell:
+                if p['terrain_keepout'] and self._robot_cell() == cell:
                     # Closing the cell now would shut the robot in (Nav2
                     # cannot plan out of its own keepout). The hint comes
                     # again; it is taken once the robot has left the cell.
@@ -374,8 +375,11 @@ class StairsRegistryNode(Node):
             return
         here = (int(math.floor(tf.x / self._pitch + 0.5)),
                 int(math.floor(tf.y / self._pitch + 0.5)))
-        if here in self._terrain or here in self._cells:
-            return      # known terrain or stairs: walked, but not flat floor
+        if here in self._terrain or here in self._cells or \
+                self._level.tilted(here):
+            # Known terrain or stairs, or a cell the robot tilted in (the
+            # terrain gait may still be on there): not flat floor.
+            return
         cell = self._walked.note(tf.x, tf.y, True)
         if cell is not None:
             self.get_logger().info(
@@ -387,7 +391,10 @@ class StairsRegistryNode(Node):
         self._note_level()
         self._note_walked()
         self._note_curtain_passed()
-        cells = self._lab_cells + self._cells + self._terrain
+        # Terrain cells are closed to Nav2 only with terrain_keepout; else
+        # Nav2 drives through them and mission control sets the gait.
+        cells = self._lab_cells + self._cells + \
+            (self._terrain if p['terrain_keepout'] else [])
         if cells == self._mask_cells:
             self._check_carve()
             return

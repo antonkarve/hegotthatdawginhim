@@ -96,6 +96,10 @@ class LevelCrossings:
         self._last = cell
         return left
 
+    def tilted(self, cell: CellIndex) -> bool:
+        """Return whether the robot tilted in the cell's middle."""
+        return self._max.get(tuple(cell), 0.0) >= self.tilt_on_rad
+
     def level(self, cell: CellIndex) -> bool:
         """Return whether the cell's middle was passed without tilting."""
         return tuple(cell) in self._max and \

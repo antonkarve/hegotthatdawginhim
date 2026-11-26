@@ -10,6 +10,10 @@ the high-step gait requested in the cell before and with the ordinary gait
 back in the cell after; no step over the pipe breaks a rule of the crossing
 (/sim/pipe_faults: gait, square, centred, no turning, no sidestep); no
 collision; the run ends stopped in the final cell (3, 0).
+
+The pipe left the course on 2026-11-25. This test keeps the scripted
+crossing working, which is switched off by default since 2026-11-26
+(terrain cells are driven through); it runs with terrain_scripted.
 """
 
 import unittest
@@ -33,8 +37,11 @@ LIMIT_S = 360.0
 @pytest.mark.rostest
 def generate_test_description():
     """Launch the fake robot (3D, pipe) and mission_nav with the slice."""
+    # The pipe is stepped over by the scripted crossing (plan P5-D3, D4);
+    # terrain cells are otherwise driven through since 2026-11-26.
     return sim_description(ARENA, final_cell=FINAL, slice_on=True,
-                           robot_env={'FAKE_ROBOT_3D': 'pipe'})
+                           robot_env={'FAKE_ROBOT_3D': 'pipe'},
+                           terrain_scripted=True)
 
 
 class TestPipeCrossing(unittest.TestCase):

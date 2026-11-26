@@ -45,7 +45,8 @@ def sim_description(arena: str,
                     gz: bool = False,
                     gz_camera: bool = False,
                     competition: bool = False,
-                    gz_side_cameras: str = ''
+                    gz_side_cameras: str = '',
+                    terrain_scripted: bool = False
                     ) -> launch.LaunchDescription:
     """
     Launch the fake robot and mission_nav with output to the fake robot.
@@ -65,6 +66,10 @@ def sim_description(arena: str,
     (3 x 5 cells plus the final cell): nothing about the layout is
     configured, and the final cell comes from the arena-shape rule. For the
     other arenas, which have another shape, that rule is switched off.
+
+    terrain_scripted=True closes terrain cells to Nav2 and crosses them by
+    the scripted terrain behaviour (plan P5-D3), as before 2026-11-26;
+    the default drives through them (config/mission_nav.yaml).
     """
     clean_stale_shm()
     import arenas
@@ -82,10 +87,19 @@ def sim_description(arena: str,
     if allowed:
         flat = ', '.join(str(v) for c in allowed for v in c)
         text += f'    allowed_cells_set: true\n    allowed_cells: [{flat}]\n'
+    if terrain_scripted:
+        text += '    terrain_drive_through: false\n'
+    registry = ''
     if keepout:
         flat = ', '.join(str(v) for c in keepout for v in c)
-        text += ('stairs_registry:\n  ros__parameters:\n'
-                 f'    lab_keepout_set: true\n    lab_keepout_cells: [{flat}]\n')
+        registry += ('    lab_keepout_set: true\n'
+                     f'    lab_keepout_cells: [{flat}]\n')
+    if terrain_scripted:
+        registry += '    terrain_keepout: true\n'
+        text += ('mission_control:\n  ros__parameters:\n'
+                 '    terrain_drive_through: false\n')
+    if registry:
+        text += 'stairs_registry:\n  ros__parameters:\n' + registry
     if odom_source:
         text += ('odom_bridge:\n  ros__parameters:\n'
                  f'    odom_source: {odom_source}\n')
