@@ -8,7 +8,7 @@ from arenas import (
     ArenaSpec, hide, rect, render, reveal)
 from lite3_mission.core.cells import CellBook, CellParams, cell_of
 from lite3_mission.core.explore import (
-    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER,
+    CELL, CURTAIN, ExploreParams, Explorer, FAILED, FINAL, FRONTIER, Goal,
     GOAL_FAILED, NO_PATH, NO_ROOM, NOT_CROSSED, REACHED, STAIRS, TERRAIN)
 from lite3_mission.core.grid import (
     Grid, GridThresholds, Transform2D, safe_mask, wavefront)
@@ -900,6 +900,78 @@ def test_stairs_approach_failed_far_away_is_tried_again():
     g2 = ex.next_goal(*pos)
     assert g2 is not None and g2.kind == STAIRS
     assert round(g2.yaw, 2) == round(g.yaw, 2)
+
+
+def test_stairs_approach_lost_on_the_way_goes_back_to_a_cell_first():
+    # Competition simulation, 2026-11-26: stuck 1.5 m short of the line-up
+    # point, the approach was tried again from there and lost again.
+    ex = _v63_before_stairs(replace(EPB, stairs_refused_within_m=0.25,
+                                    stairs_retry_from_cell=True))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    assert g.kind == STAIRS
+    stuck = (g.x - 1.5, g.y)
+    ex.report(g, FAILED, stuck)
+    back = ex.next_goal(*stuck)
+    assert back.kind == CELL and ex.is_back_goal(back)
+    assert back.cell in ex.book.passed and back.cell != V63_STAIRS
+    assert math.hypot(back.x - stuck[0], back.y - stuck[1]) >= 0.3
+    # The nearest such cell: no passed cell's goal point is nearer.
+    for idx in ex.book.passed - {V63_STAIRS}:
+        gp = ex.book.goals.get(idx)
+        if gp is not None:
+            d = math.hypot(gp[0] - stuck[0], gp[1] - stuck[1])
+            assert d < 0.3 or d >= math.hypot(back.x - stuck[0],
+                                              back.y - stuck[1]) - 1e-6
+    ex.report(back, REACHED, (back.x, back.y))
+    g2 = ex.next_goal(back.x, back.y)
+    assert g2.kind == STAIRS and round(g2.yaw, 2) == round(g.yaw, 2)
+    # The attempt counted as before: lost again, the side is given up.
+    ex.report(g2, FAILED, (g2.x - 1.5, g2.y))
+    back2 = ex.next_goal(g2.x - 1.5, g2.y)
+    assert ex.is_back_goal(back2)
+    ex.report(back2, REACHED, (back2.x, back2.y))
+    g3 = ex.next_goal(back2.x, back2.y)
+    assert g3 is None or round(g3.yaw, 2) != round(g.yaw, 2)
+
+
+def test_failed_way_back_does_not_count_and_the_stairs_come_next():
+    ex = _v63_before_stairs(replace(EPB, stairs_refused_within_m=0.25,
+                                    stairs_retry_from_cell=True))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    stuck = (g.x - 1.5, g.y)
+    ex.report(g, FAILED, stuck)
+    back = ex.next_goal(*stuck)
+    attempts = dict(ex.book.attempts)
+    ex.report(back, FAILED, stuck)
+    assert not ex.is_back_goal(back)                # served once
+    assert ex.book.attempts == attempts             # not against the cell
+    g2 = ex.next_goal(*stuck)
+    assert g2.kind == STAIRS and round(g2.yaw, 2) == round(g.yaw, 2)
+
+
+def test_no_way_back_when_refused_at_the_lineup_point_or_switched_off():
+    for params, at in ((replace(EPB, stairs_refused_within_m=0.25,
+                                stairs_retry_from_cell=True), 0.1),
+                       (replace(EPB, stairs_refused_within_m=0.25), 1.5)):
+        ex = _v63_before_stairs(params)
+        pos = (4 * 1.02, 0.0)
+        g = ex.next_goal(*pos)
+        ex.report(g, FAILED, (g.x - at, g.y))
+        g2 = ex.next_goal(g.x - at, g.y)
+        assert g2 is None or g2.kind == STAIRS
+
+
+def test_another_goal_reached_cancels_the_way_back():
+    ex = _v63_before_stairs(replace(EPB, stairs_refused_within_m=0.25,
+                                    stairs_retry_from_cell=True))
+    pos = (4 * 1.02, 0.0)
+    g = ex.next_goal(*pos)
+    ex.report(g, FAILED, (g.x - 1.5, g.y))
+    ex.report(Goal(CELL, 0.0, 0.0, 0.0, (0, 0), 0.0), REACHED, (0.0, 0.0))
+    g2 = ex.next_goal(0.0, 0.0)
+    assert g2 is not None and g2.kind == STAIRS
 
 
 def test_stairs_refusal_rule_off_by_default():

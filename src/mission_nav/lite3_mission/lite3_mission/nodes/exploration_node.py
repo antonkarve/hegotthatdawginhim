@@ -97,6 +97,8 @@ class ExplorationNode(Node):
             'stairs_side_band_m': DOUBLE,
             'stairs_walled_sides': BOOL,
             'stairs_refused_within_m': DOUBLE,
+            'stairs_retry_from_cell': BOOL,
+            'stairs_retry_min_m': DOUBLE,
             'final_centre_tol_m': DOUBLE,
             'terrain_cells_topic': STRING,
             'curtain_sides_topic': STRING,
@@ -170,6 +172,8 @@ class ExplorationNode(Node):
                 stairs_side_band_m=p['stairs_side_band_m'],
                 stairs_walled_sides=p['stairs_walled_sides'],
                 stairs_refused_within_m=p['stairs_refused_within_m'],
+                stairs_retry_from_cell=p['stairs_retry_from_cell'],
+                stairs_retry_min_m=p['stairs_retry_min_m'],
                 final_centre_tol_m=p['final_centre_tol_m'],
                 turn_penalty_m=p['terrain_turn_penalty_m'],
                 dead_end_setback_m=p['dead_end_setback_m'],
@@ -357,9 +361,14 @@ class ExplorationNode(Node):
                 request.last_outcome != NextGoal.Request.OUTCOME_NONE:
             outcome = REACHED if request.last_outcome == \
                 NextGoal.Request.OUTCOME_REACHED else FAILED
+            back = self._explorer.is_back_goal(self._last_goal)
             self._explorer.report(self._last_goal, outcome, self._pose())
             self._goal_ended_s = self._now()
-            if outcome == FAILED:
+            if outcome == FAILED and back:
+                self.get_logger().warn(
+                    f'goal back to cell {self._last_goal.cell} failed; the '
+                    'stairs approach is tried again from here')
+            elif outcome == FAILED:
                 self.get_logger().warn(
                     f'{self._last_goal.kind} goal in cell '
                     f'{self._last_goal.cell} failed')
@@ -408,6 +417,11 @@ class ExplorationNode(Node):
             self.get_logger().info(
                 f'next goal: line up {goal.cost_m:.1f} m away to {what} '
                 f'({len(goal.route) - 1} straight legs)')
+            return response
+        if self._explorer.is_back_goal(goal):
+            self.get_logger().info(
+                f'next goal: back to cell {goal.cell}, {goal.cost_m:.1f} m '
+                'away, before the stairs approach is tried again from there')
             return response
         self.get_logger().info(
             f'next goal: {goal.kind} in cell {goal.cell}, '
