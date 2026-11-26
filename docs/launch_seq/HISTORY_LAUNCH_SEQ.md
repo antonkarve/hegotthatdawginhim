@@ -177,3 +177,13 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: closed loop rehearsed on the laptop through mission_nav's gate and mux with a simulated robot, then on the robot (AGENTS.md 4.1).
 - Tests: none
 - Open: `twist_mux` not installed on this laptop (owner to run `sudo apt install ros-humble-twist-mux`).
+
+## 2026-11-26 | P2 | T1 rebased onto main; T2 simulated robot
+- By: Claude Code (agent)
+- Changed: branch `launch_seq/sphere-detector` rebased onto `origin/main` `5fa0bc9`+ (85 incoming commits; shared paths: only `docs/SPEC.md`, so an incremental build). New `test/sim_robot.py`, `test/test_sim_robot.py`, `test/fixtures/arena_panorama.jpg` (119 KB).
+- Why:
+  - Main now has the agreed SPEC 7.3 change (LAUNCH_ALIGN only by the operator command; operator finish), applied by Anton in `5fa0bc9`, and mission_nav's launch gate.
+  - Simulated robot: the panorama is stitched (OpenCV, 14 frames) from the owner's `Arena B ball 2.MOV`, its black borders inpainted; the view is rendered at the robot camera's angular scale (69.6 deg over 640 px) with the ball scaled to a chosen radius, so the loop gain matches the robot's. Dynamics: delay, smallest rate followed, gyro bias. These are the unknowns T4 sweeps.
+  - After the rebase, the first build failed on a stale symlink to the deleted pretrained model folder; cleared `build/` and `install/` of `lite3_launch_seq` only.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 172 tests, 0 failures, 0 skipped (incl. 6 new simulation tests).
+- Open: T3 needs `twist_mux` installed on this laptop (owner).
