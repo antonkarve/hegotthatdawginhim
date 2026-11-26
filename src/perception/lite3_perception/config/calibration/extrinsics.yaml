@@ -9,30 +9,29 @@
 #   camera, so lidar fusion gives no position rather than a wrong one.
 # source: how the values were obtained (tape, overlay).
 
-# Tape, 2026-11-19, relative to the Livox at [0.187, 0, 0.125] in base_link
-# (robot /tf_static): lens tip 22.5 cm behind the Livox centre, 9 cm off the
-# midplane, 2.5 cm above the body top; the body top is 7 cm below the Livox
-# centre. Lens axes parallel to the body top, pointing straight out.
+# Tape, 2026-11-26 (after the mount swap), relative to the Livox at
+# [0.187, 0, 0.125] in base_link (robot /tf_static): lens tip 22.0 cm behind
+# the Livox centre, 8.0 cm off the midplane, 4.7 cm above the body top; the
+# body top is 7 cm below the Livox centre. Rotations are the starting guess
+# for the fit (roll 0, pitch 0, yaw +-90: lens straight out sideways), not
+# yet fitted: refit on the new overlay bag (RECORD_OVERLAY_BAG.md step 5).
 #
-# Rotations fitted 2026-11-20 on bag p2_overlay_2026-11-20 (8 frames, 4 poses)
-# by aligning lidar depth edges with image edges (overlay.py --fit --times
-# 5 12 25 30 45 52 65 70), with cam_left.yaml from p2_calib_left_2026-11-20_2
-# for both cameras; translations kept from the tape. Right: lens about 4 deg
-# up and 2 deg rolled. These are the pre-swap mounts: refit after the cameras
-# are moved, or after re-calibrating intrinsics.
+# Previous mounts (pre-swap): tape 2026-11-19 [-0.038, +-0.090, 0.080];
+# rotations fitted on p2_overlay_2026-11-20, left [-0.25, -0.50, 88.75],
+# right [1.75, -4.25, -90.50].
 parent_frame: base_link
 cameras:
   left:
     frame: cam_left
     optical_frame: cam_left_optical_frame
     measured: true
-    source: "tape xyz (Anton 2026-11-19); rpy fitted on p2_overlay_2026-11-20"
-    xyz: [-0.0380, 0.0900, 0.0800]
-    rpy_deg: [-0.25, -0.50, 88.75]
+    source: "tape xyz (Anton 2026-11-26); rpy starting guess, not fitted"
+    xyz: [-0.0330, 0.0800, 0.1020]
+    rpy_deg: [0.00, 0.00, 90.00]
   right:
     frame: cam_right
     optical_frame: cam_right_optical_frame
     measured: true
-    source: "tape xyz (Anton 2026-11-19); rpy fitted on p2_overlay_2026-11-20"
-    xyz: [-0.0380, -0.0900, 0.0800]
-    rpy_deg: [1.75, -4.25, -90.50]
+    source: "tape xyz (Anton 2026-11-26); rpy starting guess, not fitted"
+    xyz: [-0.0330, -0.0800, 0.1020]
+    rpy_deg: [0.00, 0.00, -90.00]

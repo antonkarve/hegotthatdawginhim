@@ -2398,3 +2398,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner asked to merge. Override logged (AGENTS.md 4.3): merged before the HUMAN tests on the robot (reset in the start cell, reporting switch during a carry, FINISHED, LAUNCH ALIGN)
 - Tests: re-run on the rebased code (5fa0bc9): `colcon test --packages-select lite3_perception lite3_dashboard`: perception 808, 0 failures, 10 skipped (bag tests, `LITE3_BAG_WALK_CELLS` not set; not a pass); dashboard 92, 0 failures
 - Open: the HUMAN tests above; deploy to the NUC and update the laptop dashboard; WS's agreement to `/mission/start` (changelog names Anton and Luke); who starts launch_seq on the robot
+## 2026-11-26 | P2 | New side-camera mounts: tape xyz and the fit's starting guess
+- By: Anton (measurements); Claude (agent)
+- Changed: `config/calibration/extrinsics.yaml`: both cameras' `xyz` from Anton's tape after the mount swap (lens tip 220 mm behind the Livox centre, 80 mm off the midplane, 47 mm above the body top), converted with the Livox at [0.187, 0, 0.125] in `base_link` and the body top 7 cm below the Livox centre: [-0.033, +-0.080, 0.102]. `rpy_deg` reset to the starting guess [0, 0, +-90] (`RECORD_OVERLAY_BAG.md` step 5.1; no inclinometer pitch given); header and `source` updated, the pre-swap values kept in the header comment.
+- Why: the old fitted rotations belong to the old brackets; the new overlay bag will be fitted from this guess.
+- Tests: `pytest test/test_extrinsics.py`: 19 passed.
+- Open: overlay bag and rotation fit (step 5.2-5.3). Until the fit, the published rotations are nominal, so lidar fusion on the side cameras is approximate.
