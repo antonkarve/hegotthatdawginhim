@@ -1916,3 +1916,15 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: in the local reproduction, asynchronous publishing left the stall (median age 8.5-9.1 s) and `non_blocking_send` removed it (0.003 s, 18 Hz). Accepted risk: a UDP send that would block is dropped; reliable readers get it through repair, best-effort readers lose it. Robot commands to the lab bridge (System Computer container) most likely travel over UDP too (UNVERIFIED), so they could be delayed by a repair while a slow reader fills the socket, instead of stalled.
 - Tests: none new.
 - Open: H1 on the robot confirms it (with and without the profile, dashboard over Wi-Fi); `ROBOT_DDS_PROFILE=none` reverts without a code change.
+
+## 2026-11-26 | P5 | Review of perception's operator Finish and Launch-align proposal; open issue: launch alignment after teleop needs auto mode
+- By: Claude Code (agent), laptop, with Luke. Proposal read on `main` `4cd3a49`: `docs/perception/proposals/2026-11-26_operator_finish_launch_align/README.md` (Anton; status proposed, not agreed). Not implemented yet.
+- Review points and Luke's answers (2026-11-26):
+  1. The proposal makes LAUNCH_ALIGN button-only, while `docs/SPEC.md` 7.3 "Launch handover" and section 10 say mission_nav enters it on arrival until the coordinators answer. Luke: "Competition rules have been updated, this is not a problem."
+  2. No launch_seq code, spec or branch on origin, so the mux gate could only be tested with a stand-in. Luke: launch_seq is still in progress; no issue.
+  3. **Open issue (logged on Luke's instruction):** after teleop the robot is in manual mode (`lite3_manual`) and ignores our `/cmd_vel`. `launch_align` from MANUAL releases our lock and the locomotion manager resumes output and heartbeat, but launch_seq's turn commands reach the robot only once it is back in auto mode. The operator has to run `rr auto-mode` before `launch-align` (or the command and the dashboard button do it, or refuse until auto mode is confirmed). Whether the robot is in auto mode cannot be read back today (the robot's mode report through transfer is UNVERIFIED), so the order is the operator's for now. To settle with Anton for the LAUNCH ALIGN button text or steps, and in the playbook once the service exists.
+  4. `finish` during a stairs or terrain line-up (state still EXPLORING) would need the line-up dropped as `rr stop` does. Luke: the services are called by the team by hand; no issue.
+  5. Neither service checks that the robot is in the final cell when called from MANUAL or PAUSED. Luke: same as 4, no issue.
+- Recommended answers to the proposal's questions (not yet confirmed by Luke): drop a queued detour on `finish`; LAUNCH_ALIGN by button for now; the launch gate in the locomotion manager (follows the mission state already, the only node that commands the robot, has the limits code).
+- Tests: none.
+- Open: issue 3; Luke's go-ahead to implement (services, state machine, `rr finish` / `rr launch-align`, tests; mux gate later with launch_seq).
