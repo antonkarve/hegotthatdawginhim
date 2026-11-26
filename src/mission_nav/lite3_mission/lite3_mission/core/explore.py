@@ -780,6 +780,20 @@ class Explorer:
         """Return whether a terrain cell has been crossed."""
         return idx in self._terrain_done
 
+    def retry_written_off(self) -> List[CellIndex]:
+        """
+        Clear the cells' failure counts; return the cells written off.
+
+        The operator's start after exploration ended short (NextGoal
+        OUTCOME_RETRY; owner, 2026-11-26): cells given up after failed goals
+        become goals again, each with max_attempts new tries. Frontiers,
+        stairs, terrain and curtain failures are kept.
+        """
+        cells = sorted(self.book.blocked)
+        self.book.blocked.clear()
+        self.book.attempts.clear()
+        return cells
+
     def unreached(self, x: float, y: float) -> List[Tuple[CellIndex, str]]:
         """
         Return the cells seen but not reached from (x, y), each with why.

@@ -348,7 +348,12 @@ class ExplorationNode(Node):
 
     def _on_next_goal(self, request: NextGoal.Request,
                       response: NextGoal.Response) -> NextGoal.Response:
-        if self._last_goal is not None and \
+        if request.last_outcome == NextGoal.Request.OUTCOME_RETRY:
+            cells = self._explorer.retry_written_off()
+            self.get_logger().info(
+                f'start after ending short: retrying the cells written off '
+                f'{cells}')
+        elif self._last_goal is not None and \
                 request.last_outcome != NextGoal.Request.OUTCOME_NONE:
             outcome = REACHED if request.last_outcome == \
                 NextGoal.Request.OUTCOME_REACHED else FAILED

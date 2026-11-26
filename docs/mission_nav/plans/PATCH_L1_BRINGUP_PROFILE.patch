@@ -1,0 +1,108 @@
+Perception patch from mission_nav (Luke's agent, laptop, 2026-11-26).
+Luke approved sending it to Anton; perception decides whether to apply it.
+
+Why: "bringup.sh up --no-side-cameras" starts perception itself in
+perception_front_only(), not through "rr perception up", so it misses the
+robot Fast DDS profile that run_robot.sh now exports (UDP sends that never
+block on a slow reader such as the dashboard over Wi-Fi; mission_nav history,
+entry "L1", branch mission_nav/async-dds). This gives the two front-only
+launches the same profile, with the same rules as run_robot.sh's
+robot_profile(): an existing FASTRTPS_DEFAULT_PROFILES_FILE is kept,
+ROBOT_DDS_PROFILE=none turns it off, and nothing is set while the profile
+file is missing (until mission_nav/async-dds is merged).
+
+Apply in a perception-owner clone:
+  git fetch origin && git checkout -b perception/front-only-profile origin/main
+  git show origin/mission_nav/contingencies:docs/mission_nav/plans/PATCH_L1_BRINGUP_PROFILE.patch | git apply
+
+Tested on origin/main 23f9d2e (laptop): the two new tests pass, flake8 and
+pep257 pass. test_missing_side_cameras_fail_by_default and
+test_missing_side_cameras_warn_with_no_side_cameras time out at 60 s on this
+laptop with and without the patch (their stand-in install/setup.bash is
+empty, so the real ros2 runs); not caused by this change.
+
+diff --git a/src/perception/lite3_perception/test/test_bringup_script.py b/src/perception/lite3_perception/test/test_bringup_script.py
+index dc8c9b4..9629f18 100644
+--- a/src/perception/lite3_perception/test/test_bringup_script.py
++++ b/src/perception/lite3_perception/test/test_bringup_script.py
+@@ -10,6 +10,7 @@ where the side cameras exist.
+ import os
+ import stat
+ import subprocess
++import time
+ 
+ import pytest
+ 
+@@ -94,3 +95,50 @@ def test_finish_calls_the_reporter_service(tmp_path):
+ def test_finish_fails_without_success(tmp_path):
+     out, _ = _finish(tmp_path, "echo 'waiting for service to become available...'\n")
+     assert out.returncode != 0
++
++
++def _up_front_only(tmp_path, **env_extra):
++    # "bringup.sh up --no-side-cameras" with ros2, python3, curl and sleep
++    # stubbed; the ros2 stub records the profile each launch was given.
++    stubs = tmp_path / 'up_bin'
++    stubs.mkdir()
++    launches = tmp_path / 'launches'
++    _exe(stubs / 'ros2', '#!/bin/bash\n[ "$1" = launch ] && echo '
++         '"$3 profile=${FASTRTPS_DEFAULT_PROFILES_FILE:-unset}" >> ' f'"{launches}"\nexit 0\n')
++    _exe(stubs / 'python3',
++         '#!/bin/bash\ncase "$*" in *lite3_interfaces*) exit 0 ;; esac\nexit 1\n')
++    for name in ('curl', 'sleep'):
++        _exe(stubs / name, '#!/bin/bash\nexit 0\n')
++    ws = tmp_path / 'ws'
++    (ws / 'install').mkdir(parents=True)
++    (ws / 'install' / 'setup.bash').write_text(f'PATH="{stubs}:$PATH"\n')
++    tools = ws / 'src' / 'mission_nav' / 'tools'
++    tools.mkdir(parents=True)
++    _exe(tools / 'run_robot.sh', '#!/bin/bash\necho "rr $*"\n')
++    (tools / 'fastdds_robot.xml').write_text('<profiles/>\n')
++    env = {k: v for k, v in os.environ.items() if k != 'FASTRTPS_DEFAULT_PROFILES_FILE'}
++    env.update(ROS_DOMAIN_ID='9', MN_LOGS=str(tmp_path / 'logs'),
++               LITE3_VLM_KEYFILE=str(tmp_path / 'no_key.env'), **env_extra)
++    out = subprocess.run(['bash', SCRIPT, 'up', '--no-side-cameras'], cwd=ws, env=env,
++                         capture_output=True, text=True, timeout=60)
++    # Both launches run in the background (setsid nohup).
++    for _ in range(50):
++        if launches.exists() and len(launches.read_text().splitlines()) == 2:
++            break
++        time.sleep(0.1)
++    return out.stdout, sorted(launches.read_text().splitlines()), tools
++
++
++def test_front_only_perception_gets_the_robot_dds_profile(tmp_path):
++    out, launches, tools = _up_front_only(tmp_path)
++    profile = tools / 'fastdds_robot.xml'
++    assert f'Fast DDS profile: {profile}' in out
++    assert launches == [f'perception.launch.py profile={profile}',
++                        f'side_cameras.launch.py profile={profile}']
++
++
++def test_front_only_perception_without_profile_when_none(tmp_path):
++    out, launches, _ = _up_front_only(tmp_path, ROBOT_DDS_PROFILE='none')
++    assert 'Fast DDS profile: none' in out
++    assert launches == ['perception.launch.py profile=unset',
++                        'side_cameras.launch.py profile=unset']
+diff --git a/src/perception/lite3_perception/tools/bringup.sh b/src/perception/lite3_perception/tools/bringup.sh
+index 2cca7a8..8b76717 100755
+--- a/src/perception/lite3_perception/tools/bringup.sh
++++ b/src/perception/lite3_perception/tools/bringup.sh
+@@ -147,6 +147,17 @@ workstation() {
+ # Perception without the side-camera drivers, as run_robot.sh's
+ # "perception up" but with side_cameras.launch.py drivers:=false.
+ perception_front_only() {
++  # The Fast DDS profile that run_robot.sh gives "rr up" and "rr perception
++  # up" (robot_profile): its UDP sends never block on a slow reader.
++  local prof=${ROBOT_DDS_PROFILE:-$WS/src/mission_nav/tools/fastdds_robot.xml}
++  if [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ]; then
++    echo "Fast DDS profile: $FASTRTPS_DEFAULT_PROFILES_FILE (already set, kept)"
++  elif [ "$prof" != none ] && [ -f "$prof" ]; then
++    export FASTRTPS_DEFAULT_PROFILES_FILE=$prof
++    echo "Fast DDS profile: $prof"
++  else
++    echo "Fast DDS profile: none (Fast DDS defaults)"
++  fi
+   mkdir -p "$LOGS"
+   if [ -f "$LOGS/perception.pid" ] && kill -0 "$(cat "$LOGS/perception.pid")" 2>/dev/null; then
+     echo "perception already running"; return 1

@@ -1,6 +1,15 @@
-# Overnight summary: laptop (L1, L2, L3), 26 to 27 Nov
+# Overnight summary: laptop (L1, L2, L3), 25 to 26 Nov
 
-For Luke, morning of 27 Nov. Written by the laptop agent, working unattended on `PLAN_OVERNIGHT_20261126.md` with the plan's defaults. Nothing was merged to main and nothing touched the robot, the workstation or the System Computer.
+For Luke, morning of 26 Nov. Written by the laptop agent, working unattended on `PLAN_OVERNIGHT_20261126.md` with the plan's defaults. Nothing was merged to main and nothing touched the robot, the workstation or the System Computer.
+
+## Luke's answers (26 Nov, morning) and what was done
+
+1. `non_blocking_send`: explained in the reply; no decision recorded yet. H1 decides on the robot.
+2. Retry after finishing in the final cell: **no**. `rr go` stays refused in `FINISHING`. No code change.
+3. Exploration retry: **this patch**. Applied on `mission_nav/contingencies`; the proposal file is removed. The desktop's D2 (`mission_nav/explore-retry`) has its own `Explorer.retry_written_off()`, with the same name and return value, which also clears D2's back-off state. If D2 is merged after this, keep D2's method and delete this one: the `OUTCOME_RETRY` call in `exploration_node` works with either.
+4. Anton: **send**. The change is `plans/PATCH_L1_BRINGUP_PROFILE.patch` (against `origin/main` `23f9d2e`, with two tests), for Luke to pass on. Perception's file is not changed here.
+
+The dashboard proposal (L2's mode buttons) is covered by the desktop's D3 patch (group "Robot mode"), so it is dropped from this summary's list.
 
 ## At a glance
 
@@ -53,12 +62,7 @@ Why async fails: a participant has one asynchronous send thread, and it blocks o
 
 **Not shown:** that this is what happened on the robot. The reproduction shows the mechanism; H1 tests it on the robot.
 
-**Proposal for Anton** (perception's file; not changed): `bringup.sh up --no-side-cameras` starts perception itself in `perception_front_only()`, so it does not get the profile. Add as the first line of that function:
-
-```bash
-  [ -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] && [ "${ROBOT_DDS_PROFILE:-}" != none ] && \
-    export FASTRTPS_DEFAULT_PROFILES_FILE=$WS/src/mission_nav/tools/fastdds_robot.xml
-```
+**For Anton** (perception's file; not changed here): `bringup.sh up --no-side-cameras` starts perception itself in `perception_front_only()`, so it does not get the profile. The change, with the same rules as `run_robot.sh` and two tests, is `plans/PATCH_L1_BRINGUP_PROFILE.patch` (approved by Luke on 26 Nov for sending).
 
 ## L2. `rr manual-mode` and `rr auto-mode`
 
@@ -99,13 +103,11 @@ Fake robot (test only), three new inputs:
 - `/sim/remote` (PoseArray): the remote drives the robot through these points.
 - `/sim/block` (Int32MultiArray): boxes in cells, 2D scan.
 
-**Exploration half of the retry: proposal for D2.** The plan says not to touch `explore.py`, and D2 had not pushed when I checked (04:00). The patch is `plans/PROPOSAL_L3_RETRY_EXPLORATION.patch` (applies cleanly to this branch):
+**Exploration half of the retry.** Overnight a proposal for D2 (the plan said not to touch `explore.py`); applied on Luke's answer in the morning:
 
 - `Explorer.retry_written_off()` clears `book.blocked` and `book.attempts` and returns the cells. Frontier, stairs, terrain and curtain failures are kept.
 - `exploration_node` calls it on `OUTCOME_RETRY`.
-- One unit test. With the patch applied: `test_explore.py` 67 passed, lint clean. Reverted afterwards; not committed.
-
-Without the patch, `OUTCOME_RETRY` does no harm: exploration ignores an outcome when it has no last goal, which is always the case after an ended-short reply.
+- One unit test. `test_explore.py` 69 passed, lint clean.
 
 **Findings while testing the stall case** (no code kept):
 
@@ -163,7 +165,6 @@ Deploy from the laptop: `BRANCH=mission_nav/contingencies ROBOT=user@192.168.10.
 ## What is left
 
 - H1, H3, H4 on the robot.
-- The exploration retry half (patch or D2).
-- The dashboard buttons for L2 (D3 or Anton).
-- `bringup.sh --no-side-cameras` profile line (Anton).
+- `PATCH_L1_BRINGUP_PROFILE.patch` to Anton.
+- The dashboard buttons for L2: in the desktop's D3 patch.
 - History entries for L1, L2 and L3 are in `HISTORY_MISSION_NAV.md`. Expect a merge conflict with the desktop's entries; keep both.
