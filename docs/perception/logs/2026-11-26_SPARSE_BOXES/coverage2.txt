@@ -1,0 +1,6 @@
+A all cams, each line twice, gap 4s: 12 queries; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A all cams, each line twice, gap 6s: 10 queries; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A all cams, each line twice, gap 8s:  9 queries; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+B all cams, each line twice, gap 4s: 38 queries; min_frames 1: 2/0/2 false {}; min_frames 2: 2/0/2 false {}
+B all cams, each line twice, gap 6s: 29 queries; min_frames 1: 3/0/1 false {}; min_frames 2: 3/0/1 false {}
+B all cams, each line twice, gap 8s: 24 queries; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}

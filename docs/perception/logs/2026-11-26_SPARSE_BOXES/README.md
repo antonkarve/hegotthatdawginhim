@@ -28,3 +28,17 @@ Robot heading from the bag's `/tf`, camera heading = robot + nominal mount (fron
 | axis: camera along a grid row or column within 10 deg | 11 queries, 0/0/4 | 26 queries, 1/0/3 |
 
 Few frames qualify (the walks were not driven to face scene openings), and walk B's map shows three walls only for the workshop.
+
+## Line-of-sight coverage (`coverage_sim.py`, `coverage2.py`; owner's method 2 as refined 2026-11-26)
+
+A frame is sent when its camera points along a grid axis (within 15 deg), the robot is within 0.3 m of that row's or column's centre line, and the cells down that line (to the first wall in the final map, at most 4) include one not yet seen from that direction; then those cells count as seen. All three cameras; nominal mount yaws.
+
+| Variant | A | B |
+|---|---|---|
+| each line once, gap 4 s | 7 queries, 1/0/3 | 26 queries, min frames 1: 3/0/1, no false cell; min frames 2: 1/0/3 |
+| each line once, gap 8 s | 7 queries, 1/0/3 | 21 queries, min frames 1: 2/0/2 with a false kitchen at (3, 1) |
+| each line twice (second view from another spot), gap 4 s | 12 queries, 1/0/3 | 38 queries, 2/0/2 |
+| each line twice, gap 6 s | 10 queries, 1/0/3 | 29 queries, min frames 2: 3/0/1, no false cell |
+| each line twice, gap 8 s | 9 queries, 1/0/3 | 24 queries, 1/0/3 |
+
+Against uniform front every 6 s (B 41 queries, 3/0/1 on every offset): the same best result from fewer queries, but less stable across settings. These walks were driven by hand; under mission_nav's grid driving far more frames would be axis-aligned on a centre line. The side-camera boxes were placed with the mount values before the 2026-11-26 refit.

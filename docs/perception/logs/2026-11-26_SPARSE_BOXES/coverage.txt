@@ -1,0 +1,12 @@
+A cams front+left+right gap 4s:  7 queries {'front': 2, 'left': 2, 'right': 3}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A cams front+left+right gap 8s:  7 queries {'front': 2, 'left': 2, 'right': 3}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A cams left+right       gap 4s:  6 queries {'left': 2, 'right': 4}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A cams left+right       gap 8s:  6 queries {'left': 2, 'right': 4}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A cams front            gap 4s:  5 queries {'front': 5}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+A cams front            gap 8s:  4 queries {'front': 4}; min_frames 1: 1/0/3 false {}; min_frames 2: 1/0/3 false {}
+B cams front+left+right gap 4s: 26 queries {'front': 6, 'left': 12, 'right': 8}; min_frames 1: 3/0/1 false {}; min_frames 2: 1/0/3 false {}
+B cams front+left+right gap 8s: 21 queries {'front': 5, 'left': 11, 'right': 5}; min_frames 1: 2/0/2 false {(3, 1): ('kitchen', 2)}; min_frames 2: 1/0/3 false {(3, 1): ('kitchen', 2)}
+B cams left+right       gap 4s: 24 queries {'left': 14, 'right': 10}; min_frames 1: 2/0/2 false {(3, 1): ('kitchen', 2)}; min_frames 2: 1/0/3 false {(3, 1): ('kitchen', 2)}
+B cams left+right       gap 8s: 20 queries {'left': 10, 'right': 10}; min_frames 1: 2/0/2 false {(3, 1): ('kitchen', 2)}; min_frames 2: 1/0/3 false {(3, 1): ('kitchen', 2)}
+B cams front            gap 4s: 12 queries {'front': 12}; min_frames 1: 2/0/2 false {}; min_frames 2: 1/0/3 false {}
+B cams front            gap 8s: 12 queries {'front': 12}; min_frames 1: 2/0/2 false {}; min_frames 2: 1/0/3 false {}
