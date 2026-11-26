@@ -4,7 +4,7 @@ For Luke, morning of 26 Nov. Written by the laptop agent, working unattended on 
 
 ## Luke's answers (26 Nov, morning) and what was done
 
-1. `non_blocking_send`: explained in the reply; no decision recorded yet. H1 decides on the robot.
+1. `non_blocking_send`: **kept** instead of asynchronous publishing ("Keep non_blocking_send, H1 will confirm it"). H1 confirms it on the robot.
 2. Retry after finishing in the final cell: **no**. `rr go` stays refused in `FINISHING`. No code change.
 3. Exploration retry: **this patch**. Applied on `mission_nav/contingencies`; the proposal file is removed. The desktop's D2 (`mission_nav/explore-retry`) has its own `Explorer.retry_written_off()`, with the same name and return value, which also clears D2's back-off state. If D2 is merged after this, keep D2's method and delete this one: the `OUTCOME_RETRY` call in `exploration_node` works with either.
 4. Anton: **send**. The change is `plans/PATCH_L1_BRINGUP_PROFILE.patch` (against `origin/main` `23f9d2e`, with two tests), for Luke to pass on. Perception's file is not changed here.
@@ -135,7 +135,7 @@ Not run here: the other simulations (`test_p3_sim_explore_*`, lab, curtain), whi
 
 ## Questions for Luke
 
-1. **L1 deviation:** OK to use `non_blocking_send` instead of asynchronous publishing (evidence above)? H1 decides on the robot either way.
+1. **L1 deviation** (answered: kept, H1 confirms)**:** OK to use `non_blocking_send` instead of asynchronous publishing (evidence above)? H1 decides on the robot either way.
 2. **Retry after finishing:** should `rr go` also retry written-off cells when the robot has already stopped in the final cell with cells left? It would leave the final cell. Default kept: no; `rr go` is refused in `FINISHING`.
 3. **Exploration retry patch:** apply mine, or take D2's version if it covers `OUTCOME_RETRY`?
 4. **Anton:** OK to send him the `bringup.sh --no-side-cameras` one-liner (L1)?
