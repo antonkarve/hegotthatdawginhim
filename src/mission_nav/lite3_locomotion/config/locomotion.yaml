@@ -129,7 +129,7 @@ stairs_behaviour:
     climb_min_pitch_rad: 0.15       # exit: only after the body has tilted this much (the floor before the first step is level too)
     gait_settle_s: 2.5              # wait after a gait reply before moving: the manager sends the rest of the sequence ai_step_delay_s (1.0) apart, and drops it if the robot is commanded to move
     stop_hold_s: 1.5                # stand still this long before a gait request: the manager needs speed under stopped_speed_mps for stopped_hold_s (0.5), measured over 0.5 s (C4)
-    exit_clear_m: 0.20              # walk on this far after the last step: the robot stops about the middle of the 1 m cell after the stairs, clear of Nav2's keepout around the stairs cell
+    exit_clear_m: 0.25              # walk on this far after the last step: the robot stops just past the middle of the 1 m cell after the stairs. Was 0.20 (the middle): after the crossing the pose estimate lies 4 to 8 cm towards the stairs and the scan draws the stairs' last step 0.10 to 0.15 m into this cell, so Nav2 saw 0.33 to 0.43 m behind the robot and 0.43 to 0.48 m ahead (competition simulation, 2026-11-26) against a 0.345 m corner swing, and refused the turn to the final cell in about half the runs
     exit_front_min_m: 0.42          # stop earlier if the ToF sees something rise nearer than this ahead
     turn_tol_rad: 0.1               # the behaviour first turns to the crossing direction given with the goal, to within this; the ToF squaring follows
     align_tol_m: 0.03               # then sidesteps onto the line through the line-up point along that direction, to within this (Nav2 arrives up to 0.15 m off; the cell after the stairs leaves about that much room to turn)
