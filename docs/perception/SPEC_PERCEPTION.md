@@ -800,7 +800,7 @@ From the Session 6 lab handout (`ROS_Lab_Session6.pdf`) and its `client.py` and 
 
 - **Rule update** (Anton, 2026-11-26): no cloud VLM other than the course server may be used for scene detection. The Gemini backend (`gemini-3.1-flash-lite`, chosen in P4 on 2026-11-21; the evaluation is in `HISTORY_PERCEPTION.md`) is removed from `scene_query`, its parameters from `perception.yaml`, and `vlm.cloud` from `competition.yaml`. `scene_query` stops at start-up if `backends` or `box_backends` names anything but `course`. `bringup.sh` no longer loads a key.
 - The scene evaluation tools (`tools/vlm_eval.py`, `tools/hazard_eval.py`, `tools/scene_boxes.py`) query the course server only.
-- Gemini remains only in the offline detector-labelling tools (`tools/gemini_label.py`, `tools/relabel_terrain.py`, client in `tools/gemini_client.py`), which label training frames on a development machine and never run on the robot. Whether the rule also covers labelling training data is for the owner to confirm.
+- Gemini remains only in the offline detector-labelling tools (`tools/gemini_label.py`, `tools/relabel_terrain.py`, client in `tools/gemini_client.py`), which label training frames on a development machine and never run on the robot. Allowed: offline labelling for development is permitted; only live VLM use for scene detection is not (Anton, 2026-11-26).
 
 ### 12.3 Validation
 
@@ -1067,7 +1067,7 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for validation with good and malformed replies (fixtures) | All pass |
-| AUTO | Node against two mock HTTP servers (pytest fixtures) | Each backend publishes its own result; a slow backend does not delay the other; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight per backend |
+| AUTO | Node against a mock course server (pytest fixtures; two mock servers until 2026-11-26) | The course backend publishes its result; any backend but `course` stops the node; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight. ("A slow backend does not delay the other", the cloud cooldown and the missing-key checks were removed with the cloud backend, approved by Anton 2026-11-26) |
 | NET | Both real backends from a machine on RI_network, with `tools/vlm_eval.py` on per-cell mosaics built from the scene cells of `walk_cells_A` and `walk_cells_B` (was HUMAN "photos of our props", re-tagged 2026-11-20) | Valid JSON from both on >= 95% of queries; latency (median, p95) recorded over at least 10 queries each; scene, object and hazard accuracy per backend recorded on `walk_cells_B`; the cloud provider, prompt and mosaic layout chosen on `walk_cells_A` and logged; every reply saved as a fixture (the VLM cache for P6) |
 
 ### P5. Scoring client

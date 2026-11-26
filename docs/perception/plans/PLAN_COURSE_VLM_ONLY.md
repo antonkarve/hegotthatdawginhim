@@ -69,8 +69,8 @@ curl -s -m 5 http://192.168.10.141:8000/health     # expect {"status": "ok", ...
 
 ## Risks and open questions
 
-- **P4 gate change needs owner approval (AGENTS.md 4.4).** The P4 AUTO gate "Node against two mock HTTP servers" includes "a slow backend does not delay the other". With one backend, that test, the cloud cooldown test and the missing-key test were removed from `test_scene_query_node.py`; two new tests check that any non-course backend is refused. Not yet logged as approved.
-- **Offline labelling tools.** `tools/gemini_label.py` and `tools/relabel_terrain.py` still call Gemini on the dev machine to label detector training frames, not on the robot and not for scene detection in a run. Whether the rule covers this is for the owner to confirm. If it does, the two tools and `tools/gemini_client.py` are deleted.
+- **P4 gate change: approved** (Anton, 2026-11-26). The P4 AUTO gate "Node against two mock HTTP servers" lost "a slow backend does not delay the other", the cloud cooldown and the missing-key tests; two new tests check that any non-course backend is refused. Spec 15 P4 row updated.
+- **Offline labelling tools: allowed** (Anton, 2026-11-26). Offline labelling for development may use Gemini; only live VLM use is not allowed. `tools/gemini_label.py`, `tools/relabel_terrain.py` and `tools/gemini_client.py` stay.
 - **Fewer scenes without boxes.** Cell queries resolved 1 of 4 scene cells on walk B and 0 of 4 on walk A in the 2026-11-24 replays (spec 10.9 "Why these values"). Until boxes come back, cells the robot never enters get no scene.
 - **Concurrency rule.** The handout's "one query at a time per group" may be a rule, not just server behaviour. The concurrency probe is off by default for that reason.
-- **Shared `docs/SPEC.md`** still says external cloud models are allowed (section 6 table, "Cloud VLM" row; sections 4-5 mention the cloud VLM). Proposal in `docs/perception/proposals/2026-11-26_course_vlm_only/README.md`.
+- **Shared `docs/SPEC.md`:** proposal (`docs/perception/proposals/2026-11-26_course_vlm_only/README.md`) agreed by all owners 2026-11-26 and applied; committed by Anton with `ALLOW_SHARED=1`.
