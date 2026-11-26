@@ -38,7 +38,8 @@ ARENA = 'arena_curtain'
 NEAR, FAR, FINAL = (1, 0), (2, 0), (3, 0)
 LIMIT_S = 360.0
 WALL_TOLERANCE_M = 0.2
-REG_LOW, HIGH_STEP = 0x21010300, 0x21010407
+# REG_LOW names the run's default gait: RUG general obstacle since 2026-11-27.
+REG_LOW, HIGH_STEP = 0x21010401, 0x21010407
 HEARTBEAT = 0x21040001
 
 

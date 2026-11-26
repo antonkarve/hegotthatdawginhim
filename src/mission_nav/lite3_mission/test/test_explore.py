@@ -796,6 +796,46 @@ def test_curtain_mapped_as_a_wall_is_pushed_through_once():
     assert {(0, 0), (1, 0), (2, 0), (3, 0)} <= ex.book.passed
 
 
+def test_curtain_is_pushed_as_soon_as_one_side_is_explored():
+    """Owner, 2026-11-27: one side explored, the robot goes through."""
+    # A corridor (0, 0) to (3, 0) with the curtain after (1, 0), and a branch
+    # (1, 1), (1, 2) off the cell before the curtain.
+    spec = ArenaSpec(
+        cells=frozenset({(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (1, 2)}),
+        opening=('v', 3, 0), interior_walls={('v', 1, 0)})
+    args = dict(final_cell_override=(3, 0),
+                curtain_sides=frozenset({CURTAIN_SIDE}))
+    ex, goals, pos, done = _explore_doors(
+        spec, params=replace(EP, curtain_early=True), **args)
+    assert done
+    kinds = [(g.kind, g.cell) for g in goals]
+    k = [i for i, g in enumerate(goals) if g.kind == CURTAIN]
+    assert len(k) >= 1
+    # The push comes straight after (1, 0), before the branch.
+    assert kinds[k[0] - 1][1] == (1, 0)
+    assert (1, 1) not in [c for _, c in kinds[:k[0]]]
+    assert {(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (1, 2)} <= ex.book.passed
+    assert goals[-1].kind == FINAL
+    # Without it the curtain waits until nothing else is left.
+    ex, goals, pos, done = _explore_doors(spec, **args)
+    assert done
+    k = [i for i, g in enumerate(goals) if g.kind == CURTAIN]
+    cells_before = [g.cell for g in goals[:k[0]]]
+    assert (1, 1) in cells_before and (1, 2) in cells_before
+
+
+def test_no_early_curtain_from_a_cell_not_explored_or_into_one_that_is():
+    spec = _curtain_arena(('v', 3, 0))
+    ex = Explorer(replace(EP, curtain_early=True),
+                  final_cell_override=(3, 0),
+                  curtain_sides=frozenset({CURTAIN_SIDE}))
+    ex.update_map(render(spec), Transform2D())
+    ex.observe_pose(0.0, 0.0)
+    # (1, 0) is not passed yet: the cell goal comes first.
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind != CURTAIN and g.cell == (1, 0)
+
+
 def test_curtain_is_pushed_back_through_for_the_final_cell():
     spec = ArenaSpec(cells=frozenset({(0, 0), (0, 1), (1, 0), (2, 0)}),
                      opening=('h', 0, 1), interior_walls={('v', 1, 0)})

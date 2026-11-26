@@ -90,6 +90,9 @@ def generate_test_description():
                         {'arena_yaml_path': arena_yaml,
                          'start_gait_settle_s': SETTLE_S,
                          'curtain_wait_s': 2.0,
+                         # Scenarios 3 and 4 test the fresh-hint rule of
+                         # docs/SPEC.md 7.3, off by default since 2026-11-27.
+                         'curtain_fresh_hint_required': True,
                          'auto_retry_wait_s': RETRY_WAIT_S}],
             output='screen'),
         *[launch_ros.actions.Node(

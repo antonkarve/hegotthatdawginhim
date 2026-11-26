@@ -119,6 +119,10 @@ class MissionControlNode(Node):
             'terrain_at_m': DOUBLE,
             'terrain_fail_pauses': BOOL,
             'terrain_drive_through': BOOL,
+            'terrain_gait_whole_run': BOOL,
+            'detour_explored_cells': BOOL,
+            'detour_explored_radius_m': DOUBLE,
+            'curtain_fresh_hint_required': BOOL,
             'terrain_cells_topic': STRING,
             'imu_topic': STRING,
             'imu_norm_tol': DOUBLE,
@@ -308,6 +312,9 @@ class MissionControlNode(Node):
         self._map_msg = None
         self._gait_change = None        # dict, see _begin_gait_change
         self._gait_note = ''            # why the terrain gait stays, logged
+        # Cells the robot has stood in the middle of: no detour goes back
+        # to one (detour_explored_cells false).
+        self._explored = set()
         # The IMU is read only once a terrain cell is known, to spare the
         # robot's computer (history 2026-11-24, NUC load).
         self._imu_sub = None
@@ -410,10 +417,11 @@ class MissionControlNode(Node):
         # A start on or beside a tile (after a stop there) keeps the
         # terrain gait.
         robot = self._robot_in_arena()
-        self._start_gait_terrain = p['terrain_drive_through'] and (
-            self._tilt_track.up or (robot is not None and not clear_of(
-                robot[0], robot[1], self._terrain_cells, self._pitch,
-                p['terrain_clear_m'])))
+        self._start_gait_terrain = p['terrain_gait_whole_run'] or (
+            p['terrain_drive_through'] and (
+                self._tilt_track.up or (robot is not None and not clear_of(
+                    robot[0], robot[1], self._terrain_cells, self._pitch,
+                    p['terrain_clear_m']))))
         fut = self._set_gait.call_async(SetGait.Request(
             gait=SetGait.Request.GAIT_TERRAIN if self._start_gait_terrain
             else SetGait.Request.GAIT_NORMAL))
@@ -424,6 +432,8 @@ class MissionControlNode(Node):
         self._in_terrain_gait = self._start_gait_terrain
         if res is not None and res.success:
             self.get_logger().info(
+                'terrain gait requested at the start (the whole run in it)'
+                if self._params['terrain_gait_whole_run'] else
                 'terrain gait requested at the start (on or beside a '
                 'terrain cell)' if self._start_gait_terrain else
                 'ordinary gait requested at the start')
@@ -536,6 +546,7 @@ class MissionControlNode(Node):
         self._start_nav2(now)
         self._check_next_goal_timeout(now)
         self._note_tilt()
+        self._note_explored()
         if not self._sm.driving:
             return
         if self._gait_step(now):
@@ -790,8 +801,7 @@ class MissionControlNode(Node):
             # just then) waits for it and is sent in place of the old one.
             self._gait_change['resume'] = (pose, purpose)
             return
-        if self._params['terrain_drive_through'] and \
-                purpose in GAIT_NAV_PURPOSES:
+        if self._gait_supervised() and purpose in GAIT_NAV_PURPOSES:
             # The gait for the first stretch is set before the robot moves.
             want = self._gait_wanted(pose)
             if want is not None and \
@@ -903,7 +913,8 @@ class MissionControlNode(Node):
             self._in_terrain_gait = False
         elif purpose == TERRAIN_CROSS:
             self._in_terrain_gait = self._door_engaged and not succeeded
-        elif purpose == CURTAIN_PUSH and succeeded:
+        elif purpose == CURTAIN_PUSH:
+            # Passed or not: the push asked for the terrain gait.
             self._in_terrain_gait = True
         outcome = (NextGoal.Request.OUTCOME_REACHED if succeeded else
                    NextGoal.Request.OUTCOME_FAILED)
@@ -1128,7 +1139,11 @@ class MissionControlNode(Node):
             self._curtain_wait_until = None
             return
         kind, cell, route = self._door
-        if self._curtain_side_fresh(now):
+        # Owner, 2026-11-27: a curtain hint stays good for the run; the push
+        # no longer waits for one under curtain_hint_max_age_s old
+        # (curtain_fresh_hint_required true: as docs/SPEC.md 7.3 has it).
+        if not self._params['curtain_fresh_hint_required'] or \
+                self._curtain_side_fresh(now):
             self._curtain_wait_until = None
             if not self._push_curtain.server_is_ready():
                 self._door_failed('curtain behaviour not available')
@@ -1174,6 +1189,46 @@ class MissionControlNode(Node):
         self._plan = [(ps.pose.position.x, ps.pose.position.y)
                       for ps in msg.poses[::step]]
 
+    def _gait_supervised(self) -> bool:
+        """Return whether this node switches the gait while Nav2 drives."""
+        return self._params['terrain_drive_through'] or \
+            self._params['terrain_gait_whole_run']
+
+    def _note_explored(self) -> None:
+        """Record the cell whose middle the robot stands in."""
+        robot = self._robot_in_arena()
+        if robot is None:
+            return
+        cell = (int(math.floor(robot[0] / self._pitch + 0.5)),
+                int(math.floor(robot[1] / self._pitch + 0.5)))
+        if math.hypot(robot[0] - cell[0] * self._pitch,
+                      robot[1] - cell[1] * self._pitch) <= \
+                self._params['detour_explored_radius_m']:
+            self._explored.add(cell)
+
+    def _detour_block(self, req: Request, robot) -> str:
+        """
+        Return why a detour is not taken now, or ''.
+
+        Owner, 2026-11-27 (run69: a detour back to the explored cell (2, 0)
+        was accepted with the robot on a tile, and turned it round there):
+        no detour to a cell already explored, and none while the robot is
+        on or beside terrain or a gait switch is under way (docs/SPEC.md
+        7.3: no detours on terrain; the state stays EXPLORING there since
+        terrain cells are driven through).
+        """
+        p = self._params
+        if not p['detour_explored_cells'] and \
+                tuple(req.cell) in self._explored:
+            return f'cell {tuple(req.cell)} already explored'
+        if self._gait_supervised() and (
+                self._gait_change is not None or self._tilt_track.up or (
+                    robot is not None and not clear_of(
+                        robot[0], robot[1], self._terrain_cells,
+                        self._pitch, p['terrain_clear_m']))):
+            return 'on or beside terrain'
+        return ''
+
     def _note_tilt(self) -> None:
         """Follow the tilt and the level travel, whatever the state."""
         if self._imu_sub is None:
@@ -1191,6 +1246,8 @@ class MissionControlNode(Node):
         without it, the goal now driven, by Nav2's plan once it has come.
         """
         p = self._params
+        if p['terrain_gait_whole_run']:
+            return TERRAIN_GAIT, 'the whole run is walked in it'
         robot = self._robot_in_arena()
         map_from_arena = lookup_2d(self._tf_buffer, p['map_frame'],
                                    p['arena_frame'])
@@ -1235,7 +1292,7 @@ class MissionControlNode(Node):
 
     def _gait_step(self, now: float) -> bool:
         """Carry on or begin a gait change; True while one is under way."""
-        if not self._params['terrain_drive_through']:
+        if not self._gait_supervised():
             return False
         if self._gait_change is not None:
             self._gait_change_step(now)
@@ -1247,7 +1304,8 @@ class MissionControlNode(Node):
                 self._curtain_wait_until is not None or \
                 self._final_face_until is not None or \
                 now < self._hold_until or self._lidar_covered or \
-                not (self._terrain_cells or self._in_terrain_gait):
+                not (self._terrain_cells or self._in_terrain_gait or
+                     self._params['terrain_gait_whole_run']):
             return False
         want = self._gait_wanted()
         if want is None:
@@ -1416,6 +1474,12 @@ class MissionControlNode(Node):
         state = ContractState.ON_STAIRS if self._goal_purpose in \
             STAIRS_PURPOSES + DOOR_PURPOSES + (CLEAR_LIDAR,) \
             or self._curtain_wait_until is not None else self._sm.state
+        block = '' if req.cancel else self._detour_block(req, robot)
+        if block:
+            self.get_logger().info(
+                f'attention {req.request_id} ({req.reason or "no reason"}): '
+                f'decline, {block}')
+            return
         decision = self._attention.offer(req, self._now(), robot or (0, 0),
                                          state)
         self.get_logger().info(
@@ -1455,6 +1519,13 @@ class MissionControlNode(Node):
             return
         d = self._attention.next_queued(self._now(), robot, self._sm.state)
         if d is not None and d.action == ACCEPT:
+            block = self._detour_block(d.request, robot)
+            if block:
+                self._attention.end_active(self._now())
+                self.get_logger().info(
+                    f'attention {d.request.request_id}: dropped from the '
+                    f'queue, {block}')
+                return
             self.get_logger().info(
                 f'attention {d.request.request_id}: accepted from queue')
             self._start_detour(d.request, robot)

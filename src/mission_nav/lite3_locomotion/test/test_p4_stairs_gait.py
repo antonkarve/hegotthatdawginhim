@@ -27,7 +27,7 @@ from transfer_interfaces.msg import MotionSimpleCMD
 
 GAIT_TOPIC = '/p4test/simple_cmd'
 AI_ENTER, AI_BASIC, AI_EXIT = 0x21010528, 0x2101052A, 0x2101052B
-NORMAL_CODE = 0x21010300
+NORMAL_CODE = 0x21010401      # locomotion.yaml normal_gait_code (RUG general, 2026-11-27)
 HEARTBEAT = 0x21040001
 PITCH = 1.02
 STEP_S = 1.0                    # ai_step_delay_s (locomotion.yaml)

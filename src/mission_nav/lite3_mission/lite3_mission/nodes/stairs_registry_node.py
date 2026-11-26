@@ -60,6 +60,7 @@ class StairsRegistryNode(Node):
             'terrain_level_drop': BOOL,
             'terrain_level_radius_m': DOUBLE,
             'terrain_tilt_on_rad': DOUBLE,
+            'terrain_body_half_m': DOUBLE,
             'imu_topic': STRING,
             'curtain_sides_topic': STRING,
             'curtain_min_confidence': DOUBLE,
@@ -124,8 +125,10 @@ class StairsRegistryNode(Node):
         # Tilt decides what is a tile (run10, run11): a terrain cell whose
         # middle is passed level is dropped again.
         self._level = LevelCrossings(self._pitch, p['terrain_level_radius_m'],
-                                     p['terrain_tilt_on_rad'])
-        self._tilt = 0.0                # largest tilt since the last check
+                                     p['terrain_tilt_on_rad'],
+                                     p['terrain_body_half_m'])
+        # Largest tilts since the last check: nose up, nose down, roll.
+        self._tilts = [0.0, 0.0, 0.0]
         self._imu_sub = self.create_subscription(
             Imu, p['imu_topic'], self._on_imu, qos_profile_sensor_data)
         self._walked_logged = set()     # refused hints, logged once a cell
@@ -342,26 +345,29 @@ class StairsRegistryNode(Node):
         pitch = math.asin(max(-1.0, min(1.0, 2 * (q.w * q.y - q.z * q.x))))
         roll = math.atan2(2 * (q.w * q.x + q.y * q.z),
                           1 - 2 * (q.x * q.x + q.y * q.y))
-        self._tilt = max(self._tilt, abs(pitch), abs(roll))
+        # Negative pitch is nose up (checked on run69, 2026-11-27).
+        t = self._tilts
+        t[0], t[1], t[2] = max(t[0], -pitch), max(t[1], pitch), \
+            max(t[2], abs(roll))
 
     def _note_level(self) -> None:
         """Drop a terrain cell the robot has just crossed level."""
         p = self._params
         tf = lookup_2d(self._tf_buffer, p['arena_frame'],
                        p['footprint_frame'])
-        tilt, self._tilt = self._tilt, 0.0
         if tf is None:
             return
-        left = self._level.note(tf.x, tf.y, tilt)
+        tilts, self._tilts = self._tilts, [0.0, 0.0, 0.0]
+        left = self._level.note(tf.x, tf.y, tf.yaw, *tilts)
         if left is None or not p['terrain_level_drop'] or \
                 left not in self._terrain or not self._level.level(left):
             return
         self._terrain.remove(left)
         self._walked.add(left)
         self.get_logger().warn(
-            f'terrain cell {left} crossed level (tilt under '
-            f'{math.degrees(p["terrain_tilt_on_rad"]):.0f} deg in its '
-            'middle): not terrain, dropped; hints for it are ignored')
+            f'terrain cell {left} crossed level (the body never raised '
+            f'{math.degrees(p["terrain_tilt_on_rad"]):.0f} deg on it): '
+            'not terrain, dropped; hints for it are ignored')
         self._publish_cells()
 
     def _note_walked(self) -> None:

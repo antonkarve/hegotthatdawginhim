@@ -67,6 +67,11 @@ def generate_launch_description() -> LaunchDescription:
                         'under the cell rule; false keeps the robot out of '
                         'the AI state, so a stairs crossing is refused'),
         DeclareLaunchArgument(
+            'hi_step_run', default_value='false',
+            description='Walk the whole run in the terrain gait (RUG high '
+                        'step), except the stairs (AI gait); mission '
+                        'control terrain_gait_whole_run'),
+        DeclareLaunchArgument(
             'ai_state_file', default_value='',
             description='File in which locomotion_manager keeps the AI '
                         'state as last commanded, so that a restart after '
@@ -110,6 +115,8 @@ def generate_launch_description() -> LaunchDescription:
         LaunchConfiguration('stairs_gait'), value_type=bool)}
     ai_state = {'ai_state_file': ParameterValue(
         LaunchConfiguration('ai_state_file'), value_type=str)}
+    hi_step_run = {'terrain_gait_whole_run': ParameterValue(
+        LaunchConfiguration('hi_step_run'), value_type=bool)}
     for package, executable, config in NODES:
         # robot_output comes last so an override file cannot enable output,
         # nor run output without the heartbeat.
@@ -121,6 +128,8 @@ def generate_launch_description() -> LaunchDescription:
         if executable in ('exploration_node', 'mission_control_node',
                           'arena_frame_node', 'stairs_registry_node'):
             extra.append(arena_yaml)
+        if executable == 'mission_control_node':
+            extra.append(hi_step_run)
         actions.append(Node(
             package=package,
             executable=executable,

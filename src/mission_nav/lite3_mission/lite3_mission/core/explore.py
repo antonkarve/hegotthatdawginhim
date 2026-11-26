@@ -103,6 +103,10 @@ class ExploreParams:
     #                                 goal in each cell where the route
     #                                 through passed cells changes direction
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
+    curtain_early: bool = False     # a curtain between a passed cell and one
+    #                                 not passed is a goal like a cell's, as
+    #                                 soon as it is the nearest thing to do
+    #                                 (False: only when nothing else is left)
     final_boundary_stop_m: float = 0.51  # with the final boundary (tape) known,
     #                                      the final goal is this far short of
     #                                      the tape, inside the final cell
@@ -473,6 +477,13 @@ class Explorer:
                 self._via_or_stairs(self._stairs_goal(grid, dist), grid,
                                     dist, x, y)
         kind, gx, gy, cost = min(candidates, key=lambda k: k[3])
+        if p.curtain_early:
+            # Owner, 2026-11-27: with the cell on one side of a curtain
+            # explored, the robot goes through to the other side; not after
+            # everything else.
+            curtain = self._curtain_goal(grid, dist, early=True)
+            if curtain is not None and curtain.cost_m <= cost:
+                return curtain
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
         idx = cell_of(float(ax), float(ay), p.cells.pitch)
         if kind == CELL and p.cell_route_via_centres and \
@@ -911,13 +922,16 @@ class Explorer:
                 return True
         return False
 
-    def _curtain_goal(self, grid: Grid, dist: np.ndarray) -> Optional[Goal]:
+    def _curtain_goal(self, grid: Grid, dist: np.ndarray,
+                      early: bool = False) -> Optional[Goal]:
         """
         Return the nearest curtain worth pushing through, or None.
 
         Only a side that the map shows as a wall: a curtain the lidar does
         not see is open floor to Nav2. Worth pushing: not pushed through
         yet (it scores by itself), or something is left to do beyond it.
+        early: only from a passed cell into one not passed yet (the curtain
+        competes with the cell goals instead of waiting for them).
         """
         p = self.params
         padded, free, occ = edge_padded(grid, p.thresholds)
@@ -929,6 +943,9 @@ class Explorer:
             for near, far in (side, side[::-1]):
                 if self._door_failures.get((CURTAIN, side, near), 0) >= \
                         p.cells.max_attempts:
+                    continue
+                if early and (near not in self.book.passed
+                              or far in self.book.passed):
                     continue
                 rc = self._centre_pixel(grid, near)
                 if rc is None or not np.isfinite(dist[rc]):

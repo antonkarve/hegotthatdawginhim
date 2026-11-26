@@ -107,6 +107,7 @@ class ExplorationNode(Node):
             'curtain_sides_topic': STRING,
             'final_boundary_topic': STRING,
             'terrain_turn_penalty_m': DOUBLE,
+            'curtain_when_one_side_explored': BOOL,
             'dead_end_setback_m': DOUBLE,
             'start_cell_prior_walls': BOOL,
             'start_cell_prior_sides': STRING_ARRAY,
@@ -181,6 +182,7 @@ class ExplorationNode(Node):
                 cell_route_via_centres=p['cell_route_via_centres'],
                 final_centre_tol_m=p['final_centre_tol_m'],
                 turn_penalty_m=p['terrain_turn_penalty_m'],
+                curtain_early=p['curtain_when_one_side_explored'],
                 dead_end_setback_m=p['dead_end_setback_m'],
                 final_boundary_stop_m=p['final_boundary_stop_m'],
                 start_prior_sides=prior_sides(

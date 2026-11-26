@@ -29,7 +29,8 @@ from transfer_interfaces.msg import MotionSimpleCMD
 
 ARENA = 'arena_pipe'
 PIPE, BEFORE, AFTER, FINAL = (1, 0), (0, 0), (2, 0), (3, 0)
-REG_LOW, HIGH_STEP = 0x21010300, 0x21010407
+# REG_LOW names the run's default gait: RUG general obstacle since 2026-11-27.
+REG_LOW, HIGH_STEP = 0x21010401, 0x21010407
 HEARTBEAT = 0x21040001
 LIMIT_S = 360.0
 

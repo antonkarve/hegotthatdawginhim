@@ -37,7 +37,7 @@ ARENA = 'arena_v63'
 STAIRS = (4, 1)
 BEFORE, AFTER, FINAL = (4, 0), (4, 2), (5, 2)
 AI_ENTER, AI_BASIC, AI_EXIT = 0x21010528, 0x2101052A, 0x2101052B
-REG_LOW = 0x21010300
+REG_LOW = 0x21010401      # the run's default gait: RUG general obstacle since 2026-11-27
 HEARTBEAT = 0x21040001
 SESSION_S = 720.0                   # booklet H: one 12 minute session
 

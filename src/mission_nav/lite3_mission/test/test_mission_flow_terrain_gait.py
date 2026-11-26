@@ -16,6 +16,10 @@ robot starts in the middle of (1, 0).
 3. It comes down and walks level, in a cell with a prop: the gait stays.
 4. The prop gone from the map: the Nav2 goal is cancelled, the ordinary gait
    requested, and the same goal sent again.
+5. Detours (owner, 2026-11-27; run69): an attention request is declined
+   while the robot is on the terrain cell, and one for a cell already
+   explored is declined anywhere; one for a cell not explored, off the
+   terrain, is accepted.
 """
 
 import math
@@ -31,7 +35,7 @@ import launch_ros.actions
 import launch_testing
 import launch_testing.actions
 import launch_testing.asserts
-from lite3_interfaces.msg import MissionState
+from lite3_interfaces.msg import AttentionRequest, MissionState
 from lite3_mission_nav_common import contract_qos
 from lite3_mission_nav_interfaces.srv import NextGoal, SetGait
 from nav2_msgs.action import NavigateToPose
@@ -121,6 +125,8 @@ class Stubs:
             Int32MultiArray, '/mission_nav/terrain_cells',
             contract_qos.LATCHED)
         self._terrain.publish(Int32MultiArray(data=[2, 0]))
+        self._attention = n.create_publisher(
+            AttentionRequest, '/perception/attention', contract_qos.ATTENTION)
         n.create_timer(0.02, self._tick, callback_group=cb)
         self.start = n.create_client(Trigger, '/mission_nav/start',
                                      callback_group=cb)
@@ -164,6 +170,19 @@ class Stubs:
                     data[row * MAP_SIZE + col] = 100
         m.data = data
         self._map.publish(m)
+
+    def ask_detour(self, request_id: int, cell) -> None:
+        """Publish a second-view request for a cell, good for 30 s."""
+        m = AttentionRequest()
+        m.header.frame_id = 'arena'
+        m.header.stamp = self.node.get_clock().now().to_msg()
+        m.request_id, m.type = request_id, AttentionRequest.TYPE_SECOND_VIEW
+        m.has_target, m.priority = True, 1
+        m.cell_x, m.cell_y = cell
+        t = self.node.get_clock().now().nanoseconds * 1e-9 + 30.0
+        m.expires.sec, m.expires.nanosec = int(t), int((t - int(t)) * 1e9)
+        m.reason = 'test'
+        self._attention.publish(m)
 
     def walk_to(self, x: float, speed: float = 0.4) -> None:
         """Move the robot along x in small steps."""
@@ -266,6 +285,11 @@ class TestTerrainGait(unittest.TestCase):
         s.reach.set()
         self.assertTrue(s.wait(lambda: len(s.nav_goals) == 2), 'no 2nd goal')
         self.assertEqual(s.nav_goals[1], pytest.approx((3 * PITCH, 0.0)))
+        # 5a. On the terrain cell: no detour, not even to a new cell.
+        s.ask_detour(1, (4, 0))
+        time.sleep(1.5)
+        self.assertNotIn(S.STATE_APPROACHING, s.states)
+        self.assertEqual(len(s.nav_goals), 2)
         # On over the top, into the cell after, still up (a long tile).
         s.walk_to(3.0)
         time.sleep(1.5)
@@ -295,6 +319,19 @@ class TestTerrainGait(unittest.TestCase):
         self.assertGreaterEqual(s.nav_times[2] - s.gait_times[2],
                                 SETTLE_S - 0.2)
         self.assertEqual(set(s.states), {S.STATE_PAUSED, S.STATE_EXPLORING})
+
+        # 5b. Off the terrain: not back to (1, 0), where the robot started;
+        # yes to (4, 0), which it has not explored.
+        s.ask_detour(2, (1, 0))
+        time.sleep(1.5)
+        self.assertNotIn(S.STATE_APPROACHING, s.states)
+        self.assertEqual(len(s.nav_goals), 3)
+        s.ask_detour(3, (4, 0))
+        self.assertTrue(s.wait(lambda: S.STATE_APPROACHING in s.states),
+                        'detour to a new cell not accepted')
+        self.assertTrue(s.wait(lambda: len(s.nav_goals) == 4))
+        self.assertEqual(s.nav_goals[3], pytest.approx((4 * PITCH, 0.0),
+                                                       abs=0.6))
         s.reach.set()
 
 

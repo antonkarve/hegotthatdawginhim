@@ -23,6 +23,10 @@ mission_control:
     auto_retry_wait_s: 5.0          # wait before each of them
     # Terrain cells driven through by Nav2 (owner, 2026-11-26): the terrain gait from the cell before, the ordinary gait again only off the tile (core/terrain_gait.py)
     terrain_drive_through: true     # false: the gait is left to the scripted terrain crossing (with exploration terrain_drive_through false, stairs_registry terrain_keepout true)
+    terrain_gait_whole_run: false   # true: the whole run is walked in the terrain gait (RUG high step), requested at the start and asked for again after the stairs; nothing switches back (owner, 2026-11-27). Set at bring-up: rr up hi_step_run:=true (mission_nav.launch.py)
+    detour_explored_cells: false    # false (owner, 2026-11-27; run69): an attention request for a cell the robot has already stood in the middle of is declined. true: accepted as before (docs/SPEC.md 7.3)
+    detour_explored_radius_m: 0.35  # in the middle: within this of the cell centre
+    curtain_fresh_hint_required: false  # false (owner, 2026-11-27): a curtain hint stays good for the run, the push starts once lined up. true: only with a hint under curtain_hint_max_age_s old, as docs/SPEC.md 7.3 says (that row needs all owners' agreement to change)
     terrain_cells_topic: /mission_nav/terrain_cells
     imu_topic: /imu/data
     imu_norm_tol: 0.05              # IMU guard (lite3_mission_nav_common/imu_guard.py), as the behaviours
@@ -120,6 +124,7 @@ exploration:
     terrain_drive_through: true     # true (owner, 2026-11-26; run10: eight terrain cells closed left nothing reachable): terrain cells are cells like any other, with goals in their centres and paths through them; mission control switches the gait (mission_control terrain_drive_through). false: no goals or paths in these cells, crossed by script (plan P5-D3). Keep the same as mission_control terrain_drive_through and the opposite of stairs_registry terrain_keepout
     curtain_sides_topic: /mission_nav/curtain_sides   # from the stairs registry: sides to push through where the map shows a wall
     final_boundary_topic: /mission_nav/final_boundary   # from the stairs registry: the final cell, the cell beyond its opening and the measured tape midpoint; the final goal is final_boundary_stop_m short of the tape and the tape side is never crossed
+    curtain_when_one_side_explored: true    # owner, 2026-11-27: a curtain between a passed cell and one not passed is pushed through as soon as it is the nearest thing to do; false: only when nothing else is left
     terrain_turn_penalty_m: 1.0     # a terrain route with a turn at the cell centre counts this much longer than a straight one
     final_boundary_stop_m: 0.51     # with the tape known, the final goal lies this far short of the measured tape midpoint, back into the final cell: half a cell, its middle (front 0.225 m from the tape with the 0.57 m body facing it)
     dead_end_setback_m: 0.15        # in a dead-end cell (one side open in the map, three walls) the goal lies this far short of the centre, towards the way out (owner, 2026-11-25: the robot must not go so far into a dead end that it cannot turn round). Nav2 arrives within 0.15 m (xy_goal_tolerance), so the robot stops no deeper than the centre, the one place with room to turn (0.51 m to each wall, 0.345 m corner radius, walls mapped 5 to 10 cm thick). Below cell_reach_m, so the start cell, often a dead end, still counts as passed where the robot stands. Also the end of a terrain crossing into a dead end. Not the final cell. 0: off
@@ -237,7 +242,8 @@ stairs_registry:
     terrain_ignore_walked: true     # terrain and slots hints for the start cell, or a cell the robot has walked in the ordinary gait, are ignored (owner, 2026-11-26, run9: a false hint closed the start cell)
     terrain_walked_radius_m: 0.25   # walked: within this of the cell centre while Nav2 drove (as cell_reach_m)
     terrain_level_drop: true        # tilt decides what is a tile (owner, 2026-11-26; run10, run11: every terrain hint that could be checked was wrong, at 0.59-0.92): a terrain cell whose middle the robot passes without tilting is dropped and its hints ignored
-    terrain_level_radius_m: 0.35    # the middle: within this of the cell centre (tilt near a side is the front legs on the next cell's tile)
+    terrain_level_radius_m: 0.35    # the middle: within this of the cell centre; a cell is dropped only if its middle was passed and the body never stood raised on it
+    terrain_body_half_m: 0.285      # a tilt belongs to the cell under the raised end of the body, this far ahead of the centre (nose up) or behind it (nose down); run69, 2026-11-27: a flat-topped tile was dropped as level
     terrain_tilt_on_rad: 0.26       # 15 deg, pitch or roll (flat floor at most 5 deg, the tile 12-32 deg)
     imu_topic: /imu/data
     terrain_min_confidence: 0.6     # KIND_UNEVEN_TERRAIN hints below this are ignored

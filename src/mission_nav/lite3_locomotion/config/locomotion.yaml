@@ -39,7 +39,7 @@ locomotion_manager:
     stopped_max_age_s: 0.5          # no odometry for this long: not stopped (C4 fails safe)
     odom_speed_window_s: 0.5        # speed from pose change over this window (odometry twist holds its last value)
     # Motion-host codes (manual section 1.2; decimal, hex in comments).
-    normal_gait_code: 553714432     # 0x21010300 REG flat-ground low speed
+    normal_gait_code: 553714689     # 0x21010401 RUG general obstacle: the run's default gait (owner, 2026-11-27: "the robot should use default rugged gait by default, and hi step rugged gait for terrain"; was 0x21010300 REG flat-ground low speed). The body stands lower in it than leg odometry reports (0.12 m measured 2026-11-24): the height slice then reads the floor differently, UNVERIFIED over a whole run
     terrain_gait_code: 553714695    # 0x21010407 RUG high step, for every terrain cell (owner, 2026-11-24: the pipe must be stepped over in it; plan P5-D2; was 0x21010401 general obstacle). It rolled the robot over on a stairs descent on 2026-11-20: UNVERIFIED on terrain
     allowed_codes:                  # C6 allow-list; core/gait.py also denies stunts
       - 553714432                   # 0x21010300 REG low speed
