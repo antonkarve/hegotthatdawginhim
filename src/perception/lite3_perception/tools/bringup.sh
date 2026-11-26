@@ -25,7 +25,7 @@
 #                the detector for "up --workstation", in the foreground
 #   bringup.sh down       stop perception, then navigation
 #   bringup.sh status     both stacks, then perception's output rates
-#   bringup.sh check      the perception checks only (stacks already up)
+#   bringup.sh check [--no-side-cameras]   the perception checks only (stacks up)
 set -u
 WS=$PWD
 RR="bash $WS/src/mission_nav/tools/run_robot.sh"
@@ -213,7 +213,11 @@ case "${1:-}" in
   up) shift; up "$@" ;;
   down) $RR perception down; $RR down ;;
   status) $RR status; $RR perception status; outputs ;;
-  check) preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
+  check)
+    shift
+    # As "up --no-side-cameras": missing side cameras are a warning, not a failure.
+    [ "${1:-}" = "--no-side-cameras" ] && NO_SIDE=1
+    preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
   workstation) shift; workstation "$@" ;;
   *) sed -n '2,28p' "$0"; exit 2 ;;
 esac

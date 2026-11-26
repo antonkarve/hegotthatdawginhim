@@ -154,3 +154,17 @@ def test_workstation_bringup_commands(cfg):
     assert [s.label for s in resolve(ids['bringup_up_workstation_live'],
                                      ENV)] == \
         [f'{BRINGUP} up --workstation -- dry_run:=false']
+
+
+def test_no_side_camera_contingency(cfg):
+    """Without side cameras: a check, and LIVE bring-ups, alone and with the workstation."""
+    ids = by_id(load_commands(cfg['commands']))
+    assert ids['bringup_check_no_side'].tier == 'read'
+    assert [s.label for s in resolve(ids['bringup_check_no_side'], ENV)] == \
+        [f'{BRINGUP} check --no-side-cameras']
+    assert ids['bringup_up_no_side_live'].tier == 'live'
+    assert [s.label for s in resolve(ids['bringup_up_no_side_live'], ENV)] == \
+        [f'{BRINGUP} up --no-side-cameras -- dry_run:=false']
+    assert ids['bringup_up_workstation_no_side_live'].tier == 'live'
+    assert [s.label for s in resolve(ids['bringup_up_workstation_no_side_live'], ENV)] == \
+        [f'{BRINGUP} up --no-side-cameras --workstation -- dry_run:=false']

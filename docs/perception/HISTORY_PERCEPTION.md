@@ -2260,3 +2260,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner asked to merge after reviewing the screenshots
 - Tests: as above
 - Open: none
+
+## 2026-11-26 | P7 | No-side-camera contingency: LIVE bring-ups and a check without side cameras
+- By: Claude (agent), on Anton's instruction
+- Changed: dashboard `config/dashboard.yaml`: `bringup_up_no_side_live` (`bringup.sh up --no-side-cameras -- dry_run:=false`) and `bringup_up_workstation_no_side_live` (`... --no-side-cameras --workstation -- dry_run:=false`), both LIVE tier; `bringup_check_no_side` (Read). `tools/bringup.sh`: `check [--no-side-cameras]`, where missing side cameras are a warning as in `up --no-side-cameras`. New `test/test_bringup_script.py`.
+- Why: if the side cameras die on the day, the only LIVE bring-ups ran the full preflight, which fails on unopenable `/dev/camera1|2`, so there was no way to score for real without side cameras; and `bringup.sh check` always failed then. Verified on Humble that `ros2 launch` takes the last `dry_run:=`, so `-- dry_run:=false` overrides the `dry_run:=true` bringup.sh (and `rr perception up`) put first; no change to the start-up path itself.
+- Tests: `test_bringup_script.py` 2 passed (stand-in workspace, ros2 and curl stubbed: missing side cameras FAIL by default, WARN with `--no-side-cameras`); perception flake8 and pep257 pass; dashboard `colcon test`: 83 tests, 0 failures (new `test_no_side_camera_contingency`; the no-scrolling check still passes with the Bring-up group at 6 rows).
+- Open: the new LIVE buttons need only the dashboard updated on the laptop; `check --no-side-cameras` needs a deploy of this commit to the NUC
