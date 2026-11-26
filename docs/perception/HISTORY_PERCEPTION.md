@@ -2429,3 +2429,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the fit's single-frame spread failed `RECORD_OVERLAY_BAG.md` 5.2 and its score preferred a wrong right yaw, so Anton read pitch and yaw by eye from 3x3 sweep grids (other angle held at the fit) at 5, 35, 65 and 95 s (`bags/overlay_sweep_1126/`). Readings: left pitch 10 (estimated), 10.5, 10 (estimated), 9.5, yaw 90 at all four; right pitch 10, 10, 10, 11, yaw -90 at all four. Values written are the means. Anton's decision: calibration is done this way from now on (fit first, then sweeps for him to read).
 - Tests: `pytest test/test_extrinsics.py` (below, on the rebased branch).
 - Open: update and rebuild the NUC.
+
+## 2026-11-26 | P2 | perception/mount-refit merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: rebased onto origin/main 93c69a9 (arena-reset; no conflict), fast-forward of main to 87f710d (new side-camera tape xyz, inclinometer guess, fit, Anton's sweep readings) plus this entry; branch deleted (never pushed)
+- Why: Anton asked to merge and push after checking the overlays and setting pitch and yaw himself
+- Tests: on the rebased branch: `pytest test/test_extrinsics.py test/test_mount_fit.py` 26 passed, `test/test_side_cameras_launch.py` 23 passed
+- Open: update and rebuild the NUC (`BRINGUP_QUICK.md` step 1) so `static_frames` publishes the new mounts
