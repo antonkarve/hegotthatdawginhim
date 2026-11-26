@@ -2583,3 +2583,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: launch_seq handover 2026-11-27 and proposal `2026-11-26_rr_mode_hang`: the aliases are `ros2 topic pub --once`, which waits for a subscriber with no limit. The dashboard has no terminal on the robot (no job-control hang), but its timeout killed only the laptop's ssh, which could leave the publisher on the robot to send a stale mode code later; and Manual takeover had no pub line, so a stalled alias meant no manual mode. `rr manual-mode` in a terminal stays mission_nav's (`run_robot.sh`).
 - Tests: `test_commands.py`, `test_preconditions.py`: 48 passed (new: a hanging alias ends at the limit, `alias` fails and `mode_alias` warns; an alias still expands from `~/.bashrc` with stdin `/dev/null`); ament_flake8, ament_pep257 clean. Owner: minimum tests only.
 - Open: HUMAN: Manual takeover and Auto mode from the dashboard on the robot (App shows the mode; `pgrep -af "topic pub /simple_cmd"` empty afterwards). UNVERIFIED: that the pub line alone switches the mode.
+
+## 2026-11-27 | P9 | Merge perception/dashboard-alias-hang
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded to `23a9421`; branch deleted (never pushed).
+- Why: dashboard alias steps cannot hang (entry above).
+- Tests: `main` had not moved since the branch (`ded4bcf`), so the branch's results stand (48 passed, lint clean); not re-run.
+- Open: HUMAN check of Manual takeover and Auto mode from the dashboard on the robot.
