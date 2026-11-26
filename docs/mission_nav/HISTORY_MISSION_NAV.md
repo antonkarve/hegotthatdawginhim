@@ -1909,3 +1909,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Dates: the overnight entries (L1-L3), the playbook, the guide and the summary said 27 Nov; the night was 25 to 26 Nov. Corrected.
 - Tests: `test_explore.py` 69 passed, `lite3_mission` flake8 and pep257 pass; launch tests `test_mission_flow_p5` (10), `test_l3_sim_estop`, `test_l3_sim_manual` passed (10 cells, 0 collisions, final cell (3, 1)). Perception patch on `23f9d2e`: the two new tests, perception flake8 and pep257 pass; perception's `test_missing_side_cameras_*` (2) time out on this laptop with and without the patch.
 - Open: question 1; the exploration retry end to end (not simulated: arena_a ends in the final cell); H1, H3, H4.
+
+## 2026-11-26 | P5 | Owner decision: non_blocking_send kept (L1 deviation)
+- By: Claude Code (agent), laptop. Owner decision, Luke, 2026-11-26: "Keep non_blocking_send, H1 will confirm it".
+- Changed: none in code. `tools/fastdds_robot.xml` stays as committed in L1: UDPv4 `non_blocking_send` with shared memory, `useBuiltinTransports` false, publishing synchronous. This is the deviation from the overnight plan's L1 wording (asynchronous publishing, built-in transports kept), approved.
+- Why: in the local reproduction, asynchronous publishing left the stall (median age 8.5-9.1 s) and `non_blocking_send` removed it (0.003 s, 18 Hz). Accepted risk: a UDP send that would block is dropped; reliable readers get it through repair, best-effort readers lose it. Robot commands to the lab bridge (System Computer container) most likely travel over UDP too (UNVERIFIED), so they could be delayed by a repair while a slow reader fills the socket, instead of stalled.
+- Tests: none new.
+- Open: H1 on the robot confirms it (with and without the profile, dashboard over Wi-Fi); `ROBOT_DDS_PROFILE=none` reverts without a code change.
