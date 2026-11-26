@@ -35,9 +35,10 @@ from sensor_msgs_py import point_cloud2
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 
+from lite3_interfaces.msg import MissionState
 from lite3_perception.core.latency import LatencyStats
 from lite3_perception.core.cloud import CloudBuffer
-from lite3_perception import internal_qos
+from lite3_perception import contract_qos, internal_qos
 from lite3_perception.core.frames import first_occupied, make_grid, OccGrid
 from lite3_perception.core.fusion import (
     Detection, FusionParams, locate_frame, WallRay)
@@ -86,6 +87,7 @@ class LidarFusionNode(Node):
             'located_topic': STRING,
             'rejected_topic': STRING,
             'cloud_topic': STRING,
+            'mission_state_topic': STRING,
             'arena_frame': STRING,
             'fixed_frame': STRING,
             'cloud_accumulation_s': DOUBLE,
@@ -223,6 +225,11 @@ class LidarFusionNode(Node):
             self._subs.append(self.create_subscription(
                 SceneBoxRequest, p['scene_box_requests_topic'],
                 self._on_box_request, internal_qos.INTERNAL))
+        self._idle = False
+        if p['mission_state_topic']:
+            self._subs.append(self.create_subscription(
+                MissionState, p['mission_state_topic'],
+                self._on_mission_state, contract_qos.MISSION_STATE))
         self.create_timer(p['process_period_s'], self._process)
         self.create_timer(p['stats_log_period_s'], self._log_stats)
         self.get_logger().info(
@@ -260,7 +267,17 @@ class LidarFusionNode(Node):
         self._clouds.pin(t - self._p['cloud_accumulation_s'],
                          t + self._p['cloud_lookahead_s'])
 
+    def _on_mission_state(self, msg: MissionState) -> None:
+        # Nothing scores after the run, and launch_seq needs the CPU.
+        idle = msg.state == MissionState.STATE_LAUNCH_ALIGN
+        if idle != self._idle:
+            self._idle = idle
+            self.get_logger().info('idle (launch align)' if idle
+                                   else 'no longer idle')
+
     def _on_cloud(self, msg: PointCloud2) -> None:
+        if self._idle:
+            return
         self._pending_clouds.append((_stamp(msg.header), msg.header.frame_id,
                                      cloud_xyz(msg), self._now()))
         self._add_clouds()
@@ -298,6 +315,8 @@ class LidarFusionNode(Node):
         return walls
 
     def _on_detections(self, name: str, msg: Detection2DArray) -> None:
+        if self._idle:
+            return
         now = self._now()
         st = msg.header.stamp
         self._latency.add(now, st.sec + st.nanosec * 1e-9)

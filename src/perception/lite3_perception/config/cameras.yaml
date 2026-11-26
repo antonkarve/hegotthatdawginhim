@@ -11,7 +11,7 @@
         transport: compressed
         info_topic: /camera/color/camera_info
         optical_frame: camera_color_optical_frame     # verified, bag 2026-11-11
-        hfov_deg: 69.6      # from camera_info at 640x480 (verified)
+        hfov_deg: 85.7      # camera_info 1280x720, fx 690.1 (verified, bags from 2026-11-23)
         detector_rate_hz: 10.0
       left:
         image_topic: /cam_left/image_raw              # v4l2_camera, launched by side_cameras.launch.py (P1)

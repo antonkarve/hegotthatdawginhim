@@ -353,8 +353,8 @@ def test_finishing_submits_remaining(make):
     assert 'M03' not in r.by_task()      # no kitchen at all
 
 
-def test_launch_align_submits_remaining(make):
-    """LAUNCH_ALIGN without FINISHING (manual entry) also flushes (SPEC 7.3)."""
+def test_launch_align_does_not_submit(make):
+    """Only FINISHING flushes; LAUNCH_ALIGN does not (owner, 2026-11-27)."""
     r = make(w_course=0.5, scene_min_score=0.5)
     r.results.publish(SceneResult(
         request_id=98, backend='course', cell_x=7, cell_y=7, success=True,
@@ -366,8 +366,8 @@ def test_launch_align_submits_remaining(make):
     time.sleep(0.3)
     assert r.subs == []
     r.state.publish(MissionState(state=MissionState.STATE_LAUNCH_ALIGN))
-    assert wait(lambda: 'M05' in r.by_task())
-    assert r.by_task()['M05'][0].scene_type == 'clinic'
+    time.sleep(1.0)
+    assert r.subs == []
 
 
 def test_finish_service_submits_remaining(make):

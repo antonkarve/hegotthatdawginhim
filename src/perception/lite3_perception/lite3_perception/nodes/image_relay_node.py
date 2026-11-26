@@ -40,6 +40,8 @@ from lite3_perception.ros_params import (
 
 REDUCED_RATE_STATES = (MissionState.STATE_ON_STAIRS,
                        MissionState.STATE_ON_TERRAIN)
+# Nothing scores after the run, and launch_seq needs the CPU (IMU rate).
+IDLE_STATES = (MissionState.STATE_LAUNCH_ALIGN,)
 RELAY_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 WORKER_POLL_S = 0.5
 HEALTH_PERIOD_S = 0.5
@@ -93,6 +95,7 @@ class ImageRelayNode(Node):
         self._gates = {n: RateGate(c.detector_rate_hz)
                        for n, c in self._cameras.items()}
         self._reduced = False
+        self._idle = False
         self._watch = FrameWatch(p['fallback_watch_cameras'],
                                  p['camera_lost_s'], p['camera_startup_s'],
                                  time.monotonic())
@@ -169,12 +172,19 @@ class ImageRelayNode(Node):
     def _image_callback(self, camera: str):
         def cb(msg) -> None:
             self._watch.seen(camera, time.monotonic())
+            if self._idle:
+                return
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             if self._gates[camera].offer(stamp):
                 self._slots.put(camera, stamp, msg)
         return cb
 
     def _on_mission_state(self, msg: MissionState) -> None:
+        idle = msg.state in IDLE_STATES
+        if idle != self._idle:
+            self._idle = idle
+            self.get_logger().info('idle (launch align)' if idle
+                                   else 'no longer idle')
         reduced = msg.state in REDUCED_RATE_STATES
         if reduced == self._reduced:
             return

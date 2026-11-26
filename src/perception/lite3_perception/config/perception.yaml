@@ -77,6 +77,7 @@ lidar_fusion:
     qr_boxes_topic_prefix: /perception/qr_boxes       # + /<camera>: qr_reader's decodes to place (class 'qr:<text>'); "" = off
     rejected_topic: /perception/debug/rejected
     cloud_topic: /livox/points                        # PointCloud2, frame livox_frame
+    mission_state_topic: /mission/state               # idle in LAUNCH_ALIGN; "" = never idle
     arena_frame: arena
     fixed_frame: odom                                 # scans are accumulated here; base_link for a still robot without odometry
     cloud_accumulation_s: 0.3                         # scans stamped up to this long before the image

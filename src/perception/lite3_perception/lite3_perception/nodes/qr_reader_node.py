@@ -43,7 +43,10 @@ from lite3_perception.ros_params import (
     BOOL, DOUBLE, DOUBLE_ARRAY, INTEGER, STRING, STRING_ARRAY,
     declare_cameras, declare_typed)
 
-PAUSE_STATES = (MissionState.STATE_ON_STAIRS, MissionState.STATE_ON_TERRAIN)
+PAUSE_STATES = (MissionState.STATE_ON_STAIRS, MissionState.STATE_ON_TERRAIN,
+                MissionState.STATE_LAUNCH_ALIGN)
+# Nothing scores after the run, and launch_seq needs the CPU (IMU rate).
+IDLE_STATES = (MissionState.STATE_LAUNCH_ALIGN,)
 WORKER_POLL_S = 0.2
 HEALTH_PERIOD_S = 0.5
 STAT_KEYS = ('scanned', 'scan_decodes', 'scan_ms',
@@ -125,6 +128,7 @@ class QrReaderNode(Node):
         self._latency = LatencyStats()
         self._cond = threading.Condition()
         self._paused = False
+        self._idle = False
         self._closing = False
         # Boxes decoded by the scan, per (camera, stamp), to skip crops.
         self._scan_boxes: Dict = {}
@@ -167,6 +171,8 @@ class QrReaderNode(Node):
     def _image_callback(self, camera: str):
         def cb(msg) -> None:
             self._watch.seen(camera, time.monotonic())
+            if self._idle:
+                return
             stamp = _stamp_s(msg.header)
             if self._buffer_gates[camera].offer(stamp):
                 self._buffer.put(camera, stamp, msg)
@@ -201,6 +207,7 @@ class QrReaderNode(Node):
         return cb
 
     def _on_mission_state(self, msg: MissionState) -> None:
+        self._idle = msg.state in IDLE_STATES
         paused = msg.state in PAUSE_STATES
         if paused == self._paused:
             return

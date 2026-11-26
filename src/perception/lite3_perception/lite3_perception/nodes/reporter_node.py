@@ -85,7 +85,8 @@ MARKER_NS_SHAPE = 'tasks'
 MARKER_NS_TEXT = 'task_labels'
 NO_QUERY_STATES = (MissionState.STATE_ON_STAIRS,
                    MissionState.STATE_ON_TERRAIN,
-                   MissionState.STATE_PUSHING_CURTAIN)
+                   MissionState.STATE_PUSHING_CURTAIN,
+                   MissionState.STATE_LAUNCH_ALIGN)
 HINT_KINDS = {'curtain': Hint.KIND_CURTAIN, 'stairs': Hint.KIND_STAIRS,
               'uneven_terrain': Hint.KIND_UNEVEN_TERRAIN,
               # Proposed contract kinds (PLAN_P8b task 1): None until
@@ -458,12 +459,10 @@ class ReporterNode(Node):
                 MissionState.STATE_MANUAL):
             self._gate_changed(self._gate.on_start(
                 t, f'mission state {msg.state}'))
-        # LAUNCH_ALIGN counts as FINISHING (docs/SPEC.md 7.3): it can follow
-        # MANUAL or PAUSED directly when the final cell was reached by hand.
+        # Final submissions on FINISHING only (owner, 2026-11-27); after a
+        # run finished by hand, the operator finish service sends them.
         if msg.state == MissionState.STATE_FINISHING:
             self._final_submissions('FINISHING')
-        elif msg.state == MissionState.STATE_LAUNCH_ALIGN:
-            self._final_submissions('LAUNCH_ALIGN')
 
     def _on_mission_start(self, msg: Header) -> None:
         """Open the reporting gate at GO (the stamp is the start time)."""
