@@ -252,3 +252,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - how often and how late the robot followed launch commands, which checks the simulation's `pulse_w` and delay assumptions.
 - Tests: `colcon test --packages-select lite3_launch_seq` on the rebased branch: 217 tests, 0 failures, 0 skipped; `test_session_report.py` 6 passed (incl. a bag written and read back); flake8, pep257 clean.
 - Open: the HUMAN tests.
+
+## 2026-11-26 | P2 | Owner override: merged to main before the HUMAN gate
+- By: Claude Code (agent), on WS's instruction
+- Changed: `launch_seq/sphere-detector` fast-forwarded onto `main`.
+- Why: WS decided to merge before the robot session (P1-H1, P2-H1..H4 not yet run) so that the robot and the other sections have the package on `main` before the freeze on 26 Nov. The P2 gate is not passed; AGENTS.md 4.3 override, logged here. Fixes found in the robot session go on a new branch from `main` (`launch_seq/robot-tuning`) and merge before the freeze. Fallbacks if the robot misbehaves: do not start launch_seq or press LAUNCH ALIGN; a config fix; or `git revert` of the launch_seq commits (never a force-push).
+- Tests: `origin/main` unchanged since the rebase (`aa68c2b`), so the AUTO tests were not rerun: 217 passed on `32ee6e9` (see the entry above); `c117760` and this entry change docs only.
+- Open: P2 HUMAN tests; GATE P2 entry after them.
