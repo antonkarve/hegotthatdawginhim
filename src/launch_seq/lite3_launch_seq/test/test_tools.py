@@ -155,3 +155,18 @@ def test_yolo_line_clips_to_image():
             .split()[1:]]
     x0 = (vals[0] - vals[2] / 2) * 640
     assert abs(x0) < 1e-6 and abs(vals[2] * 640 - 40) < 1e-6
+
+
+def test_models_match_checksums():
+    """P1Y-A2: every listed model's files match tools/models.yaml."""
+    import hashlib
+    import yaml
+    pkg = os.path.dirname(HERE)
+    with open(os.path.join(pkg, 'tools', 'models.yaml'),
+              encoding='utf-8') as f:
+        listed = yaml.safe_load(f)['models'] or {}
+    for name, entry in listed.items():
+        for fn, digest in entry['files'].items():
+            with open(os.path.join(pkg, 'models', name, fn), 'rb') as f:
+                assert hashlib.sha256(f.read()).hexdigest() == digest, \
+                    f'{name}/{fn} does not match tools/models.yaml'

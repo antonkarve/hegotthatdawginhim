@@ -163,3 +163,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P0-S5 rerun on mains power, idle laptop: sphere detector median 41.9 ms (target 50 ms): PASS. The earlier 54-58 ms failures were battery throttling.
 - Tests: as above; `test_sphere.py::test_detector_time`, `test_balloon.py::test_detector_time` pass.
 - Open: owner to decide whether to commit the YOLO model (about 10 MB, permanent in git history) as a selectable backup.
+
+## 2026-11-26 | P1-Y | Y5: ball YOLO model committed locally as a selectable backup
+- By: WS ("commit loccally"); Claude Code (agent)
+- Changed: `models/ball_y11n_416_openvino/` (`ball.xml`, `ball.bin`, `metadata.yaml`, about 10.7 MB); `tools/models.yaml` (entry with checksums, training clips and command); `test/test_tools.py` (P1Y-A2: files match `models.yaml`).
+- Why: owner chose a local commit; push and merge to be decided separately (merging puts 10.7 MB permanently in `main`'s history). The default stays `detector_backend: colour`.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 166 tests, 0 failures, 0 skipped (second run). The first run had one failure in P0-A6 (`test_align_node.py`): the node never logged leaving LAUNCH_ALIGN, so it kept commanding after the test published PAUSED. No leftover processes; the test then passed 5/5 alone and in the full suite. Intermittent loss or delay of the state message in the test; not explained yet. On the robot, mission_nav's gate drops `/launch_seq/cmd_vel` outside LAUNCH_ALIGN regardless.
+- Open: investigate the intermittent P0-A6 failure in P2 (repeat runs; check whether the node misses a state change under load).

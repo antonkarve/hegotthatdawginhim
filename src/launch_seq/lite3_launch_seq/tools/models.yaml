@@ -1,2 +1,23 @@
-# Exported models used by launch_seq, with checksums. None: the detector is classical.
-models: []
+# Exported detector models (AGENTS.md 8.1). Each models/<name>/ listed here
+# is committed; check it against the sums below. Source weights (.pt), the
+# dataset and training runs are not committed: regenerate with the command.
+# metadata.yaml holds the export date, so it is not checksummed.
+
+models:
+  ball_y11n_416_openvino:
+    use: "optional backend (detector_backend: yolo); colour is the default"
+    source_weights: ~/sphere_data/runs/ball_y11n_416/weights/best.pt
+    source_sha256: 974a532c49aed3c2ee570d143a510777f23f4cf4e5565d8df9dbe5ec257d7874
+    base: yolo11n.pt (ultralytics 8.4.215)
+    imgsz: 416
+    int8: false
+    classes: [ball]
+    epochs: 50
+    dataset: "~/sphere_data/ds: owner phone clips, 2026-11-26, labelled by the colour detector, reviewed by WS"
+    train_clips: [Arean_A_no_ball_2, Arena_A_ball_2, Arena_A_no_ball, Ball_from_Arena_B, Ball_in_Arena_A]
+    val_clips: [Arena_B_ball_2, Arena_B_no_ball, Arena_B_no_ball_2]
+    val_map50: 0.995
+    command: ~/venvs/launch_seq-train/bin/python tools/train_ball.py ~/sphere_data/ds --val-clips Arena_B_ball_2,Arena_B_no_ball,Arena_B_no_ball_2 --epochs 50 --name ball_y11n_416
+    files:
+      ball.bin: 699a8e9060a8eec657ec6d399fd46607a934c7a6a0bcdcbeb0075cccd39e3bb7
+      ball.xml: a80cfd1ae4da6b624497c095f8a4a4e246049d424d5d2ed9ea3c5e9af12ced6b
