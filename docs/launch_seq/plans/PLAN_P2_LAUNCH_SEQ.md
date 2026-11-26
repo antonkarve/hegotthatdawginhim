@@ -1,6 +1,6 @@
 # Plan P2: closed-loop alignment, rehearsed without the robot, then on the robot
 
-Status: approved by WS 2026-11-26 ("yes approve p2 plan"); in progress.
+Status: approved by WS 2026-11-26 ("yes approve p2 plan"); T1-T4 done, P2-A1..A5 pass (laptop); T5 and the HUMAN tests open.
 
 ## Goal and scope
 
@@ -61,6 +61,7 @@ Added here:
 - **P2-A2** (AUTO) Ball removed from the panorama. Pass: SEARCHING, zero robot output, FAILED at 30 s.
 - **P2-A3** (AUTO) State leaves LAUNCH_ALIGN while ALIGNING. Pass: robot output zero within 0.5 s; launch_seq IDLE and silent.
 - **P2-A4** (AUTO, redefined with WS 2026-11-26: a ball at -55 deg is outside the camera's view, about +-32 deg, so it only repeats P2-A2) Yaw limit set to 20 deg for this test, ball at 30 deg. Pass: the robot turns towards it and stops turning outward at the margin; the true yaw never passes 20 deg; it holds still; FAILED by the 30 s limit.
+- **P2-A5** (AUTO, added with T4) Sweep without ROS (`test/test_sweep.py`): robot delay 0.1, 0.25, 0.4 s; smallest rate followed 0.05, 0.10, 0.15 rad/s; gyro bias +-0.5 deg/s; ball radius 14 and 30 px; starts at -30, +8, +30 deg (108 cases). Pass: every case ALIGNED within 15 s with the true error within `tolerance_px`.
 - **P2-H4** (HUMAN, ROBOT) Gyro check. Turn the robot about 90 deg by teleop with launch_seq running and logging. Pass: integrated `/imu/data` yaw within 5 deg of the turn measured on the floor (tape marks). This settles the spec's UNVERIFIED "does `/imu/data` give the yaw rate while turning".
 
 P1 robot gate, still open: **P1-H1** recording from the robot camera at the launch box, then **P1-A1** `bag_eval.py` on it and **P1-R1** overlay review.

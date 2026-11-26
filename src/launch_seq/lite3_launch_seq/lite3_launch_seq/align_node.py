@@ -44,6 +44,8 @@ PARAMS = {
     'kp': D, 'max_w': D, 'min_w': D, 'tolerance_px': D, 'hold_s': D,
     'detection_timeout_s': D, 'min_confidence': D, 'max_align_s': D,
     'max_yaw_deg': D, 'yaw_margin_deg': D, 'zero_burst_s': D,
+    'near_px': D, 'pulse_w': D, 'pulse_gain': D, 'pulse_max_s': D,
+    'settle_s': D, 'camera_fx_px': D,
     'detector_backend': S,
     'balloon.hue_ranges': IA, 'balloon.min_saturation': I,
     'balloon.min_value': I, 'balloon.detect_width_px': I,
@@ -140,7 +142,10 @@ class AlignNode(Node):
             min_confidence=v['min_confidence'],
             max_align_s=v['max_align_s'], max_yaw_deg=v['max_yaw_deg'],
             yaw_margin_deg=v['yaw_margin_deg'],
-            zero_burst_s=v['zero_burst_s']))
+            zero_burst_s=v['zero_burst_s'], near_px=v['near_px'],
+            pulse_w=v['pulse_w'], pulse_gain=v['pulse_gain'],
+            pulse_max_s=v['pulse_max_s'], settle_s=v['settle_s'],
+            fx_px=v['camera_fx_px']))
         self.heading = GyroHeading(v['gyro_bias_z'], v['gyro_max_dt_s'])
 
         self._lock = threading.Lock()

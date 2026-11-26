@@ -40,10 +40,13 @@ class TestYawLimit(Probe, unittest.TestCase):
             peak[0] = max(peak[0], abs(self.yaw[0]))
             return self._latest() == L.STATUS_FAILED
 
-        self.assertTrue(self._spin(34.0, done), 'not FAILED within 34 s')
+        history = lambda: [(round(t - t0, 2), m.status, m.reason)  # noqa: E731
+                           for t, m in self.status]
+        self.assertTrue(self._spin(40.0, done),
+                        f'not FAILED within 40 s: {history()[-6:]}')
         t_fail = next(t for t, m in self.status
                       if m.status == L.STATUS_FAILED)
-        self.assertLessEqual(t_fail - t0, 31.5)
+        self.assertLessEqual(t_fail - t0, 31.5, history()[-6:])
         self.assertGreater(peak[0], LIMIT_DEG - 8.0, 'never turned to it')
         self.assertLessEqual(peak[0], LIMIT_DEG, 'passed the yaw limit')
         late = [m for t, m in self.robot if t > t_fail + 0.6]

@@ -107,7 +107,15 @@ States map one to one to `LaunchStatus`:
 | ALIGNED | abs(`error_px`) at most `tolerance_px` continuously for `hold_s` | Zero, then stop publishing after `zero_burst_s` |
 | FAILED | `max_align_s` (30 s) spent in SEARCHING or ALIGNING, or abs(yaw since entry) at least `max_yaw_deg` (60 deg), or a fault | Zero, then stop publishing after `zero_burst_s` |
 
-Control: `angular.z = clamp(-kp * error_px / (image_width / 2), max_w)`. `error_px` positive means the target is right of centre, so the robot turns clockwise (negative `angular.z`, REP 103). Below `tolerance_px` the command is zero. A nonzero command smaller than `min_w` is raised to `min_w`, because the robot may not turn at very low rates (UNVERIFIED). Within `yaw_margin_deg` of the yaw limit, a command that turns further out is zero; turning back in is allowed.
+Control (changed 2026-11-26, owner approval in the history):
+
+- **Far** (abs(`error_px`) above `near_px`): `angular.z = clamp(-kp * error_px / (image_width / 2), max_w)`. A nonzero command smaller than `min_w` is raised to `min_w`, because the robot may not turn at very low rates (UNVERIFIED).
+- **Near** (above `tolerance_px`, at most `near_px`): a nudge. One pulse at `pulse_w`, lasting `pulse_gain * (abs(error_px) / fx_px) / pulse_w` (at most `pulse_max_s`). Then zero until a frame received at least `settle_s` after the pulse ends; that frame's error decides the next nudge. A pulse stops early if a frame shows the target on the side it turns away from.
+- **Centred** (at most `tolerance_px`): zero. The hold time counts only frames received after the last nudge settled.
+- `error_px` positive means the target is right of centre, so the robot turns clockwise (negative `angular.z`, REP 103).
+- Within `yaw_margin_deg` of the yaw limit, a command (or nudge) that turns further out is zero; turning back in is allowed.
+
+Why the nudge: camera, detection and robot delays (about 0.3 s) make a continuous command overshoot near the target, and a robot that ignores slow rates stalls there. In the simulation sweep (P2-A5: robot delay 0.1-0.4 s, smallest rate followed 0.05-0.15 rad/s, gyro bias +-0.5 deg/s, ball radius 14 and 30 px, starts at -30, +8, +30 deg), the proportional law alone aligned in 44 of 108 cases; with the nudge, 108 of 108, median 3.6 s.
 
 ALIGNED and FAILED are latched until the mission state leaves LAUNCH_ALIGN. Re-entry resets everything, including the heading at entry (`docs/SPEC.md` 7.3, alignment done).
 
@@ -132,12 +140,12 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | Parameter | Start |
 |---|---|
 | `control_rate_hz` | 20 |
-| `detect_rate_hz` | 10 (sphere detector about 40 ms per frame) |
+| `detect_rate_hz` | 10 |
 | `status_rate_hz` | 2 |
 | `debug_rate_hz` | 2 |
 | `kp` | 0.6 |
 | `max_w` | 0.3 (contract cap) |
-| `min_w` | 0.08 (UNVERIFIED) |
+| `min_w` | 0.18 (= `pulse_w`; UNVERIFIED) |
 | `tolerance_px` | 12 (about 1.5 deg) |
 | `hold_s` | 1.0 |
 | `detection_timeout_s` | 0.3 |
@@ -145,6 +153,7 @@ All values in `config/launch_seq.yaml`, declared typed with no defaults in code.
 | `max_align_s` | 30 (contract) |
 | `max_yaw_deg` | 60 (contract) |
 | `zero_burst_s` | 0.5 |
+| `near_px`, `pulse_w`, `pulse_gain`, `pulse_max_s`, `settle_s`, `camera_fx_px` | 60, 0.18 (UNVERIFIED: the robot must follow it), 0.8, 0.5, 0.6, 460 |
 | `yaw_margin_deg` | 5 (no outward turn this close to the yaw limit) |
 | `gyro_bias_z`, `gyro_max_dt_s` | 0.0, 0.2 |
 | `input_timeout_s` | 0.5 |

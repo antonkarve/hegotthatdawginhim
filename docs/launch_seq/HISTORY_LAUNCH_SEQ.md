@@ -220,3 +220,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: a 360 deg search breaks SPEC 7.3 (at most 60 deg either way; zero velocity when the target is not seen), risks contact in the final cell and should not be needed: the robot faces the opening, and the camera sees about +-35 deg. A bounded sweep within +-60 deg, only when the ball is not seen at entry, stays the fallback (spec section 10 open question), to be raised with Anton and Luke only if the robot tests show the ball out of view at entry.
 - Tests: none
 - Open: none
+
+## 2026-11-26 | P2 | T4: nudge-and-look near the target (controller change, owner approved)
+- By: Claude Code (agent). Owner, WS, asked whether to build it: "ok follow what agents.md says is allowable"; taken as approval of this launch_seq design change (own section; SPEC 7.3 limits unchanged).
+- Changed: `core/aligner.py` (near zone: one pulse sized to the error, then still until a frame received after `settle_s`; the hold counts only frames after settling; a pulse stops if the target flips side; outward nudges zero inside the yaw margin); `align_node.py` and `config/launch_seq.yaml` (`near_px` 60, `pulse_w` 0.18, `pulse_gain` 0.8, `pulse_max_s` 0.5, `settle_s` 0.6, `camera_fx_px` 460; `min_w` 0.08 -> 0.18); new `test/offline_loop.py`, `test/test_sweep.py` (P2-A5, 108 cases); `test/test_aligner.py` (+6 tests); spec sections 5 and 8; plan P2.
+- Why:
+  - Sweep without ROS (real detector and aligner, simulated world and robot): the spec's proportional law aligned in 44/108 cases. It stalled about 40 px off on a robot ignoring rates below 0.10-0.15 rad/s. With `min_w` raised to 0.16 it overshot at 0.25-0.4 s delay (36/108; 72/108 only with a 20 px tolerance). With the nudge: 108/108, median 3.6 s, max 5.1 s (prototype), and with the shipped implementation all 36 parameter tests pass.
+  - `min_w` 0.18: with 0.08 the far zone stalled just outside `near_px` on a robot ignoring 0.15 rad/s (12 cases).
+  - Gate test changes, owner please note (AGENTS.md 4.4):
+    - P0-A5 `test_turn_direction_and_cap` checks each direction on a fresh aligner. The old test asked one aligner for opposite errors at the same instant, and an ongoing nudge now (correctly) does not reverse mid-pulse. Same property, every error size.
+    - `test_min_rate_floor` sets `near_px` = `tolerance_px` so it still checks the proportional floor it was written for.
+    - Nothing checked less; new tests cover the nudge.
+  - P2-A4 (yaw limit) failed once in a full-suite run ("not FAILED within 34 s"); it passed alone and back to back with P2-A1..A3 (FAILED at 30.0 s after entry each time), and then in the full suite. Not explained. The watch window is now 40 s with the status history in the message; the pass criterion (FAILED at most 31.5 s after entry) is unchanged.
+- Tests: `colcon test --packages-select lite3_launch_seq`: 217 tests, 0 failures, 0 skipped (P2-A1..A5 pass).
+- Open: `pulse_w` 0.18 rad/s must be a rate the robot follows (P2-H1 logs); T5 HUMAN procedures.

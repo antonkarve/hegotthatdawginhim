@@ -14,8 +14,10 @@ def make(cfg, **over) -> al.Aligner:
     """Aligner from the shipped config, with overrides."""
     keys = ('kp', 'max_w', 'min_w', 'tolerance_px', 'hold_s',
             'detection_timeout_s', 'min_confidence', 'max_align_s',
-            'max_yaw_deg', 'yaw_margin_deg', 'zero_burst_s')
+            'max_yaw_deg', 'yaw_margin_deg', 'zero_burst_s', 'near_px',
+            'pulse_w', 'pulse_gain', 'pulse_max_s', 'settle_s')
     kw = {k: cfg[k] for k in keys}
+    kw['fx_px'] = cfg['camera_fx_px']
     kw.update(over)
     return al.Aligner(al.AlignerParams(**kw))
 
@@ -56,17 +58,18 @@ def test_idle_outside_launch_align(cfg):
 
 def test_turn_direction_and_cap(cfg):
     """Target right (+err) turns clockwise (-z); abs(w) never above 0.3."""
-    a = make(cfg)
+    # A fresh aligner per check: a nudge in progress must not carry over.
     for err in (5000.0, 320.0, 100.0, 30.0):
-        out = a.step(0.0, True, obs(0.0, err), 0.0)
+        out = make(cfg).step(0.0, True, obs(0.0, err), 0.0)
         assert out.angular_z < 0.0 and abs(out.angular_z) <= 0.3
-        out = a.step(0.0, True, obs(0.0, -err), 0.0)
+        out = make(cfg).step(0.0, True, obs(0.0, -err), 0.0)
         assert out.angular_z > 0.0 and abs(out.angular_z) <= 0.3
 
 
 def test_min_rate_floor(cfg):
     """A small error outside tolerance still commands at least min_w."""
-    a = make(cfg)
+    # Proportional law only (no nudge zone), as this test checks its floor.
+    a = make(cfg, near_px=cfg['tolerance_px'])
     out = a.step(0.0, True, obs(0.0, cfg['tolerance_px'] + 1.0), 0.0)
     assert abs(out.angular_z) == pytest.approx(cfg['min_w'])
 
@@ -215,10 +218,14 @@ def test_only_valid_params():
     """Config above the contract caps is refused."""
     base = dict(kp=0.6, max_w=0.3, min_w=0.05, tolerance_px=10, hold_s=1,
                 detection_timeout_s=0.3, min_confidence=0.5, max_align_s=30,
-                max_yaw_deg=60, yaw_margin_deg=5, zero_burst_s=0.5)
+                max_yaw_deg=60, yaw_margin_deg=5, zero_burst_s=0.5,
+                near_px=60, pulse_w=0.18, pulse_gain=0.8, pulse_max_s=0.5,
+                settle_s=0.6, fx_px=460)
     al.Aligner(al.AlignerParams(**base))
     for k, v in (('max_w', 0.31), ('max_align_s', 31), ('max_yaw_deg', 61),
-                 ('min_w', 0.4), ('yaw_margin_deg', 60), ('kp', 0)):
+                 ('min_w', 0.4), ('yaw_margin_deg', 60), ('kp', 0),
+                 ('near_px', 5), ('pulse_w', 0.31), ('pulse_gain', 0),
+                 ('settle_s', 0), ('fx_px', 0)):
         with pytest.raises(ValueError):
             al.Aligner(al.AlignerParams(**{**base, k: v}))
 
@@ -246,3 +253,71 @@ def test_closed_loop_converges(cfg):
         assert out.status == al.ALIGNED, f'start {start_deg}: {out.reason}'
         assert t <= 15.0
         assert abs(math.degrees(yaw - target_bearing)) <= 2.0
+
+
+def test_nudge_then_settle(cfg):
+    """Near the target: one pulse sized to the error, then still."""
+    a = make(cfg)
+    err = 40.0                                  # right of centre, near
+    out = a.step(0.0, True, obs(0.0, err), 0.0)
+    assert out.reason == 'nudging'
+    assert out.angular_z == pytest.approx(-cfg['pulse_w'])
+    dur = min(cfg['pulse_max_s'], cfg['pulse_gain'] * err
+              / cfg['camera_fx_px'] / cfg['pulse_w'])
+    t, pulse_t = 0.0, 0.0
+    while t < dur + cfg['settle_s'] - 1e-9:     # robot still turning in
+        out = a.step(t, True, obs(t, err), 0.0)  # these older frames
+        if out.angular_z != 0.0:
+            pulse_t = t + DT
+        t += DT
+    assert pulse_t == pytest.approx(dur, abs=DT + 1e-6)
+    assert out.reason == 'settling' and out.angular_z == 0.0
+
+
+def test_old_frames_do_not_count_after_a_nudge(cfg):
+    """After a nudge, only frames received after settling are judged."""
+    a = make(cfg)
+    a.step(0.0, True, obs(0.0, 40.0), 0.0)
+    settle_end = a._settle_end
+    # A centred frame received before the end of settling: no hold.
+    t = settle_end + 0.05
+    out = a.step(t, True, obs(settle_end - 0.1, 2.0), 0.0)
+    assert out.reason == 'settling' and a._hold_start is None
+    # Fresh centred frames: the hold runs and ALIGNED follows.
+    outs = run(a, t, t + cfg['hold_s'] + 0.3, lambda tt: 2.0)
+    assert any(o.status == al.ALIGNED for _, o in outs)
+
+
+def test_second_nudge_uses_the_new_error(cfg):
+    """A fresh frame after settling that is still off gives a new nudge."""
+    a = make(cfg)
+    a.step(0.0, True, obs(0.0, 40.0), 0.0)
+    t = a._settle_end + 0.01
+    out = a.step(t, True, obs(t, -30.0), 0.0)   # overshot to the left
+    assert out.reason == 'nudging' and out.angular_z > 0.0
+
+
+def test_far_error_is_proportional(cfg):
+    """Beyond near_px the proportional law applies, capped."""
+    a = make(cfg)
+    out = a.step(0.0, True, obs(0.0, 200.0), 0.0)
+    expect = cfg['kp'] * 200.0 / (W / 2.0)
+    assert out.reason == 'turning'
+    assert out.angular_z == pytest.approx(-min(expect, cfg['max_w']))
+
+
+def test_nudge_respects_yaw_margin(cfg):
+    """A nudge that would turn further out inside the margin is zero."""
+    a = make(cfg)
+    yaw = math.radians(cfg['max_yaw_deg'] - cfg['yaw_margin_deg'] / 2.0)
+    out = a.step(0.0, True, obs(0.0, -40.0), yaw)  # wants +z: outward
+    assert out.angular_z == 0.0 and out.reason == 'at yaw limit margin'
+
+
+def test_nudge_stops_when_the_target_flips_side(cfg):
+    """Mid-nudge, a frame with the target on the other side stops it."""
+    a = make(cfg)
+    out = a.step(0.0, True, obs(0.0, 40.0), 0.0)
+    assert out.angular_z < 0.0
+    out = a.step(0.05, True, obs(0.05, -15.0), 0.0)
+    assert out.angular_z == 0.0 and out.reason == 'settling'
