@@ -141,6 +141,27 @@ curl -s -m 5 http://192.168.10.141:8000/health
 
 **After (dev machine, agent).** Unpack into `~/perception_logs/`, place the boxes by replaying each bag (`scene_boxes.py run`), then `tools/sparse_boxes.py` with `--deltas 4 6 8 12 --patterns front` and the same rules as the Gemini sweep; the coverage answers are scored as they are (`scene_boxes.py score`, `--min-frames` 1 and 2), against Gemini's 3/0/1 (B) and 1/0/3 (A) on the same frames. Pass criterion: none (a measurement); it decides whether sparse front-camera boxes go into the reporter, at which rate and with which `box_min_frames`.
 
+## HUMAN: live R5 replay of walk B (before merging)
+
+Walk B through the whole stack on the workstation, the course server answering the reporter's own requests (front-camera scene boxes, the group gate, 35 s timeout, tilt check, pinned scans). About 5 min. Not while the robot's perception stack runs: both use the group ID.
+
+```bash
+cd ~/hegotthatdawginhim
+git fetch origin && git checkout perception/course-vlm-only && git pull
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-up-to lite3_perception && source install/setup.bash
+mkdir -p ~/perception_logs/r5_live_B
+export ROS_DOMAIN_ID=63 ROS_LOCALHOST_ONLY=1 LITE3_VLM_MODE=live \
+  LITE3_BAG_WALK_CELLS=$PWD/bags/walk_cells_B_2026-11-23 \
+  LITE3_TRUTH=$PWD/docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
+  LITE3_COMPETITION=$PWD/docs/perception/truth/walk_cells_B_2026-11-23/competition.yaml \
+  LITE3_VLM_RECORD=$HOME/perception_logs/r5_live_B/replies.jsonl \
+  LITE3_REPLAY_CACHE=$HOME/perception_logs/r5_live_B/run
+python3 -m pytest -s -q src/perception/lite3_perception/test/test_bag_mission.py 2>&1 | tail -40
+```
+
+**Pass criterion** (P6 R5, spec 15): at least 3 of 4 scene cells with a scene, none wrong; every task's last submission right; no wrong confirmed submission. **Record:** the last 40 lines, `~/perception_logs/r5_live_B/` (replies and `run.mission.log`), the commit tested.
+
 ## Decisions it feeds (after the benchmark)
 
 - **Scene boxes back on?** Only if one format gives in-range boxes on most replies, they sit on the props by eye, and the latency allows a useful rate: one query at a time per group, shared with the cell queries. At 3.5 s that is about 17 queries a minute in total, against Gemini's 180 a minute at 1 Hz x 3 cameras. That would mean `xyxy_px` in production if it beats `box2d`, one camera (front) or a mosaic per box request, and a much lower `scene_box_rate_hz`, with `box_min_frames` and `box_confirm_frames` re-tuned.

@@ -262,7 +262,7 @@ reporter:
     scene_box_jpeg_quality: 90
     scene_box_max_range_m: 0.0                        # boxes placed farther than this are ignored (0: none)
     scene_class_prefix: 'vlm:'
-    w_box: 1.0                                        # item and survivor votes per frame from a box label (one frame reaches item_min_score; 0.5 at 1 Hz x 3 cameras until 2026-11-27)
+    w_box: 0.5                                        # item and survivor votes per frame from a box label (two frames reach item_min_score; front every ~6 s gives most items 2-4 frames, course data 2026-11-27; a single frame still counts at finishing_min_score)
     box_min_frames: 1                                 # votes a scene needs in a cell to be assigned (course answers, front every 2-8 s: no false cell at 1; 4 until 2026-11-27, at 1 Hz x 3 cameras)
     box_min_views: 1                                  # camera positions box_view_sep_m apart a scene needs (1: off; 2 lost walk A's market)
     box_view_sep_m: 0.5
