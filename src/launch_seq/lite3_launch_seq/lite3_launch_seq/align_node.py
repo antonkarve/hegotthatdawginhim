@@ -27,7 +27,7 @@ from sensor_msgs.msg import CompressedImage, Image, Imu
 from lite3_launch_seq import contract_qos
 from lite3_launch_seq.core import aligner as al
 from lite3_launch_seq.core import balloon, ball_yolo, images, sphere
-from lite3_launch_seq.core.heading import GyroHeading
+from lite3_launch_seq.core.heading import GyroHeading, OrientationHeading
 
 D = Parameter.Type.DOUBLE
 I = Parameter.Type.INTEGER  # noqa: E741
@@ -41,7 +41,8 @@ PARAMS = {
     'debug_image_topic': S,
     'control_rate_hz': D, 'detect_rate_hz': D, 'status_rate_hz': D,
     'debug_rate_hz': D, 'debug_width_px': I, 'debug_jpeg_quality': I,
-    'input_timeout_s': D, 'gyro_bias_z': D, 'gyro_max_dt_s': D,
+    'input_timeout_s': D, 'heading_source': S, 'gyro_bias_z': D,
+    'gyro_max_dt_s': D,
     'kp': D, 'max_w': D, 'min_w': D, 'tolerance_px': D, 'hold_s': D,
     'detection_timeout_s': D, 'min_confidence': D, 'max_align_s': D,
     'max_yaw_deg': D, 'yaw_margin_deg': D, 'zero_burst_s': D,
@@ -147,7 +148,12 @@ class AlignNode(Node):
             pulse_w=v['pulse_w'], pulse_gain=v['pulse_gain'],
             pulse_max_s=v['pulse_max_s'], settle_s=v['settle_s'],
             fx_px=v['camera_fx_px']))
-        self.heading = GyroHeading(v['gyro_bias_z'], v['gyro_max_dt_s'])
+        if v['heading_source'] == 'orientation':
+            self.heading = OrientationHeading()
+        elif v['heading_source'] == 'gyro':
+            self.heading = GyroHeading(v['gyro_bias_z'], v['gyro_max_dt_s'])
+        else:
+            raise ValueError("heading_source must be 'orientation' or 'gyro'")
 
         self._lock = threading.Lock()
         self._in_align = False
@@ -258,7 +264,12 @@ class AlignNode(Node):
         t = _stamp_s(msg.header.stamp) or now
         with self._lock:
             self._imu_rx_s = now
-            if self._in_align:
+            if not self._in_align:
+                return
+            if isinstance(self.heading, OrientationHeading):
+                q = msg.orientation
+                self.heading.add(q.x, q.y, q.z, q.w)
+            else:
                 self.heading.add(t, msg.angular_velocity.z)
 
     # Detection (own callback group, so it never delays the control timer)

@@ -328,3 +328,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - In the chain the test's "enter" message reached the nodes about 1.5 s after it was sent, and in A4 the probe also fell about 1.6 s behind. Two attempts to change the test harness did not fix it and were undone. The tests are unchanged.
   - The `test_sphere.py::test_detector_time` timing test passed in this run.
 - Open: run the AUTO suite on the robot (the owner's verification step; it passed there in 2 min 17 s on 2026-11-26). Then pull `main` on the robot, rebuild, and check launch_seq runs `image_transport` compressed, `detector_backend` yolo, IMU about 200 Hz. Delete the stale remote branch `launch_seq/robot-tuning` after this merge.
+
+## 2026-11-27 | P2 | First alignment on the robot; gyro heading fails P2-H4, orientation heading added
+- By: Claude Code (agent); robot operated by WS
+- Robot state: `main` `04d60b0` (includes `213a771`), built. AUTO tests on the robot (ROS_DOMAIN_ID 77, localhost only, stack up, perception off): **231 tests, 0 failures, 0 skipped** (2 min 42 s). This is the owner's verification step for the merge override of 2026-11-27.
+- Found on the robot:
+  - The **front camera now sends 1280x720**, `camera_info` fx 690 (about 86 deg wide), not 640x480 and 69.6 deg (`docs/SPEC.md` 3). The run below used a temporary config copy with `camera_fx_px: 690` (owner approval); the shipped config still has 460.
+  - **Perception running** (3 compressed front-camera readers plus side cameras): `/imu/data` 11 Hz, load 13 on 10 cores. With perception stopped: IMU 182 Hz, joint states 177 Hz, camera 27.5 Hz.
+  - YOLO (`ball_mc_y11n_416_openvino`) on the NUC: 21-25 ms per frame, model load 0.26-0.84 s. It missed the ball while a person's hand and leg covered it, and found it in every frame once the view was clear (r about 33 px at 1280x720). The colour detector locked onto the ball's floor reflection.
+  - `rr manual-mode` / `rr auto-mode` run with `< /dev/null` completed normally. In a terminal, the alias's `bash -ic` was in state T (stopped by job control), so `timeout`'s SIGTERM could not end it.
+- **P2-H1 run (ball about 9 deg left, bag `p2_h1_l9_1_2021`):** ALIGNED in 8.5 s, final `error_px` 6, 3 nudges, largest command 0.18 rad/s, yaw only, no launch_seq command after leaving. IMU orientation yaw -4.7 to +3.8 deg (8.5 deg left); about 11 deg commanded.
+- **P2-H4 FAILED for the gyro heading:** `angular_velocity.z` integrated over the same run gives +0.7 deg against the 8.5 deg turn (x +1.4, y +2.4 deg). The gyro-integrated heading would not enforce the 60 deg limit.
+- Changed:
+  - `core/heading.py`: `OrientationHeading` (yaw from the IMU quaternion, unwrapped, relative to entry; the all-zero quaternion is ignored).
+  - `align_node`: parameter `heading_source` (`orientation` default, `gyro` kept).
+  - The simulated robot publishes its orientation; `offline_loop` uses the orientation heading. Node tests publish a valid level orientation.
+  - New tests in `test_heading.py`.
+- Tests (laptop, mains): 234 tests; only `test_sphere.py::test_detector_time` failed (52.5 ms against 50 ms, unused backend). Closed loop P2-A1 to A4, including the yaw limit, pass with the orientation heading. flake8 and pep257 clean.
+- Open:
+  - Repeat P2-H1 on the robot with the orientation heading, and check P2-H4: orientation yaw against the floor-mark angle.
+  - Read fx from `camera_info` instead of the config (owner to approve).
+  - `docs/SPEC.md` section 3 camera facts are shared: propose the update.
+  - Tell perception about the IMU drop while perception runs.

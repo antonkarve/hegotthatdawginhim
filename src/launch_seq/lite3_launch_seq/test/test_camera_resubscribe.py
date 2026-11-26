@@ -33,6 +33,10 @@ CONFIG = os.path.join(get_package_share_directory('lite3_launch_seq'),
                       'config', 'launch_seq.yaml')
 CAMERA = '/camera/color/image_raw/compressed'
 
+# A valid orientation: launch_seq takes its heading from it.
+LEVEL = Imu()
+LEVEL.orientation.w = 1.0
+
 
 @pytest.mark.rostest
 def generate_test_description():
@@ -79,7 +83,7 @@ class TestResubscribe(unittest.TestCase):
                         state = None
                     img.header.stamp = n.get_clock().now().to_msg()
                     pub_img.publish(img)
-                    pub_imu.publish(Imu())
+                    pub_imu.publish(LEVEL)
                     nxt += 1.0 / 60.0
                 rclpy.spin_once(n, timeout_sec=0.002)
 
