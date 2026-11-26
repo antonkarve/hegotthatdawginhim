@@ -136,6 +136,9 @@ class DashboardNode(Node):
         sub(Report, topics['reports'], self._on_report, _qos(20, True))
         sub(TaskStatus, topics['task_status'], self._on_task_status, _qos(20, True))
         sub(String, topics['alerts'], self._on_alert, _qos(20, True))
+        if topics.get('reporting'):
+            sub(String, topics['reporting'],
+                lambda m: self._m.on_reporting(m.data, time.time()), _qos(1, True))
         sub(Log, topics['rosout'], self._on_rosout, ROSOUT_QOS)
         if arena is not None:
             self._init_arena(topics, frames or {}, tf_period_s)

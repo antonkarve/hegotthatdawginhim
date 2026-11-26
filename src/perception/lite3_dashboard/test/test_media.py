@@ -105,3 +105,14 @@ def test_survivor_log():
     assert [c.cell for c in log.cells()] == [(3, 2), (0, 1)]
     log.clear()                                     # a new run: cells changed frame
     assert log.cells() == [] and log.recent() == []
+
+
+def test_scenes_and_qr_clear():
+    s = ScenesAndQr()
+    s.on_request(1, (0, 0), ['front'], b'', 1.0)
+    s.on_result(2, {'backend': 'course'})
+    s.on_qr('left', 'x', 1.0)
+    s.clear()
+    assert s.queries() == [] and s.qr_log() == []
+    s.on_request(2, (0, 0), ['front'], b'', 2.0)
+    assert s.queries()[0].results == []                   # the orphan went too

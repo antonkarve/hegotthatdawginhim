@@ -31,8 +31,8 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
-from std_msgs.msg import String
-from std_srvs.srv import Trigger
+from std_msgs.msg import Header, String
+from std_srvs.srv import SetBool, Trigger
 from tf2_msgs.msg import TFMessage
 from vision_msgs.msg import Detection2DArray
 from tf2_ros import StaticTransformBroadcaster
@@ -67,7 +67,11 @@ def _params(node, **changes):
                  arena_path=os.path.join(BRINGUP, 'config', 'arena.yaml'),
                  map_topic='', detections_timeout_s=1.0,
                  scene_min_requests=1, scene_source='cells',
-                 scene_box_requests_topic='')
+                 scene_box_requests_topic='',
+                 # These tests are about the decisions, not the gate: collect
+                 # from the start as a bag replay does (the gate tests below
+                 # set it false).
+                 report_before_start=True)
     p.update(changes)
     return [Parameter(k, value=v) for k, v in p.items()]
 
@@ -114,6 +118,12 @@ class Rig:
             SceneResult, '/perception/scene_results', INTERNAL)
         self.state = pr.create_publisher(MissionState, '/mission/state',
                                          MISSION_STATE)
+        self.start = pr.create_publisher(Header, '/mission/start',
+                                         MISSION_STATE)
+        self.reporting = []
+        pr.create_subscription(String, '/perception/reporting',
+                               lambda m: self.reporting.append(m.data),
+                               MISSION_STATE)
         self.dets = {c: pr.create_publisher(
             Detection2DArray, f'/perception/detections/{c}', INTERNAL)
             for c in ('front', 'left', 'right')}
@@ -670,3 +680,97 @@ def test_scene_box_requests_per_camera_at_the_rate(make):
     m = got[0]
     assert (m.box_width, m.box_height) == (64, 48)   # no camera_info: image
     assert m.image.format == 'jpeg' and len(m.image.data) > 0
+
+
+# Reporting gate (spec 10.10) ----------------------------------------------
+
+def _now_stamp(t=None):
+    t = time.time() if t is None else t
+    h = Header()
+    h.stamp.sec, h.stamp.nanosec = int(t), int((t % 1) * 1e9)
+    return h
+
+
+def _result(cell, scene, person=True, t=None):
+    return SceneResult(
+        header=_now_stamp(t), request_id=90, backend='course',
+        cell_x=cell[0], cell_y=cell[1], success=True, scene_type=scene,
+        object_labels=[], hazard_labels=[], printed_person_visible=person,
+        confidence=0.9)
+
+
+def _call(r, srv, name, req):
+    cli = r.probe.create_client(srv, name)
+    assert cli.wait_for_service(timeout_sec=5.0)
+    fut = cli.call_async(req)
+    assert wait(fut.done)
+    return fut.result()
+
+
+def test_nothing_collected_or_queried_before_go(make):
+    """Before GO: no queries, no votes; after GO both."""
+    r = make(report_before_start=False, w_course=0.5, scene_min_score=0.5)
+    assert wait(lambda: r.reporting and r.reporting[-1] == 'waiting for GO')
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.5, 0.0)])
+    r.results.publish(_result((6, 6), 'kitchen'))
+    time.sleep(0.5)
+    assert r.requests == []
+    r.start.publish(_now_stamp())
+    assert wait(lambda: r.reporting[-1] == 'on')
+    assert any('reporting on (mission start (GO))' in a for a in r.alerts)
+    r.drive([(1.5, 0.0), (2.04, 0.0), (2.5, 0.0)])
+    assert wait(lambda: (2, 0) in {(q.cell_x, q.cell_y) for q in r.requests})
+    assert (1, 0) not in {(q.cell_x, q.cell_y) for q in r.requests}
+    r.results.publish(_result((7, 7), 'clinic'))
+    time.sleep(0.3)
+    assert _call(r, Trigger, '/perception/finish', Trigger.Request()).success
+    assert wait(lambda: 'M05' in r.by_task())
+    assert all(s.scene_type != 'kitchen' for s in r.subs)
+    assert (r.by_task()['M05'][0].pos_x, r.by_task()['M05'][0].pos_y) \
+        == pytest.approx((7.14, 7.14))
+
+
+def test_operator_off_drops_the_carry_then_on_resumes(make):
+    """OFF drops evidence; after ON, frames from the carry still do not count."""
+    r = make(report_before_start=False, w_course=0.5, scene_min_score=0.5)
+    r.start.publish(_now_stamp())
+    assert wait(lambda: r.reporting and r.reporting[-1] == 'on')
+    off = _call(r, SetBool, '/perception/set_reporting',
+                SetBool.Request(data=False))
+    assert off.success and off.message == 'reporting off (operator)'
+    assert wait(lambda: r.reporting[-1] == 'off (operator)')
+    r.results.publish(_result((6, 6), 'kitchen'))       # the carriers
+    carry_t = time.time()
+    r.drive([(-0.2, 0.0), (1.02, 0.0), (1.5, 0.0)])
+    assert r.requests == []
+    time.sleep(0.1)
+    on = _call(r, SetBool, '/perception/set_reporting',
+               SetBool.Request(data=True))
+    assert on.success and on.message == 'reporting on'
+    r.results.publish(_result((5, 5), 'kitchen', t=carry_t))   # late
+    r.results.publish(_result((7, 7), 'clinic'))
+    time.sleep(0.3)
+    assert _call(r, Trigger, '/perception/finish', Trigger.Request()).success
+    assert wait(lambda: 'M05' in r.by_task())
+    assert all(s.scene_type != 'kitchen' for s in r.subs)
+    assert (r.by_task()['M05'][0].pos_x, r.by_task()['M05'][0].pos_y) \
+        == pytest.approx((7.14, 7.14))
+
+
+def test_autonomous_state_starts_reporting_manual_does_not(make):
+    """Fallback for a lost start message: EXPLORING opens, MANUAL does not."""
+    r = make(report_before_start=False)
+    for state in (MissionState.STATE_PAUSED, MissionState.STATE_MANUAL):
+        r.state.publish(MissionState(state=state))
+        time.sleep(0.3)
+        assert r.reporting[-1] == 'waiting for GO'
+    r.state.publish(MissionState(state=MissionState.STATE_EXPLORING))
+    assert wait(lambda: r.reporting[-1] == 'on')
+
+
+def test_operator_on_before_go_for_a_run_driven_by_hand(make):
+    r = make(report_before_start=False)
+    on = _call(r, SetBool, '/perception/set_reporting',
+               SetBool.Request(data=True))
+    assert on.success
+    assert wait(lambda: r.reporting and r.reporting[-1] == 'on')

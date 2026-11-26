@@ -175,3 +175,15 @@ def test_new_arena_frame_clears_the_last_run():
     assert not snap.hints and not snap.terrain_cells
     s.set_robot((0.5, 0.0, 0.0), 12.0)                     # the new run draws again
     assert s.snapshot().trail == [(0.5, 0.0)]
+
+
+def test_clear_run_clears_in_the_same_frame():
+    """The operator's reset clears even when the arena frame did not move."""
+    s = ar.ArenaState(1.02)
+    s.on_arena_frame((1.0, 2.0, 0.3))
+    s.set_robot((1.0, 0.0, 0.0), 10.0)
+    s.on_hint(_hint(2, (3, 0), (3, 0)))
+    s.clear_run()
+    snap = s.snapshot()
+    assert snap.trail == [] and snap.robot is None and not snap.hints
+    assert not s.on_arena_frame((1.0, 2.0, 0.3))           # frame kept: no second clear

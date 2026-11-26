@@ -80,6 +80,7 @@ class ModelSnapshot:
     alerts: List[Alert] = field(default_factory=list)
     last_message_at: float = 0.0
     messages: int = 0
+    reporting: Optional[str] = None     # /perception/reporting
 
 
 class RunModel:
@@ -96,6 +97,7 @@ class RunModel:
         self._alerts: Deque[Alert] = deque(maxlen=alerts_max)
         self._last = 0.0
         self._count = 0
+        self._reporting: Optional[str] = None
 
     def _touch(self, now: float) -> None:
         self._last = max(self._last, now)
@@ -145,6 +147,19 @@ class RunModel:
             self._tasks[task_id] = row
             self._touch(now)
 
+    def on_reporting(self, status: str, now: float) -> None:
+        """Store perception's reporting switch (/perception/reporting)."""
+        with self._lock:
+            self._reporting = status
+            self._touch(now)
+
+    def clear_run(self) -> None:
+        """Forget the last run's tasks, start time and reporting state (a reset)."""
+        with self._lock:
+            self._tasks.clear()
+            self._start = None
+            self._reporting = None
+
     def on_alert(self, source: str, level: str, text: str, now: float) -> None:
         """Add one alert line."""
         with self._lock:
@@ -160,7 +175,7 @@ class RunModel:
                 launch=replace(self._launch) if self._launch else None,
                 tasks=[replace(self._tasks[k]) for k in sorted(self._tasks)],
                 alerts=list(self._alerts), last_message_at=self._last,
-                messages=self._count)
+                messages=self._count, reporting=self._reporting)
 
 
 def format_age(seconds: Optional[float]) -> str:

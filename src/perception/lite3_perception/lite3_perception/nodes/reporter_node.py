@@ -44,8 +44,8 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, CompressedImage, Imu
-from std_msgs.msg import ColorRGBA, String
-from std_srvs.srv import Trigger
+from std_msgs.msg import ColorRGBA, Header, String
+from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
@@ -69,6 +69,7 @@ from lite3_perception.core.hints import (
 from lite3_perception.core.images import (
     decode_compressed, decode_raw, ImageDecodeError)
 from lite3_perception.core.projection import make_transform
+from lite3_perception.core.reporting_gate import GateChange, ReportingGate
 from lite3_perception.core.tasks import Candidate, QrTally, TaskBook
 from lite3_perception.core.tracking import Tracker
 from lite3_perception.nodes._competition import load_or_exit
@@ -135,7 +136,8 @@ class ReporterNode(Node):
             'fake_report_task_id', 'fake_report_scene_type', 'scene_source',
             'scene_box_requests_topic', 'scene_class_prefix',
             'qr_class_prefix', 'qr_code_class', 'tape_class',
-            'finish_service')}
+            'finish_service', 'mission_start_topic', 'reporting_service',
+            'reporting_topic')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -169,7 +171,8 @@ class ReporterNode(Node):
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
             'provisional_submissions', 'publish_fake_report',
-            'blind_view_requests', 'blind_view_until_scene')})
+            'blind_view_requests', 'blind_view_until_scene',
+            'report_before_start', 'start_on_mission_state')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs['blind_view_cameras'] = STRING_ARRAY
         specs['stairs_hint_cameras'] = STRING_ARRAY
@@ -241,7 +244,10 @@ class ReporterNode(Node):
         self._states = deque(maxlen=200)          # (t, state)
         self._state = MissionState.STATE_UNKNOWN
         self._finishing_done = False
-        self._run_started = False                 # mission left UNKNOWN/PAUSED
+        self._run_started = False                 # GO, its fallback, or operator ON
+        # Evidence is collected only after GO and while the operator has
+        # not turned reporting off (10.10).
+        self._gate = ReportingGate(p['report_before_start'])
         self._run_start_t: Optional[float] = None
         self._grid: Optional[OccGrid] = None
         self._robot = None                        # (t, x, y)
@@ -296,6 +302,13 @@ class ReporterNode(Node):
                                  self._on_mission_state,
                                  contract_qos.MISSION_STATE)
         self.create_service(Trigger, p['finish_service'], self._on_finish)
+        self._reporting_pub = self.create_publisher(
+            String, p['reporting_topic'], contract_qos.MISSION_STATE)
+        self.create_subscription(Header, p['mission_start_topic'],
+                                 self._on_mission_start,
+                                 contract_qos.MISSION_STATE)
+        self.create_service(SetBool, p['reporting_service'],
+                            self._on_set_reporting)
         if p['map_topic']:
             self.create_subscription(OccupancyGrid, p['map_topic'],
                                      self._on_map, internal_qos.MAP)
@@ -328,6 +341,8 @@ class ReporterNode(Node):
         if self._fake:
             self._apply_fake_report()
         self._publish_all()
+        self._publish_reporting()
+        self.get_logger().info(f'reporting: {self._gate.status()}')
         self.get_logger().info(
             f'reporter started: {len(self._reports)} tasks, cell pitch '
             f'{self._pitch} m, map {p["map_topic"] or "none"}')
@@ -426,15 +441,54 @@ class ReporterNode(Node):
             self.get_logger().info(f'mission state {msg.state} at {t:.2f}')
         self._state = msg.state
         self._states.append((t, msg.state))
-        if msg.state not in (MissionState.STATE_UNKNOWN,
-                             MissionState.STATE_PAUSED):
-            self._run_started = True
+        # Fallback for a lost mission start message: a state only an
+        # autonomous run reaches. Not PAUSED (waiting for GO) or MANUAL
+        # (the robot driven or carried by hand before GO).
+        if self._params['start_on_mission_state'] and msg.state not in (
+                MissionState.STATE_UNKNOWN, MissionState.STATE_PAUSED,
+                MissionState.STATE_MANUAL):
+            self._gate_changed(self._gate.on_start(
+                t, f'mission state {msg.state}'))
         # LAUNCH_ALIGN counts as FINISHING (docs/SPEC.md 7.3): it can follow
         # MANUAL or PAUSED directly when the final cell was reached by hand.
         if msg.state == MissionState.STATE_FINISHING:
             self._final_submissions('FINISHING')
         elif msg.state == MissionState.STATE_LAUNCH_ALIGN:
             self._final_submissions('LAUNCH_ALIGN')
+
+    def _on_mission_start(self, msg: Header) -> None:
+        """Open the reporting gate at GO (the stamp is the start time)."""
+        t = _stamp(msg)
+        if t <= 0.0:
+            t = self.get_clock().now().nanoseconds * 1e-9
+        self._gate_changed(self._gate.on_start(t, 'mission start (GO)'))
+
+    def _on_set_reporting(self, req: SetBool.Request,
+                          res: SetBool.Response) -> SetBool.Response:
+        """Turn reporting on or off on the operator's request (10.10)."""
+        now = self.get_clock().now().nanoseconds * 1e-9
+        self._gate_changed(self._gate.set_operator(req.data, now))
+        res.success = True
+        res.message = f'reporting {self._gate.status()}'
+        return res
+
+    def _gate_changed(self, change: Optional[GateChange]) -> None:
+        # The run clock (run_deadline_s) starts at GO, or when the operator
+        # first turns reporting on for a run without GO.
+        if self._gate.started or self._gate.first_open is not None:
+            self._run_started = True
+        if change is None:
+            return
+        if not change.open:
+            # A pass begun before the stop would be queried with frames
+            # from the carry.
+            self._trigger.abandon()
+        self._alert(f'reporter: reporting {change.status} ({change.reason})',
+                    error=False)
+        self._publish_reporting()
+
+    def _publish_reporting(self) -> None:
+        self._reporting_pub.publish(String(data=self._gate.status()))
 
     def _on_finish(self, _req: Trigger.Request,
                    res: Trigger.Response) -> Trigger.Response:
@@ -480,7 +534,8 @@ class ReporterNode(Node):
         now (spec 10.8: no cell queries while on stairs or terrain or
         pushing a curtain) must allow it.
         """
-        return self._state_at(frame_t) not in NO_QUERY_STATES and \
+        return self._gate.allows(frame_t) and \
+            self._state_at(frame_t) not in NO_QUERY_STATES and \
             self._state not in NO_QUERY_STATES
 
     def _state_at(self, t: float) -> int:
@@ -492,7 +547,7 @@ class ReporterNode(Node):
 
     def _on_located(self, msg: LocatedDetectionArray) -> None:
         dets = msg.detections
-        if not dets or self._fake:
+        if not dets or self._fake or not self._gate.allows(_stamp(msg.header)):
             return
         prefix = self._params['scene_class_prefix']
         if prefix and dets[0].class_name.startswith(prefix):
@@ -658,7 +713,8 @@ class ReporterNode(Node):
         time, taken once frames up to frame_window_s past them are in, so a
         replay of a bag asks about the same frames as the recording.
         """
-        if self._fake or self._finishing_done or not self._pose_guard.trusted:
+        if self._fake or self._finishing_done or \
+                not self._pose_guard.trusted or not self._gate.open:
             return
         p = self._params
         period = 1.0 / p['scene_box_rate_hz']
@@ -721,14 +777,17 @@ class ReporterNode(Node):
         self._box_requests_pub.publish(req)
 
     def _on_qr(self, msg: QrDecode) -> None:
-        if not msg.text or self._fake:
+        if not msg.text or self._fake or \
+                not self._gate.allows(_stamp(msg.header)):
             return
         with self._lock:
             self._qr.add(msg.text)
         self._decide()
 
     def _on_scene_result(self, msg: SceneResult) -> None:
-        if not msg.success or self._fake:
+        # The stamp is the query's frame time (scene_query copies it).
+        if not msg.success or self._fake or \
+                not self._gate.allows(_stamp(msg.header)):
             return
         vote = Vote(msg.scene_type, list(msg.object_labels),
                     list(msg.hazard_labels), msg.printed_person_visible,
@@ -843,8 +902,11 @@ class ReporterNode(Node):
         if not self._pose_guard.trusted:
             self._robot = None
             return
-        prev = self._trigger.current
         self._robot = (t, x, y)
+        if not self._gate.open:
+            self._requests.expire(self.get_clock().now().nanoseconds * 1e-9)
+            return
+        prev = self._trigger.current
 
         def resolved(c) -> bool:
             return self._cmap.resolved(c) is not None

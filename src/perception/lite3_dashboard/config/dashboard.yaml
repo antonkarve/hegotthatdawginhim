@@ -54,6 +54,7 @@ topics:
   reports: /reports
   task_status: /perception/task_status
   alerts: /perception/alerts
+  reporting: /perception/reporting   # reporter switch: waiting for GO | on | off (operator)
   rosout: /rosout
   # Stage 2: the arena map.
   map: /map
@@ -215,6 +216,20 @@ commands:
     tier: stack
     steps: [{bringup: down}]
     timeout_s: 90
+  # Protocol step 3: robot placed on the start cell and stood up, before GO.
+  # Drivers and side cameras stay up; navigation restarts (new map, arena
+  # frame where the robot stands), perception's nodes restart with the last
+  # up's arguments (LIVE stays LIVE), and the dashboard clears the last run.
+  # Refused by the script once GO has been given (bringup.sh reset --after-run
+  # at a terminal for a new attempt).
+  - id: reset
+    label: Reset to the start cell (bringup.sh reset)
+    short: "RESET\nstart cell"
+    tier: stack
+    requires: [link_ok]
+    steps: [{bringup: reset}]
+    after: The robot's pose is now cell (0, 0). Next auto mode, rr rec, GO.
+    timeout_s: 300
   - id: rr_up
     label: rr up
     short: "rr up"
@@ -321,6 +336,27 @@ commands:
     note: >-
       Sends perception's final submissions only; the robot keeps its mission
       state. Stop it with Manual takeover or STOP if it is still moving.
+    timeout_s: 20
+
+  # Perception's reporting switch (perception spec 10.10). It is off by itself
+  # until GO; turn it off while the robot is carried by hand (the carriers
+  # would be reported as survivors) and on again once it is down.
+  - id: reporting_off
+    label: Reporter OFF (bringup.sh reporting off)
+    short: "Reporter OFF\n(carrying)"
+    tier: mode
+    allowed_in_run: true
+    requires: [link_ok]
+    steps: [{bringup: reporting off}]
+    after: Turn it on again once the robot is down and the carriers are away.
+    timeout_s: 20
+  - id: reporting_on
+    label: Reporter ON (bringup.sh reporting on)
+    short: "Reporter ON"
+    tier: mode
+    allowed_in_run: true
+    requires: [link_ok]
+    steps: [{bringup: reporting on}]
     timeout_s: 20
 
   - id: go

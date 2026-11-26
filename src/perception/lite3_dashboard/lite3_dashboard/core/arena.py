@@ -305,22 +305,35 @@ class ArenaState:
                           map_from_arena[1] - old[1]) <= tol_m and \
                     abs(dyaw) <= tol_rad:
                 return False
-            self._map = None
-            self._map_version += 1
-            self._frames.clear()
-            self._robot, self._robot_at, self._robot_frame = None, 0.0, ''
-            self._trail.clear()
-            self._hints.clear()
-            self._attention.clear()
-            self._stairs, self._terrain, self._curtains = [], [], []
-            self._final = None
-            self._covered = None
-            self._cell_texts.clear()
-            self._markers.clear()
-            self._path, self._path_frame = [], ''
-            self._results.clear()
-            self._located.clear()
+            self._clear_locked()
             return True
+
+    def clear_run(self) -> None:
+        """
+        Forget everything drawn for the last run (the operator's reset).
+
+        A reset where the robot already stood gives an arena frame within
+        on_arena_frame's tolerance, which would keep the old drawing.
+        """
+        with self._lock:
+            self._clear_locked()
+
+    def _clear_locked(self) -> None:
+        self._map = None
+        self._map_version += 1
+        self._frames.clear()
+        self._robot, self._robot_at, self._robot_frame = None, 0.0, ''
+        self._trail.clear()
+        self._hints.clear()
+        self._attention.clear()
+        self._stairs, self._terrain, self._curtains = [], [], []
+        self._final = None
+        self._covered = None
+        self._cell_texts.clear()
+        self._markers.clear()
+        self._path, self._path_frame = [], ''
+        self._results.clear()
+        self._located.clear()
 
     def set_frame(self, frame: str, pose: Pose2) -> None:
         """Store where a frame lies in the arena frame."""

@@ -28,6 +28,18 @@
 #   bringup.sh check [--no-side-cameras]   the perception checks only (stacks up)
 #   bringup.sh finish     final submissions now (/perception/finish), e.g. when
 #                the robot is in the final cell and FINISHING has not come
+#   bringup.sh reset [--after-run]   clean slate in the start cell, before GO:
+#                robot placed on the start cell and standing still. Sensor
+#                drivers and the side cameras stay up; perception's nodes
+#                stop, navigation restarts (rr restart: new map, the arena
+#                frame taken where the robot stands, new mission state), then
+#                perception starts again with the arguments of the last "up".
+#                Refused once GO has been given in this stack, unless
+#                --after-run (a new attempt, robot back on the start cell).
+#   bringup.sh reporting on|off|status   perception's reporting switch
+#                (/perception/set_reporting): off while the robot is carried
+#                by hand, so the carriers are not reported; it is off by
+#                itself until GO (spec 10.10)
 set -u
 WS=$PWD
 RR="bash $WS/src/mission_nav/tools/run_robot.sh"
@@ -37,6 +49,9 @@ KEYFILE=${LITE3_VLM_KEYFILE:-$HOME/.config/lite3/cloud_vlm.env}
 LOGS=${MN_LOGS:-$HOME/mn_logs}
 NO_SIDE=0
 WORKSTATION=0
+# The last "up" (its options and arguments), for "reset".
+LAST_UP=$LOGS/bringup_last_up.sh
+ROBOT_DDS_PROFILE=${ROBOT_DDS_PROFILE:-$WS/src/mission_nav/tools/fastdds_robot.xml}
 VLM_URL=${LITE3_VLM_URL:-http://192.168.10.141:8000}
 SCORING_URL=${LITE3_SCORING_URL:-http://192.168.10.141:8001}
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-9}
@@ -190,6 +205,8 @@ up() {
     workstation_detector
     if [ "$FAILS" -gt 0 ]; then echo "STOP: workstation detector not ready; nothing started"; return 1; fi
   fi
+  mkdir -p "$LOGS"
+  { declare -p NO_SIDE WORKSTATION nav per; } > "$LAST_UP"
   echo "== navigation (rr up): robot standing still on the start cell"
   $RR up "${nav[@]}" || { echo "STOP: navigation not ready; perception not started"; return 1; }
   if [ "$NO_SIDE" = 1 ]; then
@@ -211,6 +228,108 @@ up() {
   [ "$FAILS" -eq 0 ]
 }
 
+running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+# Stop a launch started with setsid (its pid is the process group).
+stop_group() {
+  local f=$1 pid
+  running "$f" || { rm -f "$f"; return 0; }
+  pid=$(cat "$f")
+  kill -INT -- "-$pid" 2>/dev/null || kill -INT "$pid"
+  for _ in $(seq 1 20); do running "$f" || break; sleep 0.5; done
+  running "$f" && kill -TERM -- "-$pid" 2>/dev/null && sleep 2
+  running "$f" && kill -KILL -- "-$pid" 2>/dev/null
+  rm -f "$f"
+}
+
+# perception.launch.py alone (the side cameras stay up), as rr perception up
+# starts it: same Fast DDS profile, log folder and pid file.
+perception_nodes_up() {
+  if [ -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] && [ "$ROBOT_DDS_PROFILE" != none ] \
+      && [ -f "$ROBOT_DDS_PROFILE" ]; then
+    export FASTRTPS_DEFAULT_PROFILES_FILE=$ROBOT_DDS_PROFILE
+  fi
+  local stamp; stamp=$(date +%Y%m%d_%H%M%S)
+  setsid nohup ros2 launch lite3_perception perception.launch.py dry_run:=true "$@" \
+    > "$LOGS/perception_$stamp.log" 2>&1 < /dev/null &
+  echo $! > "$LOGS/perception.pid"
+  echo "perception started (pid $!), log $LOGS/perception_$stamp.log"
+  # The detector counts a side camera lost after camera_startup_s (20 s).
+  sleep "${LITE3_PERCEPTION_START_WAIT_S:-20}"
+  running "$LOGS/perception.pid" || { echo "FAILED: perception exited"; tail -15 "$LOGS/perception_$stamp.log"; return 1; }
+}
+
+# Clean slate in the start cell (protocol step 3), keeping the drivers up.
+reset() {
+  local after_run=0 nav=() per=()
+  [ "${1:-}" = "--after-run" ] && after_run=1
+  if [ ! -f "$LAST_UP" ]; then
+    echo "REFUSED: no saved bring-up ($LAST_UP): run bringup.sh up first"; return 1
+  fi
+  # shellcheck disable=SC1090
+  . "$LAST_UP"
+  local f; f=$(ls -t "$LOGS"/launch_*.log 2>/dev/null | head -1)
+  if [ "$after_run" = 0 ] && [ -n "$f" ] && grep -q "mission start announced" "$f"; then
+    echo "REFUSED: GO has been given in this stack. A reset makes the pose where the robot"
+    echo "  stands the start cell (0, 0) and drops the map and perception's results. Mid-run,"
+    echo "  after a stop or a carry, use rr go (and bringup.sh reporting on). For a new attempt"
+    echo "  with the robot back on the start cell: bringup.sh reset --after-run"
+    return 1
+  fi
+  echo "== reset: robot on the start cell, standing still; drivers and side cameras stay up"
+  if [ -f "$KEYFILE" ]; then
+    # shellcheck disable=SC1090
+    . "$KEYFILE"
+  fi
+  if [ "$NO_SIDE" = 0 ] && ! running "$LOGS/side_cameras.pid"; then
+    warn "side cameras not running (rr perception status): only the front camera will report"
+  fi
+  if [ "$WORKSTATION" = 1 ]; then
+    workstation_detector
+    if [ "$FAILS" -gt 0 ]; then echo "STOP: workstation detector not ready; nothing changed"; return 1; fi
+  fi
+  echo "== perception nodes stop"
+  stop_group "$LOGS/perception.pid"
+  echo "perception nodes stopped"
+  echo "== navigation (rr restart ${nav[*]}): new map and arena frame from this pose"
+  $RR restart "${nav[@]}" < /dev/null || { echo "STOP: navigation not ready; perception not started"; return 1; }
+  echo "== perception nodes start (${per[*]}): empty cell map, tasks and submissions"
+  perception_nodes_up "${per[@]}" || { echo "STOP: perception did not start"; return 1; }
+  outputs
+  reporting status
+  echo
+  if [ "$FAILS" -gt 0 ]; then
+    echo "RESET WITH $FAILS FAILURE(S): see above before GO"
+  else
+    echo "RESET DONE: start cell (0, 0) is where the robot stands. Next: auto mode, rr rec <name>, rr go"
+  fi
+  [ "$FAILS" -eq 0 ]
+}
+
+# The reporter's switch (spec 10.10): on, off, or its current status.
+reporting() {
+  local out
+  case "${1:-status}" in
+    on|off)
+      local v=true; [ "$1" = off ] && v=false
+      out=$(timeout 10 ros2 service call /perception/set_reporting std_srvs/srv/SetBool "{data: $v}" 2>&1)
+      if [ $? -eq 124 ]; then
+        echo "FAIL  no answer from /perception/set_reporting in 10 s (is perception running?)"
+        return 1
+      fi
+      echo "$out" | tail -1
+      echo "$out" | grep -q 'success=True'
+      ;;
+    status)
+      out=$(timeout 6 ros2 topic echo --once --qos-durability transient_local \
+        --qos-reliability reliable /perception/reporting std_msgs/msg/String 2>/dev/null \
+        | sed -n "s/^data: //p" | tr -d "'")
+      if [ -n "$out" ]; then echo "reporting: $out"; else echo "reporting: unknown (no /perception/reporting)"; fi
+      ;;
+    *) echo "reporting on|off|status"; return 2 ;;
+  esac
+}
+
 # Ask the reporter for its final submissions; true only on success=True.
 finish() {
   local out
@@ -226,7 +345,7 @@ finish() {
 case "${1:-}" in
   up) shift; up "$@" ;;
   down) $RR perception down; $RR down ;;
-  status) $RR status; $RR perception status; outputs ;;
+  status) $RR status; $RR perception status; outputs; reporting status ;;
   check)
     shift
     # As "up --no-side-cameras": missing side cameras are a warning, not a failure.
@@ -234,5 +353,7 @@ case "${1:-}" in
     preflight; servers; outputs; [ "$FAILS" -eq 0 ] ;;
   workstation) shift; workstation "$@" ;;
   finish) finish ;;
-  *) sed -n '2,30p' "$0"; exit 2 ;;
+  reset) shift; reset "$@" ;;
+  reporting) shift; reporting "$@" ;;
+  *) sed -n '2,42p' "$0"; exit 2 ;;
 esac

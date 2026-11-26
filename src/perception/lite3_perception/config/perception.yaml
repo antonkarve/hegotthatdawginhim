@@ -297,8 +297,15 @@ reporter:
     submit_threshold: 1.0
     finishing_min_score: 0.5
     provisional_submissions: true                     # submit candidates whose scene lacks only the query count; a confirmed one replaces them at once (11.3)
+    # Reporting gate (10.10): no evidence is collected before GO, nor while
+    # the operator has turned reporting off (robot carried by hand).
+    mission_start_topic: /mission/start               # std_msgs/Header, latched, once at GO (mission control)
+    start_on_mission_state: true                      # also start at the first autonomous state (not UNKNOWN, PAUSED or MANUAL) if the start message is lost
+    report_before_start: false                        # true: collect from the start (bag replays without GO; launch argument)
+    reporting_service: /perception/set_reporting      # std_srvs/SetBool: operator ON/OFF (dashboard, bringup.sh reporting on|off)
+    reporting_topic: /perception/reporting            # std_msgs/String, latched: 'waiting for GO', 'on' or 'off (operator)'
     finish_service: /perception/finish                # std_srvs/Trigger: final submissions now, on the operator's request (dashboard Finished button)
-    run_deadline_s: 300.0                             # final submissions this long after the mission leaves UNKNOWN/PAUSED, even without FINISHING; run is about 6 min with the drone launch (tentative, booklet p. 4); 0 = off
+    run_deadline_s: 300.0                             # final submissions this long after GO (reporting gate start), even without FINISHING; run is about 6 min with the drone launch (tentative, booklet p. 4); 0 = off
     # Fake report for the P0 HUMAN gate only; never enable in a run.
     publish_fake_report: false
     fake_report_task_id: M03

@@ -296,3 +296,72 @@ def test_status_tab(cfg, tmp_path):
     out = win._rr_status.toPlainText()
     assert 'OK' in out and 'rr status' in out
     win.close()
+
+
+def test_reset_clears_the_last_run_at_the_marker(cfg, tmp_path):
+    """RESET clears map, tasks, scenes, QR and survivors once the old stacks are gone."""
+    import stat
+    import time
+
+    from lite3_dashboard.core.arena import ArenaState
+    from lite3_dashboard.core.media import ScenesAndQr, Sighting, SurvivorLog
+
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    env = _fake_ws(tmp_path)
+    tools = tmp_path / 'ws' / 'src' / 'perception' / 'lite3_perception' / 'tools'
+    tools.mkdir(parents=True)
+    flag = tmp_path / 'go_on'
+    script = tools / 'bringup.sh'
+    # Before the marker the dashboard must keep the old run; it waits for
+    # the test to look, then prints the marker.
+    script.write_text('#!/bin/bash\necho "bringup $*"\necho "== navigation (rr restart)"\n'
+                      f'while [ ! -f {flag} ]; do sleep 0.05; done\n'
+                      'echo "== perception nodes start (dry_run:=false)"\necho "RESET DONE"\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    model, arena, scenes, survivors = RunModel(), ArenaState(), ScenesAndQr(), SurvivorLog()
+    win = MainWindow(cfg, load_commands(cfg['commands']), env, LocalTarget().argv,
+                     model, 'test', arena=arena, scenes=scenes, survivors=survivors)
+    model.on_report('M05', 1.0, task_type='survivor', scene_type='kitchen', cell=(3, 2))
+    model.on_mission_start(1.0, 1.0)
+    arena.set_robot((1.0, 2.0, 0.0), 1.0)
+    scenes.on_qr('left', 'Please help me.', 1.0)
+    survivors.on_detection(Sighting(1.0, 'left', 'survivor', 0.8, (3, 2), (3.0, 2.1),
+                                    2.4, True, ''))
+    win._press('reset')
+    deadline = time.time() + 2.0
+    while time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    assert model.snapshot().tasks and arena.snapshot().robot is not None
+    flag.write_text('')
+    deadline = time.time() + 10.0
+    while win._running and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    m = model.snapshot()
+    assert m.tasks == [] and m.mission_start is None
+    assert arena.snapshot().robot is None and arena.snapshot().trail == []
+    assert scenes.qr_log() == [] and survivors.cells() == []
+    assert any('reset: map, trail' in a.text for a in m.alerts)
+    assert 'bringup reset' in win._console.toPlainText()
+    win.close()
+
+
+def test_reporting_field(cfg, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    model = RunModel()
+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
+                     LocalTarget().argv, model, 'test')
+    win._refresh()
+    assert win._f['reporting'].text() == 'reporting ?'
+    for status in ('waiting for GO', 'on', 'off (operator)'):
+        model.on_reporting(status, 1.0)
+        win._refresh()
+        app.processEvents()
+        assert win._f['reporting'].text() == f'reporting {status}'
+    assert win._status_rows['reporting'].text().startswith('reporting off (operator)')
+    win.close()

@@ -42,6 +42,11 @@ COMMAND_GROUPS = (
     ('Bring-up (red: LIVE scoring)', ('stack', 'live'), 3),
     ('Read and laptop', ('read',), 2),
 )
+# The reset (protocol step 3, bringup.sh reset): the dashboard clears its own
+# record of the last run when the script prints this line (old perception
+# stopped, navigation restarted, new perception about to start).
+RESET_COMMAND = 'reset'
+RESET_CLEAR_MARKER = '== perception nodes start'
 PRACTICE_GROUP = ('Practice only (NOT allowed in competition)', ('practice',), 1)
 BUTTON_TEXT_WIDTH = 16      # characters per line before a label wraps
 # The Status tab: the status bar's fields in full, with what each one is.
@@ -50,6 +55,7 @@ STATUS_ROWS = (('link', 'Link to the robot'), ('state', 'Mission state'),
                ('nav', 'Navigation stack'), ('perception', 'Perception stack'),
                ('cameras', 'Side cameras'), ('rec', 'Recording'),
                ('ai', 'AI gait (as rr last set it)'), ('scoring', 'Scoring mode'),
+               ('reporting', 'Perception reporting (off until GO; operator switch)'),
                ('commit', 'Software commit'), ('vlm', 'VLM server'),
                ('server', 'Scoring server'), ('cpu', 'Robot CPU and memory'),
                ('ros', 'ROS messages'))
@@ -129,6 +135,7 @@ class MainWindow(QMainWindow):
         self._fast_ok_at = 0.0
         self._auto_requested = False
         self._running: Dict[int, StepRun] = {}
+        self._reset_cleared: set = set()
         self._buttons: Dict[str, QPushButton] = {}
         self._tooltips: Dict[str, str] = {}
         self._marks: Dict[str, tuple] = {}
@@ -192,7 +199,7 @@ class MainWindow(QMainWindow):
         box = QWidget()
         grid = QGridLayout(box)
         grid.setContentsMargins(0, 0, 0, 0)
-        names = ['link', 'state', 'clock', 'launch', 'ai', 'scoring',
+        names = ['link', 'state', 'clock', 'launch', 'ai', 'scoring', 'reporting',
                  'nav', 'perception', 'cameras', 'rec', 'commit', 'vlm', 'server',
                  'cpu', 'ros']
         self._f: Dict[str, Field] = {}
@@ -567,9 +574,36 @@ class MainWindow(QMainWindow):
         if c.id == 'rr_status':
             self._rr_status_buf[run.run_id] = ''
             run.output.connect(self._on_rr_status_output)
+        if c.id == RESET_COMMAND:
+            self._reset_cleared.discard(run.run_id)
+            run.output.connect(self._on_reset_output)
         run.finished.connect(lambda rid, ok, summary, cmd=c: self._finished(
             cmd, rid, ok, summary))
         run.start()
+
+    def _on_reset_output(self, rid: int, text: str) -> None:
+        """
+        Clear the last run's drawing and logs once the reset has replaced it.
+
+        At RESET_CLEAR_MARKER the old perception nodes are stopped and
+        navigation has restarted, so everything shown so far belongs to the
+        last run, and what follows (the new reporter's reports and status)
+        to the new one. Not at the press: the old stacks still publish then.
+        """
+        if RESET_CLEAR_MARKER not in text or rid in self._reset_cleared:
+            return
+        self._reset_cleared.add(rid)
+        self.clear_run()
+
+    def clear_run(self) -> None:
+        """Forget the last run's map, trail, tasks, scenes, QR and survivors."""
+        self._arena.clear_run()
+        self._model.clear_run()
+        self._scenes.clear()
+        self._survivors.clear()
+        self._model.on_alert('dashboard', 'WARN', 'reset: map, trail, tasks, '
+                             'scenes, QR and survivors of the last run cleared',
+                             self._clock())
 
     def _on_rr_status_output(self, rid: int, text: str) -> None:
         if rid in self._rr_status_buf:
@@ -668,6 +702,10 @@ class MainWindow(QMainWindow):
             f['launch'].setToolTip(m.launch.reason)
         else:
             f['launch'].show_value('launch -')
+        rep = m.reporting
+        f['reporting'].show_value(
+            f'reporting {rep}' if rep else 'reporting ?',
+            {'on': GREEN, 'off (operator)': AMBER}.get(rep or '', GREY))
 
         def flag(key: str, label: str, value, on: str = GREEN, off: str = GREY) -> None:
             if value is None:

@@ -42,6 +42,8 @@ def generate_launch_description() -> LaunchDescription:
     publish_debug_image = ParameterValue(
         LaunchConfiguration('publish_debug_image'), value_type=bool)
     dry_run = ParameterValue(LaunchConfiguration('dry_run'), value_type=bool)
+    report_before_start = ParameterValue(
+        LaunchConfiguration('report_before_start'), value_type=bool)
     arena = ParameterValue(LaunchConfiguration('arena'), value_type=str)
     vlm = {'backend_mode': ParameterValue(LaunchConfiguration('vlm_mode'),
                                           value_type=str),
@@ -132,6 +134,11 @@ def generate_launch_description() -> LaunchDescription:
                         'canteen), B (right), or empty for scoring.arena in '
                         'competition.yaml'),
         DeclareLaunchArgument(
+            'report_before_start', default_value='false',
+            description='Reporter collects evidence from its start, not '
+                        'only after GO (bag replays without a mission '
+                        'start; spec 10.10)'),
+        DeclareLaunchArgument(
             'publish_debug_image', default_value='true',
             description='Detector publishes annotated images (only while '
                         'subscribed, at debug_image_rate_hz)'),
@@ -156,7 +163,8 @@ def generate_launch_description() -> LaunchDescription:
         node('reporter', {
             **competition,
             'arena_path': arena_path,
-            'publish_fake_report': publish_fake_report}),
+            'publish_fake_report': publish_fake_report,
+            'report_before_start': report_before_start}),
         node('scoring_client', {**competition, 'dry_run': dry_run,
                                 'arena': arena}),
     ])

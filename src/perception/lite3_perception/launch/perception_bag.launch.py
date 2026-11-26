@@ -50,6 +50,9 @@ def generate_launch_description() -> LaunchDescription:
                 get_package_share_directory('lite3_perception'),
                 'config', 'competition.yaml'),
             description='Group ID, servers, vocabularies and task targets'),
+        DeclareLaunchArgument(
+            'report_before_start', default_value='true',
+            description='Collect from the start: the walk bags have no GO'),
         DeclareLaunchArgument('compute', default_value='onboard'),
         DeclareLaunchArgument('vlm_record_path', default_value=''),
         DeclareLaunchArgument('detector_model', default_value=''),
@@ -65,6 +68,8 @@ def generate_launch_description() -> LaunchDescription:
                 'cameras_path': LaunchConfiguration('cameras_path'),
                 'perception_path': LaunchConfiguration('perception_path'),
                 'dry_run': LaunchConfiguration('dry_run'),
+                'report_before_start':
+                    LaunchConfiguration('report_before_start'),
                 'vlm_mode': LaunchConfiguration('vlm_mode'),
                 'vlm_replay_path': LaunchConfiguration('vlm_replay_path'),
                 'compute': LaunchConfiguration('compute'),

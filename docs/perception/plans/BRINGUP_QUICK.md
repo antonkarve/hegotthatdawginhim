@@ -79,7 +79,19 @@ It stops before starting anything if `/detector` is not on the network or runs a
 
 The same from the operator dashboard, step by step: `BRINGUP_WORKSTATION_DASHBOARD.md`.
 
-## 5. Run
+## 5. Reset in the start cell (after carrying the robot in)
+
+Bring-up (step 4) can be done just outside the arena. Then carry the robot onto the start cell, face the cell's opening, square to the walls, stand it up with the remote and keep it still:
+
+```bash
+bash src/perception/lite3_perception/tools/bringup.sh reset
+```
+
+Drivers and side cameras stay up. Navigation restarts (new map, the start cell is where the robot stands now), perception's nodes restart with the same arguments as the last `up` (LIVE stays LIVE). Expect `RESET DONE`. It is refused after `rr go`. For a new attempt with the robot back on the start cell, use `bringup.sh reset --after-run`. Dashboard: RESET (start cell).
+
+Perception reports nothing until `rr go` (`bringup.sh reporting status` says `waiting for GO`).
+
+## 6. Run
 
 ```bash
 # terminal 2: auto mode (check the App shows auto)
@@ -96,7 +108,16 @@ rr perception status
 rr cpu
 ```
 
-## 6. After the run
+Carrying the robot by hand during the run (the carriers would be reported as survivors):
+
+```bash
+bash src/perception/lite3_perception/tools/bringup.sh reporting off   # before picking it up
+bash src/perception/lite3_perception/tools/bringup.sh reporting on    # once it is down and the carriers are away
+```
+
+Dashboard: Reporter OFF (carrying) / Reporter ON; the status bar shows `reporting ...`.
+
+## 7. After the run
 
 ```bash
 rr stop                                                   # if still moving

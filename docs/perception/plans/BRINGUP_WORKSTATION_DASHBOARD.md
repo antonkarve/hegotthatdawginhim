@@ -102,6 +102,10 @@ On `NOT READY` (the robot moved during start-up): **bringup.sh down**, keep the 
 
 Scoring for real: **Live scoring > bringup.sh up --workstation -- dry_run:=false (LIVE scoring)**, type `LIVE`, and only when Anton and Luke agree. There is no live-scoring button with `--no-side-cameras`; use a terminal for that combination: `bash src/perception/lite3_perception/tools/bringup.sh up --no-side-cameras --workstation -- dry_run:=false`.
 
+### 5a. Reset in the start cell (after carrying the robot in)
+
+If the stacks were brought up outside the arena: carry the robot onto the start cell, face the cell's opening, square to the walls, stand it up with the remote and keep it still. Then **Bring-up > RESET (start cell)**. The console shows `== perception nodes stop`, `== navigation (rr restart ...)`, `READY after N s`, `== perception nodes start`, the perception output checks and `RESET DONE`. The map, trail, tasks, scenes, QR and survivors are cleared, and the status bar shows `reporting waiting for GO`. Drivers, side cameras and the workstation detector keep running. A LIVE bring-up stays LIVE on the same arena. The button is refused after GO (new attempt: `bringup.sh reset --after-run` in a terminal).
+
 ## 6. Checks before the run (dashboard)
 
 1. **Read > rr cpu**. Record the load average and the CPU of the top processes. Expect no `detector_node` among the NUC's processes, and an `image_relay` process instead (`top` cuts names at 15 characters). Compare with 25 Nov: load 18, detector about 120%.
@@ -114,6 +118,8 @@ Then start the run as usual:
 1. **Robot mode > Auto mode**: confirm, then check that the App shows auto.
 2. **Bring-up > rr rec &lt;name&gt;**: name the bag, for example `run5`.
 3. **Run > GO (rr go)**: type `GO`.
+
+Perception reports nothing until GO; then the status bar shows `reporting on`. Before carrying the robot by hand during the run, press **Robot mode > Reporter OFF (carrying)**, and **Reporter ON** once it is down and the carriers are out of view (status `reporting off (operator)` in between).
 
 During the run, with the ROS views: watch the map, **Hints / attention**, **Tasks** and **Alerts / log**. Without them: **Read > rr status** and **rr perception status** from time to time. Hints now cross Wi-Fi twice (frames to the workstation, detections back), so they arrive later than with the onboard detector. Curtain hints older than about 1 s are ignored by mission_nav (`docs/SPEC.md` 7.3).
 

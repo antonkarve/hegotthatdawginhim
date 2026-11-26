@@ -142,6 +142,14 @@ class ScenesAndQr:
         with self._lock:
             self._qr.append(QrRead(now, camera, text, text.strip() in self._stray))
 
+    def clear(self) -> None:
+        """Forget every query and QR decode (a reset: a new run)."""
+        with self._lock:
+            self._queries.clear()
+            self._order.clear()
+            self._orphans.clear()
+            self._qr.clear()
+
     def queries(self) -> List[SceneQuery]:
         """Return the stored queries, newest first."""
         with self._lock:
