@@ -159,7 +159,9 @@ def test_rejected_not_retried_and_alerted(env, reply, reason):
     time.sleep(0.6)
     assert len(mock.requests) == 1
     assert reason in h.of('M03', Report.STATUS_REJECTED)[0].detail
-    assert any('REJECTED' in a and reason in a for a in h.alerts)
+    # Status and alert are separate topics: no order between them.
+    assert wait(lambda: any('REJECTED' in a and reason in a
+                            for a in h.alerts))
 
 
 @pytest.mark.parametrize('first', [
@@ -227,10 +229,13 @@ def test_invalid_payload_not_sent(env):
     h.submit(scene='bedroom')
     assert wait(lambda: h.of('M03', Report.STATUS_INVALID))
     assert 'scene_type' in h.of('M03')[0].detail
-    assert any('INVALID' in a for a in h.alerts)
+    assert wait(lambda: any('INVALID' in a for a in h.alerts))
     time.sleep(0.3)
     assert mock.requests == []
-    assert h.log()[-1]['kind'] == 'invalid'
+    # The probe thread logs its first health result at its own time, so it
+    # may come before or after the invalid record; it is not a submission.
+    submissions = [r for r in h.log() if r['kind'] != 'health']
+    assert submissions[-1]['kind'] == 'invalid'
 
 
 def test_practice_feedback_in_detail(env):

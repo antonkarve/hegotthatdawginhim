@@ -60,6 +60,11 @@ class TestNodesAlive(unittest.TestCase):
         exited = [p.process_details['name'] for p in processes
                   if isinstance(proc_info[p], ProcessExited)]
         self.assertEqual(exited, [], f'processes exited: {exited}')
+        # Every node gets the publishing mode (publication_mode default).
+        modes = {p.process_details['name']:
+                 p.process_details['env'].get('RMW_FASTRTPS_PUBLICATION_MODE')
+                 for p in processes}
+        self.assertEqual(set(modes.values()), {'SYNCHRONOUS'}, modes)
 
         deadline = time.monotonic() + DISCOVERY_TIMEOUT_S
         found = set()

@@ -11,7 +11,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -20,6 +21,11 @@ import yaml
 from lite3_perception.build_info import build_commit
 
 PACKAGE = 'lite3_perception'
+# rmw_fastrtps_cpp 6.2.10 (Humble) accepts these; its default is SYNCHRONOUS.
+PUBLICATION_MODES = ['ASYNCHRONOUS', 'SYNCHRONOUS', 'AUTO']
+# SYNCHRONOUS keeps Humble's default (owner, 2026-11-26): ASYNCHRONOUS is
+# opt-in until a robot test shows it reduces lag over Wi-Fi.
+PUBLICATION_MODE = 'SYNCHRONOUS'
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -55,6 +61,15 @@ def generate_launch_description() -> LaunchDescription:
                                  extra])]
 
     return LaunchDescription([
+        # Fast DDS publishing mode for every node below. ASYNCHRONOUS:
+        # publish() returns at once and a per-process thread sends, so a
+        # slow Wi-Fi reader (laptop, workstation) cannot stall a callback.
+        DeclareLaunchArgument(
+            'publication_mode', default_value=PUBLICATION_MODE,
+            choices=PUBLICATION_MODES,
+            description='RMW_FASTRTPS_PUBLICATION_MODE for these nodes'),
+        SetEnvironmentVariable('RMW_FASTRTPS_PUBLICATION_MODE',
+                               LaunchConfiguration('publication_mode')),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
             'perception_path',

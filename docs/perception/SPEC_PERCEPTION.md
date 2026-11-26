@@ -246,6 +246,8 @@ Topics inside the section:
 
 Internal topics use reliable QoS; `task_submissions` and `task_status` also use transient local, keep last 20. The exception is the relay topics: best effort, keep last 1, so a slow link drops frames instead of stalling.
 
+**Publishing mode** (2026-11-26): `perception.launch.py` and `perception_workstation.launch.py` set `RMW_FASTRTPS_PUBLICATION_MODE` for every node they start, from the launch argument `publication_mode`: `SYNCHRONOUS` (the default, and Humble's own), `ASYNCHRONOUS` or `AUTO`. Synchronous has the lowest per-message latency, but a send that blocks on a slow reader over Wi-Fi (the laptop, the workstation) stalls the publishing callback. Asynchronous queues the sample and a per-process Fast DDS thread sends it, so a callback cannot stall; each node is its own process, so one node's slow send never delays another's. Both modes keep order within one publisher, and neither orders messages across topics. The full perception and dashboard suites pass in both modes. Asynchronous stays opt-in (owner, 2026-11-26) until a robot test shows it reduces lag (UNVERIFIED; with mission_nav's H5). Only perception's nodes are affected: CLI tools, the side-camera drivers and the other sections' processes keep their own setting.
+
 Contract topics (`/reports`, `/reports/markers`, `/perception/alerts`, `/perception/hints`, `/perception/attention`, `/mission/state`) are defined in `docs/SPEC.md` section 7.
 
 ---
