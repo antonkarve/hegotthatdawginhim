@@ -211,7 +211,7 @@ Afterwards: `rr auto-mode`.
 
 ### F. After the session
 
-Copy the bags to the laptop, e.g. `scp -r <robot>:~/launch_seq_bags ~/sphere_data/robot_bags`, and tell me. I will:
+Copy the bags to the laptop, e.g. `scp -r <robot>:~/launch_seq_bags ~/sphere_data/robot_bags`, and tell me. `python3 tools/session_report.py <bag> ...` (from the package folder) summarises each bag. I will:
 - run `tools/bag_eval.py` on `sphere_B` (P1-A1), after labelling;
 - check the gyro (P2-H4) and the alignment times and errors;
 - make the overlay video for your review (P1-R1);

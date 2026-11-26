@@ -241,3 +241,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: AGENTS.md 4.3 asks for a procedure per HUMAN test. Facts used, checked on `main` 2026-11-26: `run_robot.sh` commands (`up`, `manual-mode`, `auto-mode`, `manual`, `stop`, `launch-align`); `rr rec` does not record the camera or launch_seq topics, so the procedures give their own `ros2 bag record`; `rr` runs with `ROS_DOMAIN_ID` 9 and the Fast DDS profile `src/mission_nav/tools/fastdds_robot.xml`, so launch_seq is started with the same.
 - Tests: none
 - Open: `/camera/color/image_raw/compressed` on the robot (seen in a bag of 2026-11-11; checked again in setup); the robot can test the code only after the branch is pushed or merged.
+
+## 2026-11-26 | P2 | Rebased onto main; session report tool
+- By: Claude Code (agent)
+- Changed: branch rebased onto `origin/main` `aa68c2b` (5 incoming commits, perception only; no shared or mission_nav path, incremental build). New `tools/session_report.py`, `test/test_session_report.py`; plan P2 appendix F.
+- Why: the owner has robot time in about 2 hours; the tool summarises each session bag:
+  - topic rates;
+  - gyro yaw and the still holds (P2-H4);
+  - each LAUNCH_ALIGN attempt: result, time, error, nudges, non-yaw commands, quiet time after leaving (P2-H1..H3);
+  - how often and how late the robot followed launch commands, which checks the simulation's `pulse_w` and delay assumptions.
+- Tests: `colcon test --packages-select lite3_launch_seq` on the rebased branch: 217 tests, 0 failures, 0 skipped; `test_session_report.py` 6 passed (incl. a bag written and read back); flake8, pep257 clean.
+- Open: the HUMAN tests.
