@@ -58,8 +58,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
                    stop_at_s: float = 0.0, log=print, launch_log: str = '',
                    pitch: float = 1.02, vlm_mode: str = 'replay',
                    competition_path: str = '',
-                   extrinsics: str = '', record_path: str = ''
-                   ) -> MissionRecord:
+                   extrinsics: str = '', record_path: str = '',
+                   perception_path: str = '') -> MissionRecord:
     """
     Run the replay; return the record (times in bag seconds).
 
@@ -70,7 +70,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
     unused. competition_path: a competition.yaml with this bag's own tasks
     (default: the installed one). extrinsics: side-camera mounts replacing
     the bag's ('' keeps them). record_path (live mode): file the VLM
-    replies are appended to, a replay file for later runs.
+    replies are appended to, a replay file for later runs. perception_path:
+    a perception.yaml replacing the installed one ('' keeps it).
     """
     info = rosbag2_py.Info().read_metadata(bag, '')
     bag_start = info.starting_time.nanoseconds / 1e9
@@ -88,6 +89,8 @@ def mission_replay(bag: str, arena: Optional[np.ndarray], reply_file: str,
         args.append(f'competition_path:={competition_path}')
     if record_path:
         args.append(f'vlm_record_path:={record_path}')
+    if perception_path:
+        args.append(f'perception_path:={perception_path}')
     if os.environ.get('LITE3_DETECTOR_MODEL'):
         args.append(f'detector_model:={os.environ["LITE3_DETECTOR_MODEL"]}')
     launch = subprocess.Popen(args, start_new_session=True, stdout=out,

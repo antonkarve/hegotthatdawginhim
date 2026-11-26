@@ -1,0 +1,28 @@
+[scene_query_node-4] [INFO] [1795711495.785559258] [scene_query]: scene_query started (replay): course on; scene boxes: course x1
+[scene_query_node-4] [INFO] [1795711531.503449342] [scene_query]: scene_query: course: failed: no recorded reply for this cell 1; course boxes: failed: dropped 1, ok 13
+[scene_query_node-4] [INFO] [1795711561.504425869] [scene_query]: scene_query: course: failed: no recorded reply for this cell 1; course boxes: failed: dropped 2, ok 13
+[scene_query_node-4] [ERROR] [1795711571.354010386] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [ERROR] [1795711576.358303707] [scene_query]: scene_query: course circuit breaker closed
+[scene_query_node-4] [INFO] [1795711591.485217395] [scene_query]: scene_query: course: failed: no recorded reply for this cell 2; course boxes: failed: dropped 8, ok 7
+[reporter_node-5] [INFO] [1795711604.293465458] [reporter]: scene boxes: (0, 1) workshop 1 (leading)
+[reporter_node-5] [INFO] [1795711604.295649611] [reporter]: submit M03: workshop  (0, 1) '' score 4 provisional
+[reporter_node-5] [INFO] [1795711604.296837831] [reporter]: submit M04:   None 'My friend is in the market.' score 94 confirmed
+[scene_query_node-4] [INFO] [1795711621.503800808] [scene_query]: scene_query: course: failed: no recorded reply for this cell 1; course boxes: failed: dropped 11, failed: no recorded reply for this frame 1, ok 3
+[scene_query_node-4] [ERROR] [1795711633.251983563] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [ERROR] [1795711638.256208316] [scene_query]: scene_query: course circuit breaker closed
+[reporter_node-5] [INFO] [1795711647.295887876] [reporter]: scene boxes: (0, 1) workshop 1 (leading), (3, 2) kitchen 1 (leading)
+[reporter_node-5] [INFO] [1795711647.297261770] [reporter]: submit M05: kitchen  (3, 2) '' score 10 provisional
+[scene_query_node-4] [INFO] [1795711651.487861646] [scene_query]: scene_query: course: failed: no recorded reply for this cell 3; course boxes: failed: dropped 11, ok 4
+[scene_query_node-4] [ERROR] [1795711670.139623747] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [ERROR] [1795711675.144986144] [scene_query]: scene_query: course circuit breaker closed
+[scene_query_node-4] [ERROR] [1795711679.677986667] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [INFO] [1795711681.502875893] [scene_query]: scene_query: course: failed: no recorded reply for this cell 4; course boxes: failed: dropped 7, ok 5
+[scene_query_node-4] [ERROR] [1795711684.681039753] [scene_query]: scene_query: course circuit breaker closed
+[scene_query_node-4] [INFO] [1795711711.489443591] [scene_query]: scene_query: course: failed: no recorded reply for this cell 2; course boxes: ok 12
+[scene_query_node-4] [ERROR] [1795711716.435005650] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [ERROR] [1795711721.440796151] [scene_query]: scene_query: course circuit breaker closed
+[scene_query_node-4] [ERROR] [1795711731.783723051] [scene_query]: scene_query: course circuit breaker opened
+[scene_query_node-4] [WARN] [1795711732.906673858] [scene_query.course]: course request 19 cell (5, 1): circuit breaker open (attempts 0)
+[scene_query_node-4] [ERROR] [1795711736.787077211] [scene_query]: scene_query: course circuit breaker closed
+[scene_query_node-4] [INFO] [1795711741.481241120] [scene_query]: scene_query: course: failed: circuit breaker open 1, failed: no recorded reply for this cell 4; course boxes: failed: dropped 1, ok 10
+[reporter_node-5] [INFO] [1795711757.681616930] [reporter]: FINISHING: final submissions

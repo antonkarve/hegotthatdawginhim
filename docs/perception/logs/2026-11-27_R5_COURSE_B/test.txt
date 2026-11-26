@@ -1,0 +1,33 @@
+replayed to 253.0 s; states [(0.0, 'EXPLORING'), (169.00028920173645, 'ON_TERRAIN'), (175.00423216819763, 'EXPLORING'), (195.00538682937622, 'PUSHING_CURTAIN'), (198.0035526752472, 'EXPLORING'), (215.00574803352356, 'ON_STAIRS'), (222.01547527313232, 'EXPLORING'), (252.97316932678223, 'FINISHING')]
+  query    1.4 s cell (0, 0) request 1
+  query   56.6 s cell (1, 0) request 2
+  query   69.8 s cell (1, 1) request 3
+  query   88.6 s cell (0, 1) request 4
+  query  106.4 s cell (1, 2) request 5
+  query  131.8 s cell (1, 2) request 6
+  query  140.0 s cell (2, 2) request 7
+  query  147.0 s cell (3, 2) request 8
+  query  168.7 s cell (3, 1) request 9
+  query  176.4 s cell (2, 1) request 10
+  query  178.0 s cell (2, 0) request 11
+  query  178.2 s cell (3, 0) request 12
+  query  199.2 s cell (3, 0) request 13
+  query  202.0 s cell (4, 0) request 14
+  query  214.9 s cell (4, 0) request 15
+  query  223.8 s cell (4, 2) request 16
+  query  224.7 s cell (5, 1) request 17
+  query  230.3 s cell (4, 2) request 18
+  query  231.4 s cell (5, 1) request 19
+first submission at 102.8 s of bag time
+scenes at the end: {(0, 1): 'workshop', (0, 2): '?', (1, 1): '?', (3, 2): 'kitchen', (14, 18): '?'}
+2 of 4 scene cells resolved
+        print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
+            print(f'  query {t:6.1f} s cell {cell} request {rid}')
+            print(f'first submission at {rec.submissions[0][0]:.1f} s of bag '
+        print(f'scenes at the end: {rec.scenes}')
+        print(f'{len(resolved)} of {len(scene_cells)} scene cells resolved')
+E       AssertionError: M01 never submitted (expected {'cell': (0, 2), 'scene': 'clinic', 'label': 'medical_kit'})
+E         M02 never submitted (expected {'cell': (0, 2), 'scene': 'clinic', 'label': 'radioactive'})
+E         2/4 scene cells resolved (target 80%)
+E       assert not ["M01 never submitted (expected {'cell': (0, 2), 'scene': 'clinic', 'label': 'medical_kit'})", "M02 never submitted (expected {'cell': (0, 2), 'scene': 'clinic', 'label': 'radioactive'})", '2/4 scene cells resolved (target 80%)']
+1 failed in 268.48s (0:04:28)
