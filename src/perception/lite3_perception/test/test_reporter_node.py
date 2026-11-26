@@ -143,12 +143,11 @@ class Rig:
         cell = (req.cell_x, req.cell_y)
         scene, objs, haz, person = SCENES.get(cell, ('none', [], [], False))
         conf = 0.3 if cell in self.unresolved else 0.9
-        for backend in ('course', 'cloud'):
-            self.results.publish(SceneResult(
-                request_id=req.request_id, backend=backend,
-                cell_x=cell[0], cell_y=cell[1], success=True,
-                scene_type=scene, object_labels=objs, hazard_labels=haz,
-                printed_person_visible=person, confidence=conf))
+        self.results.publish(SceneResult(
+            request_id=req.request_id, backend='course',
+            cell_x=cell[0], cell_y=cell[1], success=True,
+            scene_type=scene, object_labels=objs, hazard_labels=haz,
+            printed_person_visible=person, confidence=conf))
 
     def optical_frames(self):
         """Publish static base_link -> front and right optical frames."""
@@ -422,7 +421,7 @@ def test_second_view_requested_and_cancelled(rig):
                             for a in r.att))
     req = next(a for a in r.att if (a.cell_x, a.cell_y) == (4, 4))
     r.results.publish(SceneResult(
-        request_id=501, backend='cloud', cell_x=4, cell_y=4, success=True,
+        request_id=501, backend='course', cell_x=4, cell_y=4, success=True,
         scene_type='kitchen', object_labels=[], hazard_labels=[],
         printed_person_visible=False, confidence=0.9))
     assert wait(lambda: any(a.cancel and a.request_id == req.request_id
@@ -565,7 +564,7 @@ def _lost_right(make, **changes):
 
 def _clinic(r, request_id):
     r.results.publish(SceneResult(
-        request_id=request_id, backend='cloud', cell_x=1, cell_y=0,
+        request_id=request_id, backend='course', cell_x=1, cell_y=0,
         success=True, scene_type='clinic', object_labels=[],
         hazard_labels=[], printed_person_visible=False, confidence=0.9))
 

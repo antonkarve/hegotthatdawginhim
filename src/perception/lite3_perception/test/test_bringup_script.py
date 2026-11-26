@@ -36,8 +36,7 @@ def fake_ws(tmp_path):
     stubs.mkdir()
     for name in ('ros2', 'curl'):
         _exe(stubs / name, '#!/bin/bash\nexit 0\n')
-    env = dict(os.environ, PATH=f'{stubs}:{os.environ["PATH"]}', ROS_DOMAIN_ID='9',
-               LITE3_VLM_KEYFILE=str(tmp_path / 'no_key.env'))
+    env = dict(os.environ, PATH=f'{stubs}:{os.environ["PATH"]}', ROS_DOMAIN_ID='9')
     return ws, env
 
 
@@ -137,8 +136,7 @@ def _rig(tmp_path, ros2_body='exit 0\n'):
     logs = tmp_path / 'mn_logs'
     logs.mkdir()
     env = dict(os.environ, ROS_DOMAIN_ID='9', MN_LOGS=str(logs),
-               LITE3_PERCEPTION_START_WAIT_S='1', ROBOT_DDS_PROFILE='none',
-               LITE3_VLM_KEYFILE=str(tmp_path / 'no_key.env'))
+               LITE3_PERCEPTION_START_WAIT_S='1', ROBOT_DDS_PROFILE='none')
     return ws, env, logs, calls
 
 

@@ -3,8 +3,8 @@
 # mission_nav's ROBOT_GUIDE_INTEGRATED.md: navigation first (it publishes
 # /map and the arena frame from where the robot stands), then perception.
 # A wrapper around mission_nav's run_robot.sh ("rr"), adding the perception
-# checks: side-camera device permissions, the cloud VLM key, the course
-# servers, and that perception produces output.
+# checks: side-camera device permissions, the course servers, and that
+# perception produces output.
 #
 # Run from the workspace root (~/hegotthatdawginhim), robot standing still on
 # the start cell. Nothing here starts the run: after "up", the operator sets
@@ -46,7 +46,6 @@
 set -u
 WS=$PWD
 RR="bash $WS/src/mission_nav/tools/run_robot.sh"
-KEYFILE=${LITE3_VLM_KEYFILE:-$HOME/.config/lite3/cloud_vlm.env}
 # run_robot.sh's log folder and pid files: perception started here with
 # --no-side-cameras uses them, so "rr perception status|down" still work.
 LOGS=${MN_LOGS:-$HOME/mn_logs}
@@ -104,11 +103,10 @@ servers() {
   local h
   h=$(curl -s -m 5 "$VLM_URL/health")
   [ -n "$h" ] && ok "course VLM $VLM_URL: $h" \
-    || warn "course VLM $VLM_URL not reachable: scene queries fail over to the cloud VLM or go without scenes (expected on the cable alone)"
+    || warn "course VLM $VLM_URL not reachable: no scene queries, so no scenes (expected on the cable alone)"
   h=$(curl -s -m 5 "$SCORING_URL/health")
   [ -n "$h" ] && ok "scoring server $SCORING_URL: $h" \
     || warn "scoring server $SCORING_URL not reachable: submissions are only logged"
-  if [ -n "${CLOUD_VLM_API_KEY:-}" ]; then ok "cloud VLM key loaded"; else warn "no cloud VLM key ($KEYFILE missing): no cloud fallback"; fi
 }
 
 outputs() {
@@ -205,11 +203,6 @@ up() {
   [ "$WORKSTATION" = 1 ] && per=(compute:=workstation "${per[@]}")
   preflight
   if [ "$FAILS" -gt 0 ]; then echo "STOP: $FAILS preflight check(s) failed; nothing started"; return 1; fi
-  # The key must be in the environment of rr, which starts perception.
-  if [ -f "$KEYFILE" ]; then
-    # shellcheck disable=SC1090
-    . "$KEYFILE"
-  fi
   servers
   if [ "$WORKSTATION" = 1 ]; then
     workstation_detector
@@ -287,10 +280,6 @@ reset() {
     return 1
   fi
   echo "== reset: robot on the start cell, standing still; drivers and side cameras stay up"
-  if [ -f "$KEYFILE" ]; then
-    # shellcheck disable=SC1090
-    . "$KEYFILE"
-  fi
   if [ "$NO_SIDE" = 0 ] && ! running "$LOGS/side_cameras.pid"; then
     warn "side cameras not running (rr perception status): only the front camera will report"
   fi

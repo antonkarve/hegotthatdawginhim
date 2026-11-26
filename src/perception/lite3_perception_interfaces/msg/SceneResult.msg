@@ -1,6 +1,6 @@
 std_msgs/Header header
 uint32 request_id
-string backend                      # course | cloud
+string backend                      # course (cloud until 2026-11-26)
 int32 cell_x
 int32 cell_y
 bool success

@@ -27,10 +27,9 @@ import time
 
 import cv2
 
-from lite3_perception.core import vlm_backends as vb
-from lite3_perception.core.competition import load_competition
 from lite3_perception.core.labels import from_box_2d, to_yolo_lines
-from vlm_eval import CONFIG, ledger_total
+from gemini_client import (
+    API_KEY_ENV, GeminiBackend, estimate_cost_usd, ledger_total)
 
 CLASSES = ['survivor', 'qr_code', 'curtain', 'stairs', 'uneven_terrain']
 
@@ -136,12 +135,11 @@ def main() -> int:
         '~/perception_logs/vlm_spend.jsonl'))
     args = ap.parse_args()
 
-    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
-    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    key = os.environ.get(API_KEY_ENV, '')
     if not key:
-        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        print(f'set ${API_KEY_ENV}', file=sys.stderr)
         return 1
-    backend = vb.GeminiBackend(args.model, key, SCHEMA, args.thinking_level)
+    backend = GeminiBackend(args.model, key, SCHEMA, args.thinking_level)
     with open(os.path.join(args.dataset, 'index.csv')) as f:
         rows = [r for r in csv.DictReader(f)
                 if (not args.split or r['split'] == args.split)
@@ -199,8 +197,8 @@ def main() -> int:
                 time.sleep(wait)
             last_call = time.monotonic()
             reply = backend.query(jpeg, prompt, args.timeout)
-            cost = vb.estimate_cost_usd(reply.usage, args.price_in,
-                                        args.price_out)
+            cost = estimate_cost_usd(reply.usage, args.price_in,
+                                     args.price_out)
             if reply.usage:
                 last_cost = cost
             spent += cost

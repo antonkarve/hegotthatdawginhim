@@ -1,11 +1,12 @@
 """
 Scene query node (SPEC_PERCEPTION.md sections 6.4 and 12).
 
-The only client of the VLM backends. Every SceneRequest goes to each
-configured backend through its own BackendWorker (thread, queue, one
-request in flight, timeout and retries, circuit breaker), and each backend
-publishes its own SceneResult as soon as it has one. HTTP never runs on the
-executor thread.
+The only client of the VLM. The course server is the only backend: under
+the rule update of 2026-11-26 no other cloud VLM may be used for scene
+understanding. Every SceneRequest goes to it through a BackendWorker
+(thread, queue, one request in flight, timeout and retries, circuit
+breaker), which publishes a SceneResult as soon as it has one. HTTP never
+runs on the executor thread.
 
 backend_mode: live (the run), replay (bag tests: recorded replies from
 replay_path, logged at WARN; a live run can record its replies for that
@@ -19,14 +20,12 @@ Detection2DArray on <scene_boxes_topic_prefix>/<camera> with the image
 header, in box_width x box_height pixels, for lidar_fusion to place.
 Replay answers them from the reply file's box lines by camera and stamp.
 
-A stats line every stats_log_period_s gives each backend's successes,
-failures by cause, and the cloud tokens and estimated cost (cloud prices
-from the parameters), also totalled since start.
+A stats line every stats_log_period_s gives each backend's successes and
+failures by cause.
 """
 
 from collections import Counter
 import json
-import os
 import threading
 from typing import Dict
 
@@ -52,6 +51,7 @@ from lite3_perception.ros_params import (
     DOUBLE, INTEGER, STRING, STRING_ARRAY, declare_typed)
 
 MODES = ('live', 'replay', 'disabled')
+BACKENDS = ('course',)
 MAX_W, MAX_H = 1024, 768          # course server limit (spec 12.1)
 
 
@@ -92,11 +92,7 @@ class SceneQueryNode(Node):
             'fail_limit': INTEGER,
             'course_probe_period_s': DOUBLE,
             'course_connect_timeout_s': DOUBLE,
-            'cloud_cooldown_s': DOUBLE,
-            'cloud_thinking_level': STRING,
-            'cloud_url': STRING,
-            'cloud_price_in_per_m': DOUBLE,
-            'cloud_price_out_per_m': DOUBLE,
+            'box_cooldown_s': DOUBLE,
             'stats_log_period_s': DOUBLE,
             'scene_box_requests_topic': STRING,
             'scene_boxes_topic_prefix': STRING,
@@ -109,11 +105,12 @@ class SceneQueryNode(Node):
         self._competition = comp = load_or_exit(self, p['competition_path'])
         self._record_lock = threading.Lock()
         mode = p['backend_mode']
-        if mode not in MODES or set(p['backends']) - {'course', 'cloud'} \
-                or set(p['box_backends']) - {'course', 'cloud'}:
+        if mode not in MODES or set(p['backends']) - set(BACKENDS) \
+                or set(p['box_backends']) - set(BACKENDS):
             self.get_logger().fatal(
-                f'backend_mode must be one of {MODES} and backends a subset '
-                'and box_backends subsets of [course, cloud]')
+                f'backend_mode must be one of {MODES}, and backends and '
+                f'box_backends subsets of {list(BACKENDS)} (only the course '
+                'server may be queried)')
             raise SystemExit(1)
         with open(p['prompts_path'], encoding='utf-8') as f:
             template = yaml.safe_load(f)['cell_prompt']
@@ -137,20 +134,14 @@ class SceneQueryNode(Node):
                 self._disabled[name] = 'backend disabled (backend_mode)'
                 continue
             backend = self._make_backend(name, mode, replies)
-            if backend is None:
-                continue
-            breaker = (vb.CircuitBreaker(p['fail_limit'], 'probe',
-                                         p['course_probe_period_s'])
-                       if name == 'course' else
-                       vb.CircuitBreaker(p['fail_limit'], 'cooldown',
-                                         p['cloud_cooldown_s']))
+            breaker = vb.CircuitBreaker(p['fail_limit'], 'probe',
+                                        p['course_probe_period_s'])
             self._workers[name] = vb.BackendWorker(
                 backend, self._prompt, p['timeout_s'], p['retries'],
                 p['max_queue'], breaker, self._on_result, self._on_breaker)
         self._start_box_workers(mode, p['box_backends'])
         self._lock = threading.Lock()
         self._stats = {n: Counter() for n in p['backends']}
-        self._cost_total_usd = 0.0
         self.create_timer(p['stats_log_period_s'], self._log_stats)
         self.create_subscription(SceneRequest, p['scene_requests_topic'],
                                  self._on_request, internal_qos.INTERNAL)
@@ -178,8 +169,6 @@ class SceneQueryNode(Node):
             return
         replies = vb.load_box_replay(p['replay_path']) \
             if mode == 'replay' else {}
-        schema = sb.box_schema(v.scene_types, v.object_labels,
-                               v.hazard_labels)
         for name in names:
             workers = []
             for _ in range(max(1, p['box_workers'])):
@@ -187,20 +176,12 @@ class SceneQueryNode(Node):
                     backend = vb.BoxReplayBackend(
                         name, replies.get(name, {}),
                         p['box_replay_tolerance_s'])
-                elif name == 'course':
+                else:
                     backend = vb.CourseBackend(
                         comp.course_vlm_url, comp.group_id,
                         p['course_connect_timeout_s'])
-                else:
-                    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
-                    if not key:
-                        break
-                    backend = vb.GeminiBackend(
-                        comp.cloud_vlm.model, key, schema,
-                        p['cloud_thinking_level'],
-                        p['cloud_url'] or vb.GEMINI_URL)
                 breaker = vb.CircuitBreaker(p['fail_limit'], 'cooldown',
-                                            p['cloud_cooldown_s'])
+                                            p['box_cooldown_s'])
                 workers.append(vb.BackendWorker(
                     backend, self._box_prompt, p['box_timeout_s'], 0,
                     p['box_max_queue'], breaker, self._on_box_result,
@@ -212,19 +193,8 @@ class SceneQueryNode(Node):
         p, comp = self._params, self._competition
         if mode == 'replay':
             return vb.ReplayBackend(name, replies.get(name, {}))
-        if name == 'course':
-            return vb.CourseBackend(comp.course_vlm_url, comp.group_id,
-                                    p['course_connect_timeout_s'])
-        key = os.environ.get(comp.cloud_vlm.api_key_env, '')
-        if not key:
-            self._disabled[name] = (f'no API key in '
-                                    f'${comp.cloud_vlm.api_key_env}')
-            self._alert(f'scene_query: cloud backend off: '
-                        f'{self._disabled[name]}')
-            return None
-        return vb.GeminiBackend(
-            comp.cloud_vlm.model, key, vb.response_schema(comp.vocab),
-            p['cloud_thinking_level'], p['cloud_url'] or vb.GEMINI_URL)
+        return vb.CourseBackend(comp.course_vlm_url, comp.group_id,
+                                p['course_connect_timeout_s'])
 
     # Executor thread -----------------------------------------------------
 
@@ -247,12 +217,11 @@ class SceneQueryNode(Node):
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         meta = (msg.header, msg.camera, msg.box_width, msg.box_height)
         self._box_next += 1
-        for name, workers in self._box_workers.items():
+        # The course server takes at most 1024 x 768 (12.1).
+        jpeg = within_limit(jpeg)
+        for workers in self._box_workers.values():
             w = workers[self._box_next % len(workers)]
-            # The course server takes at most 1024 x 768 (12.1).
-            w.submit(vb.Job(msg.request_id, (msg.camera, stamp),
-                            within_limit(jpeg) if name == 'course' else jpeg,
-                            meta))
+            w.submit(vb.Job(msg.request_id, (msg.camera, stamp), jpeg, meta))
 
     # Worker threads ------------------------------------------------------
 
@@ -261,8 +230,7 @@ class SceneQueryNode(Node):
         header, camera, width, height = job.meta
         reply = result.reply
         self._record_box(result)
-        self._count(f'{result.backend} boxes', reply.ok, reply.error,
-                    reply.usage, result.backend == 'cloud')
+        self._count(f'{result.backend} boxes', reply.ok, reply.error)
         if not reply.ok:
             self.get_logger().get_child(f'{result.backend}_boxes').warn(
                 f'{result.backend} box request {job.request_id} {camera}: '
@@ -356,8 +324,7 @@ class SceneQueryNode(Node):
                 out.qr_visible = parsed.qr_visible
                 out.confidence = parsed.confidence
                 out.evidence = parsed.evidence
-        self._count(backend, out.success, out.error, reply.usage,
-                    backend == 'cloud')
+        self._count(backend, out.success, out.error)
         if not out.success:
             # One logger per backend, so one backend's failures cannot
             # throttle away another's.
@@ -366,42 +333,24 @@ class SceneQueryNode(Node):
                 f'(attempts {attempts})', throttle_duration_sec=2.0)
         self._results_pub.publish(out)
 
-    def _count(self, backend: str, ok: bool, error: str, usage,
-               cloud: bool) -> None:
-        cost = vb.estimate_cost_usd(
-            usage or {}, self._params['cloud_price_in_per_m'],
-            self._params['cloud_price_out_per_m']) if cloud else 0.0
+    def _count(self, backend: str, ok: bool, error: str) -> None:
         with self._lock:
             c = self._stats.setdefault(backend, Counter())
             if ok:
                 c['ok'] += 1
             else:
                 c['failed: ' + (error.split(':')[0][:40] or '?')] += 1
-            for k, v in (usage or {}).items():
-                if k in ('promptTokenCount', 'candidatesTokenCount',
-                         'thoughtsTokenCount'):
-                    c[k] += int(v)
-            c['cost_microusd'] += int(round(cost * 1e6))
-            self._cost_total_usd += cost
 
     def _log_stats(self) -> None:
         with self._lock:
             stats = {n: dict(c) for n, c in self._stats.items()}
-            total = self._cost_total_usd
             for c in self._stats.values():
                 c.clear()
-        parts = []
-        for name, c in stats.items():
-            cost = c.pop('cost_microusd', 0) / 1e6
-            tokens = ' '.join(f'{k[:-10]} {c.pop(k)}' for k in sorted(c)
-                              if k.endswith('TokenCount'))
-            text = ', '.join(f'{k} {v}' for k, v in sorted(c.items())) \
-                or 'idle'
-            if name.startswith('cloud'):
-                text += f' (tokens {tokens or "0"}; US${cost:.4f})'
-            parts.append(f'{name}: {text}')
-        self.get_logger().info('scene_query: ' + '; '.join(parts) +
-                               f'; cloud since start US${total:.4f}')
+        parts = [f'{name}: ' + (', '.join(f'{k} {v}'
+                                          for k, v in sorted(c.items()))
+                                or 'idle')
+                 for name, c in stats.items()]
+        self.get_logger().info('scene_query: ' + '; '.join(parts))
 
     def _on_breaker(self, backend: str, change: str) -> None:
         self._alert(f'scene_query: {backend} circuit breaker {change}')

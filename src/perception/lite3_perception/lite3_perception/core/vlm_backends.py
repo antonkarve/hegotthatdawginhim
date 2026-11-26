@@ -1,14 +1,14 @@
 """
-VLM backends: course server and Gemini, circuit breaker, worker (spec 12).
+VLM backend: the course server, circuit breaker, worker (spec 12).
 
-ROS-free (uses requests). Each backend turns (JPEG, prompt) into a
-RawReply; BackendWorker runs one backend on its own thread with its own
-queue (oldest dropped), one request in flight, timeout and retries, and a
+ROS-free (uses requests). A backend turns (JPEG, prompt) into a RawReply;
+BackendWorker runs one backend on its own thread with its own queue
+(oldest dropped), one request in flight, timeout and retries, and a
 CircuitBreaker. ReplayBackend answers from recorded replies for bag tests.
-The cloud API key is read from the environment and never logged.
+The course server is the only VLM the robot may query (rule update,
+2026-11-26).
 """
 
-import base64
 import json
 import threading
 import time
@@ -19,9 +19,6 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 import requests
 
 from lite3_perception.core.competition import Vocab
-
-GEMINI_URL = ('https://generativelanguage.googleapis.com/v1beta/models/'
-              '{model}:generateContent')
 
 
 @dataclass
@@ -34,6 +31,7 @@ class RawReply:
     latency_s: float = 0.0
     usage: Dict[str, int] = field(default_factory=dict)
     retry_after_s: Optional[float] = None
+    server_s: Optional[float] = None  # course: processing_time_s reported
 
 
 def build_prompt(template: str, vocab: Vocab) -> str:
@@ -42,28 +40,6 @@ def build_prompt(template: str, vocab: Vocab) -> str:
         scene_types=', '.join(vocab.scene_types),
         object_labels=', '.join(vocab.object_labels),
         hazard_labels=', '.join(vocab.hazard_labels))
-
-
-def response_schema(vocab: Vocab) -> Dict[str, Any]:
-    """JSON schema of a reply (10.3), for Gemini's structured output."""
-    return {
-        'type': 'object',
-        'properties': {
-            'scene_type': {'type': 'string',
-                           'enum': list(vocab.scene_types) + ['none']},
-            'object_labels': {'type': 'array', 'items': {
-                'type': 'string', 'enum': list(vocab.object_labels)}},
-            'hazard_labels': {'type': 'array', 'items': {
-                'type': 'string', 'enum': list(vocab.hazard_labels)}},
-            'printed_person_visible': {'type': 'boolean'},
-            'qr_visible': {'type': 'boolean'},
-            'confidence': {'type': 'number', 'minimum': 0, 'maximum': 1},
-            'evidence': {'type': 'string'},
-        },
-        'required': ['scene_type', 'object_labels', 'hazard_labels',
-                     'printed_person_visible', 'qr_visible', 'confidence',
-                     'evidence'],
-    }
 
 
 def _retry_after(headers) -> Optional[float]:
@@ -112,10 +88,15 @@ class CourseBackend:
             return RawReply(False, error=f'HTTP {r.status_code} {err}'.strip(),
                             latency_s=latency,
                             retry_after_s=_retry_after(r.headers))
+        server_s = body.get('processing_time_s')
+        server_s = float(server_s) if isinstance(server_s, (int, float)) \
+            and not isinstance(server_s, bool) else None
         result = body.get('result')
         if not isinstance(result, str):
-            return RawReply(False, error='no result string', latency_s=latency)
-        return RawReply(True, text=result, latency_s=latency)
+            return RawReply(False, error='no result string', latency_s=latency,
+                            server_s=server_s)
+        return RawReply(True, text=result, latency_s=latency,
+                        server_s=server_s)
 
     def healthy(self, timeout_s: float) -> bool:
         """GET /health answers 200 (circuit-breaker probe)."""
@@ -124,78 +105,6 @@ class CourseBackend:
                                   timeout=timeout_s).status_code == 200
         except requests.RequestException:
             return False
-
-
-class GeminiBackend:
-    """Gemini generateContent over REST with JSON output (spec 12.2)."""
-
-    name = 'cloud'
-
-    def __init__(self, model: str, api_key: str, schema: Dict[str, Any],
-                 thinking_level: str = '', url: str = GEMINI_URL,
-                 session: Optional[requests.Session] = None) -> None:
-        """Set the model; api_key is kept private and never logged."""
-        self.model = model
-        self._key = api_key
-        self._schema = schema
-        self._thinking = thinking_level
-        self._url = url.format(model=model)
-        self._http = session or requests.Session()
-
-    def body(self, jpeg: bytes, prompt: str) -> Dict[str, Any]:
-        """Return the request body: prompt text and the inline JPEG."""
-        config: Dict[str, Any] = {'responseMimeType': 'application/json',
-                                  'responseJsonSchema': self._schema}
-        if self._thinking:
-            config['thinkingConfig'] = {'thinkingLevel': self._thinking}
-        return {'contents': [{'role': 'user', 'parts': [
-            {'text': prompt},
-            {'inlineData': {'mimeType': 'image/jpeg',
-                            'data': base64.b64encode(jpeg).decode('ascii')}},
-        ]}], 'generationConfig': config}
-
-    def query(self, jpeg: bytes, prompt: str, timeout_s: float) -> RawReply:
-        """Send one image and prompt; return the reply text or the error."""
-        t0 = time.monotonic()
-        try:
-            r = self._http.post(self._url, json=self.body(jpeg, prompt),
-                                headers={'x-goog-api-key': self._key},
-                                timeout=timeout_s)
-        except requests.RequestException as e:
-            # Never include the request (it carries the key) in errors.
-            return RawReply(False, error=type(e).__name__,
-                            latency_s=time.monotonic() - t0)
-        latency = time.monotonic() - t0
-        try:
-            body = r.json()
-        except ValueError:
-            body = None
-        if r.status_code != 200 or not isinstance(body, dict):
-            msg = ''
-            if isinstance(body, dict) and isinstance(body.get('error'), dict):
-                msg = str(body['error'].get('status', '')) + ': ' + str(
-                    body['error'].get('message', ''))[:200]
-            return RawReply(False, error=f'HTTP {r.status_code} {msg}'.strip(),
-                            latency_s=latency,
-                            retry_after_s=_retry_after(r.headers))
-        usage = {k: int(v) for k, v in body.get('usageMetadata', {}).items()
-                 if isinstance(v, int)}
-        try:
-            cand = body['candidates'][0]
-            parts = cand['content']['parts']
-            text = ''.join(p.get('text', '') for p in parts
-                           if not p.get('thought'))
-        except (KeyError, IndexError, TypeError):
-            reason = ''
-            if isinstance(body.get('candidates'), list) and body['candidates']:
-                reason = str(body['candidates'][0].get('finishReason', ''))
-            return RawReply(False, error=f'no text in reply {reason}'.strip(),
-                            latency_s=latency, usage=usage)
-        return RawReply(True, text=text, latency_s=latency, usage=usage)
-
-    def healthy(self, timeout_s: float) -> bool:
-        """Not used: the cloud breaker uses a cooldown instead of a probe."""
-        return True
 
 
 class ReplayBackend:
@@ -275,10 +184,11 @@ class CircuitBreaker:
     """
     Opens after fail_limit consecutive failures (spec 12.4).
 
-    While open, requests are dropped. mode 'probe' (course): closes when a
-    health probe, at most every period_s, succeeds. mode 'cooldown'
-    (cloud): after period_s one request is let through; it closes the
-    breaker if it succeeds, else the cooldown restarts. Time is passed in.
+    While open, requests are dropped. mode 'probe' (cell queries): closes
+    when a health probe, at most every period_s, succeeds. mode 'cooldown'
+    (scene-box workers): after period_s one request is let through; it
+    closes the breaker if it succeeds, else the cooldown restarts. Time is
+    passed in.
     """
 
     def __init__(self, fail_limit: int, mode: str, period_s: float) -> None:
@@ -509,15 +419,6 @@ def load_box_replay(path: str) -> Dict[str, Dict[str, List[tuple]]]:
                 (float(d['stamp']), d['text'] if d.get('ok') else None,
                  float(d.get('latency_s', 0.0))))
     return out
-
-
-def estimate_cost_usd(usage: Dict[str, int], price_in_per_m: float,
-                      price_out_per_m: float) -> float:
-    """Cost of one Gemini call from its usageMetadata (output incl. thinking)."""
-    tokens_in = usage.get('promptTokenCount', 0)
-    tokens_out = usage.get('candidatesTokenCount', 0) + \
-        usage.get('thoughtsTokenCount', 0)
-    return (tokens_in * price_in_per_m + tokens_out * price_out_per_m) / 1e6
 
 
 def mean(values: Sequence[float]) -> float:

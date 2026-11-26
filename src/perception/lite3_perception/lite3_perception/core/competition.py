@@ -48,15 +48,6 @@ class Vocab:
 
 
 @dataclass(frozen=True)
-class CloudVlm:
-    """Cloud VLM backend settings. The API key itself is never stored."""
-
-    provider: str
-    model: str
-    api_key_env: str
-
-
-@dataclass(frozen=True)
 class TaskTarget:
     """One task and its target, as written before the run."""
 
@@ -74,7 +65,6 @@ class Competition:
     group_id: str
     scoring_url: str                  # the endpoint of scoring_arena
     course_vlm_url: str
-    cloud_vlm: CloudVlm
     vocab: Vocab
     scene_synonyms: Dict[str, Tuple[str, ...]]
     tasks: Tuple[TaskTarget, ...]
@@ -111,10 +101,11 @@ def parse_competition(data: Any) -> Competition:
     _check_keys(data, TOP_KEYS, set(), 'competition')
     vocab = _parse_vocab(data['vocab'])
     scoring_urls, scoring_arena, scoring_url = _parse_scoring(data['scoring'])
-    _check_keys(data['vlm'], {'course', 'cloud'}, set(), 'vlm')
+    # vlm.cloud is accepted and ignored, so competition.yaml copies saved
+    # with the truth walks still load: only the course server may be
+    # queried (rule update, 2026-11-26).
+    _check_keys(data['vlm'], {'course'}, {'cloud'}, 'vlm')
     _check_keys(data['vlm']['course'], {'url'}, set(), 'vlm.course')
-    cloud = data['vlm']['cloud']
-    _check_keys(cloud, {'provider', 'model', 'api_key_env'}, set(), 'vlm.cloud')
 
     return Competition(
         group_id=_group_id(data['group_id']),
@@ -122,11 +113,6 @@ def parse_competition(data: Any) -> Competition:
         scoring_urls=scoring_urls,
         scoring_arena=scoring_arena,
         course_vlm_url=_url(data['vlm']['course']['url'], 'vlm.course.url'),
-        cloud_vlm=CloudVlm(
-            provider=_string(cloud['provider'], 'vlm.cloud.provider'),
-            model=_string(cloud['model'], 'vlm.cloud.model'),
-            api_key_env=_string(cloud['api_key_env'], 'vlm.cloud.api_key_env'),
-        ),
         vocab=vocab,
         scene_synonyms=_parse_synonyms(data['scene_synonyms'], vocab),
         tasks=_parse_tasks(data['tasks'], vocab),

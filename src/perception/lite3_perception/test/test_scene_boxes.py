@@ -10,14 +10,10 @@ HAZARDS = ('flammable',)
 LABELS = OBJECTS + HAZARDS + (sb.PERSON, sb.PROP)
 
 
-def test_prompt_and_schema_carry_the_vocabularies():
-    """Vocabularies are filled into the prompt and the schema enums."""
+def test_prompt_carries_the_vocabularies():
+    """Vocabularies are filled into the prompt."""
     p = sb.build_box_prompt(SCENES, OBJECTS, HAZARDS)
     assert 'kitchen, market' in p and 'food, utensils' in p
-    s = sb.box_schema(SCENES, OBJECTS, HAZARDS)
-    item = s['properties']['items']['items']['properties']
-    assert item['label']['enum'] == list(LABELS)
-    assert item['scene_type']['enum'] == ['kitchen', 'market', 'none']
 
 
 def test_parse_items_to_pixels_and_drops_bad_ones():
@@ -35,6 +31,17 @@ def test_parse_items_to_pixels_and_drops_bad_ones():
     assert (a.cx, a.cy, a.w, a.h) == (160.0, 360.0, 320.0, 240.0)
     assert b.label == sb.PROP and b.scene_type == sb.NONE
     assert sb.parse_items('not json', 640, 480, LABELS, SCENES) == []
+
+
+def test_parse_items_unwraps_a_fence_and_skips_odd_boxes():
+    """A fenced reply parses; a box_2d that is not a list is skipped."""
+    text = '```json\n' + json.dumps({'items': [
+        {'label': 'food', 'scene_type': 'kitchen', 'box_2d': 7},
+        {'label': 'food', 'scene_type': 'kitchen',
+         'box_2d': [0, 0, 500, 500]}]}) + '\n```'
+    items = sb.parse_items(text, 100, 100, LABELS, SCENES)
+    assert [(i.cx, i.cy) for i in items] == [(25.0, 25.0)]
+    assert sb.parse_items(None, 100, 100, LABELS, SCENES) == []
 
 
 def test_class_name_round_trip():

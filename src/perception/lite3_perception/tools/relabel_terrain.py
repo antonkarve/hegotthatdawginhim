@@ -354,21 +354,19 @@ def composite(frame: np.ndarray, lab, refs, width: int = 1024) -> np.ndarray:
 
 def cmd_ask(args) -> int:
     """Two-way Gemini classification of every terrain box."""
-    from lite3_perception.core import vlm_backends as vb
-    from lite3_perception.core.competition import load_competition
     sys.path.insert(0, HERE)
-    from vlm_eval import CONFIG, ledger_total
+    from gemini_client import (
+        API_KEY_ENV, GeminiBackend, estimate_cost_usd, ledger_total)
 
-    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
-    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    key = os.environ.get(API_KEY_ENV, '')
     if not key:
-        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        print(f'set ${API_KEY_ENV}', file=sys.stderr)
         return 1
     refs = [cv2.imread(p) for p in REFS]
     if any(r is None for r in refs):
         print(f'reference photos missing: {REFS}', file=sys.stderr)
         return 1
-    backend = vb.GeminiBackend(args.model, key, SCHEMA, args.thinking_level)
+    backend = GeminiBackend(args.model, key, SCHEMA, args.thinking_level)
     out_path = os.path.join(args.dataset, 'p8b_terrain_gemini.jsonl')
     done = set()
     if os.path.isfile(out_path):
@@ -405,8 +403,8 @@ def cmd_ask(args) -> int:
                     time.sleep(wait)
                 last_call = time.monotonic()
                 reply = backend.query(jpeg, PROMPT, args.timeout)
-                cost = vb.estimate_cost_usd(reply.usage, args.price_in,
-                                            args.price_out)
+                cost = estimate_cost_usd(reply.usage, args.price_in,
+                                         args.price_out)
                 if reply.usage:
                     last_cost = cost
                 spent += cost
@@ -490,16 +488,14 @@ BOX_SCHEMA = {
 
 def cmd_boxes(args) -> int:
     """Gemini slots boxes on walk frames with the slots in view."""
-    from lite3_perception.core import vlm_backends as vb
-    from lite3_perception.core.competition import load_competition
     from lite3_perception.core.labels import from_box_2d
     sys.path.insert(0, HERE)
-    from vlm_eval import CONFIG, ledger_total
+    from gemini_client import (
+        API_KEY_ENV, GeminiBackend, estimate_cost_usd, ledger_total)
 
-    comp = load_competition(os.path.join(CONFIG, 'competition.yaml'))
-    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    key = os.environ.get(API_KEY_ENV, '')
     if not key:
-        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        print(f'set ${API_KEY_ENV}', file=sys.stderr)
         return 1
     files, cls_of = [], {}
     if args.missing:
@@ -526,8 +522,8 @@ def cmd_boxes(args) -> int:
     todo = [f for f in files if f not in done]
     if args.limit:
         todo = todo[:args.limit]
-    backend = vb.GeminiBackend(args.model, key, BOX_SCHEMA,
-                               args.thinking_level)
+    backend = GeminiBackend(args.model, key, BOX_SCHEMA,
+                            args.thinking_level)
     spent = ledger_total(args.ledger)
     print(f'{len(todo)} frames to ask of {len(files)}; ledger '
           f'US${spent:.4f} of US${args.budget_usd:.2f}')
@@ -555,8 +551,8 @@ def cmd_boxes(args) -> int:
                 last_call = time.monotonic()
                 cls = cls_of.get(file, 'slots')
                 reply = backend.query(jpeg, BOX_PROMPTS[cls], args.timeout)
-                cost = vb.estimate_cost_usd(reply.usage, args.price_in,
-                                            args.price_out)
+                cost = estimate_cost_usd(reply.usage, args.price_in,
+                                         args.price_out)
                 if reply.usage:
                     last_cost = cost
                 spent += cost

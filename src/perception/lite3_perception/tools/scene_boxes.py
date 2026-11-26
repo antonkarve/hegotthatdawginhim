@@ -6,10 +6,11 @@ Scene evidence as boxes (core/scene_boxes.py) against the current cell
 prompt credited to the robot's cell.
 
 query  samples each camera every --period s of bag time (inside the
-       truth's pose window), sends each frame to the cloud VLM twice (the
-       box prompt and the current cell prompt, config/prompts.yaml) and
-       writes <out>/replies.jsonl. Every call is priced and added to the
-       spend ledger; the run stops before the ledger passes --budget-usd.
+       truth's pose window), sends each frame to the course VLM server
+       twice (the box prompt and the current cell prompt,
+       config/prompts.yaml), scaled to fit 1024 x 768, and writes
+       <out>/replies.jsonl. --workers 1 (the default) keeps one query in
+       flight, as the server takes one at a time per group.
 inject (a ROS node, started by run) publishes the boxes of each sampled
        frame on /perception/detections/<camera> when that image is
        played, with the image header, as the detector does; lidar_fusion
@@ -19,8 +20,7 @@ run    plays the bag through perception with inject running and writes
 score  compares both methods per cell against truth.yaml and writes
        <out>/score.txt.
 
-Usage (workspace sourced, the key in the environment variable named in
-competition.yaml):
+Usage (workspace sourced, on RI_network):
   python3 tools/scene_boxes.py query bags/walk_cells_B_2026-11-23 \
       --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
       --out ~/perception_logs/scene_boxes_B [--period 1.0]
@@ -34,7 +34,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 
 import cv2
@@ -49,6 +48,7 @@ from lite3_perception.core import scene_boxes as sb
 from lite3_perception.core import vlm_backends as vb
 from lite3_perception.core.cells import point_target_cell, snap
 from lite3_perception.core.competition import load_competition
+from lite3_perception.core.frames import fit
 from lite3_perception.core.images import decode_compressed, ImageDecodeError
 from lite3_perception.core.projection import make_transform
 from lite3_perception.core.tf_tree import StaticTree
@@ -149,57 +149,30 @@ def sample_frames(bag: str, truth, period: float, out_dir: str):
 
 def cmd_query(args) -> int:
     """Sample frames and query both prompts."""
-    comp, truth, params = _setup(args)
+    comp, truth, _ = _setup(args)
     v = comp.vocab
-    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
-    if not key:
-        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
-        return 1
-    sq = params['scene_query']['ros__parameters']
-    price_in, price_out = sq['cloud_price_in_per_m'], \
-        sq['cloud_price_out_per_m']
-    model = args.model or comp.cloud_vlm.model
     with open(os.path.join(CONFIG, 'prompts.yaml')) as f:
         cell_prompt = vb.build_prompt(yaml.safe_load(f)['cell_prompt'], v)
     prompts = {
-        'box': (sb.build_box_prompt(v.scene_types, v.object_labels,
-                                    v.hazard_labels),
-                vb.GeminiBackend(model, key, sb.box_schema(
-                    v.scene_types, v.object_labels, v.hazard_labels),
-                    args.thinking_level)),
-        'cell': (cell_prompt, vb.GeminiBackend(
-            model, key, vb.response_schema(v), args.thinking_level)),
+        'box': sb.build_box_prompt(v.scene_types, v.object_labels,
+                                   v.hazard_labels),
+        'cell': cell_prompt,
     }
+    backend = vb.CourseBackend(comp.course_vlm_url, comp.group_id)
     os.makedirs(args.out, exist_ok=True)
     frames = list(sample_frames(args.bag, truth, args.period,
                                 os.path.join(args.out, 'frames')))
     print(f'{len(frames)} frames sampled')
-    lock = threading.Lock()
-    spent = [ledger_total(args.ledger)]
-    stop = threading.Event()
 
     def one(frame, kind):
-        if stop.is_set():
-            return None
-        with lock:
-            if spent[0] + 0.002 > args.budget_usd:
-                stop.set()
-                return None
-        prompt, backend = prompts[kind]
-        with open(frame['image'], 'rb') as f:
-            jpeg = f.read()
-        reply = backend.query(jpeg, prompt, args.timeout)
-        cost = vb.estimate_cost_usd(reply.usage, price_in, price_out)
-        with lock:
-            spent[0] += cost
-            with open(args.ledger, 'a') as led:
-                led.write(json.dumps({'t': time.time(), 'model': model,
-                                      'usage': reply.usage,
-                                      'cost_usd': cost,
-                                      'run': args.out}) + '\n')
+        # Boxes are 0-1000 of the image, so scaling to the server's limit
+        # leaves them valid for the frame's own width and height.
+        img = fit(cv2.imread(frame['image']), 1024, 768)
+        jpeg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY,
+                                          90])[1].tobytes()
+        reply = backend.query(jpeg, prompts[kind], args.timeout)
         return dict(frame, kind=kind, ok=reply.ok, text=reply.text,
-                    error=reply.error, latency_s=reply.latency_s,
-                    cost_usd=cost)
+                    error=reply.error, latency_s=reply.latency_s)
 
     rows = 0
     with open(os.path.join(args.out, 'replies.jsonl'), 'w') as out, \
@@ -212,18 +185,8 @@ def cmd_query(args) -> int:
                 continue
             out.write(json.dumps(row) + '\n')
             rows += 1
-    print(f'{rows} replies; ledger US${spent[0]:.4f}'
-          + ('; stopped at the budget' if stop.is_set() else ''))
+    print(f'{rows} replies')
     return 0
-
-
-def ledger_total(path: str) -> float:
-    """Spend so far in the ledger (USD)."""
-    if not os.path.isfile(path):
-        return 0.0
-    with open(path) as f:
-        return sum(json.loads(line).get('cost_usd', 0.0)
-                   for line in f if line.strip())
 
 
 def load_rows(out: str, kind: str):
@@ -482,13 +445,8 @@ def main() -> int:
                     help='score: votes a scene needs in a cell')
     ap.add_argument('--unique', choices=sb.UNIQUE_MODES, default='off',
                     help='score: each scene type at most once in the arena')
-    ap.add_argument('--model', default='')
-    ap.add_argument('--thinking-level', default='MINIMAL')
-    ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--timeout', type=float, default=20.0)
-    ap.add_argument('--budget-usd', type=float, default=5.0)
-    ap.add_argument('--ledger', default=os.path.expanduser(
-        '~/perception_logs/vlm_spend.jsonl'))
     args = ap.parse_args()
     args.out = os.path.expanduser(args.out)
     return {'query': cmd_query, 'inject': cmd_inject, 'run': cmd_run,

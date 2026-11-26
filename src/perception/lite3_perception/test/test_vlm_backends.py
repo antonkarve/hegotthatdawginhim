@@ -9,7 +9,7 @@ import time
 import cv2
 from lite3_perception.core import vlm_backends as vb
 from lite3_perception.core.competition import load_competition
-from mock_vlm import GOOD, MockCourse, MockGemini
+from mock_vlm import GOOD, MockCourse
 import numpy as np
 import pytest
 
@@ -24,12 +24,6 @@ def test_build_prompt_inserts_vocabularies():
                         'hazards {hazard_labels}; {{json}}', VOCAB)
     assert 'kitchen, market' in p and 'hand_tools' in p
     assert 'high_voltage' in p and '{json}' in p
-
-
-def test_schema_lists_vocabulary_and_none():
-    s = vb.response_schema(VOCAB)
-    assert s['properties']['scene_type']['enum'][-1] == 'none'
-    assert set(s['required']) == set(s['properties'])
 
 
 def test_course_request_format_and_reply():
@@ -64,42 +58,6 @@ def test_course_errors(step, fragment):
     try:
         r = vb.CourseBackend(m.url, 'g').query(JPEG, 'x', 5.0)
         assert not r.ok and fragment in r.error
-    finally:
-        m.close()
-
-
-def test_gemini_request_format_usage_and_key_not_leaked():
-    m = MockGemini()
-    try:
-        be = vb.GeminiBackend('gemini-x', 'SECRET', vb.response_schema(VOCAB),
-                              'MINIMAL', url=m.url)
-        r = be.query(JPEG, 'Describe.', 5.0)
-        assert r.ok and r.text == GOOD
-        assert r.usage['promptTokenCount'] == 900
-        (req,) = m.requests
-        assert req['path'] == '/v1beta/models/gemini-x:generateContent'
-        assert req['key'] == 'SECRET'
-        assert req['config']['responseMimeType'] == 'application/json'
-        assert req['config']['thinkingConfig'] == {'thinkingLevel': 'MINIMAL'}
-        assert req['image_size'] == (1024, 768)
-        m.script = [('http', 429, {'error': {'status': 'RESOURCE_EXHAUSTED',
-                                             'message': 'quota'}})]
-        r = be.query(JPEG, 'x', 5.0)
-        assert not r.ok and 'RESOURCE_EXHAUSTED' in r.error
-        assert 'SECRET' not in r.error
-    finally:
-        m.close()
-    # Connection refused: the error names the exception only.
-    r = be.query(JPEG, 'x', 1.0)
-    assert not r.ok and 'SECRET' not in r.error
-
-
-def test_gemini_reply_without_text():
-    m = MockGemini()
-    m.script = [('http', 200, {'candidates': [{'finishReason': 'SAFETY'}]})]
-    try:
-        r = vb.GeminiBackend('g', 'k', {}, url=m.url).query(JPEG, 'x', 5.0)
-        assert not r.ok and 'SAFETY' in r.error
     finally:
         m.close()
 
@@ -236,8 +194,8 @@ def test_worker_queue_drops_oldest_and_one_in_flight():
 
 def test_replay_backend_order_repeat_and_unknown_cell():
     slept = []
-    be = vb.ReplayBackend('cloud', {(1, 0): [('A', 0.5), (None, 0.1),
-                                             ('C', 0.2)]}, slept.append)
+    be = vb.ReplayBackend('course', {(1, 0): [('A', 0.5), (None, 0.1),
+                                              ('C', 0.2)]}, slept.append)
     be.cell = (1, 0)
     texts = [be.query(b'', '', 8.0) for _ in range(4)]
     assert [t.text for t in texts] == ['A', '', 'C', 'C']
@@ -262,16 +220,9 @@ def test_load_replay_file():
     assert out['course'][(1, 1)] == [('T2', 3.0)]
 
 
-def test_cost_estimate():
-    usage = {'promptTokenCount': 1000, 'candidatesTokenCount': 100,
-             'thoughtsTokenCount': 50}
-    assert vb.estimate_cost_usd(usage, 0.30, 2.50) == pytest.approx(
-        (1000 * 0.30 + 150 * 2.50) / 1e6)
-
-
 def test_box_replay_answers_the_nearest_frame_within_tolerance():
-    b = vb.BoxReplayBackend('cloud', {'front': [(5.0, 'A', 0.0),
-                                                (6.0, None, 0.0)]},
+    b = vb.BoxReplayBackend('course', {'front': [(5.0, 'A', 0.0),
+                                                 (6.0, None, 0.0)]},
                             tolerance_s=0.05, sleep=lambda s: None)
     b.cell = ('front', 5.02)
     assert b.query(b'', '', 1.0).text == 'A'
@@ -286,10 +237,10 @@ def test_box_replay_answers_the_nearest_frame_within_tolerance():
 def test_reply_file_keeps_cell_and_box_lines_apart():
     path = os.path.join(tempfile.mkdtemp(), 'r.jsonl')
     with open(path, 'w') as f:
-        f.write(json.dumps({'backend': 'cloud', 'cell': [1, 0], 'ok': True,
+        f.write(json.dumps({'backend': 'course', 'cell': [1, 0], 'ok': True,
                             'text': 'C', 'latency_s': 0.1}) + '\n')
-        f.write(json.dumps({'kind': 'box', 'backend': 'cloud',
+        f.write(json.dumps({'kind': 'box', 'backend': 'course',
                             'camera': 'left', 'stamp': 3.5, 'ok': True,
                             'text': 'B', 'latency_s': 0.2}) + '\n')
-    assert vb.load_replay_file(path) == {'cloud': {(1, 0): [('C', 0.1)]}}
-    assert vb.load_box_replay(path) == {'cloud': {'left': [(3.5, 'B', 0.2)]}}
+    assert vb.load_replay_file(path) == {'course': {(1, 0): [('C', 0.1)]}}
+    assert vb.load_box_replay(path) == {'course': {'left': [(3.5, 'B', 0.2)]}}

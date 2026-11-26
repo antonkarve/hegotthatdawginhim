@@ -145,7 +145,7 @@ class ReporterNode(Node):
             'query_neighbour_radius_m', 'neighbour_wall_max_range_m',
             'view_tf_tolerance_s', 'cell_margin_threshold_m',
             'cell_bias_m', 'corner_ambiguity_m', 'vlm_min_conf', 'w_course',
-            'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
+            'w_local_survivor', 'persist_window_s', 'track_iou',
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
             'terrain_hint_min_score', 'stairs_depth_bias_m',
@@ -201,7 +201,7 @@ class ReporterNode(Node):
         self._lock = threading.RLock()
 
         # Decision state.
-        self._cmap = CellMap({'course': p['w_course'], 'cloud': p['w_cloud']},
+        self._cmap = CellMap({'course': p['w_course']},
                              p['w_local_survivor'], p['vlm_min_conf'],
                              p['scene_min_score'], p['overwrite_margin'],
                              p['min_viewpoint_change_m'],
