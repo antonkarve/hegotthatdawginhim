@@ -50,7 +50,11 @@ def generate_test_description():
         package='lite3_locomotion', executable='locomotion_manager_node',
         parameters=[config, {'robot_output_enabled': True,
                              'robot_cmd_topic': ROBOT_TOPIC,
-                             'gait_cmd_topic': '/test/unstick/simple_cmd'}],
+                             'gait_cmd_topic': '/test/unstick/simple_cmd',
+                             # No arena pose here, so the start-cell rule
+                             # (test_start_no_reverse.py) would refuse the
+                             # backward escape step of scenario 3.
+                             'start_no_reverse': False}],
         output='screen')
     return launch.LaunchDescription([
         manager, launch_testing.actions.ReadyToTest()])
