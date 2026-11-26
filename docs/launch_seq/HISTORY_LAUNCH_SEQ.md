@@ -149,3 +149,17 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner asked for a document Anton's and Luke's agents can read. WS also agrees to the two SPEC 7.3 additions in perception's proposal section 5 ("Operator finish"; entry to LAUNCH_ALIGN from a finished FINISHING); they do not affect launch_seq.
 - Tests: none
 - Open: `lite3_bringup` does not start launch_seq (checked `main`); owners to decide who adds it. The note is visible to others only once the branch is pushed or merged.
+
+## 2026-11-26 | P1-Y | Y4-Y8: ball YOLO11n trained and compared; colour stays the default
+- By: Claude Code (agent)
+- Changed: `models/ball_y11n_416_openvino/` exported (not committed); the unused pretrained COCO copy removed; plan P1-Y status.
+- Why / results:
+  - First training run stopped at epoch 28: it lacked the owner's new ball-free clips. Second run: 50 epochs, CPU, from `yolo11n.pt` (ultralytics 8.4.215), 636 training images (`Arean_A_no_ball_2`, `Arena_A_ball_2`, `Arena_A_no_ball`, `Ball_from_Arena_B`, `Ball_in_Arena_A`), held out 371 (`Arena_B_ball_2`, `Arena_B_no_ball`, `Arena_B_no_ball_2`). Val mAP50 0.995, mAP50-95 0.970. Source weights `~/sphere_data/runs/ball_y11n_416/weights/best.pt` sha256 974a532c...7874; `ball.bin` 699a8e90...e3bb7, `ball.xml` a80cfd1a...ced6b.
+  - `tools/compare_heldout.py` on the held-out clips, frame by frame with tracking:
+    - colour: detect 118/118 (1.000), false 0/253, median error 2.0 px, 0.9 ms per frame.
+    - yolo (refined by Hough): detect 1.000, false 1/253 (0.004), median error 0.74 px, 29 ms. Without refinement: 0.66 px.
+  - P1Y-A3 (targets 0.90 / 0.01 / 10 px): PASS. P1Y-A4 (yolo at least as good as colour on all three): FAIL on the one false alarm (`Arena_B_no_ball_2_01134`: right image edge, score 0.51, not confirmed by Hough; possibly the ball entering the frame, but the clip is labelled ball-free). By the plan's rule colour stays the default. Raising `yolo.min_score` would remove it, but that would be tuning on the held-out clips; not done.
+  - The labels come from the colour detector (set before the threshold change), which favours it; colour's 2.0 px error is against labels from its own earlier setting.
+  - P0-S5 rerun on mains power, idle laptop: sphere detector median 41.9 ms (target 50 ms): PASS. The earlier 54-58 ms failures were battery throttling.
+- Tests: as above; `test_sphere.py::test_detector_time`, `test_balloon.py::test_detector_time` pass.
+- Open: owner to decide whether to commit the YOLO model (about 10 MB, permanent in git history) as a selectable backup.

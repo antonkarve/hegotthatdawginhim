@@ -1,6 +1,6 @@
 # Plan P1-Y: ball-only YOLO11n, trained from Hough labels
 
-Status: approved by WS 2026-11-26; in progress.
+Status: approved by WS 2026-11-26; Y1-Y8 done; P1Y-A3 passed, P1Y-A4 failed (colour stays the default). Model not committed (owner to decide).
 
 ## Goal and scope
 
