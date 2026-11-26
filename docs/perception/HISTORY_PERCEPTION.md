@@ -2231,3 +2231,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the dashboard's Robot mode buttons run these aliases. Verified: each is `ros2 topic pub /simple_cmd transfer_interfaces/msg/MotionSimpleCMD "{cmd_code: <code>, type: 0}" --once`, with `lite3_auto` `0x21010C03`, `lite3_manual` `0x21010C02`, `lite3_eai` `0x21010528` (enter AI), `lite3_xai` `0x2101052B` (exit AI). The AI codes match mission_nav spec 2.7, so the presumption in the plan was right. No code change: the dashboard runs the aliases by name.
 - Tests: none (documentation)
 - Open: running the aliases through `bash -ic` over ssh is still UNVERIFIED (dashboard D-H2 step 2)
+
+## 2026-11-26 | tooling | Dashboard ssh side confirmed on the robot; workstation guide corrected for WSL NAT
+- By: Claude (agent); confirmation by Anton
+- Changed: `plans/BRINGUP_WORKSTATION_DASHBOARD.md`: the laptop on RI_network Wi-Fi (`192.168.10.79`; on 26 Nov the cable address did not answer); the dashboard opened by `deploy_robot.sh` step 6 (mission_nav, `1e54458`), or by hand with a Wi-Fi config copy; each check gets an ssh equivalent (`bringup.sh check`, `rr status`, `rr perception status`) for when the ROS views are empty; a troubleshooting row for empty ROS views; verified / not verified list
+- Why:
+  - Verified (Anton, 2026-11-26): bring-up and Auto mode run from the dashboard's buttons on the robot. Auto mode runs `lite3_auto` through `bash -ic` over ssh, so alias execution over ssh is no longer UNVERIFIED (open item of the stage 1 entry and of the alias entry above).
+  - Verified (mission_nav history, 2026-11-26, `563ea0b`): with WSL NAT networking the robot's ROS topics do not reach the laptop, so the dashboard's ROS views stay empty while its ssh side works; fix is WSL mirrored networking (owner's decision, Windows setting). The guide had leaned on the Health tab, the map and the Alerts tab for its checks, and marked laptop ROS discovery UNVERIFIED.
+- Tests: none (documentation)
+- Open: the ROS views with mirrored networking; the camera view in workstation mode (needs topics from the workstation too); the rest of D-H2 (ROS views, stage 3 steps 9-11)

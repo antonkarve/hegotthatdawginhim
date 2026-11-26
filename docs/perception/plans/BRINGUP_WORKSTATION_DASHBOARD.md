@@ -10,11 +10,18 @@ The terminal procedure without the dashboard is `BRINGUP_QUICK.md` and mission_n
 
 | Machine | Network | Runs |
 |---|---|---|
-| NUC (robot), `user@192.168.1.79` on the cable, `192.168.10.79` on RI_network | RI_network (needed: the workstation and the course servers are there), plus the cable to the laptop | Navigation, perception without the detector, `image_relay` |
+| NUC (robot), `192.168.10.79` | RI_network (the workstation and the course servers are there) | Navigation, perception without the detector, `image_relay` |
 | Workstation, `192.168.10.109` | RI_network | The detector, in a terminal (the dashboard cannot reach it) |
-| Laptop (WSL) | Cable to the NUC (recommended, see 7) | The dashboard |
+| Laptop (WSL) | RI_network Wi-Fi (mission_nav guide Part 2, Way 1). On 26 Nov the cable address did not answer | The dashboard |
 
 The NUC and the workstation must run the **same commit**: `bringup.sh up --workstation` refuses to start otherwise.
+
+**What the dashboard can show depends on the laptop's WSL networking** (verified 26 Nov):
+
+- Its **ssh side** always works: link, stacks, NUC CPU, commit, course servers, every command button and the console.
+- Its **ROS views** (mission state, run clock, map, Tasks, Hints / attention, Alerts / log, Scenes, QR, Health, cameras) need the robot's ROS topics on the laptop. With WSL's default NAT networking they do not arrive, and these views stay empty. The fix is WSL mirrored networking (`networkingMode=mirrored` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`), a Windows setting outside the workspace.
+
+Each check below gives the ROS view and, after "or", the ssh command that works without it.
 
 ## 2. Once per new commit
 
@@ -26,7 +33,12 @@ The NUC and the workstation must run the **same commit**: `bringup.sh up --works
    colcon build --symlink-install --packages-up-to lite3_dashboard && source install/setup.bash
    ```
 
-2. **NUC:** in the dashboard (section 3), **Bring-up > deploy main to the robot (laptop)**, and wait for `ALL PASS`. Or by hand: `BRINGUP_QUICK.md` step 1.
+2. **NUC:** deploy from the laptop. After `ALL PASS`, the script opens the dashboard connected to the address it deployed to (`6/6 dashboard opened, connected to user@...`):
+
+   ```bash
+   ROBOT=user@192.168.10.79 bash src/mission_nav/tools/deploy_robot.sh
+   ```
+
 3. **Workstation:** the same commit, built.
 
    ```bash
@@ -35,14 +47,18 @@ The NUC and the workstation must run the **same commit**: `bringup.sh up --works
    git log --oneline -1        # must match the dashboard's "robot <commit>" field
    ```
 
-The laptop needs key login to the NUC once: `ssh-copy-id user@192.168.1.79`, then `ssh -o BatchMode=yes user@192.168.1.79 true` must print nothing. Without it every dashboard probe fails and the link field stays red.
+The laptop needs key login to the NUC once: `ssh-copy-id user@192.168.10.79`, then `ssh -o BatchMode=yes user@192.168.10.79 true` must print nothing. Without it every dashboard probe fails and the link field stays red.
 
-## 3. Start the dashboard (laptop)
+## 3. The dashboard (laptop)
+
+Normally the deploy (section 2, step 2) has opened it. To open it by hand without a deploy: the packaged config has the cable address `192.168.1.79`, so start it with a copy that has the Wi-Fi address.
 
 ```bash
 cd ~/hegotthatdawginhim && source /opt/ros/humble/setup.bash && source install/setup.bash
 export ROS_DOMAIN_ID=9
-ros2 run lite3_dashboard dashboard
+cp install/lite3_dashboard/share/lite3_dashboard/config/dashboard.yaml ~/dashboard_wifi.yaml
+sed -i 's/address: 192.168.1.79/address: 192.168.10.79/' ~/dashboard_wifi.yaml
+ros2 run lite3_dashboard dashboard --config ~/dashboard_wifi.yaml
 ```
 
 **Expect** in the status bar within about 10 s:
@@ -76,7 +92,7 @@ Robot on the start cell, facing the cell's opening, square to the walls, standin
 2. Confirm the dialog. The console shows the same output as a terminal, in this order:
    1. `== preflight`: all `PASS` (with `--no-side-cameras`, a `WARN` per missing camera).
    2. `== course servers`.
-   3. `== workstation detector (up to 20 s)`: `PASS workstation detector up, commit <commit>`. On `FAIL`, nothing is started: see section 9.
+   3. `== workstation detector (up to 20 s)`: `PASS workstation detector up, commit <commit>`. On `FAIL`, nothing is started: see section 8.
    4. `== navigation (rr up)`: `READY after N s`.
    5. `== perception`.
    6. `== perception output`: `PASS /perception/located at N Hz`, `PASS arena -> base_link available`, `PASS /perception/hints has a subscriber`, and **`PASS workstation detector: /perception/detections/front at N Hz`**.
@@ -89,9 +105,9 @@ Scoring for real: **Live scoring > bringup.sh up --workstation -- dry_run:=false
 ## 6. Checks before the run (dashboard)
 
 1. **Read > rr cpu**. Record the load average and the CPU of the top processes. Expect no `detector_node` among the NUC's processes, and an `image_relay` process instead (`top` cuts names at 15 characters). Compare with 25 Nov: load 18, detector about 120%.
-2. **Health** tab: `/perception/located` has a rate.
-3. **Map:** the robot appears on the start cell, and the arena map fills in.
-4. **Alerts / log** tab: no `commit mismatch` alert from `image_relay`, no `no detections from front`.
+2. Perception output and the workstation detector: **Health** tab, `/perception/located` has a rate; or **Read > bringup.sh check**: all `PASS`, including `workstation detector: /perception/detections/front`.
+3. Robot and map: the **map** shows the robot on the start cell; or **Read > rr status**: `stack running`, `state: PAUSED`.
+4. Alerts: **Alerts / log** tab, no `commit mismatch` from `image_relay` and no `no detections from front`; or **Read > rr perception status**, whose last log lines show the same alerts.
 
 Then start the run as usual:
 
@@ -99,23 +115,11 @@ Then start the run as usual:
 2. **Bring-up > rr rec &lt;name&gt;**: name the bag, for example `run5`.
 3. **Run > GO (rr go)**: type `GO`.
 
-During the run, watch the map, **Hints / attention**, **Tasks** and **Alerts / log**. Hints now cross Wi-Fi twice (frames to the workstation, detections back), so they arrive later than with the onboard detector. Curtain hints older than about 1 s are ignored by mission_nav (`docs/SPEC.md` 7.3).
+During the run, with the ROS views: watch the map, **Hints / attention**, **Tasks** and **Alerts / log**. Without them: **Read > rr status** and **rr perception status** from time to time. Hints now cross Wi-Fi twice (frames to the workstation, detections back), so they arrive later than with the onboard detector. Curtain hints older than about 1 s are ignored by mission_nav (`docs/SPEC.md` 7.3).
 
-## 7. The camera view in workstation mode
+The **camera view** shows the detector's debug images, and with `--workstation` the detector runs on the workstation. So the camera view needs the laptop to receive ROS topics from the workstation as well as the NUC. UNVERIFIED, even with mirrored networking.
 
-The camera panel shows the detector's debug images, and with `--workstation` the detector runs on the workstation. With the laptop on the cable, the laptop cannot reach the workstation, so **the camera view stays empty: expected**. Everything else in the dashboard comes from the NUC and works.
-
-To see camera images in this mode, the laptop must be on RI_network with the NUC (mission_nav guide Part 2, Way 1). The dashboard's configured address is the cable one, so start it with a copy of the config whose `hosts.nuc.address` is `192.168.10.79`:
-
-```bash
-cp install/lite3_dashboard/share/lite3_dashboard/config/dashboard.yaml ~/dashboard_wifi.yaml
-sed -i 's/address: 192.168.1.79/address: 192.168.10.79/' ~/dashboard_wifi.yaml
-ros2 run lite3_dashboard dashboard --config ~/dashboard_wifi.yaml
-```
-
-UNVERIFIED: whether ROS discovery reaches the laptop over RI_network (the laptop is on `192.168.20.x`, the robot and the workstation on `192.168.10.x`).
-
-## 8. After the run
+## 7. After the run
 
 1. **STOP (rr stop)** if the robot is still moving.
 2. **Bring-up > rr recstop**.
@@ -123,22 +127,29 @@ UNVERIFIED: whether ROS discovery reaches the laptop over RI_network (the laptop
 4. Workstation terminal: Ctrl-C.
 5. **Read > copy robot logs to the laptop**: the files land in `~/robot_logs/<date>/mn_logs/`. The workstation detector's log is in the workstation's `~/.ros/log/` (newest folder).
 
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 | You see | Do this |
 |---|---|
 | `FAIL no /detector on the network` | The workstation detector is not running, or the NUC cannot reach it. Check the workstation terminal (section 4), its `ROS_DOMAIN_ID` (9) and that it is on RI_network. Then press the up button again. Or bring up without `--workstation` (onboard detector) |
 | `FAIL workstation detector on commit X, this machine on Y` | Bring the workstation to the robot's commit (section 2, step 3), restart the detector, press up again |
 | `FAIL no detections from the workstation detector` (after `ALL UP` fails) | The detector stopped or Wi-Fi dropped. Restart `bringup.sh workstation` on the workstation; **Read > bringup.sh check** until it passes |
-| During the run: `/perception/located` stops in **Health**, `no detections from front` in **Alerts / log** | Wi-Fi or the workstation dropped. The robot keeps exploring, but there are no hints and no survivor votes, while QR codes and scene queries continue on the NUC. Restart the detector on the workstation; detections resume without restarting anything on the robot |
+| During the run: `/perception/located` stops in **Health**, or `no detections from front` in **Alerts / log** or in **rr perception status** | Wi-Fi or the workstation dropped. The robot keeps exploring, but there are no hints and no survivor votes, while QR codes and scene queries continue on the NUC. Restart the detector on the workstation; detections resume without restarting anything on the robot |
 | `commit mismatch` alert from `image_relay` | The two machines differ: after the run, update the workstation (section 2) |
-| Link field red: `NUC LINK DOWN: use the remote` | Stop with the remote if needed. Check the cable (mission_nav guide Part 2, Way 2) |
+| Map, state, tasks and hints empty, but the link field is green and the buttons work | WSL NAT networking (section 1). Use the ssh checks (section 6), or switch WSL to mirrored networking between runs |
+| Link field red: `NUC LINK DOWN: use the remote` | Stop with the remote if needed. Check the laptop's Wi-Fi (mission_nav guide Part 2, Way 1) |
 | A **Robot mode** button refuses: our stack has not started since boot | Expected before step 5. After it, the button works |
 | Dashboard unusable | Continue in terminals: the same commands as typed in `BRINGUP_QUICK.md`, with `bringup.sh up --workstation` |
 
-## 10. Not yet verified
+## 9. Verified and not yet verified
 
+Verified 26 Nov:
+
+- The dashboard's ssh side on the robot, over Wi-Fi: bring-up and Auto mode were run from its buttons (Anton).
+- The robot's ROS topics do not reach the laptop with WSL NAT networking (mission_nav history, 26 Nov).
+
+Not yet verified:
+
+- The ROS views with WSL mirrored networking.
+- The camera view in workstation mode (section 6).
 - The whole workstation path on the robot: relay bandwidth, detection latency over Wi-Fi, and the NUC's CPU saving. Record them on the first run (section 6, step 1; lidar_fusion's stats line in the newest `~/mn_logs/perception_*.log` gives the detection latency).
-- The dashboard on the live robot (its test D-H2) has not been run yet; the bag replay (D-H1) has.
-- ROS discovery from the laptop over RI_network (section 7).
-- The NUC on RI_network while the laptop uses the cable (section 1). On 25 Nov the robot was on RI_network at `192.168.10.79`; whether it stays there with the cable plugged in has not been checked. The `VLM` field (section 3) shows it.
