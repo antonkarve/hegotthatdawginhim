@@ -273,10 +273,13 @@ class TestTerrainGait(unittest.TestCase):
                          'gait changed while up on the tile')
 
         # 3. Down and level, but a prop stands in this cell.
+        # The level walk after the descent is 0.5 m, well over
+        # terrain_level_m (0.30) whatever the loop's timing.
         s.pitch = 0.45
-        s.walk_to(3.1)
+        time.sleep(0.6)
         s.pitch = 0.0
-        s.walk_to(3.5)
+        time.sleep(0.6)
+        s.walk_to(3.5, speed=0.2)
         time.sleep(1.5)
         self.assertEqual(s.gaits, [G.GAIT_NORMAL, G.GAIT_TERRAIN],
                          'gait changed in a cell with props')
