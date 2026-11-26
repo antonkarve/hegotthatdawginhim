@@ -157,6 +157,8 @@ If the robot is already at the commit (someone deployed it), the script only reb
 
 **Step 6, the dashboard (since 26 Nov):** after `ALL PASS` the script opens perception's operator dashboard on the laptop, connected to the robot at the address it deployed to (`6/6 dashboard opened, connected to user@...`). It replaces the three terminals of Part 4 for watching and for the `rr` and `bringup.sh` commands: status, arena map with hints, tasks, alerts, camera previews, and buttons that run the same commands over ssh, with **Stop** always visible. It publishes nothing on ROS itself. `DASHBOARD=0` skips the step; if one is already open it is left as it is; if the laptop has not built it, the script prints the build line. Keep one terminal open as the fallback (Part 4). The dashboard's own description is perception's `plans/PLAN_DASHBOARD_PERCEPTION.md`.
 
+**Before opening the dashboard any other way (owner, 26 Nov):** check that the newest `origin/main` is deployed on **both** the robot and the workstation (the detector there must be on the robot's commit): `git fetch origin && git log -1 --format=%h origin/main` on the laptop against `git -C ~/hegotthatdawginhim log -1 --format=%h` on `user@192.168.10.79` and `user@192.168.10.109`. If they differ, deploy both first (not while the other group is using the robot). The dashboard's buttons call `rr` commands of the laptop's version, which an older robot does not have.
+
 **The dashboard's live views need ROS traffic from the robot to reach WSL.** With WSL's default NAT networking (WSL on `172.27.x`) it does not (confirmed 26 Nov: buttons work, map and state empty). Once per laptop:
 
 1. `C:\Users\<you>\.wslconfig` contains `[wsl2]` and `networkingMode=mirrored` (created on this laptop 26 Nov).
