@@ -11,7 +11,7 @@ from typing import Callable, Dict, List, Mapping, Optional
 from python_qt_binding.QtCore import Qt, QTimer
 from python_qt_binding.QtGui import QBrush, QColor, QFont, QKeySequence, QTextCursor
 from python_qt_binding.QtWidgets import (
-    QAbstractItemView, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout,
+    QAbstractItemView, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
     QMenu, QScrollArea, QShortcut, QSizePolicy, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
@@ -320,6 +320,21 @@ class MainWindow(QMainWindow):
                                  'use the remote.')
         top.addWidget(self._stop_note)
         top.addStretch(1)
+        # The LIVE bring-ups post to this arena's scoring endpoint.
+        scoring = self._cfg.get('scoring', {})
+        arenas = [str(a) for a in scoring.get('arenas', ['A', 'B'])]
+        top.addWidget(QLabel('LIVE scoring arena'))
+        self._arena_select = QComboBox()
+        self._arena_select.addItems(arenas)
+        default = str(scoring.get('default_arena', arenas[0]))
+        if default in arenas:
+            self._arena_select.setCurrentText(default)
+        self._arena_select.setToolTip(
+            'Scoring endpoint for the LIVE bring-ups (arena:=). Facing the '
+            'canteen: A left, B right. In competition either is evaluated. '
+            'Takes effect at the next LIVE bring-up.')
+        top.addWidget(self._arena_select)
+        top.addSpacing(12)
         self._practice = QCheckBox('show practice-only commands')
         top.addWidget(self._practice)
         left_l.addLayout(top)
@@ -484,7 +499,8 @@ class MainWindow(QMainWindow):
         stamp = datetime.datetime.now().strftime('%H:%M:%S')
         try:
             context = {**self._context,
-                       'date': datetime.datetime.now().strftime('%Y%m%d')}
+                       'date': datetime.datetime.now().strftime('%Y%m%d'),
+                       'arena': self._arena_select.currentText()}
             steps = resolve(c, self._env, values, self._local_env, context)
         except ValueError as e:
             self._log(f'\n[{stamp}] {c.label}: not run: {e}\n')
@@ -631,6 +647,11 @@ class MainWindow(QMainWindow):
         if s:
             mode = {'dry': ('scoring DRY RUN', GREY), 'live': ('scoring LIVE', RED)}
             text, colour = mode.get(s.scoring_mode, ('scoring ?', ''))
+            if s.scoring_mode == 'live':
+                text += f' {s.scoring_arena or "?"}'
+                if s.scoring_arena != self._arena_select.currentText():
+                    text += f' (selector {self._arena_select.currentText()})'
+                    colour = AMBER
             f['scoring'].show_value(text, colour)
             same = s.commit and s.commit == self._laptop_commit
             f['commit'].show_value(

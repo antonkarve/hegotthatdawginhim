@@ -33,7 +33,8 @@ TIMEOUT_S = 0.5
 def _competition_file(tmp, url, group_id='group09_80ob'):
     with open(os.path.join(SHARE, 'config', 'competition.yaml')) as f:
         data = yaml.safe_load(f)
-    data['scoring']['url'] = url
+    data['scoring'] = {'urls': {'A': url + '_A', 'B': url + '_B'},
+                       'arena': 'A'}
     data['group_id'] = group_id
     path = os.path.join(tmp, f'competition_{group_id}.yaml')
     with open(path, 'w') as f:
@@ -41,24 +42,26 @@ def _competition_file(tmp, url, group_id='group09_80ob'):
     return path
 
 
-def _overrides(competition, log_dir, dry_run=False, probe_period_s=0.2):
+def _overrides(competition, log_dir, dry_run=False, probe_period_s=0.2,
+               arena=''):
     with open(os.path.join(SHARE, 'config', 'perception.yaml')) as f:
         base = yaml.safe_load(f)['scoring_client']['ros__parameters']
     base.update(competition_path=competition, log_dir=log_dir,
                 timeout_s=TIMEOUT_S, backoff_s=[0.1, 0.2, 0.4],
                 backoff_max_s=0.5, probe_period_s=probe_period_s,
-                dry_run=dry_run)
+                dry_run=dry_run, arena=arena)
     return [Parameter(k, value=v) for k, v in base.items()]
 
 
 class Harness:
     """The node, a probe node and an executor spinning in a thread."""
 
-    def __init__(self, mock, tmp, dry_run=False, probe_period_s=0.2):
+    def __init__(self, mock, tmp, dry_run=False, probe_period_s=0.2,
+                 arena=''):
         self.log_dir = os.path.join(tmp, 'log')
         comp = _competition_file(tmp, mock.url)
         self.node = ScoringClientNode(parameter_overrides=_overrides(
-            comp, self.log_dir, dry_run, probe_period_s))
+            comp, self.log_dir, dry_run, probe_period_s, arena))
         self.probe = rclpy.create_node('scoring_probe')
         self.statuses, self.alerts = [], []
         self.probe.create_subscription(TaskStatus, '/perception/task_status',
@@ -131,7 +134,7 @@ def test_accepted_body_and_log(env):
     assert wait(lambda: h.of('M04', Report.STATUS_ACCEPTED))
     assert h.of('M04')[0].status == Report.STATUS_PENDING
     (req,) = mock.requests
-    assert req['path'] == '/task_report'
+    assert req['path'] == '/task_report_A'      # scoring.arena default
     assert req['content_type'] == 'application/json'
     assert json.loads(req['body']) == {
         'group_id': 'group09_80ob', 'task_id': 'M04', 'task_type': 'qr',
@@ -269,6 +272,21 @@ def test_startup_refused_with_placeholder_unless_dry_run(env):
     real = _competition_file(tmp, mock.url, 'group09_80ob')
     node = ScoringClientNode(parameter_overrides=_overrides(real, tmp))
     node.destroy_node()
+
+
+def test_arena_selects_endpoint(env):
+    """Arena B posts to the B endpoint; an unknown arena refuses to start."""
+    mock, make = env
+    h = make(arena='B')
+    h.submit('M04', '', None, 'qr', message='My friend is in the market.')
+    assert wait(lambda: h.of('M04', Report.STATUS_ACCEPTED))
+    assert [r['path'] for r in mock.requests] == ['/task_report_B']
+    tmp = tempfile.mkdtemp(prefix='p5_arena_')
+    comp = _competition_file(tmp, mock.url)
+    with pytest.raises(SystemExit) as e:
+        ScoringClientNode(parameter_overrides=_overrides(
+            comp, tmp, arena='C'))
+    assert e.value.code == 1
 
 
 def test_health_transitions_alert_once_each(env):

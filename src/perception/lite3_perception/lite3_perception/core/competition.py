@@ -7,7 +7,7 @@ the reporter at start-up instead of producing invalid submissions in a run.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 import yaml
@@ -17,6 +17,9 @@ ANY = 'any'
 # Booklet v6.4 p. 14: M03 is the survivor beside the QR code, M05 the other.
 QR_LINKS = ('with', 'without')
 URL_SCHEMES = ('http://', 'https://')
+# Organiser notice, 26 Nov: one scoring endpoint per arena, A (left facing
+# the canteen) and B (right); in competition either is evaluated.
+ARENA_RE = re.compile(r'^[A-Z]$')
 # Booklet p. 9: group##_XXXX, a four-character alphanumeric PIN.
 GROUP_ID_RE = re.compile(r'^group\d{2}_[A-Za-z0-9]{4}$')
 
@@ -69,12 +72,26 @@ class Competition:
     """Validated contents of competition.yaml."""
 
     group_id: str
-    scoring_url: str
+    scoring_url: str                  # the endpoint of scoring_arena
     course_vlm_url: str
     cloud_vlm: CloudVlm
     vocab: Vocab
     scene_synonyms: Dict[str, Tuple[str, ...]]
     tasks: Tuple[TaskTarget, ...]
+    # Endpoint per arena; empty for a file with a single scoring.url.
+    scoring_urls: Dict[str, str] = field(default_factory=dict)
+    scoring_arena: str = ''           # the default arena; '' for scoring.url
+
+    def scoring_url_for(self, arena: str) -> str:
+        """Endpoint of an arena; '' means the file's default."""
+        if not arena or arena == self.scoring_arena:
+            return self.scoring_url
+        if arena not in self.scoring_urls:
+            known = sorted(self.scoring_urls) or ['none: single scoring.url']
+            raise CompetitionError(
+                f'arena {arena!r}: no scoring endpoint (known: '
+                f'{", ".join(known)})')
+        return self.scoring_urls[arena]
 
 
 def load_competition(path: str) -> Competition:
@@ -93,7 +110,7 @@ def parse_competition(data: Any) -> Competition:
     """Validate already-parsed YAML data and build a Competition."""
     _check_keys(data, TOP_KEYS, set(), 'competition')
     vocab = _parse_vocab(data['vocab'])
-    _check_keys(data['scoring'], {'url'}, set(), 'scoring')
+    scoring_urls, scoring_arena, scoring_url = _parse_scoring(data['scoring'])
     _check_keys(data['vlm'], {'course', 'cloud'}, set(), 'vlm')
     _check_keys(data['vlm']['course'], {'url'}, set(), 'vlm.course')
     cloud = data['vlm']['cloud']
@@ -101,7 +118,9 @@ def parse_competition(data: Any) -> Competition:
 
     return Competition(
         group_id=_group_id(data['group_id']),
-        scoring_url=_url(data['scoring']['url'], 'scoring.url'),
+        scoring_url=scoring_url,
+        scoring_urls=scoring_urls,
+        scoring_arena=scoring_arena,
         course_vlm_url=_url(data['vlm']['course']['url'], 'vlm.course.url'),
         cloud_vlm=CloudVlm(
             provider=_string(cloud['provider'], 'vlm.cloud.provider'),
@@ -112,6 +131,31 @@ def parse_competition(data: Any) -> Competition:
         scene_synonyms=_parse_synonyms(data['scene_synonyms'], vocab),
         tasks=_parse_tasks(data['tasks'], vocab),
     )
+
+
+def _parse_scoring(data: Any) -> Tuple[Dict[str, str], str, str]:
+    """
+    Return (urls per arena, default arena, default url).
+
+    Either {url} (one endpoint) or {urls: {A: ..., B: ...}, arena: A}.
+    """
+    if isinstance(data, Mapping) and 'url' in data:
+        _check_keys(data, {'url'}, set(), 'scoring')
+        return {}, '', _url(data['url'], 'scoring.url')
+    _check_keys(data, {'urls', 'arena'}, set(), 'scoring')
+    if not isinstance(data['urls'], Mapping) or not data['urls']:
+        raise CompetitionError('scoring.urls: must be a non-empty mapping')
+    urls = {}
+    for arena, url in data['urls'].items():
+        if not isinstance(arena, str) or not ARENA_RE.match(arena):
+            raise CompetitionError(
+                f'scoring.urls: arena {arena!r} is not one capital letter')
+        urls[arena] = _url(url, f'scoring.urls.{arena}')
+    arena = data['arena']
+    if arena not in urls:
+        raise CompetitionError(
+            f'scoring.arena: {arena!r} not in scoring.urls')
+    return urls, arena, urls[arena]
 
 
 def _parse_vocab(data: Any) -> Vocab:

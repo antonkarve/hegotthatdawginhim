@@ -61,6 +61,9 @@ def slow_probe(vlm_url: str, scoring_url: str, timeout_s: float, logs_dir: str) 
         ' elif grep -q "DRY RUN, nothing is sent" "$P"; then echo scoring_mode=dry;'
         ' elif grep -q "scoring" "$P"; then echo scoring_mode=live;'
         ' else echo scoring_mode=unknown; fi',
+        # scoring_client logs "arena=A" (or "arena=-") when it starts.
+        'echo scoring_arena=$([ -n "$P" ] && grep -o "arena=[A-Z-]" "$P"'
+        ' | tail -1 | cut -d= -f2)',
     ])
 
 
@@ -118,6 +121,7 @@ class SlowStatus:
     vlm_http: str = ''
     scoring_http: str = ''
     scoring_mode: str = 'unknown'
+    scoring_arena: str = ''        # endpoint in use: A, B, or '' if unknown
 
 
 def parse_fast(text: str) -> FastStatus:
@@ -135,11 +139,13 @@ def parse_slow(text: str) -> SlowStatus:
     d = parse_kv(text)
     dirty = d.get('dirty', '')
     mode = d.get('scoring_mode', 'unknown')
+    arena = d.get('scoring_arena', '')
     return SlowStatus(
         commit=d.get('commit', ''),
         dirty=int(dirty) if dirty.isdigit() else None,
         vlm_http=d.get('vlm', ''), scoring_http=d.get('scoring', ''),
-        scoring_mode=mode if mode in ('dry', 'live', 'unknown') else 'unknown')
+        scoring_mode=mode if mode in ('dry', 'live', 'unknown') else 'unknown',
+        scoring_arena=arena if len(arena) == 1 and arena.isupper() else '')
 
 
 def http_ok(code: str) -> Optional[bool]:

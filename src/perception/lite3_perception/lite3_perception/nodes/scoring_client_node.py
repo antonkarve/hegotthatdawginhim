@@ -25,6 +25,7 @@ from std_msgs.msg import String
 
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.core import scoring
+from lite3_perception.core.competition import CompetitionError
 from lite3_perception.nodes._competition import load_or_exit
 from lite3_perception.nodes._spin import run
 from lite3_perception.ros_params import (
@@ -80,6 +81,7 @@ class ScoringClientNode(Node):
             'backoff_max_s': DOUBLE,
             'probe_period_s': DOUBLE,
             'dry_run': BOOL,
+            'arena': STRING,
             'log_dir': STRING,
         })
         p = self._params
@@ -91,7 +93,13 @@ class ScoringClientNode(Node):
                 'false: set the registered group ID in competition.yaml, or '
                 'run with dry_run true (spec 13.4)')
             raise SystemExit(1)
-        self._url = self._competition.scoring_url
+        arena = p['arena'].strip() or self._competition.scoring_arena
+        try:
+            self._url = self._competition.scoring_url_for(arena)
+        except CompetitionError as e:
+            self.get_logger().fatal(
+                f'{e}: set arena to one of scoring.urls in competition.yaml')
+            raise SystemExit(1) from e
         self._health_url = health_url(self._url)
         self._log = ExchangeLog(p['log_dir'])
         self._queue = scoring.DeliveryQueue(list(p['backoff_s']),
@@ -117,9 +125,10 @@ class ScoringClientNode(Node):
         for w in self._workers:
             w.start()
         mode = 'DRY RUN, nothing is sent' if p['dry_run'] else self._url
+        # "arena=X" is read by the dashboard's status probe.
         self.get_logger().info(
-            f'scoring_client started ({mode}); group {group_id}; log '
-            f'{self._log.path}')
+            f'scoring_client started ({mode}); arena={arena or "-"} '
+            f'{self._url}; group {group_id}; log {self._log.path}')
 
     # Submissions (executor thread) -------------------------------------
 

@@ -15,7 +15,7 @@ _INT = re.compile(r'^-?[0-9]{1,3}$')
 _ALIAS = re.compile(r'^[A-Za-z0-9_]{1,64}$')
 _PLACEHOLDER = re.compile(r'\{([a-z_]+)\}')
 # Placeholders filled from the configuration, not typed by the operator.
-CONTEXT_NAMES = ('robot', 'date', 'rviz')
+CONTEXT_NAMES = ('robot', 'date', 'rviz', 'arena')
 
 
 class CommandError(ValueError):
@@ -140,7 +140,8 @@ def resolve(cmd: Command, env: HostEnv,
     Return the steps of a command as shell scripts.
 
     Robot steps run in env (the robot workspace); 'local' steps in local_env
-    (the laptop workspace). context fills {robot}, {date} and {rviz}.
+    (the laptop workspace). context fills {robot}, {date}, {rviz} and
+    {arena}.
     """
     values = values or {}
     checked = {k: shlex.quote(str(v)) for k, v in (context or {}).items()

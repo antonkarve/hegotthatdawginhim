@@ -90,6 +90,37 @@ def test_hazard_label_any_accepted():
     assert comp.tasks[1].label == 'any'
 
 
+def test_arena_endpoints():
+    """scoring.urls with a default arena; other arenas by name."""
+    data = copy.deepcopy(VALID)
+    data['scoring'] = {'urls': {'A': 'http://h:8001/task_report_A',
+                                'B': 'http://h:8001/task_report_B'},
+                       'arena': 'A'}
+    comp = parse_competition(data)
+    assert comp.scoring_url == 'http://h:8001/task_report_A'
+    assert comp.scoring_url_for('') == comp.scoring_url
+    assert comp.scoring_url_for('B') == 'http://h:8001/task_report_B'
+    with pytest.raises(CompetitionError):
+        comp.scoring_url_for('C')
+
+
+def test_single_url_has_no_arenas():
+    """A file with one scoring.url serves only the default."""
+    comp = parse_competition(copy.deepcopy(VALID))
+    assert comp.scoring_url_for('') == 'http://127.0.0.1:8001/task_report'
+    with pytest.raises(CompetitionError):
+        comp.scoring_url_for('A')
+
+
+def test_shipped_arenas():
+    """The shipped file has the organisers' A and B endpoints, A first."""
+    comp = load_competition(SHIPPED)
+    assert comp.scoring_arena == 'A'
+    assert comp.scoring_urls == {
+        'A': 'http://192.168.10.141:8001/task_report_A',
+        'B': 'http://192.168.10.141:8001/task_report_B'}
+
+
 def test_round_trip_through_yaml(tmp_path):
     """load_competition reads a file written from the valid dictionary."""
     path = tmp_path / 'competition.yaml'
@@ -135,6 +166,17 @@ REJECTED = {
     'group id with short PIN': [('group_id', 'group01_A7K')],
     'group id with symbol in PIN': [('group_id', 'group01_A7-2')],
     'url without scheme': [('scoring.url', '192.168.10.141:8001')],
+    'arena urls and url together': [
+        ('scoring.urls', {'A': 'http://127.0.0.1:8001/task_report_A'})],
+    'default arena without endpoint': [
+        ('scoring', {'urls': {'A': 'http://127.0.0.1:8001/a'},
+                     'arena': 'B'})],
+    'arena name not a letter': [
+        ('scoring', {'urls': {'left': 'http://127.0.0.1:8001/a'},
+                     'arena': 'left'})],
+    'arena url without scheme': [
+        ('scoring', {'urls': {'A': '127.0.0.1:8001/a'}, 'arena': 'A'})],
+    'no arena urls': [('scoring', {'urls': {}, 'arena': 'A'})],
     'missing cloud key variable': [('vlm.cloud.api_key_env', None)],
 }
 

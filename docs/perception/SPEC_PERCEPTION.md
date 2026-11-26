@@ -847,7 +847,8 @@ Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "acce
 - **`dry_run`** (default false): build, validate and log payloads but send nothing; status DRY_RUN. Used for bag replay and practice runs.
 - **No test submissions during a competition run:** a valid dummy result would replace a real one. Real submissions are fine while the server is in practice mode (assumed until 26 Nov; practice submissions are cleared before the competition).
 - **Health probe:** at startup, and every `probe_period_s` (10) while nothing is queued, call `GET /health` on the scoring server (port 8001). This sends no submission. HTTP 200 counts as healthy (response format UNVERIFIED). The result goes to the log and to `/perception/alerts` when it changes. A failing probe never blocks or delays sending: submissions are always attempted.
-- **Parameters:** `timeout_s` (3), `backoff_s` ([1, 2, 4]), `backoff_max_s` (5), `dry_run`, `log_dir`. The URL comes from `competition.yaml`.
+- **Parameters:** `timeout_s` (3), `backoff_s` ([1, 2, 4]), `backoff_max_s` (5), `dry_run`, `arena`, `log_dir`. The URL comes from `competition.yaml`.
+- **Arena endpoint** (organiser notice, 26 Nov): one endpoint per arena, chosen facing the canteen: `task_report_A` (left) and `task_report_B` (right). In competition either is evaluated against the active answers. `competition.yaml` lists both in `scoring.urls` with a default `scoring.arena`; the parameter and launch argument `arena` (`A`, `B`, or empty for the default) picks one, and an arena with no endpoint refuses to start. The start-up log line carries `arena=<X>` for the dashboard's status probe, whose LIVE bring-ups pass the arena selected in the dashboard (`arena:={arena}`). A file with a single `scoring.url` is still accepted (old truth-walk copies) and has no named arenas.
 - The node refuses to start with `dry_run` false and the placeholder group ID still in place (P5).
 - **Launch argument `dry_run`** (P5): `perception.launch.py` defaults to false (the run); `perception_bag.launch.py` defaults to true, and every launch test sets it, so no replay or test can submit with the registered group ID.
 - **Threads** (P5): submissions on one worker thread (one request in flight), the health probe on another, so a hanging probe never delays a submission; the first probe result raises an alert only if it is unhealthy, then each change raises one.
@@ -872,7 +873,10 @@ Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "acce
 ```yaml
 group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
 scoring:
-  url: http://192.168.10.141:8001/task_report
+  urls:                             # organiser notice, 26 Nov
+    A: http://192.168.10.141:8001/task_report_A     # left arena
+    B: http://192.168.10.141:8001/task_report_B     # right arena
+  arena: A                          # launch argument arena:= overrides
 vlm:
   course:
     url: http://192.168.10.141:8000

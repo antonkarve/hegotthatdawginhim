@@ -63,9 +63,13 @@ def test_slow_probe(tmp_path):
     assert len(s.commit) >= 7
     assert s.scoring_mode == 'dry'
     assert probe.http_ok(s.vlm_http) is False      # 000: no answer
-    (logs / 'perception_2.log').write_text('[scoring_client]: scoring: http://x\n')
+    assert s.scoring_arena == ''                   # older log: no arena
+    (logs / 'perception_2.log').write_text(
+        '[scoring_client]: scoring_client started (http://x/task_report_B); '
+        'arena=B http://x/task_report_B; group g\n')
     s = probe.parse_slow(_bash(probe.slow_probe('', '', 1, str(logs)), cwd=repo))
     assert s.scoring_mode == 'live'
+    assert s.scoring_arena == 'B'
 
 
 def test_unknown_output_is_unknown():
@@ -75,6 +79,8 @@ def test_unknown_output_is_unknown():
         assert f.nav is None and f.cpu_pct is None and f.nav_since_boot is None
         s = probe.parse_slow(text)
         assert s.scoring_mode == 'unknown' and s.dirty is None
+        assert s.scoring_arena == ''
+    assert probe.parse_slow('scoring_arena=AB').scoring_arena == ''
 
 
 def test_http_ok():

@@ -327,4 +327,5 @@ scoring_client:
     backoff_max_s: 5.0
     probe_period_s: 10.0                              # GET /health while nothing is queued
     dry_run: false
+    arena: ''                                         # scoring endpoint: A, B, or '' for competition.yaml's scoring.arena (launch arg arena:=)
     log_dir: ~/.ros/lite3_perception/scoring          # JSON-lines exchange log (P5)

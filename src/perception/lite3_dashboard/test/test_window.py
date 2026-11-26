@@ -37,6 +37,16 @@ def test_window_shows_state(cfg, tmp_path):
     assert f['state'].text() == 'EXPLORING'
     assert f['clock'].text().startswith('run 01:40')
     assert f['scoring'].text() == 'scoring DRY RUN'
+    # LIVE: the arena in use; amber if the selector names another.
+    win._on_slow(True, SLOW.replace('scoring_mode=dry', 'scoring_mode=live')
+                 + 'scoring_arena=A\n')
+    win._refresh()
+    assert win._arena_select.currentText() == 'A'
+    assert f['scoring'].text() == 'scoring LIVE A'
+    win._arena_select.setCurrentText('B')
+    win._refresh()
+    assert f['scoring'].text() == 'scoring LIVE A (selector B)'
+    win._arena_select.setCurrentText('A')
     assert 'cpu 72%' in f['cpu'].text() or 'cpu 71%' in f['cpu'].text()
     assert f['vlm'].text() == 'VLM 200' and f['server'].text() == 'scoring srv 000'
     assert win._tasks.rowCount() == 1 and win._tasks.item(0, 7).text() == 'ACCEPTED'

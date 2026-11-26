@@ -36,6 +36,7 @@ def generate_launch_description() -> LaunchDescription:
     publish_debug_image = ParameterValue(
         LaunchConfiguration('publish_debug_image'), value_type=bool)
     dry_run = ParameterValue(LaunchConfiguration('dry_run'), value_type=bool)
+    arena = ParameterValue(LaunchConfiguration('arena'), value_type=str)
     vlm = {'backend_mode': ParameterValue(LaunchConfiguration('vlm_mode'),
                                           value_type=str),
            'replay_path': ParameterValue(
@@ -111,6 +112,11 @@ def generate_launch_description() -> LaunchDescription:
             description='scoring_client validates and logs but sends '
                         'nothing (bag replay, tests, practice runs)'),
         DeclareLaunchArgument(
+            'arena', default_value='',
+            description='Scoring endpoint: A (left arena facing the '
+                        'canteen), B (right), or empty for scoring.arena in '
+                        'competition.yaml'),
+        DeclareLaunchArgument(
             'publish_debug_image', default_value='true',
             description='Detector publishes annotated images (only while '
                         'subscribed, at debug_image_rate_hz)'),
@@ -136,5 +142,6 @@ def generate_launch_description() -> LaunchDescription:
             **competition,
             'arena_path': arena_path,
             'publish_fake_report': publish_fake_report}),
-        node('scoring_client', {**competition, 'dry_run': dry_run}),
+        node('scoring_client', {**competition, 'dry_run': dry_run,
+                                'arena': arena}),
     ])

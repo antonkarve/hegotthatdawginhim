@@ -47,8 +47,10 @@ Robot on the start cell, facing the cell's opening, square to the walls, standin
 
 ```bash
 bash src/perception/lite3_perception/tools/bringup.sh up                    # perception in dry run
-# bash src/perception/lite3_perception/tools/bringup.sh up -- dry_run:=false   # scoring for real
+# bash src/perception/lite3_perception/tools/bringup.sh up -- dry_run:=false arena:=A   # scoring for real
 ```
+
+`arena:=A` (left arena, facing the canteen) or `arena:=B` (right) picks the scoring endpoint; without it, `scoring.arena` in `competition.yaml` (A). In competition either endpoint is evaluated. The dashboard's LIVE buttons pass the arena picked in its "LIVE scoring arena" selector.
 
 Expect `ALL UP`. On `NOT READY` (the robot moved): run `bringup.sh down`, keep the robot still, then `up` again.
 

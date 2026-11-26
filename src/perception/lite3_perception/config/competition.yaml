@@ -5,7 +5,14 @@
 
 group_id: "group09_80ob"            # registered (Anton, 2026-11-21)
 scoring:
-  url: http://192.168.10.141:8001/task_report
+  # Organiser notice, 26 Nov: one endpoint per arena, chosen facing the
+  # canteen. In competition either is evaluated against the active answers.
+  # Override per run with the launch argument arena:=A|B (the dashboard's
+  # arena selector does this).
+  urls:
+    A: http://192.168.10.141:8001/task_report_A     # left arena
+    B: http://192.168.10.141:8001/task_report_B     # right arena
+  arena: A
 vlm:
   course:
     url: http://192.168.10.141:8000

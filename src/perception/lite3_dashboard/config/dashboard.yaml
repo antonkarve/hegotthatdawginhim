@@ -32,6 +32,13 @@ servers:
   scoring_health: http://192.168.10.141:8001/health
   health_timeout_s: 3
 
+# Scoring endpoint for the LIVE bring-ups (organiser notice, 26 Nov): pick
+# the arena facing the canteen, A left, B right; in competition either is
+# evaluated. The selector fills {arena} (competition.yaml scoring.urls).
+scoring:
+  arenas: [A, B]
+  default_arena: A
+
 ui:
   refresh_period_s: 0.2
   alerts_max: 300
@@ -326,31 +333,31 @@ commands:
     timeout_s: 20
 
   - id: bringup_up_live
-    label: bringup.sh up -- dry_run:=false (LIVE scoring)
+    label: bringup.sh up -- dry_run:=false arena:=<arena> (LIVE scoring)
     short: "bringup up\nLIVE scoring"
     tier: live
-    steps: [{bringup: "up -- dry_run:=false"}]
+    steps: [{bringup: "up -- dry_run:=false arena:={arena}"}]
     timeout_s: 240
   - id: bringup_up_workstation_live
-    label: bringup.sh up --workstation -- dry_run:=false (LIVE scoring)
+    label: bringup.sh up --workstation -- dry_run:=false arena:=<arena> (LIVE scoring)
     short: "bringup up, work-\nstation, LIVE"
     tier: live
-    steps: [{bringup: "up --workstation -- dry_run:=false"}]
+    steps: [{bringup: "up --workstation -- dry_run:=false arena:={arena}"}]
     timeout_s: 270
   # Contingency: side cameras dead on the day. Front camera only, scoring for
   # real (ros2 launch takes the last dry_run:=, so this overrides the
   # dry_run:=true that bringup.sh puts first; checked on Humble 2026-11-26).
   - id: bringup_up_no_side_live
-    label: bringup.sh up --no-side-cameras -- dry_run:=false (LIVE scoring)
+    label: bringup.sh up --no-side-cameras -- dry_run:=false arena:=<arena> (LIVE scoring)
     short: "bringup up, no side\ncams, LIVE"
     tier: live
-    steps: [{bringup: "up --no-side-cameras -- dry_run:=false"}]
+    steps: [{bringup: "up --no-side-cameras -- dry_run:=false arena:={arena}"}]
     timeout_s: 240
   - id: bringup_up_workstation_no_side_live
-    label: bringup.sh up --no-side-cameras --workstation -- dry_run:=false (LIVE scoring)
+    label: bringup.sh up --no-side-cameras --workstation -- dry_run:=false arena:=<arena> (LIVE scoring)
     short: "bringup up, ws, no\nside cams, LIVE"
     tier: live
-    steps: [{bringup: "up --no-side-cameras --workstation -- dry_run:=false"}]
+    steps: [{bringup: "up --no-side-cameras --workstation -- dry_run:=false arena:={arena}"}]
     timeout_s: 270
 
   # Laptop side: these run on the laptop, in laptop.workspace.

@@ -11,7 +11,8 @@ from lite3_dashboard.core.ssh import LocalTarget, SshTarget
 ENV = HostEnv('~/hegotthatdawginhim', 9)
 LAPTOP = HostEnv('/home/me/hegotthatdawginhim', 9)
 CONTEXT = {'robot': 'user@192.168.1.79', 'date': '20261126',
-           'rviz': '/opt/share/arena.rviz'}
+           'rviz': '/opt/share/arena.rviz', 'arena': 'A'}
+ARENA_B = {'arena': 'B'}
 
 
 def test_table_loads(cfg):
@@ -48,8 +49,9 @@ def test_every_command_resolves(cfg):
 def test_expected_lines(cfg):
     ids = by_id(load_commands(cfg['commands']))
     assert [s.label for s in resolve(ids['stop'], ENV)] == [f'{RR} stop']
-    assert [s.label for s in resolve(ids['bringup_up_live'], ENV)] == \
-        [f'{BRINGUP} up -- dry_run:=false']
+    assert [s.label for s in resolve(ids['bringup_up_live'], ENV,
+                                     context=ARENA_B)] == \
+        [f'{BRINGUP} up -- dry_run:=false arena:=B']
     labels = [s.label for s in resolve(ids['auto_mode'], ENV)]
     assert labels[0].startswith('ros2 topic pub -r 2 -t 6 /simple_cmd ')
     assert '553716739' in labels[0]
@@ -161,8 +163,8 @@ def test_workstation_bringup_commands(cfg):
     assert [s.label for s in resolve(ids['bringup_up_workstation'], ENV)] == \
         [f'{BRINGUP} up --workstation']
     assert [s.label for s in resolve(ids['bringup_up_workstation_live'],
-                                     ENV)] == \
-        [f'{BRINGUP} up --workstation -- dry_run:=false']
+                                     ENV, context=ARENA_B)] == \
+        [f'{BRINGUP} up --workstation -- dry_run:=false arena:=B']
 
 
 def test_no_side_camera_contingency(cfg):
@@ -172,8 +174,23 @@ def test_no_side_camera_contingency(cfg):
     assert [s.label for s in resolve(ids['bringup_check_no_side'], ENV)] == \
         [f'{BRINGUP} check --no-side-cameras']
     assert ids['bringup_up_no_side_live'].tier == 'live'
-    assert [s.label for s in resolve(ids['bringup_up_no_side_live'], ENV)] == \
-        [f'{BRINGUP} up --no-side-cameras -- dry_run:=false']
+    assert [s.label for s in resolve(ids['bringup_up_no_side_live'], ENV,
+                                     context=ARENA_B)] == \
+        [f'{BRINGUP} up --no-side-cameras -- dry_run:=false arena:=B']
     assert ids['bringup_up_workstation_no_side_live'].tier == 'live'
-    assert [s.label for s in resolve(ids['bringup_up_workstation_no_side_live'], ENV)] == \
-        [f'{BRINGUP} up --no-side-cameras --workstation -- dry_run:=false']
+    assert [s.label for s in resolve(ids['bringup_up_workstation_no_side_live'], ENV,
+                                     context=ARENA_B)] == \
+        [f'{BRINGUP} up --no-side-cameras --workstation -- dry_run:=false arena:=B']
+
+
+def test_live_bringups_take_the_arena(cfg):
+    """Every LIVE bring-up passes the selected arena; none runs without one."""
+    ids = by_id(load_commands(cfg['commands']))
+    live = [c for c in ids.values() if c.tier == 'live']
+    assert len(live) == 4
+    for c in live:
+        (step,) = resolve(c, ENV, context={'arena': 'A'})
+        assert step.label.endswith('dry_run:=false arena:=A')
+        with pytest.raises(CommandError):
+            resolve(c, ENV)
+    assert cfg['scoring'] == {'arenas': ['A', 'B'], 'default_arena': 'A'}

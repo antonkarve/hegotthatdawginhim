@@ -56,6 +56,9 @@ def main() -> int:
     parser.add_argument('--out', required=True, help='output folder')
     parser.add_argument('--competition',
                         default=os.path.join(CONFIG, 'competition.yaml'))
+    parser.add_argument('--arena', default='',
+                        help='scoring endpoint A or B (default: '
+                        'scoring.arena in competition.yaml)')
     parser.add_argument('--timeout', type=float, default=5.0)
     parser.add_argument('--gap', type=float, default=1.0,
                         help='seconds between requests')
@@ -65,6 +68,7 @@ def main() -> int:
               'confirm the server is in practice mode', file=sys.stderr)
         return 2
     comp = load_competition(args.competition)
+    scoring_url = comp.scoring_url_for(args.arena)
     if is_placeholder(comp.group_id):
         print('refusing: group_id is the placeholder', file=sys.stderr)
         return 2
@@ -87,7 +91,7 @@ def main() -> int:
         print(f'[{step}] {method} {url}\n    {body or ""}\n    -> {shown}')
         return entry
 
-    url = health_url(comp.scoring_url)
+    url = health_url(scoring_url)
     try:
         r, err = requests.get(url, timeout=args.timeout), ''
     except requests.RequestException as e:
@@ -102,13 +106,13 @@ def main() -> int:
         body = payload_text(payload)
         time.sleep(args.gap)
         try:
-            r = requests.post(comp.scoring_url, data=body.encode('utf-8'),
+            r = requests.post(scoring_url, data=body.encode('utf-8'),
                               headers={'Content-Type': 'application/json'},
                               timeout=args.timeout)
             err = ''
         except requests.RequestException as e:
             r, err = None, f'{type(e).__name__}: {e}'
-        record(step, 'POST', comp.scoring_url, body, r, err)
+        record(step, 'POST', scoring_url, body, r, err)
         out = parse_response(r.status_code if r is not None else None,
                              r.text if r is not None else None, err)
         summary.append(f'{step:22s} expect {expect:30s} got {out.kind}'
