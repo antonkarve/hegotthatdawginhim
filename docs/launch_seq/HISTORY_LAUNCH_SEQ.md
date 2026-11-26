@@ -317,3 +317,14 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - YOLO time on the NUC is not measured.
   - Merge to `main` and pull on the robot (owner).
   - The model adds about 10 MB to git history (committed locally; push on the owner's word).
+
+## 2026-11-27 | P2 | Owner override: merged robot-tuning with two laptop timing failures
+- By: Claude Code (agent), on WS's instruction ("Merge now as an override")
+- Changed: `launch_seq/robot-tuning-2` (the rebase of `launch_seq/robot-tuning` onto `main` `8c3ff94`; pushed under a new name because the force-push was refused) fast-forwarded onto `main`. It contains the launch-file fix (`image_transport` from the config), the camera-resubscribe crash fix, the colour-blind ball model as default (Y9) and the recolour tool.
+- Why: `main` and the robot had the launch-file bug (alignment cannot work on the robot: raw camera at about 1 Hz, "input stale") and the crash on leaving STATE_LAUNCH_ALIGN. Competition day, and the robot was not reachable for the agreed robot test run.
+- Tests: laptop, on the merged commit: 231 tests, 2 failures. Both are the 30 s timeout checks, `test_closed_loop.py` P2-A2 (31.76 s against 31.5 s) and `test_closed_loop_yaw_limit.py` P2-A4 (31.78 s).
+  - The same two fail on `e667e74`, the pre-rebase code that passed them on 2026-11-27 before the laptop ran on battery: checked in a separate worktree. So neither the merge nor mission_nav's new commits cause them.
+  - launch_seq's own log puts FAILED 30.02-30.09 s after entry. Run alone, outside the test chain, it fails at 30.06 s.
+  - In the chain the test's "enter" message reached the nodes about 1.5 s after it was sent, and in A4 the probe also fell about 1.6 s behind. Two attempts to change the test harness did not fix it and were undone. The tests are unchanged.
+  - The `test_sphere.py::test_detector_time` timing test passed in this run.
+- Open: run the AUTO suite on the robot (the owner's verification step; it passed there in 2 min 17 s on 2026-11-26). Then pull `main` on the robot, rebuild, and check launch_seq runs `image_transport` compressed, `detector_backend` yolo, IMU about 200 Hz. Delete the stale remote branch `launch_seq/robot-tuning` after this merge.
