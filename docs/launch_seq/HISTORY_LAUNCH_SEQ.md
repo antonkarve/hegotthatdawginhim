@@ -268,3 +268,9 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `test_sphere.py::test_detector_time`: 55.1 ms against 50 ms (sphere backend, not the default; laptop load).
   - `test_closed_loop` P2-A1, bearing +30: ALIGNED in 4.1 s, but the true ball position afterwards was 12.03 px from centre against 12 px. The aligner holds anywhere within `tolerance_px` of its detected centre, so a sub-pixel detector offset at the edge of the band can fail the true-position check. Not changed yet: the test is not loosened; a code fix is for the owner to decide.
 - Open: the A1 edge case (proposed: hold only inside a tighter band than `tolerance_px`, report ALIGNED as now); the sphere timing.
+
+## 2026-11-26 | P2 | Pulled, built and AUTO-tested on the robot
+- By: Claude Code (agent), over ssh on WS's instruction
+- Changed: robot workspace `~/hegotthatdawginhim` fast-forwarded `aa68c2b..d136168` (only launch_seq files; it was clean, on `main`, with no ROS process running). Built `--packages-up-to lite3_launch_seq` (6 packages, 0 failures). Guide step 9: copy whole folders with scp (the `folder/.` form is refused by OpenSSH 8.9 scp).
+- Tests: on the robot (ASUS NUC, `main` `d136168`, ROS_DOMAIN_ID 77, localhost only): `colcon test --packages-select lite3_launch_seq`: 223 tests, 0 errors, 0 failures, 0 skipped, 2 min 17 s. The two laptop failures of the guide entry (sphere timing, A1 edge case) did not occur on the robot. Logs: robot `~/launch_seq_logs/20261126/01_pull.log`, `02_build.log`, `03_auto_tests.log`, copied to the laptop `~/sphere_data/robot_logs/20261126/`.
+- Open: the HUMAN tests; the A1 edge case seen on the laptop.

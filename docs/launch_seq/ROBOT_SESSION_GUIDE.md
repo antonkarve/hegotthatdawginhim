@@ -97,7 +97,7 @@ grep -E "^Summary|failure|error:" "$LS_LOG/03_auto_tests.log" | tail -5
 ```
 
 - **Takes:** about 2.5 minutes on the laptop; expect longer on the robot.
-- **Expect:** `Summary: 223 tests, 0 errors, 0 failures, 0 skipped`.
+- **Expect:** `Summary: 223 tests, 0 errors, 0 failures, 0 skipped`. On the robot, 2026-11-26: exactly that, in 2 min 17 s.
 - **Two known failures** (laptop run on 2026-11-26, being looked at). Note them and carry on:
   - `test_sphere.py::test_detector_time`: the sphere detector is slower than 50 ms on this CPU. That detector is not used; the colour detector is.
   - `test_closed_loop ... test_a1_aligns_from_each_side ... ball not centred`: the simulated ball ended 12.03 px from centre against a 12 px limit, after ALIGNED.
@@ -337,9 +337,9 @@ On the laptop. Set `ROBOT` to the robot's ssh login (user@address) first:
 
 ```bash
 ROBOT=user@robot-address
-mkdir -p ~/sphere_data/robot_bags ~/sphere_data/robot_logs
-scp -r "$ROBOT":launch_seq_bags/. ~/sphere_data/robot_bags/
-scp -r "$ROBOT":launch_seq_logs/. ~/sphere_data/robot_logs/
+mkdir -p ~/sphere_data
+scp -r "$ROBOT":launch_seq_bags ~/sphere_data/
+scp -r "$ROBOT":launch_seq_logs ~/sphere_data/
 ```
 
 Then tell me. I will check every log, run the bag evaluation, make the overlay video, log the results in the history, and make any config fixes on `launch_seq/robot-tuning`.
