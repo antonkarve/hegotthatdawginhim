@@ -2281,3 +2281,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: the side-camera mounts are being swapped, so the extrinsics need a new overlay bag and fit. The guide makes the 20 Nov procedure (PLAN_P2 A.5) repeatable and adds the lessons since: a fixed 120 s schedule (4 poses, 20 s still each) so the `--times` are always `5 12 35 42 65 72 95 102`; pre-recording checks (device permissions, topic rates, `/tf_static`, left/right with `side_check.py`); scene rules from the 20 Nov curtain frames and walk B's wall-top-only fit; tape xyz and an inclinometer pitch as the starting guess, since the fit is a local search; acceptance criteria for the fit before `--write`.
 - Tests: none (documentation).
 - Open: the recording and fit after the mount swap.
+
+## 2026-11-26 | P2 | Merged the overlay-bag guide
+- By: Anton (instruction); Claude Code (agent)
+- Changed: `perception/overlay-bag-guide` fast-forwarded to `main` at `2b6910c`; branch deleted (it was never pushed).
+- Why: Anton asked to merge.
+- Tests: none (documentation only; main had not moved, so no re-run).
+- Open: none.
