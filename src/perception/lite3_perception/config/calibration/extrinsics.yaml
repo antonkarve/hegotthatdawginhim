@@ -15,12 +15,11 @@
 # body top is 7 cm below the Livox centre. Inclinometer: left about 8 deg
 # down, right about 9 deg down.
 #
-# Rotations fitted 2026-11-26 on bag p2_overlay_2026-11-26 (overlay.py --fit
-# --times 5 12 35 42 65 72 95 102), starting from roll 0, the inclinometer
-# pitch and yaw +-90, with cam_left.yaml / cam_right.yaml; translations kept
-# from the tape. Right: the score also has an optimum at yaw -100.5 (higher
-# score, but lidar edges visibly left of the stanchions, pillars and panel
-# posts); -92 is the one that matches the images.
+# Rotations 2026-11-26 on bag p2_overlay_2026-11-26: roll from overlay.py
+# --fit (--times 5 12 35 42 65 72 95 102); pitch and yaw read by Anton from
+# pitch and yaw sweeps at 5, 35, 65 and 95 s (mean of the four readings).
+# The fit's own pitch/yaw (left 8.5 / 90, right 11 / -92, and a false right
+# optimum at yaw -100.5) were not used. Translations kept from the tape.
 #
 # Previous mounts (pre-swap): tape 2026-11-19 [-0.038, +-0.090, 0.080];
 # rotations fitted on p2_overlay_2026-11-20, left [-0.25, -0.50, 88.75],
@@ -31,13 +30,13 @@ cameras:
     frame: cam_left
     optical_frame: cam_left_optical_frame
     measured: true
-    source: "tape xyz (Anton 2026-11-26); rpy fitted on p2_overlay_2026-11-26"
+    source: "tape xyz (Anton 2026-11-26); roll fitted, pitch and yaw read by Anton from sweeps on p2_overlay_2026-11-26"
     xyz: [-0.0330, 0.0800, 0.1020]
-    rpy_deg: [-1.00, 8.50, 90.00]
+    rpy_deg: [-1.00, 10.00, 90.00]
   right:
     frame: cam_right
     optical_frame: cam_right_optical_frame
     measured: true
-    source: "tape xyz (Anton 2026-11-26); rpy fitted on p2_overlay_2026-11-26"
+    source: "tape xyz (Anton 2026-11-26); roll fitted, pitch and yaw read by Anton from sweeps on p2_overlay_2026-11-26"
     xyz: [-0.0330, -0.0800, 0.1020]
-    rpy_deg: [-0.75, 11.00, -92.00]
+    rpy_deg: [-0.75, 10.25, -90.00]

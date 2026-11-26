@@ -2422,3 +2422,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - First fit run used the pre-swap values by mistake (the shared checkout had been switched to `main` by another session); discarded. The fit was then run from a separate worktree of this branch with `--extrinsics` given explicitly.
 - Tests: `pytest test/test_extrinsics.py`: 19 passed.
 - Open: owner approval of the right yaw choice and the spread deviation; merge; update and rebuild the NUC. Optional check on the robot: `overlay.py` export of a live short bag, or the detector's side-camera hints on known objects.
+
+## 2026-11-26 | P2 | Side-camera pitch and yaw set by Anton from sweeps
+- By: Anton (readings); Claude (agent)
+- Changed: `config/calibration/extrinsics.yaml`: left [-1.0, 10.0, 90.0], right [-0.75, 10.25, -90.0] (roll, pitch, yaw deg); header and `source` updated. Replaces the fitted pitch and yaw of the previous entry (left 8.5 / 90, right 11 / -92); roll kept from the fit, xyz from the tape.
+- Why: the fit's single-frame spread failed `RECORD_OVERLAY_BAG.md` 5.2 and its score preferred a wrong right yaw, so Anton read pitch and yaw by eye from 3x3 sweep grids (other angle held at the fit) at 5, 35, 65 and 95 s (`bags/overlay_sweep_1126/`). Readings: left pitch 10 (estimated), 10.5, 10 (estimated), 9.5, yaw 90 at all four; right pitch 10, 10, 10, 11, yaw -90 at all four. Values written are the means. Anton's decision: calibration is done this way from now on (fit first, then sweeps for him to read).
+- Tests: `pytest test/test_extrinsics.py` (below, on the rebased branch).
+- Open: update and rebuild the NUC.
