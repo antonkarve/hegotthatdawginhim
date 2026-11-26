@@ -359,3 +359,18 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - On the laptop, same commit: 2 failures, the known laptop timing ones: P2-A2 and `test_sphere.py::test_detector_time` (see the override entry of 2026-11-27).
   - This entry is docs only, added after those runs.
 - Open: repeat P2-H1 and do P2-H4 on the robot with the orientation heading.
+
+## 2026-11-27 | P2 | Robot run with the orientation heading; session ended by owner
+- By: Claude Code (agent); robot operated by WS
+- Setup: robot on `main` `87b5273`, launch_seq with `heading_source: orientation` and, through a temporary config copy, `camera_fx_px: 690` (camera 1280x720). Detector yolo (`ball_mc_y11n_416_openvino`); the ball looked cyan. Perception off.
+- **P2-H1 run (ball about 37 deg left, bag `p2_h1_l37_1_2037`):**
+  - ALIGNED, final `error_px` 0.16, 4 nudges, largest command 0.30 rad/s, yaw only, no launch_seq command after leaving.
+  - **Time 19.3 s against 15 s: FAIL on time.** The model lost the ball 21 times ("target not detected"); each loss cleared the hold, so reaching the 1 s centred hold took repeated tries.
+- **P2-H4 (orientation heading):** orientation yaw -30.2 to +3.8 deg, a 34.0 deg turn. The camera put the start at about 37 deg (525 px at fx 690); the run ended centred. 3 deg apart, within 5 deg: PASS, with the camera as the reference instead of floor marks. In this run `angular_velocity.z` integrated to +34.2 deg, against 0.7 deg in the 9 deg run: the gyro rate is unreliable from run to run, so the orientation stays the heading source.
+- Owner decision: stop the session here. Not tuned: `detection_timeout_s` 0.3 to 0.6 s, `yolo.min_score` (check against the ball-free clips), retraining on robot-camera frames.
+- Open (for the run):
+  - **launch_seq is not started by `rr up`.** Start it by hand with focal length 690 until the config or the camera_info fix is in:
+    `sed 's/^\(\s*camera_fx_px:\s*\)[0-9.]*/\1690.0/' install/lite3_launch_seq/share/lite3_launch_seq/config/launch_seq.yaml > /tmp/launch_seq_fx690.yaml && ros2 launch lite3_launch_seq launch_seq.launch.py config:=/tmp/launch_seq_fx690.yaml`
+  - Perception running drops the IMU to 11 Hz (tell Anton).
+  - P2-H2 and P2-H3 not run on the robot.
+- Data on the laptop: `~/sphere_data/launch_seq_logs/20261126/` and `~/sphere_data/launch_seq_bags/` (`p2_h1_l9_1_2021`, `p2_h1_l37_1_2037`, `p2_h1_0_2_1551`).
