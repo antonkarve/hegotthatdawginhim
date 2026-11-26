@@ -168,15 +168,17 @@ class AlignNode(Node):
         self.create_subscription(
             MissionState, v['mission_state_topic'], self._on_state,
             contract_qos.MISSION_STATE, callback_group=control)
+        # The camera is subscribed only in STATE_LAUNCH_ALIGN: the robot's
+        # images cross the link from the motion board, and a raw 640 x 480
+        # stream starved the IMU and odometry there (robot, 2026-11-26).
         if v['image_transport'] == 'compressed':
-            self.create_subscription(
-                CompressedImage, v['image_topic'] + '/compressed',
-                self._on_image, qos_profile_sensor_data,
-                callback_group=sensors)
+            self._image_type = CompressedImage
+            self._image_topic = v['image_topic'] + '/compressed'
         else:
-            self.create_subscription(
-                Image, v['image_topic'], self._on_image,
-                qos_profile_sensor_data, callback_group=sensors)
+            self._image_type = Image
+            self._image_topic = v['image_topic']
+        self._sensors = sensors
+        self._image_sub = None
         self.create_subscription(Imu, v['imu_topic'], self._on_imu,
                                  qos_profile_sensor_data,
                                  callback_group=sensors)
@@ -216,14 +218,34 @@ class AlignNode(Node):
                 self._obs = None
                 self._det = None
                 self._det_stamp = None
+                self._frame = None
+                self._frame_rx_s = None
+                self._subscribe_camera()
                 self.get_logger().info('entered STATE_LAUNCH_ALIGN')
             elif self._in_align and not in_align:
+                self._unsubscribe_camera()
+                self._frame = None
+                self._frame_rx_s = None
+                self._last_bgr = None
                 self.get_logger().info('left STATE_LAUNCH_ALIGN')
             self._in_align = in_align
+
+    def _subscribe_camera(self) -> None:
+        if self._image_sub is None:
+            self._image_sub = self.create_subscription(
+                self._image_type, self._image_topic, self._on_image,
+                qos_profile_sensor_data, callback_group=self._sensors)
+
+    def _unsubscribe_camera(self) -> None:
+        if self._image_sub is not None:
+            self.destroy_subscription(self._image_sub)
+            self._image_sub = None
 
     def _on_image(self, msg) -> None:
         now = self._now()
         with self._lock:
+            if not self._in_align:
+                return
             self._frame = (msg, now)
             self._frame_rx_s = now
 

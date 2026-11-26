@@ -134,23 +134,23 @@ ros2 topic echo /launch_seq/status 2>&1 | tee "$LS_LOG/06_status_live.log"
   timeout 5 ros2 topic echo --once /launch_seq/status
   echo "== mission state"
   timeout 5 ros2 topic echo --once /mission/state
-  echo "== camera rate (expect about 15-30 Hz)"
-  timeout 6 ros2 topic hz /camera/color/image_raw
-  echo "== compressed camera topic (needed by lsrec)"
-  ros2 topic list | grep color/image_raw/compressed || echo "NOT FOUND"
-  echo "== IMU rate"
+  echo "== camera rate, compressed (expect about 25-30 Hz)"
+  timeout 8 ros2 topic hz /camera/color/image_raw/compressed
+  echo "== IMU rate (expect about 200 Hz)"
   timeout 6 ros2 topic hz /imu/data
+  echo "== raw camera readers (expect 0)"
+  ros2 topic info /camera/color/image_raw | grep Subscription
 } 2>&1 | tee "$LS_LOG/07_checks.log"
 ```
 
 | Check | Pass |
 |---|---|
 | launch_seq status | `status: 0` (IDLE) |
-| camera rate | `average rate` about 15-30 |
-| compressed camera | listed |
-| IMU rate | `average rate` shown, nonzero |
+| camera rate | `average rate` about 25-30 |
+| IMU rate | `average rate` about 200 |
+| raw camera readers | `Subscription count: 0` |
 
-If the compressed camera shows `NOT FOUND`, edit `lsrec` to record `/camera/color/image_raw` instead. It is large, so keep those bags short.
+**Never read or record the raw camera (`/camera/color/image_raw`) or the depth topics.** Their data crosses the link from the robot's motion board: on 2026-11-26 one raw-image reader dropped the IMU from 200 Hz to 2 Hz. If the IMU is far below 200 Hz, stop and tell me before any test.
 
 **Gyro reacts.** Run `rr manual-mode` in T1 first. Then, in T3, run the following and turn the robot a little with the remote while it runs:
 

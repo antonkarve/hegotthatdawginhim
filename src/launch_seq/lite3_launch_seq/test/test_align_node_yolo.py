@@ -43,6 +43,7 @@ def generate_test_description():
     node = Node(package='lite3_launch_seq', executable='align_node',
                 name='align_node', output='screen',
                 parameters=[CONFIG, {'detector_backend': 'yolo',
+                                     'image_transport': 'raw',
                                      'yolo.model': model,
                                      'yolo.refine': False}])
     return LaunchDescription([node, launch_testing.actions.ReadyToTest()]), \

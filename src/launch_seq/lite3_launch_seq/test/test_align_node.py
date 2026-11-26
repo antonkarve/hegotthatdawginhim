@@ -1,6 +1,8 @@
 """
 P0-A6: align_node with fake mission state, synthetic images and a fake IMU.
 
+Also checks that the camera is subscribed only in STATE_LAUNCH_ALIGN.
+
 Run with ROS_LOCALHOST_ONLY=1 and a ROS_DOMAIN_ID no live system uses.
 """
 
@@ -12,6 +14,7 @@ import time
 import unittest
 
 from ament_index_python.packages import get_package_share_directory
+import cv2
 from geometry_msgs.msg import Twist
 from launch import LaunchDescription
 from launch_ros.actions import Node
@@ -23,11 +26,12 @@ from lite3_launch_seq import contract_qos
 import pytest
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image, Imu
+from sensor_msgs.msg import CompressedImage, Imu
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import synth  # noqa: E402
 
+CAMERA = '/camera/color/image_raw/compressed'
 CONFIG = os.path.join(get_package_share_directory('lite3_launch_seq'),
                       'config', 'launch_seq.yaml')
 
@@ -67,18 +71,17 @@ class TestAlignNode(unittest.TestCase):
         cls.pub_state = n.create_publisher(
             MissionState, '/mission/state', contract_qos.MISSION_STATE)
         cls.pub_img = n.create_publisher(
-            Image, '/camera/color/image_raw', qos_profile_sensor_data)
+            CompressedImage, CAMERA, qos_profile_sensor_data)
         cls.pub_imu = n.create_publisher(Imu, '/imu/data',
                                          qos_profile_sensor_data)
         # Ball right of centre: the node should turn clockwise.
         bgr = synth.scene((480, 240), 30)
-        img = Image()
-        img.height, img.width = bgr.shape[:2]
-        img.encoding = 'bgr8'
-        img.step = img.width * 3
+        # The shipped config reads the compressed stream.
+        img = CompressedImage()
+        img.format = 'jpeg'
         # array.array, not bytes: publishing bytes costs about 130 ms per
         # frame in rclpy and delays this probe's own callbacks.
-        img.data = array.array('B', bgr.tobytes())
+        img.data = array.array('B', cv2.imencode('.jpg', bgr)[1].tobytes())
         cls.img = img
 
     @classmethod
@@ -119,6 +122,8 @@ class TestAlignNode(unittest.TestCase):
         self.assertTrue(self.statuses, 'no status at startup')
         self.assertEqual(self.statuses[-1][1].status, LaunchStatus.STATUS_IDLE)
         self.assertEqual(self.cmds, [], 'commands while IDLE')
+        self.assertEqual(self.node.count_subscribers(CAMERA), 0,
+                         'camera subscribed while IDLE')
 
         # A late subscriber still gets the latest status (transient local).
         self.late.create_subscription(
@@ -135,6 +140,8 @@ class TestAlignNode(unittest.TestCase):
         t_in = time.monotonic()
         self._feed(3.0)
         t_out = time.monotonic()
+        self.assertEqual(self.node.count_subscribers(CAMERA), 1,
+                         'camera not subscribed in LAUNCH_ALIGN')
         in_cmds = [(t, m) for t, m in self.cmds if t_in + 0.5 <= t <= t_out]
         in_stat = [(t, m) for t, m in self.statuses if t_in + 0.5 <= t <= t_out]
         span = t_out - (t_in + 0.5)
@@ -164,6 +171,8 @@ class TestAlignNode(unittest.TestCase):
         self.assertTrue(idle and idle[0] - t_leave <= 0.5,
                         'no IDLE within 0.5 s of leaving')
         self.assertTrue(math.isnan(self.statuses[-1][1].error_px))
+        self.assertEqual(self.node.count_subscribers(CAMERA), 0,
+                         'camera still subscribed after leaving')
 
 
 @launch_testing.post_shutdown_test()

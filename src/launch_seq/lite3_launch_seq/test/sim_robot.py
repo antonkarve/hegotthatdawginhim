@@ -5,9 +5,10 @@ Simulated robot for the P2 closed-loop tests (plan P2, T2). Test-only.
 The robot turns on the spot by the yaw rate it receives on the robot output
 topic, after a delay and below a smallest rate it ignores. It publishes:
 
-  /camera/color/image_raw   640 x 480 bgr8, 15 Hz: a window into a real
-                            arena panorama at the current yaw, at the robot
-                            camera's angular scale (HFOV 69.6 deg)
+  /camera/color/image_raw   640 x 480 bgr8, 15 Hz, and its /compressed
+                            JPEG: a window into a real arena panorama at
+                            the current yaw, at the robot camera's angular
+                            scale (HFOV 69.6 deg)
   /imu/data                 50 Hz, angular_velocity.z = yaw rate + bias
   /sim/yaw_deg              std_msgs/Float64, 50 Hz: true yaw, for tests
 
@@ -131,7 +132,7 @@ def main(argv: Optional[list] = None) -> None:
     import rclpy
     from geometry_msgs.msg import Twist
     from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import Image, Imu
+    from sensor_msgs.msg import CompressedImage, Image, Imu
     from std_msgs.msg import Float64, String
 
     cfg = {'bearing_deg': args.bearing_deg, 'ball_radius': args.ball_radius,
@@ -165,6 +166,9 @@ def main(argv: Optional[list] = None) -> None:
     node.create_subscription(String, '/sim/reset', reset, 10)
     pub_img = node.create_publisher(Image, '/camera/color/image_raw',
                                     qos_profile_sensor_data)
+    pub_jpg = node.create_publisher(CompressedImage,
+                                    '/camera/color/image_raw/compressed',
+                                    qos_profile_sensor_data)
     pub_imu = node.create_publisher(Imu, '/imu/data',
                                     qos_profile_sensor_data)
     pub_yaw = node.create_publisher(Float64, '/sim/yaw_deg', 10)
@@ -187,6 +191,11 @@ def main(argv: Optional[list] = None) -> None:
         # (about 130 ms per frame here, 2026-11-26), starving the timers.
         msg.data = array.array('B', bgr.tobytes())
         pub_img.publish(msg)
+        jpg = CompressedImage()
+        jpg.header = msg.header
+        jpg.format = 'jpeg'
+        jpg.data = array.array('B', cv2.imencode('.jpg', bgr)[1].tobytes())
+        pub_jpg.publish(jpg)
 
     def imu() -> None:
         msg = Imu()

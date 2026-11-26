@@ -4,7 +4,7 @@ align_node:
   ros__parameters:
     mission_state_topic: /mission/state
     image_topic: /camera/color/image_raw
-    image_transport: raw            # raw on the robot; compressed for bags
+    image_transport: compressed     # raw 640x480 starved the robot's IMU link (2026-11-26)
     imu_topic: /imu/data
     cmd_vel_topic: /launch_seq/cmd_vel
     status_topic: /launch_seq/status
