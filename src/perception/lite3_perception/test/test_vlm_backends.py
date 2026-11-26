@@ -244,3 +244,122 @@ def test_reply_file_keeps_cell_and_box_lines_apart():
                             'text': 'B', 'latency_s': 0.2}) + '\n')
     assert vb.load_replay_file(path) == {'course': {(1, 0): [('C', 0.1)]}}
     assert vb.load_box_replay(path) == {'course': {'left': [(3.5, 'B', 0.2)]}}
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 100.0
+        self.slept = []
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(round(s, 3))
+        self.t += s
+
+
+def test_gate_spaces_request_starts():
+    c = _Clock()
+    g = vb.GroupGate(2.5, c, c.sleep)
+    assert g.acquire()
+    c.t += 1.0                       # a 1 s answer
+    g.release()
+    assert g.acquire()               # waits the remaining 1.5 s
+    c.t += 4.0
+    g.release()
+    assert g.acquire()               # 4 s after the start: no wait
+    g.release()
+    assert c.slept == [1.5]
+
+
+def test_gate_one_at_a_time_and_priority_first():
+    g = vb.GroupGate(0.0)
+    order, started = [], threading.Event()
+    assert g.acquire(0)              # a cell query in progress
+
+    def waiter(prio, name):
+        started.set()
+        if g.acquire(prio):
+            order.append(name)
+            time.sleep(0.05)
+            g.release()
+    low = threading.Thread(target=waiter, args=(0, 'cell'))
+    low.start()
+    time.sleep(0.1)
+    high = threading.Thread(target=waiter, args=(1, 'box'))
+    high.start()
+    time.sleep(0.1)
+    assert order == []               # nothing while one is in progress
+    g.release()
+    low.join(2)
+    high.join(2)
+    assert order == ['box', 'cell']
+
+
+def test_gate_close_releases_waiters():
+    g = vb.GroupGate(0.0)
+    assert g.acquire()
+    out = []
+    t = threading.Thread(target=lambda: out.append(g.acquire()))
+    t.start()
+    time.sleep(0.1)
+    g.close()
+    t.join(2)
+    assert out == [False] and not g.acquire()
+
+
+class _Script:
+    name = 'course'
+
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), 0
+
+    def query(self, jpeg, prompt, timeout_s):
+        self.calls += 1
+        self.prompt = prompt
+        return self.replies.pop(0) if self.replies else \
+            vb.RawReply(True, text='{}')
+
+    def healthy(self, timeout_s):
+        return True
+
+
+def test_worker_resends_a_429_without_a_breaker_failure():
+    busy = vb.RawReply(False, error='HTTP 429 group_busy: in progress')
+    be = _Script([busy, busy, vb.RawReply(True, text='ok')])
+    results = []
+    w = vb.BackendWorker(be, 'P', 1.0, 0, 3, vb.CircuitBreaker(1, 'probe', 5),
+                         results.append, gate=vb.GroupGate(0.01))
+    try:
+        w.submit(vb.Job(1, (0, 0), b'', prompt='per job'))
+        assert _wait(lambda: results)
+    finally:
+        w.close()
+    (r,), = [results]
+    assert r.reply.ok and be.calls == 3 and w.refused == 2
+    assert not w.breaker.open and be.prompt == 'per job'
+
+
+def test_worker_gives_up_after_cooldown_retries():
+    busy = vb.RawReply(False, error='HTTP 429 group_cooldown: wait')
+    be = _Script([busy] * 10)
+    results = []
+    w = vb.BackendWorker(be, 'P', 1.0, 0, 3, vb.CircuitBreaker(3, 'probe', 5),
+                         results.append, gate=vb.GroupGate(0.01),
+                         cooldown_retries=2)
+    try:
+        w.submit(vb.Job(1, (0, 0), b''))
+        assert _wait(lambda: results)
+    finally:
+        w.close()
+    assert not results[0].reply.ok and be.calls == 3
+
+
+def _wait(cond, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()

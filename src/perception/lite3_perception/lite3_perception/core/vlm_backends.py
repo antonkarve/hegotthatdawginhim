@@ -257,6 +257,7 @@ class Job:
     cell: tuple
     jpeg: bytes
     meta: Any = None                  # passed back with the result
+    prompt: Optional[str] = None      # overrides the worker's prompt
 
 
 @dataclass
@@ -269,6 +270,72 @@ class Result:
     attempts: int
 
 
+class GroupGate:
+    """
+    The course server's per-group limits, shared by every worker (12.5).
+
+    The server refuses a group's request while another is in progress
+    (HTTP 429 group_busy) or when it starts within about 2 s of the
+    previous one (429 group_cooldown); the group ID counts across workers
+    and machines. acquire() lets one request through at a time, at least
+    gap_s after the previous start, the highest waiting priority first;
+    release() ends it. close() makes waiting and later acquire() calls
+    return False.
+    """
+
+    def __init__(self, gap_s: float,
+                 clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        """Set the gap between request starts."""
+        self.gap_s = gap_s
+        self._clock, self._sleep = clock, sleep
+        self._cond = threading.Condition()
+        self._busy = False
+        self._closed = False
+        self._waiting: Dict[int, int] = {}
+        self._last_start: Optional[float] = None
+
+    def acquire(self, priority: int = 0) -> bool:
+        """Wait for the turn of a request; False once closed."""
+        with self._cond:
+            self._waiting[priority] = self._waiting.get(priority, 0) + 1
+            try:
+                while not self._closed and (self._busy or any(
+                        n > 0 for q, n in self._waiting.items()
+                        if q > priority)):
+                    self._cond.wait(0.1)
+                if self._closed:
+                    return False
+                self._busy = True
+            finally:
+                self._waiting[priority] -= 1
+            last = self._last_start
+        if last is not None:
+            wait = self.gap_s - (self._clock() - last)
+            if wait > 0:
+                self._sleep(wait)
+        with self._cond:
+            self._last_start = self._clock()
+        return True
+
+    def release(self) -> None:
+        """End the request in progress."""
+        with self._cond:
+            self._busy = False
+            self._cond.notify_all()
+
+    def close(self) -> None:
+        """Refuse every waiting and later request."""
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+
+
+def is_cooldown(error: str) -> bool:
+    """Whether an error is the course server's HTTP 429 refusal."""
+    return error.startswith('HTTP 429')
+
+
 class BackendWorker:
     """
     One backend on its own thread (spec 6.4, 12.4).
@@ -279,16 +346,26 @@ class BackendWorker:
     fails. With the breaker open, jobs are dropped at once (on_result with
     an error), not queued. on_result and on_breaker are called on the
     worker thread.
+
+    With a gate, every attempt waits for the gate at the worker's priority;
+    an HTTP 429 refusal is sent again, up to cooldown_retries times, and
+    is neither an attempt nor a breaker failure unless the last one.
     """
 
     def __init__(self, backend, prompt: str, timeout_s: float, retries: int,
                  max_queue: int, breaker: CircuitBreaker,
                  on_result: Callable[[Result], None],
                  on_breaker: Callable[[str, str], None] = lambda b, s: None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 gate: Optional[GroupGate] = None, priority: int = 0,
+                 cooldown_retries: int = 3) -> None:
         """Start the thread."""
         self.backend = backend
         self.prompt = prompt
+        self.gate = gate
+        self.priority = priority
+        self.cooldown_retries = cooldown_retries
+        self.refused = 0
         self.timeout_s = timeout_s
         self.retries = retries
         self.breaker = breaker
@@ -353,14 +430,9 @@ class BackendWorker:
         if hasattr(self.backend, 'cell'):
             self.backend.cell = job.cell
         reply, attempts = RawReply(False, error='not sent'), 0
+        prompt = job.prompt if job.prompt is not None else self.prompt
         for attempts in range(1, self.retries + 2):
-            self.in_flight += 1
-            self.max_in_flight = max(self.max_in_flight, self.in_flight)
-            try:
-                reply = self.backend.query(job.jpeg, self.prompt,
-                                           self.timeout_s)
-            finally:
-                self.in_flight -= 1
+            reply = self._send(job, prompt)
             if reply.ok or self._stop:
                 break
         change = self.breaker.record(reply.ok, self._clock())
@@ -368,11 +440,36 @@ class BackendWorker:
             self._on_breaker(self.backend.name, change)
         self._on_result(Result(self.backend.name, job, reply, attempts))
 
+    def _send(self, job: Job, prompt: str) -> RawReply:
+        """One attempt, through the gate, resent after a 429 refusal."""
+        refusals = 0
+        while True:
+            if self.gate is not None and not self.gate.acquire(self.priority):
+                return RawReply(False, error='stopped')
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            try:
+                reply = self.backend.query(job.jpeg, prompt, self.timeout_s)
+            finally:
+                self.in_flight -= 1
+                if self.gate is not None:
+                    self.gate.release()
+            if self.gate is None or reply.ok or self._stop or \
+                    not is_cooldown(reply.error) or \
+                    refusals >= self.cooldown_retries:
+                return reply
+            refusals += 1
+            self.refused += 1
+            if reply.retry_after_s:
+                time.sleep(min(reply.retry_after_s, self.timeout_s))
+
     def close(self) -> None:
         """Stop the thread (an in-flight call finishes first)."""
         with self._cond:
             self._stop = True
             self._cond.notify_all()
+        if self.gate is not None:
+            self.gate.close()
         self._thread.join(timeout=self.timeout_s * (self.retries + 1) + 1.0)
 
 

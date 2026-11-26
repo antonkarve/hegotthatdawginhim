@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence
 
 from lite3_perception.core import scene_boxes as sb
+from lite3_perception.core import vlm_backends as vb
 from lite3_perception.core.validation import unwrap_fence
 
 BOX_FORMATS = ('box2d', 'xyxy_px')
@@ -194,9 +195,7 @@ class Pacer:
         self._last = now
 
 
-def is_cooldown(error: str) -> bool:
-    """Whether a reply error is the course server's HTTP 429."""
-    return error.startswith('HTTP 429')
+is_cooldown = vb.is_cooldown
 
 
 def query_paced(backend, jpeg: bytes, prompt: str, timeout_s: float,

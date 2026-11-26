@@ -61,7 +61,7 @@ from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
     blind_point, choose_frame, fit, make_grid, mosaic, OccGrid, point_in_view,
-    ray_cell_exit, RateRing, view_is_open)
+    ray_cell_exit, RateRing, tilt_deg, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
@@ -137,7 +137,7 @@ class ReporterNode(Node):
             'scene_box_requests_topic', 'scene_class_prefix',
             'qr_class_prefix', 'qr_code_class', 'tape_class',
             'finish_service', 'mission_start_topic', 'reporting_service',
-            'reporting_topic')}
+            'reporting_topic', 'tilt_frame')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -157,7 +157,7 @@ class ReporterNode(Node):
             'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m', 'scene_box_rate_hz',
             'scene_box_max_range_m', 'w_box', 'box_view_sep_m',
-            'qr_link_band_m')})
+            'qr_link_band_m', 'scene_box_max_tilt_deg')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'map_max_cells', 'scene_min_requests',
             'mosaic_max_width_px',
@@ -255,6 +255,7 @@ class ReporterNode(Node):
                                      p['pose_jump_min_m'], p['pose_hold_s'])
         self._request_id = 0
         self._box_request_id = 0
+        self._box_tilted = 0
         self._box_sent: Dict[str, int] = {}       # camera -> last grid index
         self._info_size: Dict[str, tuple] = {}    # camera -> (w, h)
         self._last_detection: Dict[str, Optional[float]] = {
@@ -751,8 +752,33 @@ class ReporterNode(Node):
                     f'scene box request {name}: {type(e).__name__}: {e}',
                     throttle_duration_sec=5.0)
 
+    def _level(self, stamp: float) -> bool:
+        """
+        Whether the body is level enough at stamp for a box request.
+
+        A tilted body points the cameras at the floor or over the walls
+        (2026-11-26). The newest transform stands in for one not yet in
+        (view_tf_tolerance_s); without any, the frame is kept.
+        """
+        p = self._params
+        if p['scene_box_max_tilt_deg'] <= 0:
+            return True
+        try:
+            q = self._lookup_near(p['tilt_frame'], p['base_frame'],
+                                  stamp).transform.rotation
+        except TransformException:
+            return True
+        return tilt_deg(q.x, q.y, q.z, q.w) <= p['scene_box_max_tilt_deg']
+
     def _send_box_request(self, p, name, cands, imu) -> None:
-        best = choose_frame(cands, imu, decode=lambda m: _image(m))
+        level = [c for c in cands if self._level(c[0])]
+        if len(level) < len(cands):
+            self._box_tilted += len(cands) - len(level)
+            self.get_logger().info(
+                f'scene box {name}: {len(cands) - len(level)} tilted frames '
+                f'skipped ({self._box_tilted} in all)',
+                throttle_duration_sec=10.0)
+        best = choose_frame(level, imu, decode=lambda m: _image(m))
         if best is None or not self._queries_allowed(best[0]):
             return
         stamp, img_msg = best

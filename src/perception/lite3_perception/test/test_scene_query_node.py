@@ -48,7 +48,8 @@ def _overrides(tmp, course_url, **changes):
         p = yaml.safe_load(f)['scene_query']['ros__parameters']
     p.update(competition_path=comp_path,
              prompts_path=os.path.join(SHARE, 'config', 'prompts.yaml'),
-             timeout_s=0.5, course_probe_period_s=0.2, box_cooldown_s=0.3)
+             timeout_s=0.5, course_probe_period_s=0.2, box_cooldown_s=0.3,
+             request_gap_s=0.05)
     p.update(changes)
     return [Parameter(k, value=v) for k, v in p.items()]
 
@@ -164,12 +165,23 @@ def test_any_backend_but_the_course_server_is_refused(env, changes):
 def test_timeout_then_one_retry_then_failure(env):
     course, make, _ = env
     course.script = [('slow', 0.8, GOOD)]
-    r = make()
+    r = make(retries=1)
     r.request(1)
     assert wait(lambda: r.of('course', 1), 4.0)
     (_, m), = r.of('course', 1)
     assert not m.success and 'Timeout' in m.error
     assert len(course.requests) == 2
+
+
+def test_a_429_refusal_is_sent_again(env):
+    """Course server limits (12.5): a refusal is not a failure."""
+    course, make, _ = env
+    course.script = [('http', 429, {'success': False, 'error': {
+        'code': 'group_busy', 'message': 'in progress'}}), ('ok', GOOD)]
+    r = make()
+    r.request(1)
+    assert wait(lambda: r.of('course', 1))
+    assert r.of('course', 1)[0][1].success and len(course.requests) == 2
 
 
 def test_invalid_reply_is_no_answer(env):
@@ -290,7 +302,7 @@ BOXES = json.dumps({'items': [
 def test_scene_box_reply_becomes_detections_in_box_pixels(env):
     course, make, _ = env
     course.script = [('ok', BOXES)]
-    r = make(scene_box_requests_topic='/perception/scene_box_requests')
+    r = make(box_format='box2d')
     assert wait(lambda: r.box_pub.get_subscription_count() > 0)
     r.box_request(1)
     assert wait(lambda: r.boxes)
@@ -309,15 +321,45 @@ def test_scene_box_reply_becomes_detections_in_box_pixels(env):
     assert r.results == []                        # no SceneResult
 
 
-def test_scene_boxes_off_by_default(env):
-    """The shipped config takes no box request until boxes are verified."""
+XYXY = json.dumps({'items': [
+    {'label': 'hand_tools', 'scene_type': 'clinic',
+     'box': [205, 58, 410, 173]}]})          # pixels of the 1024 x 576 sent
+
+
+def test_pixel_boxes_by_default_in_frame_pixels(env):
+    """box_format xyxy_px: asked in the sent image, published in box size."""
     course, make, _ = env
+    course.script = [('ok', XYXY)]
     r = make()
-    time.sleep(0.3)
-    assert r.box_pub.get_subscription_count() == 0
+    assert wait(lambda: r.box_pub.get_subscription_count() > 0)
     r.box_request(1)
-    time.sleep(0.3)
-    assert r.boxes == [] and course.requests == []
+    assert wait(lambda: r.boxes)
+    d = r.boxes[0].detections[0]
+    assert d.results[0].hypothesis.class_id == 'vlm:hand_tools:clinic'
+    # 1024 x 576 sent, 1280 x 720 box size: x 1.25
+    assert d.bbox.center.position.x == pytest.approx(384.375)
+    assert d.bbox.center.position.y == pytest.approx(144.375)
+    (req,) = course.requests
+    assert '1024 x 576' in req['fields']['prompt']
+    assert '"box_2d"' not in req['fields']['prompt']
+
+
+def test_box_and_cell_requests_one_at_a_time_box_first(env):
+    """One request in progress per group; a waiting box goes before a cell."""
+    course, make, _ = env
+    course.script = [('slow', 0.6, GOOD), ('ok', XYXY), ('ok', GOOD)]
+    r = make(timeout_s=2.0, box_timeout_s=2.0)
+    assert wait(lambda: r.box_pub.get_subscription_count() > 0)
+    r.request(1)
+    time.sleep(0.2)                       # cell 1 in progress
+    r.request(2)
+    time.sleep(0.05)
+    r.box_request(3)
+    assert wait(lambda: r.of('course', 2) and r.boxes, 5.0)
+    kinds = ['box' if 'items' in q['fields']['prompt'] else 'cell'
+             for q in course.requests]
+    assert kinds == ['cell', 'box', 'cell']
+    assert course.max_concurrent == 1
 
 
 def test_scene_box_replay_by_camera_and_stamp(env):
@@ -327,8 +369,7 @@ def test_scene_box_replay_by_camera_and_stamp(env):
         f.write(json.dumps({'kind': 'box', 'backend': 'course',
                             'camera': 'front', 'stamp': 5.0, 'ok': True,
                             'text': BOXES, 'latency_s': 0.0}) + '\n')
-    r = make(backend_mode='replay', replay_path=path,
-             scene_box_requests_topic='/perception/scene_box_requests')
+    r = make(backend_mode='replay', replay_path=path, box_format='box2d')
     assert wait(lambda: r.box_pub.get_subscription_count() > 0)
     r.box_request(1, stamp=9.0)
     r.box_request(2, stamp=5.0)

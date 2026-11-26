@@ -13,12 +13,16 @@ replay_path, logged at WARN; a live run can record its replies for that
 with record_path), or disabled (launch tests and bag replays
 without a cache: every request fails at once, nothing is sent).
 
-Scene-box requests (10.9: one camera frame, the box prompt) go to
-box_backends through their own box_workers workers per backend, so they
-never delay cell queries; each reply's boxes are published as a
-Detection2DArray on <scene_boxes_topic_prefix>/<camera> with the image
-header, in box_width x box_height pixels, for lidar_fusion to place.
-Replay answers them from the reply file's box lines by camera and stamp.
+Scene-box requests (10.9: one camera frame, the box prompt in box_format)
+go to box_backends through their own box_workers workers per backend;
+each reply's boxes are published as a Detection2DArray on
+<scene_boxes_topic_prefix>/<camera> with the image header, in box_width x
+box_height pixels, for lidar_fusion to place. Replay answers them from the
+reply file's box lines by camera and stamp.
+
+Live, every request to the course server passes one GroupGate (12.5): one
+request in progress, starts request_gap_s apart, box requests before cell
+queries; an HTTP 429 refusal is sent again up to cooldown_retries times.
 
 A stats line every stats_log_period_s gives each backend's successes and
 failures by cause.
@@ -43,6 +47,7 @@ import yaml
 from lite3_perception import contract_qos, internal_qos
 from lite3_perception.core import scene_boxes as sb
 from lite3_perception.core import vlm_backends as vb
+from lite3_perception.core import vlm_bench as bench
 from lite3_perception.core.frames import fit
 from lite3_perception.core.validation import validate_reply
 from lite3_perception.nodes._competition import load_or_exit
@@ -52,6 +57,18 @@ from lite3_perception.ros_params import (
 
 MODES = ('live', 'replay', 'disabled')
 BACKENDS = ('course',)
+CELL_PRIORITY, BOX_PRIORITY = 0, 1
+
+
+def jpeg_size(jpeg: bytes):
+    """(width, height) of a JPEG, or None if it does not decode."""
+    try:
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+    return None if img is None else (img.shape[1], img.shape[0])
+
+
 MAX_W, MAX_H = 1024, 768          # course server limit (spec 12.1)
 
 
@@ -101,16 +118,21 @@ class SceneQueryNode(Node):
             'box_max_queue': INTEGER,
             'box_timeout_s': DOUBLE,
             'box_replay_tolerance_s': DOUBLE,
+            'box_format': STRING,
+            'request_gap_s': DOUBLE,
+            'cooldown_retries': INTEGER,
         })
         self._competition = comp = load_or_exit(self, p['competition_path'])
         self._record_lock = threading.Lock()
         mode = p['backend_mode']
         if mode not in MODES or set(p['backends']) - set(BACKENDS) \
-                or set(p['box_backends']) - set(BACKENDS):
+                or set(p['box_backends']) - set(BACKENDS) \
+                or p['box_format'] not in bench.BOX_FORMATS:
             self.get_logger().fatal(
                 f'backend_mode must be one of {MODES}, and backends and '
                 f'box_backends subsets of {list(BACKENDS)} (only the course '
-                'server may be queried)')
+                f'server may be queried), box_format one of '
+                f'{bench.BOX_FORMATS}')
             raise SystemExit(1)
         with open(p['prompts_path'], encoding='utf-8') as f:
             template = yaml.safe_load(f)['cell_prompt']
@@ -124,6 +146,10 @@ class SceneQueryNode(Node):
             String, p['alerts_topic'], contract_qos.ALERTS)
         self._workers: Dict[str, vb.BackendWorker] = {}
         self._disabled: Dict[str, str] = {}
+        # One gate for every live request: the server's limits are per
+        # group, whichever worker sends.
+        self._gate = vb.GroupGate(p['request_gap_s']) \
+            if mode == 'live' else None
         replies = {}
         if mode == 'replay':
             replies = vb.load_replay_file(p['replay_path'])
@@ -138,7 +164,9 @@ class SceneQueryNode(Node):
                                         p['course_probe_period_s'])
             self._workers[name] = vb.BackendWorker(
                 backend, self._prompt, p['timeout_s'], p['retries'],
-                p['max_queue'], breaker, self._on_result, self._on_breaker)
+                p['max_queue'], breaker, self._on_result, self._on_breaker,
+                gate=self._gate, priority=CELL_PRIORITY,
+                cooldown_retries=p['cooldown_retries'])
         self._start_box_workers(mode, p['box_backends'])
         self._lock = threading.Lock()
         self._stats = {n: Counter() for n in p['backends']}
@@ -185,7 +213,9 @@ class SceneQueryNode(Node):
                 workers.append(vb.BackendWorker(
                     backend, self._box_prompt, p['box_timeout_s'], 0,
                     p['box_max_queue'], breaker, self._on_box_result,
-                    self._on_breaker))
+                    self._on_breaker, gate=self._gate,
+                    priority=BOX_PRIORITY,
+                    cooldown_retries=p['cooldown_retries']))
             if workers:
                 self._box_workers[name] = workers
 
@@ -213,21 +243,28 @@ class SceneQueryNode(Node):
     def _on_box_request(self, msg: SceneBoxRequest) -> None:
         if not self._box_workers:
             return
-        jpeg = bytes(msg.image.data)
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        meta = (msg.header, msg.camera, msg.box_width, msg.box_height)
-        self._box_next += 1
         # The course server takes at most 1024 x 768 (12.1).
-        jpeg = within_limit(jpeg)
+        jpeg = within_limit(bytes(msg.image.data))
+        size = jpeg_size(jpeg)
+        if size is None:
+            return
+        v = self._competition.vocab
+        # Pixel boxes are asked for in the image as sent.
+        prompt = bench.box_prompt(self._params['box_format'], v.scene_types,
+                                  v.object_labels, v.hazard_labels, *size)
+        meta = (msg.header, msg.camera, msg.box_width, msg.box_height, size)
+        self._box_next += 1
         for workers in self._box_workers.values():
             w = workers[self._box_next % len(workers)]
-            w.submit(vb.Job(msg.request_id, (msg.camera, stamp), jpeg, meta))
+            w.submit(vb.Job(msg.request_id, (msg.camera, stamp), jpeg, meta,
+                            prompt))
 
     # Worker threads ------------------------------------------------------
 
     def _on_box_result(self, result: vb.Result) -> None:
         job = result.job
-        header, camera, width, height = job.meta
+        header, camera, width, height, (sent_w, sent_h) = job.meta
         reply = result.reply
         self._record_box(result)
         self._count(f'{result.backend} boxes', reply.ok, reply.error)
@@ -236,8 +273,10 @@ class SceneQueryNode(Node):
                 f'{result.backend} box request {job.request_id} {camera}: '
                 f'{reply.error}', throttle_duration_sec=5.0)
             return
-        items = sb.parse_items(reply.text, width, height, self._box_labels,
-                               self._competition.vocab.scene_types)
+        items = bench.analyse_box_reply(
+            reply.text, self._params['box_format'], sent_w, sent_h, width,
+            height, self._box_labels,
+            self._competition.vocab.scene_types).items
         out = Detection2DArray(header=header)
         for it in items:
             d = Detection2D(header=header)
