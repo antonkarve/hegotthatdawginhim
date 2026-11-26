@@ -116,3 +116,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - The ball in the clips has radius about 31 px; the robot camera should see about 14 px from the same spot (fx 460, computed, UNVERIFIED). The YOLO training relies on scale augmentation and robot footage later.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P0-S5 (sphere time) still fails at 55.6 ms on battery, not loosened. Auto-labelled dataset `~/sphere_data/ds` (not committed): 194 ball frames, 71 ball-free; one review sheet checked by the agent, all 30 boxes on the ball.
 - Open: owner review of all sheets (Y3); more and longer clips at original quality for training and a held-out test.
+
+## 2026-11-26 | P1-Y | Y3 labels reviewed by the owner; training started
+- By: WS ("ok i reviewd it, u can train now"); Claude Code (agent)
+- Changed: dataset `~/sphere_data/ds` (not committed): clips `Ball_in_Arena_A` (71), `Ball_from_Arena_B` (123), `Arena_A_ball_2` (174, 4K HEVC original, every 6th frame of 60 fps), `Arena_B_ball_2` (118, same), ball-free `Arena_A_no_ball` (32), `Arena_B_no_ball` (39). Blue colour detector as labeller: 0 frames missed in the two originals.
+- Why: owner reviewed all 22 sheets; no frames rejected (`reject.txt` empty). Held out for P1Y-A3/A4: `Arena_B_ball_2` and `Arena_B_no_ball` (clips never trained on).
+- Tests: none yet
+- Open: ball-free footage is thin (71 frames, compressed); owner to film original ball-free clips.
