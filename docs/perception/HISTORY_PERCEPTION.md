@@ -2569,3 +2569,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Verified: front `camera_info` in every bag here: 640 x 480, fx 460.1 (69.6 deg) in `lite3_20261111_113754`, `walk_cells_provisional_20261117`, `walk_cells_A_2026-11-20`, `p2_overlay_2026-11-20`; 1280 x 720, fx 690.1 (85.7 deg) in `walk_cells_{A,B,HAZARDS}_2026-11-23`, `p2_overlay_2026-11-26`, `cams_121204`, `ws_cam_lidar_20261126_*`. The change came between 20 and 23 Nov, outside this repository (the Orbbec driver is the robot's); projection always used `camera_info`, only the open-view check and targeted-query view choice used the stale 69.6.
 - Tests: `test_reporter_node.py -k "launch_align or finish"` and `test_lidar_fusion_node.py`: 7 passed; ament_flake8 and ament_pep257 clean on the changed files. Idle of detector, image_relay and qr_reader: no AUTO test (owner: minimum tests).
 - Open: HUMAN check on the robot (IMU rate in LAUNCH_ALIGN with perception up); proposal for `docs/SPEC.md` 3 (front camera row) and 7.3 ("Perception keeps running throughout and treats STATE_LAUNCH_ALIGN as STATE_FINISHING") to all owners.
+
+## 2026-11-27 | P9 | Merge perception/launch-align-idle
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded to `7da13b3`; branch deleted (never pushed).
+- Why: owner agreed the changes (entry above).
+- Tests: `main` had not moved since the branch (`21799e1`), so the branch's results stand (7 passed, lint clean); not re-run.
+- Open: HUMAN check of the IMU rate in LAUNCH_ALIGN on the robot; `docs/SPEC.md` 3 and 7.3 proposals to all owners.
