@@ -312,12 +312,20 @@ def analyse(states: Dict[SideKey, str], observed: Set[CellIndex],
         model.suspected = [s for s in model.suspected if s in possible]
     best = None
     n = p.window_cells
+    # While the arena can still be the configured block, a region smaller
+    # than the block is a pocket inside it, not the arena (competition
+    # simulation, 2026-11-26: with the start cell's prior walls, (0, 0) and
+    # (1, 0) closed early, and the doorway of (1, 0) onto the open floor of
+    # (1, 1) made (1, 0) the final cell). Arenas of another shape keep the
+    # opening rule as it was.
+    least = p.block_short_cells * p.block_long_cells \
+        if possible is not None else 0
     for key in model.suspected:
         region, border = _region(states, start, start, n, key)
         a, b = side_cells(key)
         if border or (a in region) == (b in region):
             continue
-        if len(region) > p.max_arena_cells:
+        if len(region) > p.max_arena_cells or len(region) < least:
             continue
         other, other_border = _region(
             states, b if a in region else a, start, n, key)
