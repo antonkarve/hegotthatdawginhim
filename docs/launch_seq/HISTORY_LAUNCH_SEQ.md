@@ -350,3 +350,12 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Read fx from `camera_info` instead of the config (owner to approve).
   - `docs/SPEC.md` section 3 camera facts are shared: propose the update.
   - Tell perception about the IMU drop while perception runs.
+
+## 2026-11-27 | P2 | Merged the orientation heading to main
+- By: Claude Code (agent), on WS's instruction ("Merge and update robot")
+- Changed: `launch_seq/robot-tuning-3` (the rebase of `robot-tuning-2` onto `main` `574f118`, perception-only incoming changes) fast-forwarded onto `main`.
+- Tests:
+  - On the robot, commit `dff97d9`: **234 tests, 0 failures, 0 skipped**.
+  - On the laptop, same commit: 2 failures, the known laptop timing ones: P2-A2 and `test_sphere.py::test_detector_time` (see the override entry of 2026-11-27).
+  - This entry is docs only, added after those runs.
+- Open: repeat P2-H1 and do P2-H4 on the robot with the orientation heading.
