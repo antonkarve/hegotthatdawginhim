@@ -134,3 +134,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - `compare_heldout.py`: scores backends on held-out dataset clips with the P1-A1 targets; flags P1Y-A3/A4. Labels come from the colour detector, which favours it (its misses are not in the dataset, its centres are the labels).
 - Tests: `colcon test --packages-select lite3_launch_seq`: 165 tests, 164 pass; P0-S5 (sphere time) fails on battery as before.
 - Open: retrain YOLO with the new ball-free clips; the first run was started before they arrived.
+
+## 2026-11-26 | P1-Y | Owner agrees: LAUNCH_ALIGN only on the launch_align command
+- By: WS ("yes i agree with luke")
+- Changed: none in code; this entry records launch_seq's agreement.
+- Why: mission_nav (Luke, 2026-11-26, on `main`) no longer enters STATE_LAUNCH_ALIGN on arrival. The robot stops in the final cell in FINISHING; the team does its setup; an operator command (mission_nav's `launch_align` service; a dashboard button to be added by Anton, or `rr launch-align`) enters LAUNCH_ALIGN. Mission_nav's locomotion manager passes `/launch_seq/cmd_vel` (`angular.z` only, at most 0.3 rad/s, mux priority 20 below teleop, timeout 0.5 s) only in LAUNCH_ALIGN. Launch_seq acts on the state however it is entered, so it needs no change. Mission_nav must keep running after exploration: its mux carries the turn.
+- Proposed to Anton for the dashboard: show `/launch_seq/status` and `/launch_seq/debug/image/compressed` next to the button.
+- Tests: none
+- Open: `docs/SPEC.md` 7.3 "Launch handover" and section 10 still say entry on arrival; the change needs Anton's agreement too (shared file, AGENTS.md 3), not edited here. P2 is no longer blocked by the mux input.
