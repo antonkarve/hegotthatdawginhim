@@ -1,6 +1,6 @@
 # Plan P2: closed-loop alignment, rehearsed without the robot, then on the robot
 
-Status: draft, waiting for approval by WS.
+Status: approved by WS 2026-11-26 ("yes approve p2 plan"); in progress.
 
 ## Goal and scope
 

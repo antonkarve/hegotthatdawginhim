@@ -170,3 +170,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner chose a local commit; push and merge to be decided separately (merging puts 10.7 MB permanently in `main`'s history). The default stays `detector_backend: colour`.
 - Tests: `colcon test --packages-select lite3_launch_seq`: 166 tests, 0 failures, 0 skipped (second run). The first run had one failure in P0-A6 (`test_align_node.py`): the node never logged leaving LAUNCH_ALIGN, so it kept commanding after the test published PAUSED. No leftover processes; the test then passed 5/5 alone and in the full suite. Intermittent loss or delay of the state message in the test; not explained yet. On the robot, mission_nav's gate drops `/launch_seq/cmd_vel` outside LAUNCH_ALIGN regardless.
 - Open: investigate the intermittent P0-A6 failure in P2 (repeat runs; check whether the node misses a state change under load).
+
+## 2026-11-26 | P2 | Plan approved
+- By: WS ("yes approve p2 plan")
+- Changed: `docs/launch_seq/plans/PLAN_P2_LAUNCH_SEQ.md` (new, approved)
+- Why: closed loop rehearsed on the laptop through mission_nav's gate and mux with a simulated robot, then on the robot (AGENTS.md 4.1).
+- Tests: none
+- Open: `twist_mux` not installed on this laptop (owner to run `sudo apt install ros-humble-twist-mux`).
