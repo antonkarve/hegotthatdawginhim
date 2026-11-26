@@ -213,3 +213,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - P2-A4 yaw limit: PASS.
   - Full suite `colcon test --packages-select lite3_launch_seq`: 174 tests, 0 failures, 0 skipped.
 - Open: T4 robustness sweep; T5 HUMAN procedures.
+
+## 2026-11-26 | P2 | Owner decision: no full-circle search
+- By: WS ("dont turn it 360, we go with your suggestion")
+- Changed: none
+- Why: a 360 deg search breaks SPEC 7.3 (at most 60 deg either way; zero velocity when the target is not seen), risks contact in the final cell and should not be needed: the robot faces the opening, and the camera sees about +-35 deg. A bounded sweep within +-60 deg, only when the ball is not seen at entry, stays the fallback (spec section 10 open question), to be raised with Anton and Luke only if the robot tests show the ball out of view at entry.
+- Tests: none
+- Open: none
