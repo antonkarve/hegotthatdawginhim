@@ -236,6 +236,28 @@ def test_failed_cell_goal_blocks_after_attempts():
     assert g2 is None or g2.cell != g.cell
 
 
+def test_retry_written_off_makes_failed_cells_goals_again():
+    """The operator's start after ending short retries the cells once."""
+    spec = arena_a()
+    ex = Explorer(EP)
+    ex.update_map(render(spec), Transform2D())
+    g = ex.next_goal(0.0, 0.0)
+    assert g.kind == CELL
+    ex.report(g, FAILED)
+    ex.report(g, FAILED)
+    assert g.cell in ex.book.blocked
+    assert dict(ex.unreached(0.0, 0.0))[g.cell] == GOAL_FAILED
+    assert ex.retry_written_off() == [g.cell]
+    assert g.cell not in ex.book.blocked
+    assert g.cell in ex.book.uncovered()
+    assert ex.retry_written_off() == []
+    # Two more failures write it off again.
+    ex.report(g, FAILED)
+    assert g.cell not in ex.book.blocked
+    ex.report(g, FAILED)
+    assert g.cell in ex.book.blocked
+
+
 def test_reached_cell_passes_although_its_goal_point_moved():
     """A map update may move the goal point after the goal was sent."""
     spec = arena_a()
