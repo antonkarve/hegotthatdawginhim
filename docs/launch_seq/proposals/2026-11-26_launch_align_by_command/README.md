@@ -20,7 +20,7 @@ It changes nothing in perception or mission_nav. The SPEC edit is a shared-path 
 | WS (launch_seq) | `docs/launch_seq/HISTORY_LAUNCH_SEQ.md`, 2026-11-26, "Owner agrees: LAUNCH_ALIGN only on the launch_align command" |
 | Anton (perception) | Relayed by WS, 2026-11-26. **Anton's agent: please log it in `HISTORY_PERCEPTION.md`** |
 
-Perception's proposal (`docs/perception/proposals/2026-11-26_operator_finish_launch_align/`, section 5) adds two more SPEC 7.3 items: "Operator finish", and entry from FINISHING. They do not affect launch_seq. WS has not yet stated agreement to them separately; ask WS before applying them.
+Perception's proposal (`docs/perception/proposals/2026-11-26_operator_finish_launch_align/`, section 5) adds two more SPEC 7.3 items: "Operator finish", and entry from FINISHING. They do not affect launch_seq. **WS agrees to both (2026-11-26, "ok yes")**, logged in `HISTORY_LAUNCH_SEQ.md`.
 
 ## 2. SPEC wording (apply together with perception's section 5)
 

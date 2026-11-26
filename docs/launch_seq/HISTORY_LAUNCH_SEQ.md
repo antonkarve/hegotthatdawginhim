@@ -142,3 +142,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Proposed to Anton for the dashboard: show `/launch_seq/status` and `/launch_seq/debug/image/compressed` next to the button.
 - Tests: none
 - Open: `docs/SPEC.md` 7.3 "Launch handover" and section 10 still say entry on arrival; the change needs Anton's agreement too (shared file, AGENTS.md 3), not edited here. P2 is no longer blocked by the mux input.
+
+## 2026-11-26 | P1-Y | Note to perception and mission_nav; owner agrees to perception's contract additions
+- By: WS ("ok yes"); Claude Code (agent)
+- Changed: new `docs/launch_seq/proposals/2026-11-26_launch_align_by_command/README.md` (agreement record, exact SPEC wording, launch_seq facts for the dashboard and mission control, open item: nothing starts launch_seq on the robot).
+- Why: owner asked for a document Anton's and Luke's agents can read. WS also agrees to the two SPEC 7.3 additions in perception's proposal section 5 ("Operator finish"; entry to LAUNCH_ALIGN from a finished FINISHING); they do not affect launch_seq.
+- Tests: none
+- Open: `lite3_bringup` does not start launch_seq (checked `main`); owners to decide who adds it. The note is visible to others only once the branch is pushed or merged.
