@@ -2253,3 +2253,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner: "one click should run the relevant command" (no reason, no confirmation, no typed word), a survivor tab like the QR tab, no scrolling for buttons, and a legend for the map colours. Preconditions now inform instead of block; rejected: keeping a confirmation for GO and LIVE (owner asked for none). The tier lock went with them, so a running bring-up does not block `down`.
 - Tests: `colcon test --packages-select lite3_dashboard`: 82 tests, 0 failures. New: one-click GO with failed preconditions runs with notes and refuses a second press without a dialog; every button visible with no vertical or horizontal scrolling at 1900 x 1060; legend has one row per entry; Survivors tab per-cell row with its task; `SurvivorLog` unit test; bridge test for survivors. Test changes approved by the owner's instruction: `test_commands.py` no longer asserts the GO/LIVE confirmations (it checks the tiers instead).
 - Open: none
+
+## 2026-11-26 | tooling | perception/dashboard-ux merged to main
+- By: Claude (agent), on Anton's instruction
+- Changed: fast-forward of main to 2ca11f4 (one-click commands, Survivors tab, command panel without scrolling, map legend) plus this entry; main had not moved, so the AUTO tests run on 2ca11f4 (dashboard 82, 0 failures) stand, not re-run
+- Why: owner asked to merge after reviewing the screenshots
+- Tests: as above
+- Open: none
