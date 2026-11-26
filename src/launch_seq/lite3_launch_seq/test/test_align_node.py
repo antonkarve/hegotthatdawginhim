@@ -38,10 +38,13 @@ CONFIG = os.path.join(get_package_share_directory('lite3_launch_seq'),
 
 @pytest.mark.rostest
 def generate_test_description():
-    """Launch align_node with the shipped config."""
+    """Launch align_node with the shipped config, colour detector."""
     return LaunchDescription([
         Node(package='lite3_launch_seq', executable='align_node',
-             name='align_node', output='screen', parameters=[CONFIG]),
+             name='align_node', output='screen',
+             # The drawn disc is the colour detector's target; the ball
+             # model is tested in the node by test_align_node_yolo.py.
+             parameters=[CONFIG, {'detector_backend': 'colour'}]),
         launch_testing.actions.ReadyToTest(),
     ])
 

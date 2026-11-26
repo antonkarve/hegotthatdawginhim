@@ -96,3 +96,8 @@ Risks:
 - Recoloured footage is a stand-in for the real ball's other colours: LED colours, glare and the camera's white balance differ. It is checked on real footage only when the owner can film one.
 - White is the hardest case: a white glowing ball looks like ceiling lights and windows to a colour test. Only the shape and the context tell it apart. The ball-free clips measure false alarms, not white specifically.
 - The YOLO backend costs about 29 ms per frame on the laptop. It runs only in LAUNCH_ALIGN. Its time on the NUC is not yet measured.
+
+**Status 2026-11-27:**
+- Y9a-Y9c done. P1Y-A6, A7 and A8 pass (history entry of 2026-11-27).
+- `detector_backend: yolo` with `ball_mc_y11n_416_openvino` is the default.
+- Not yet checked on real footage of a non-blue ball.

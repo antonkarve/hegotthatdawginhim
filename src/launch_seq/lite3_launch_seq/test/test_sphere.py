@@ -34,9 +34,10 @@ def place(frac, radius):
             round(m + frac[1] * (synth.H - m - below)))
 
 
-def test_config_selects_colour(cfg):
-    """The shipped config uses the colour detector (the ball is blue)."""
-    assert cfg['detector_backend'] == 'colour'
+def test_config_selects_colour_blind_yolo(cfg):
+    """The shipped config uses the colour-blind ball model (plan P1-Y, Y9)."""
+    assert cfg['detector_backend'] == 'yolo'
+    assert cfg['yolo']['model'] == 'ball_mc_y11n_416_openvino'
 
 
 @pytest.mark.parametrize('look', LOOKS)
