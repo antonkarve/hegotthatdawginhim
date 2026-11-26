@@ -2274,3 +2274,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: owner asked to merge; contingency for dead side cameras on the day
 - Tests: as above
 - Open: deploy to the NUC for `bringup.sh check --no-side-cameras`; update the dashboard on the laptop
+
+## 2026-11-26 | P2 | Guide for recording the overlay bag after a mount change
+- By: Anton (request); Claude Code (agent)
+- Changed: new `docs/perception/plans/RECORD_OVERLAY_BAG.md`.
+- Why: the side-camera mounts are being swapped, so the extrinsics need a new overlay bag and fit. The guide makes the 20 Nov procedure (PLAN_P2 A.5) repeatable and adds the lessons since: a fixed 120 s schedule (4 poses, 20 s still each) so the `--times` are always `5 12 35 42 65 72 95 102`; pre-recording checks (device permissions, topic rates, `/tf_static`, left/right with `side_check.py`); scene rules from the 20 Nov curtain frames and walk B's wall-top-only fit; tape xyz and an inclinometer pitch as the starting guess, since the fit is a local search; acceptance criteria for the fit before `--write`.
+- Tests: none (documentation).
+- Open: the recording and fit after the mount swap.
