@@ -2026,3 +2026,11 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Laptop network: `SUTD_Wifi` on the built-in "Wi-Fi" set to manual connection (it kept leaving RI_network). Interface metrics (USB adapter "Wi-Fi 3" 10, "Wi-Fi" 50, so the internet goes through the adapter) need an admin PowerShell: given to Luke.
 - Tests: as above.
 - Open: H1, H3, H4 and today's fixes on the robot. This branch is based on an older `main`: its history entries will conflict at the merge (keep both).
+
+## 2026-11-26 | P5 | main aa68c2b deployed to the robot and the workstation
+- By: Claude Code (agent), laptop. Owner, Luke, 2026-11-26: "Yes, deploy"; then, after the agent found both stacks running on the robot (PAUSED, started 18:31) and stopped: "i've run the bring down via dashboard ... deploy on both machines and restart the detector."
+- Incoming since `93c69a9`: five perception commits, side-camera calibration only (`extrinsics.yaml`) and perception's history.
+- Robot: nothing of ours running (checked), `deploy_robot.sh`, built, ALL PASS, at `aa68c2b`. Workstation: detector stopped, commits sent as a git bundle, built, detector restarted (`~/ws_detector_20261126_105218.log`), `build_commit` `aa68c2b`, the robot's string (`core.abbrev 7` still set there). Laptop pulled and built; dashboard running, connected to `.79`.
+- Laptop network (same session): interface metrics set with an elevated prompt (USB adapter "Wi-Fi 3" on SUTD_Wifi 10, built-in "Wi-Fi" on RI_network 50): the internet leaves by the adapter, `192.168.10.0/24` by the built-in Wi-Fi. The built-in Wi-Fi joined SUTD_Wifi once more during the change, with its SUTD_Wifi profile already manual (cause not known); reconnected with `netsh wlan connect name="RI_network" interface="Wi-Fi"`.
+- Tests: none beyond the robot-side checks.
+- Open: as the previous entry.
