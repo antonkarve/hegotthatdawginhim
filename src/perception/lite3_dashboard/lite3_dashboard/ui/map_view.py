@@ -519,13 +519,6 @@ class MapView(QWidget):
             lines.append(f'cursor ({self._hover[0]:.2f}, {self._hover[1]:.2f}) cell {c}')
         for k, line in enumerate(lines):
             p.drawText(10, 16 + 14 * k, line)
-        legend = ('hints: curtain purple, stairs brown, terrain orange, slots teal, '
-                  'tape red | tasks: green accepted, yellow pending, grey dry run | '
-                  'yellow ring: attention')
-        p.setPen(QColor(220, 220, 220))
-        p.setFont(_font(8))
-        p.drawText(QRectF(10, self.height() - 34, self.width() - 20, 16),
-                   Qt.AlignRight, legend)
 
 
 def _label(p: QPainter, x: float, y: float, text: str, colour: QColor,

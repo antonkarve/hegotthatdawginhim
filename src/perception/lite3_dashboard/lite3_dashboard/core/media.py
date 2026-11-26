@@ -212,3 +212,115 @@ class TopicStats:
     def total_kb_s(self, now: float) -> float:
         """Return the received kilobytes per second over all sized topics."""
         return sum(r.kb_s or 0.0 for r in self.rows(now))
+
+
+@dataclass
+class Sighting:
+    """One survivor detection located by perception (/perception/located)."""
+
+    received_at: float
+    camera: str
+    class_name: str
+    score: float
+    cell: Optional[Tuple[int, int]]
+    xy: Optional[Tuple[float, float]]
+    range_m: float
+    valid: bool
+    reason: str
+
+    @property
+    def source(self) -> str:
+        """Return 'detector' or 'vlm box' (scene boxes from the VLM)."""
+        return 'vlm box' if self.class_name.startswith('vlm:') else 'detector'
+
+
+@dataclass
+class SurvivorCell:
+    """Everything seen about survivors in one cell."""
+
+    cell: Tuple[int, int]
+    detector_valid: int = 0
+    detector_rejected: int = 0
+    vlm_boxes: int = 0
+    best_score: float = 0.0
+    scene_yes: int = 0
+    scene_no: int = 0
+    last_seen: float = 0.0
+    last_reject: str = ''
+
+
+class SurvivorLog:
+    """
+    Survivor evidence: detector and VLM-box sightings, and VLM scene answers.
+
+    A located detection counts if its class name contains one of the
+    configured markers ('survivor' for the detector, 'printed_person' for the
+    VLM scene boxes). Scene answers count per cell from printed_person_visible.
+    """
+
+    def __init__(self, markers: Sequence[str] = ('survivor', 'printed_person'),
+                 keep: int = 300) -> None:
+        """Create an empty log keeping the newest keep sightings."""
+        self._lock = threading.Lock()
+        self._markers = tuple(m for m in markers if m)
+        self._log: Deque[Sighting] = deque(maxlen=keep)
+        self._cells: Dict[Tuple[int, int], SurvivorCell] = {}
+
+    def is_survivor(self, class_name: str) -> bool:
+        """Return True for a survivor class."""
+        return any(m in class_name for m in self._markers)
+
+    def _cell(self, cell: Tuple[int, int]) -> SurvivorCell:
+        c = self._cells.get(cell)
+        if c is None:
+            c = self._cells[cell] = SurvivorCell(cell)
+        return c
+
+    def on_detection(self, s: Sighting) -> bool:
+        """Record a located detection; return False if it is not a survivor."""
+        if not self.is_survivor(s.class_name):
+            return False
+        with self._lock:
+            self._log.append(s)
+            if s.cell is None:
+                return True
+            c = self._cell(s.cell)
+            c.last_seen = max(c.last_seen, s.received_at)
+            if s.source == 'vlm box':
+                c.vlm_boxes += 1
+            elif s.valid:
+                c.detector_valid += 1
+                c.best_score = max(c.best_score, s.score)
+            else:
+                c.detector_rejected += 1
+                c.last_reject = s.reason
+        return True
+
+    def on_scene(self, cell: Tuple[int, int], success: bool, person: bool,
+                 now: float) -> None:
+        """Record a VLM scene answer's printed_person_visible for a cell."""
+        if not success:
+            return
+        with self._lock:
+            c = self._cell(cell)
+            if person:
+                c.scene_yes += 1
+                c.last_seen = max(c.last_seen, now)
+            else:
+                c.scene_no += 1
+
+    def cells(self) -> List[SurvivorCell]:
+        """Return cells with any survivor evidence, strongest first."""
+        with self._lock:
+            rows = [replace(c) for c in self._cells.values()
+                    if c.detector_valid or c.detector_rejected or c.vlm_boxes
+                    or c.scene_yes]
+
+        def strength(c: SurvivorCell) -> int:
+            return c.detector_valid + c.vlm_boxes + c.scene_yes
+        return sorted(rows, key=lambda c: (-strength(c), c.cell))
+
+    def recent(self) -> List[Sighting]:
+        """Return the sightings, newest first."""
+        with self._lock:
+            return list(reversed(self._log))

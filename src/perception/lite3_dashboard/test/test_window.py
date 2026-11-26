@@ -161,3 +161,90 @@ def test_fit_ignores_a_large_slam_map(cfg, tmp_path):
     assert x0 > -3 and x1 < 8 and y0 > -4 and y1 < 6     # arena-sized, not 37 m
     assert x0 < 0 < 4.1 < x1
     app.processEvents()
+
+
+def _fake_ws(tmp_path):
+    import stat
+    tools = tmp_path / 'ws' / 'src' / 'mission_nav' / 'tools'
+    tools.mkdir(parents=True)
+    rr = tools / 'run_robot.sh'
+    rr.write_text('#!/bin/bash\necho "rr $*"\n')
+    rr.chmod(rr.stat().st_mode | stat.S_IEXEC)
+    (tmp_path / 'ws' / 'install').mkdir()
+    (tmp_path / 'ws' / 'install' / 'setup.bash').write_text('')
+    return HostEnv(str(tmp_path / 'ws'), 9)
+
+
+def test_one_click_runs_without_dialogs(cfg, tmp_path):
+    """GO runs on one click although its preconditions fail; notes go to the console."""
+    import time
+
+    from python_qt_binding.QtWidgets import QScrollArea
+
+    import lite3_dashboard.ui.main_window as mw
+    assert not hasattr(mw, 'QInputDialog') and not hasattr(mw, 'QMessageBox')
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    win = MainWindow(cfg, load_commands(cfg['commands']), _fake_ws(tmp_path),
+                     LocalTarget().argv, RunModel(), 'test')
+    win.resize(1900, 1060)
+    win.show()
+    win._refresh()
+    app.processEvents()
+    # Failed preconditions mark the button (no probe yet: stack not since boot).
+    go = win._buttons['go']
+    assert 'border' in go.styleSheet() and 'runs anyway' in go.toolTip()
+    assert 'border' not in win._buttons['rr_status'].styleSheet()
+    # Every button visible without scrolling at 1900 x 1060.
+    scroll = [s for s in win.findChildren(QScrollArea)
+              if s.widget() is not None and s.widget().findChildren(type(go))]
+    assert scroll and scroll[0].verticalScrollBar().maximum() == 0
+    for cid, b in win._buttons.items():
+        assert b.isVisible() or cid.startswith('practice'), cid
+    win._press('go')
+    assert not go.isEnabled()                        # running
+    win._press('go')                                 # second press: refused, no dialog
+    deadline = time.time() + 10.0
+    while win._running and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    text = win._console.toPlainText()
+    assert '>>> GO (rr go)' in text and 'rr go' in text
+    assert 'note: our stack has not started since the robot booted' in text
+    assert 'not run: it is still running' in text
+    assert '<<< GO (rr go): OK' in text and go.isEnabled()
+    win.close()
+
+
+def test_legend_and_survivors_tab(cfg, tmp_path):
+    from lite3_dashboard.core.media import Sighting, SurvivorLog
+    from lite3_dashboard.ui.legend import LEGEND
+
+    app = QApplication.instance() or QApplication([])
+    cfg = {**cfg, 'log_dir': str(tmp_path),
+           'poll': {**cfg['poll'], 'fast_period_s': 3600, 'slow_period_s': 3600}}
+    survivors = SurvivorLog()
+    model = RunModel()
+    win = MainWindow(cfg, load_commands(cfg['commands']), HostEnv(str(tmp_path), 9),
+                     LocalTarget().argv, model, 'test', clock=lambda: 2000.0,
+                     survivors=survivors)
+    win.show()
+    from python_qt_binding.QtWidgets import QLabel
+    entries = sum(len(e) for _, e in LEGEND)
+    texts = [w.text() for w in win._legend.findChildren(QLabel) if w.text()]
+    assert len(texts) == entries + len(LEGEND)          # one per entry and per title
+    assert 'curtain, on the cell side' in texts
+    assert win._legend_button.menu() is not None
+    survivors.on_detection(Sighting(1999.0, 'left', 'survivor', 0.82, (3, 2), (3.0, 2.1),
+                                    2.4, True, ''))
+    model.on_report('M05', 1999.0, task_type='survivor', scene_type='kitchen',
+                    cell=(3, 2), status=6)
+    win._tabs.setCurrentWidget(win._survivors_tab)
+    win._refresh()
+    app.processEvents()
+    t = win._survivors_tab
+    assert t.cells.rowCount() == 1 and t.cells.item(0, 0).text() == '(3, 2)'
+    assert t.cells.item(0, 6).text() == 'M05 DRY_RUN'
+    assert t.recent.rowCount() == 1 and t.recent.item(0, 8).text() == 'ok'
+    win.close()

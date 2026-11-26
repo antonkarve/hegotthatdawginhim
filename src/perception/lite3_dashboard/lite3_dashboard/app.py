@@ -15,7 +15,7 @@ import yaml
 
 from .core.arena import ArenaState, load_pitch
 from .core.commands import HostEnv, load_commands
-from .core.media import CameraFeed, ScenesAndQr, TopicStats
+from .core.media import CameraFeed, ScenesAndQr, SurvivorLog, TopicStats
 from .core.model import RunModel
 from .core.ssh import LocalTarget, SshTarget
 
@@ -92,6 +92,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                          int(cfg.get('qr', {}).get('keep', 200)),
                          cfg.get('qr', {}).get('stray_texts', []))
     stats = TopicStats()
+    scfg = cfg.get('survivors', {})
+    survivors = SurvivorLog(scfg.get('class_markers', ['survivor', 'printed_person']),
+                            int(scfg.get('keep', 300)))
     ros = None
     if not args.no_ros:
         from .ros_bridge import RosThread
@@ -99,7 +102,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         int(cfg.get('ui', {}).get('rosout_min_level', 30)),
                         arena, cfg.get('frames', {}),
                         float(mcfg.get('tf_period_s', 0.2)),
-                        feed=feed, scenes=scenes, stats=stats,
+                        feed=feed, scenes=scenes, stats=stats, survivors=survivors,
                         camera_topic=cfg.get('camera', {}).get(
                             'topic', '/perception/debug/{camera}/image/compressed'))
         ros.start()
@@ -110,7 +113,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                'rviz': share_file('arena.rviz')}
     win = MainWindow(cfg, commands, env, target.argv, model, name, arena=arena,
                      feed=feed, scenes=scenes, stats=stats, local_env=local_env,
-                     context=context, local_argv_fn=LocalTarget().argv)
+                     context=context, local_argv_fn=LocalTarget().argv,
+                     survivors=survivors)
     win.show()
     # Let Ctrl-C in the terminal close the window.
     signal.signal(signal.SIGINT, lambda *_: app.quit())

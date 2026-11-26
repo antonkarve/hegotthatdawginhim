@@ -25,6 +25,7 @@ class StepRun(QObject):
         """Prepare a run; start() begins the first step."""
         super().__init__(parent)
         self.run_id = next(self._ids)
+        self.command_id = ''          # set by the window: which button started it
         self._steps = list(steps)
         self._argv_fn = argv_fn
         self._local_argv_fn = local_argv_fn or (lambda script, _f: ['bash', '-c', script])

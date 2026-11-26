@@ -68,3 +68,38 @@ def test_topic_stats():
     assert rows['/small'].kb_s is None
     assert rows['/img'].age_s == pytest.approx(0.5)
     assert t.total_kb_s(110.0) == pytest.approx(20.0)
+
+
+def _sighting(cls, cell=(3, 2), valid=True, score=0.8, reason='', t=10.0):
+    from lite3_dashboard.core.media import Sighting
+    return Sighting(t, 'left', cls, score, cell, None if cell is None else (3.0, 2.0),
+                    2.5, valid, reason)
+
+
+def test_survivor_log():
+    from lite3_dashboard.core.media import SurvivorLog
+    log = SurvivorLog(['survivor', 'printed_person'], keep=3)
+    assert not log.on_detection(_sighting('qr_code'))           # not a survivor
+    assert log.on_detection(_sighting('survivor', score=0.6))
+    assert log.on_detection(_sighting('survivor', score=0.9, t=12.0))
+    log.on_detection(_sighting('survivor', valid=False, reason='survivor top too high'))
+    log.on_detection(_sighting('vlm:printed_person:none', cell=(0, 1), t=11.0))
+    log.on_detection(_sighting('survivor', cell=None))           # no position: log only
+    log.on_scene((0, 1), True, True, 13.0)
+    log.on_scene((0, 1), True, False, 14.0)
+    log.on_scene((0, 1), False, True, 15.0)                       # failed answer ignored
+    log.on_scene((5, 5), True, False, 16.0)                       # "no" alone: no row
+    cells = {c.cell: c for c in log.cells()}
+    assert set(cells) == {(3, 2), (0, 1)}
+    k = cells[(3, 2)]
+    assert (k.detector_valid, k.detector_rejected, k.best_score) == (2, 1, 0.9)
+    assert k.last_reject == 'survivor top too high' and k.last_seen == 12.0
+    w = cells[(0, 1)]
+    assert (w.vlm_boxes, w.scene_yes, w.scene_no, w.detector_valid) == (1, 1, 1, 0)
+    # Strongest first; (3, 2) and (0, 1) tie at 2 pieces of evidence: by cell.
+    assert [c.cell for c in log.cells()] == [(0, 1), (3, 2)]
+    recent = log.recent()
+    assert len(recent) == 3 and recent[0].cell is None            # keep=3, newest first
+    assert [s.source for s in recent] == ['detector', 'vlm box', 'detector']
+    log.on_detection(_sighting('survivor', score=0.7, t=20.0))
+    assert [c.cell for c in log.cells()] == [(3, 2), (0, 1)]

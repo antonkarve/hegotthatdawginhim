@@ -1,4 +1,10 @@
-"""Which commands are enabled, and with what warnings (plan 3.3 and section 10)."""
+"""
+Precondition checks for the command buttons (plan 3.3 and section 10).
+
+Since 2026-11-26 (Anton) nothing here stops a command: every button runs on
+one click. A failed precondition marks the button and is noted in the
+console when the button is pressed.
+"""
 
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -37,14 +43,14 @@ class Snapshot:
 
 @dataclass
 class Decision:
-    """Outcome for one command: blockers can be overridden with a logged reason."""
+    """Outcome for one command: blockers mark the button; warnings are notes."""
 
     blockers: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
     @property
     def allowed(self) -> bool:
-        """Return True if nothing blocks the command."""
+        """Return True if every precondition holds."""
         return not self.blockers
 
 

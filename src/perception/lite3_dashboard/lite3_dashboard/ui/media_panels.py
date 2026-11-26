@@ -10,7 +10,7 @@ from python_qt_binding.QtWidgets import (
     QListWidgetItem, QPlainTextEdit, QRadioButton, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ..core.media import CameraFeed, ScenesAndQr, TopicStats
+from ..core.media import CameraFeed, ScenesAndQr, SurvivorLog, TopicStats
 from ..core.model import format_age
 
 
@@ -224,6 +224,67 @@ class QrTab(QWidget):
         for r, q in enumerate(log):
             if q.stray:
                 self.table.item(r, 3).setForeground(QBrush(QColor('#c62828')))
+
+
+class SurvivorsTab(QWidget):
+    """Survivor evidence per cell, and the recent sightings, newest first."""
+
+    def __init__(self, survivors: SurvivorLog) -> None:
+        """Create the per-cell table and the sightings log."""
+        super().__init__()
+        self._log = survivors
+        lay = QVBoxLayout(self)
+        split = QSplitter(Qt.Vertical)
+        top = QWidget()
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.addWidget(QLabel('Per cell: detector sightings (valid / rejected), VLM boxes, '
+                            'VLM scene answers "person visible" (yes / no), task'))
+        self.cells = _table(['cell', 'detector ok', 'rejected', 'best score',
+                             'VLM boxes', 'VLM scene yes/no', 'task', 'last seen',
+                             'last reject reason'])
+        tl.addWidget(self.cells)
+        split.addWidget(top)
+        bottom = QWidget()
+        bl = QVBoxLayout(bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(QLabel('Sightings (/perception/located), newest first'))
+        self.recent = _table(['time', 'source', 'camera', 'class', 'score', 'cell',
+                              'position', 'range', 'result'])
+        bl.addWidget(self.recent)
+        split.addWidget(bottom)
+        split.setSizes([200, 300])
+        lay.addWidget(split)
+
+    def refresh(self, now: float, tasks=()) -> None:
+        """Update both tables; tasks (TaskRow) name the survivor task per cell."""
+        by_cell = {}
+        for t in tasks:
+            if t.task_type == 'survivor' and t.cell is not None:
+                by_cell.setdefault(tuple(t.cell), []).append(
+                    f'{t.task_id} {t.status_name}')
+        cells = self._log.cells()
+        _fill(self.cells, [[
+            f'({c.cell[0]}, {c.cell[1]})', str(c.detector_valid), str(c.detector_rejected),
+            f'{c.best_score:.2f}' if c.detector_valid else '-', str(c.vlm_boxes),
+            f'{c.scene_yes} / {c.scene_no}', ', '.join(by_cell.get(c.cell, [])),
+            format_age(now - c.last_seen) + ' ago' if c.last_seen else '-',
+            c.last_reject] for c in cells])
+        for r, c in enumerate(cells):
+            hit = c.detector_valid or c.vlm_boxes or c.scene_yes
+            self.cells.item(r, 0).setBackground(
+                QBrush(QColor('#c8e6c9')) if hit else QBrush())
+        recent = self._log.recent()
+        _fill(self.recent, [[
+            datetime.datetime.fromtimestamp(s.received_at).strftime('%H:%M:%S'),
+            s.source, s.camera, s.class_name, f'{s.score:.2f}',
+            '-' if s.cell is None else f'({s.cell[0]}, {s.cell[1]})',
+            '-' if s.xy is None else f'({s.xy[0]:.2f}, {s.xy[1]:.2f})',
+            f'{s.range_m:.1f} m', 'ok' if s.valid else f'REJECTED {s.reason}']
+            for s in recent])
+        for r, s in enumerate(recent):
+            self.recent.item(r, 8).setForeground(
+                QBrush(QColor('#2e7d32' if s.valid else '#c62828')))
 
 
 class HealthTab(QWidget):

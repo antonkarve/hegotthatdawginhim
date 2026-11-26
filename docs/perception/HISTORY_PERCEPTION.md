@@ -2246,3 +2246,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Changed: `main` fast-forwarded `4189df9` -> this commit (branch `perception/ai-aliases-verified`, rebased onto mission_nav's dashboard-deploy commits, which touch only mission_nav files): `88f7038` (alias definitions), `937bec6` (workstation guide for Wi-Fi and empty ROS views), this entry
 - Tests: documentation only; none
 - Open: as in the previous entry
+
+## 2026-11-26 | tooling | Dashboard: one-click commands, Survivors tab, panel without scrolling, map legend
+- By: Claude (agent), on Anton's instructions
+- Changed: `src/perception/lite3_dashboard/`: `ui/main_window.py` (one-click `_press`, amber marking of failed preconditions, column layout of the command groups, Survivors tab, Legend drop-down), `core/commands.py` (no confirmations; optional `short` button text), `core/preconditions.py` (informative only), `core/media.py` (`SurvivorLog`), `ros_bridge.py` (survivor sightings from `/perception/located`, person answers from `/perception/scene_results`), `ui/media_panels.py` (`SurvivorsTab`), new `ui/legend.py`, `config/dashboard.yaml` (`short` texts, `survivors` block); plan section 14
+- Why: owner: "one click should run the relevant command" (no reason, no confirmation, no typed word), a survivor tab like the QR tab, no scrolling for buttons, and a legend for the map colours. Preconditions now inform instead of block; rejected: keeping a confirmation for GO and LIVE (owner asked for none). The tier lock went with them, so a running bring-up does not block `down`.
+- Tests: `colcon test --packages-select lite3_dashboard`: 82 tests, 0 failures. New: one-click GO with failed preconditions runs with notes and refuses a second press without a dialog; every button visible with no vertical or horizontal scrolling at 1900 x 1060; legend has one row per entry; Survivors tab per-cell row with its task; `SurvivorLog` unit test; bridge test for survivors. Test changes approved by the owner's instruction: `test_commands.py` no longer asserts the GO/LIVE confirmations (it checks the tiers instead).
+- Open: none

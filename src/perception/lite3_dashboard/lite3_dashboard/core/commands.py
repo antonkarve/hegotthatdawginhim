@@ -7,17 +7,6 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 TIERS = ('stop', 'read', 'stack', 'mode', 'motion', 'live', 'practice')
 
-# Confirmation per tier (plan 3.1): '' none, 'dialog', or the word to type.
-CONFIRM = {
-    'stop': '',
-    'read': '',
-    'stack': 'dialog',
-    'mode': 'dialog',
-    'motion': 'GO',
-    'live': 'LIVE',
-    'practice': 'dialog',
-}
-
 RR = 'bash src/mission_nav/tools/run_robot.sh'
 BRINGUP = 'bash src/perception/lite3_perception/tools/bringup.sh'
 
@@ -65,11 +54,7 @@ class Command:
     allowed_in_run: bool = False
     after: str = ''
     note: str = ''
-
-    @property
-    def confirm(self) -> str:
-        """Return the confirmation this command needs ('', 'dialog' or a word)."""
-        return CONFIRM[self.tier]
+    short: str = ''          # button text; label if empty
 
 
 @dataclass(frozen=True)
@@ -125,7 +110,8 @@ def load_commands(entries: Sequence[Mapping]) -> List[Command]:
             timeout_s=float(e['timeout_s']), params=params,
             requires=tuple(e.get('requires', [])), warns=tuple(e.get('warns', [])),
             allowed_in_run=bool(e.get('allowed_in_run', False)),
-            after=str(e.get('after', '')).strip(), note=str(e.get('note', '')).strip()))
+            after=str(e.get('after', '')).strip(), note=str(e.get('note', '')).strip(),
+            short=str(e.get('short', '')).strip()))
     if not any(c.tier == 'stop' for c in out):
         raise CommandError('the table has no stop command')
     return out

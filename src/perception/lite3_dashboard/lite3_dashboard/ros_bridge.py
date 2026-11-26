@@ -30,7 +30,7 @@ from visualization_msgs.msg import MarkerArray
 
 from .core.arena import (ArenaState, AttentionInfo, attention_expiry, cell_of,
                          HintInfo, Marker2D, yaw_from_quat)
-from .core.media import CameraFeed, ScenesAndQr, TopicStats
+from .core.media import CameraFeed, ScenesAndQr, Sighting, SurvivorLog, TopicStats
 from .core.model import LaunchInfo, LOG_LEVELS, RunModel
 
 
@@ -93,8 +93,8 @@ class DashboardNode(Node):
                  tf_period_s: float = 0.2, feed: Optional[CameraFeed] = None,
                  scenes: Optional[ScenesAndQr] = None,
                  stats: Optional[TopicStats] = None,
-                 camera_topic: str = '/perception/debug/{camera}/image/compressed'
-                 ) -> None:
+                 camera_topic: str = '/perception/debug/{camera}/image/compressed',
+                 survivors: Optional[SurvivorLog] = None) -> None:
         """Subscribe to the configured topics (contract QoS, docs/SPEC.md 7.1)."""
         super().__init__('lite3_dashboard', enable_rosout=False,
                          start_parameter_services=False)
@@ -103,6 +103,7 @@ class DashboardNode(Node):
         self._stats = stats or TopicStats()
         self._feed = feed
         self._scenes = scenes
+        self._survivors = survivors
         self._min_level = int(rosout_min_level)
         sub = self._sub
         sub(MissionState, topics['mission_state'], self._on_state, _qos(1, True))
@@ -118,9 +119,12 @@ class DashboardNode(Node):
             sub(SceneRequest, topics['scene_requests'], self._on_scene_request,
                 _qos(10, False))
             sub(QrDecode, topics['qr'], self._on_qr, _qos(10, False))
-            if arena is None:
-                sub(SceneResult, topics['scene_results'], self._on_scene_result,
-                    _qos(10, False))
+        if arena is None and (scenes is not None or survivors is not None):
+            sub(SceneResult, topics['scene_results'], self._on_scene_result,
+                _qos(10, False))
+        if arena is None and survivors is not None:
+            sub(LocatedDetectionArray, topics['located'], self._on_located,
+                _qos(10, False))
         if feed is not None:
             self._camera_topic = camera_topic
             self._camera_sub = None
@@ -269,13 +273,26 @@ class DashboardNode(Node):
             self._a.on_scene_result((msg.cell_x, msg.cell_y), result)
         if self._scenes is not None:
             self._scenes.on_result(msg.request_id, result)
+        if self._survivors is not None:
+            self._survivors.on_scene((msg.cell_x, msg.cell_y), msg.success,
+                                     msg.printed_person_visible, result['received_at'])
 
     def _on_located(self, msg: LocatedDetectionArray) -> None:
-        pitch = self._a.pitch
+        pitch = self._a.pitch if self._a is not None else 1.02
+        now = time.time()
         for d in msg.detections:
-            if not d.has_position:
+            cell = (cell_of(d.position.x, d.position.y, pitch) if d.has_position
+                    else None)
+            if self._survivors is not None:
+                self._survivors.on_detection(Sighting(
+                    received_at=now, camera=d.camera, class_name=d.class_name,
+                    score=float(d.score), cell=cell,
+                    xy=(d.position.x, d.position.y) if d.has_position else None,
+                    range_m=float(d.range_m), valid=bool(d.valid),
+                    reason=d.reject_reason))
+            if cell is None or self._a is None:
                 continue
-            self._a.on_located(cell_of(d.position.x, d.position.y, pitch), {
+            self._a.on_located(cell, {
                 'camera': d.camera, 'class_name': d.class_name, 'score': d.score,
                 'range_m': d.range_m, 'valid': d.valid, 'reason': d.reject_reason,
                 'x': d.position.x, 'y': d.position.y})

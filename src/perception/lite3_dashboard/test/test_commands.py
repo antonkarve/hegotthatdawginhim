@@ -17,9 +17,11 @@ CONTEXT = {'robot': 'user@192.168.1.79', 'date': '20261126',
 def test_table_loads(cfg):
     cmds = load_commands(cfg['commands'])
     ids = by_id(cmds)
-    assert ids['stop'].tier == 'stop' and ids['stop'].confirm == ''
-    assert ids['go'].confirm == 'GO'
-    assert ids['bringup_up_live'].confirm == 'LIVE'
+    # No confirmations since 2026-11-26 (owner): every button runs on one click.
+    assert not hasattr(ids['go'], 'confirm')
+    assert ids['stop'].tier == 'stop'
+    assert ids['go'].tier == 'motion'
+    assert ids['bringup_up_live'].tier == 'live'
     for cid in ('auto_mode', 'manual_takeover', 'lite3_manual', 'lite3_eai',
                 'lite3_xai'):
         assert ids[cid].tier == 'mode'
@@ -142,11 +144,11 @@ def test_laptop_commands(cfg):
 
 
 def test_workstation_bringup_commands(cfg):
-    """The compute:=workstation bring-ups: stack tier, live one typed."""
+    """The compute:=workstation bring-ups: stack tier, the live one in the live tier."""
     ids = by_id(load_commands(cfg['commands']))
     assert ids['bringup_up_workstation'].tier == 'stack'
     assert ids['bringup_up_workstation_no_side'].tier == 'stack'
-    assert ids['bringup_up_workstation_live'].confirm == 'LIVE'
+    assert ids['bringup_up_workstation_live'].tier == 'live'
     assert [s.label for s in resolve(ids['bringup_up_workstation'], ENV)] == \
         [f'{BRINGUP} up --workstation']
     assert [s.label for s in resolve(ids['bringup_up_workstation_live'],

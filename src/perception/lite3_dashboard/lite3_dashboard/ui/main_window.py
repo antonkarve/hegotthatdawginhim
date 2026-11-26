@@ -1,8 +1,10 @@
 """Main window, stage 1: status bar, Tasks and Alerts tabs, commands and console."""
 
 import datetime
+import math
 import os
 import subprocess
+import textwrap
 import time
 from typing import Callable, Dict, List, Mapping, Optional
 
@@ -10,18 +12,19 @@ from python_qt_binding.QtCore import Qt, QTimer
 from python_qt_binding.QtGui import QBrush, QColor, QFont, QKeySequence, QTextCursor
 from python_qt_binding.QtWidgets import (
     QAbstractItemView, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSplitter, QTableWidget,
-    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+    QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QMenu, QScrollArea, QShortcut, QSizePolicy, QSplitter, QTableWidget,
+    QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from ..core import probe
 from ..core.arena import ArenaSnapshot, ArenaState
 from ..core.commands import Command, HostEnv, resolve
-from ..core.media import CameraFeed, ScenesAndQr, TopicStats
+from ..core.media import CameraFeed, ScenesAndQr, SurvivorLog, TopicStats
 from ..core.model import format_age, ModelSnapshot, run_clock, RunModel
 from ..core.preconditions import decide, Snapshot, STATE_NAMES
+from .legend import LegendWidget
 from .map_view import MapView
-from .media_panels import CameraPanel, HealthTab, QrTab, ScenesTab
+from .media_panels import CameraPanel, HealthTab, QrTab, ScenesTab, SurvivorsTab
 from .runner import ArgvFn, Probe, StepRun
 
 GREEN, AMBER, RED, BLUE, GREY = '#2e7d32', '#ef8f00', '#c62828', '#1565c0', '#616161'
@@ -30,9 +33,25 @@ STATE_COLOURS = {'PAUSED': AMBER, 'MANUAL': AMBER, 'LAUNCH_ALIGN': BLUE,
                  'UNKNOWN': GREY}
 TASK_COLOURS = {'ACCEPTED': GREEN, 'PENDING': '#f9a825', 'FAILING': AMBER,
                 'REJECTED': RED, 'INVALID': RED, 'DRY_RUN': GREY, 'NONE': ''}
-TIER_TITLES = {'read': 'Read', 'stack': 'Bring-up', 'mode': 'Robot mode',
-               'motion': 'Run', 'live': 'Live scoring',
-               'practice': 'Practice only (NOT allowed in competition)'}
+# The command panel: groups side by side, each filled down its columns, so
+# every button is visible without scrolling at 1920 x 1080 (owner, 2026-11-26).
+# (title, tiers in order, columns). The practice group, shown by its switch,
+# is stacked under the first (shortest) group so it adds no width.
+COMMAND_GROUPS = (
+    ('Run and robot mode', ('motion', 'mode'), 2),
+    ('Bring-up (red: LIVE scoring)', ('stack', 'live'), 3),
+    ('Read and laptop', ('read',), 2),
+)
+PRACTICE_GROUP = ('Practice only (NOT allowed in competition)', ('practice',), 1)
+BUTTON_TEXT_WIDTH = 16      # characters per line before a label wraps
+
+
+def _button_text(label: str, width: int = BUTTON_TEXT_WIDTH) -> str:
+    """Wrap a label onto at most two lines (the tooltip has the full label)."""
+    lines = textwrap.wrap(label, width, break_on_hyphens=False)
+    if len(lines) <= 2:
+        return '\n'.join(lines)
+    return lines[0] + '\n' + ' '.join(lines[1:])
 
 
 def _laptop_commit() -> str:
@@ -73,7 +92,8 @@ class MainWindow(QMainWindow):
                  stats: Optional[TopicStats] = None,
                  local_env: Optional[HostEnv] = None,
                  context: Optional[Mapping[str, str]] = None,
-                 local_argv_fn: Optional[ArgvFn] = None) -> None:
+                 local_argv_fn: Optional[ArgvFn] = None,
+                 survivors: Optional[SurvivorLog] = None) -> None:
         """Build the window; timers start at once."""
         super().__init__()
         self.setWindowTitle(f'Lite 3 dashboard - {target_name}')
@@ -87,6 +107,7 @@ class MainWindow(QMainWindow):
         self._feed = feed or CameraFeed()
         self._scenes = scenes or ScenesAndQr()
         self._stats = stats or TopicStats()
+        self._survivors = survivors or SurvivorLog()
         self._local_env = local_env
         self._context = dict(context or {})
         self._local_argv_fn = local_argv_fn
@@ -99,8 +120,9 @@ class MainWindow(QMainWindow):
         self._fast_ok_at = 0.0
         self._auto_requested = False
         self._running: Dict[int, StepRun] = {}
-        self._tier_busy: Dict[str, int] = {}
         self._buttons: Dict[str, QPushButton] = {}
+        self._tooltips: Dict[str, str] = {}
+        self._marks: Dict[str, tuple] = {}
         self._param_edits: Dict[str, Dict[str, QLineEdit]] = {}
         self._laptop_commit = _laptop_commit()
         self._log_file = self._open_log()
@@ -122,7 +144,7 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Vertical)
         split.addWidget(middle)
         split.addWidget(self._build_bottom())
-        split.setSizes([680, 320])
+        split.setSizes([640, 360])
         root.addWidget(split, 1)
         self.setCentralWidget(central)
 
@@ -185,6 +207,17 @@ class MainWindow(QMainWindow):
         follow = QCheckBox('follow robot')
         bar.addWidget(fit)
         bar.addWidget(follow)
+        legend = QToolButton()
+        legend.setText('Legend')
+        legend.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(legend)
+        action = QWidgetAction(menu)
+        self._legend = LegendWidget()
+        action.setDefaultWidget(self._legend)
+        menu.addAction(action)
+        legend.setMenu(menu)
+        self._legend_button = legend
+        bar.addWidget(legend)
         bar.addWidget(QLabel('wheel: zoom, drag: pan, click: cell details, '
                              'double-click: fit'))
         bar.addStretch(1)
@@ -243,6 +276,8 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._scenes_tab, 'Scenes')
         self._qr_tab = QrTab(self._scenes)
         tabs.addTab(self._qr_tab, 'QR')
+        self._survivors_tab = SurvivorsTab(self._survivors)
+        tabs.addTab(self._survivors_tab, 'Survivors')
         self._health_tab = HealthTab(self._stats)
         tabs.addTab(self._health_tab, 'Health')
         return tabs
@@ -266,68 +301,65 @@ class MainWindow(QMainWindow):
     def _build_bottom(self) -> QWidget:
         w = QWidget()
         lay = QHBoxLayout(w)
-        cmds = QWidget()
-        cl = QVBoxLayout(cmds)
+        left = QWidget()
+        left_l = QVBoxLayout(left)
+        left_l.setContentsMargins(0, 0, 0, 0)
+
+        # Stop, the safety note and the practice switch share one row.
+        top = QHBoxLayout()
         stop_cmd = next(c for c in self._commands if c.tier == 'stop')
         stop = QPushButton(f'{stop_cmd.label}   [F12]')
-        stop.setMinimumHeight(56)
+        stop.setMinimumHeight(48)
+        stop.setMinimumWidth(300)
         stop.setStyleSheet(f'background:{RED}; color:white; font-size:20px; '
                            'font-weight:bold;')
         stop.clicked.connect(lambda: self._press(stop_cmd.id))
         self._buttons[stop_cmd.id] = stop
-        left = QWidget()
-        left_l = QVBoxLayout(left)
-        left_l.setContentsMargins(0, 0, 0, 0)
-        # Stop stays outside the scroll area so it is always visible.
-        left_l.addWidget(stop)
-        self._stop_note = QLabel('The remote is the real stop. If the link is red, '
+        top.addWidget(stop)
+        self._stop_note = QLabel('The remote is the real stop.\nIf the link is red, '
                                  'use the remote.')
-        left_l.addWidget(self._stop_note)
-        groups: Dict[str, QGroupBox] = {}
-        for tier in ('motion', 'mode', 'stack', 'read', 'live', 'practice'):
-            g = QGroupBox(TIER_TITLES[tier])
-            g.setLayout(QGridLayout())
-            groups[tier] = g
-        for c in self._commands:
-            if c.tier == 'stop':
-                continue
-            g = groups[c.tier]
-            grid = g.layout()
-            n = grid.count()
-            cell = QWidget()
-            row = QHBoxLayout(cell)
-            row.setContentsMargins(0, 0, 0, 0)
-            b = QPushButton(c.label)
-            b.setToolTip(self._tooltip(c))
-            b.clicked.connect(lambda _=False, cid=c.id: self._press(cid))
-            self._buttons[c.id] = b
-            row.addWidget(b, 1)
-            edits = {}
-            for p in c.params:
-                e = QLineEdit(p.default)
-                e.setPlaceholderText(p.name)
-                e.setMaximumWidth(80 if p.kind == 'word' else 40)
-                row.addWidget(e)
-                edits[p.name] = e
-            self._param_edits[c.id] = edits
-            grid.addWidget(cell, n // 3, n % 3)
+        top.addWidget(self._stop_note)
+        top.addStretch(1)
         self._practice = QCheckBox('show practice-only commands')
-        self._practice.toggled.connect(groups['practice'].setVisible)
-        groups['practice'].setVisible(False)
-        for tier in ('motion', 'mode', 'stack', 'read', 'live'):
-            cl.addWidget(groups[tier])
-        cl.addWidget(self._practice)
-        cl.addWidget(groups['practice'])
-        cl.addStretch(1)
+        top.addWidget(self._practice)
+        left_l.addLayout(top)
+
+        groups_row = QWidget()
+        gl = QHBoxLayout(groups_row)
+        gl.setContentsMargins(0, 0, 0, 0)
+        practice = self._command_group(*PRACTICE_GROUP)
+        practice_h = 0
+        for k, (title, tiers, columns) in enumerate(COMMAND_GROUPS):
+            box = self._command_group(title, tiers, columns)
+            if box is None:
+                continue
+            if k == 0 and practice is not None:
+                column = QWidget()
+                cl = QVBoxLayout(column)
+                cl.setContentsMargins(0, 0, 0, 0)
+                cl.addWidget(box)
+                cl.addWidget(practice)
+                cl.addStretch(1)
+                practice_h = box.sizeHint().height() + practice.sizeHint().height() + 6
+                practice.setVisible(False)
+                self._practice.toggled.connect(practice.setVisible)
+                gl.addWidget(column, columns)
+            else:
+                gl.addWidget(box, columns)
+        # Only if the window is too small for the groups.
         scroll = QScrollArea()
-        scroll.setWidget(cmds)
+        scroll.setWidget(groups_row)
         scroll.setWidgetResizable(True)
-        scroll.setMinimumHeight(120)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        # Tall enough for every button, the practice group included: the
+        # splitter then gives the map the rest and the panel never scrolls.
+        scroll.setMinimumHeight(max(groups_row.sizeHint().height(), practice_h) + 4)
         left_l.addWidget(scroll, 1)
-        lay.addWidget(left, 3)
+        lay.addWidget(left, 2)
 
         console = QWidget()
         vl = QVBoxLayout(console)
+        vl.setContentsMargins(0, 0, 0, 0)
         self._console = QPlainTextEdit()
         self._console.setReadOnly(True)
         self._console.setMaximumBlockCount(20000)
@@ -338,12 +370,62 @@ class MainWindow(QMainWindow):
         title.setToolTip(self._log_path)
         vl.addWidget(title)
         vl.addWidget(self._console)
-        lay.addWidget(console, 2)
+        lay.addWidget(console, 1)
         return w
+
+    def _command_group(self, title: str, tiers, columns: int) -> Optional[QGroupBox]:
+        """Return a group of buttons filled down its columns, or None if empty."""
+        cmds = [c for t in tiers for c in self._commands if c.tier == t]
+        if not cmds:
+            return None
+        box = QGroupBox(title)
+        grid = QGridLayout(box)
+        grid.setContentsMargins(4, 4, 4, 4)
+        grid.setSpacing(3)
+        rows = max(1, math.ceil(len(cmds) / columns))
+        for k, c in enumerate(cmds):
+            grid.addWidget(self._command_cell(c), k % rows, k // rows)
+        grid.setRowStretch(rows, 1)
+        return box
+
+    def _command_cell(self, c: Command) -> QWidget:
+        """Return one command's button, with its parameter fields if any."""
+        cell = QWidget()
+        row = QHBoxLayout(cell)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        b = QPushButton(c.short or _button_text(c.label))
+        b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self._tooltips[c.id] = self._tooltip(c)
+        b.setToolTip(self._tooltips[c.id])
+        b.setStyleSheet(self._button_style(c, False))
+        b.clicked.connect(lambda _=False, cid=c.id: self._press(cid))
+        self._buttons[c.id] = b
+        row.addWidget(b, 1)
+        edits = {}
+        for p in c.params:
+            e = QLineEdit(p.default)
+            e.setPlaceholderText(p.name)
+            e.setMaximumWidth(70 if p.kind == 'word' else 34)
+            row.addWidget(e)
+            edits[p.name] = e
+        self._param_edits[c.id] = edits
+        return cell
+
+    @staticmethod
+    def _button_style(c: Command, marked: bool) -> str:
+        style = 'QPushButton { padding: 1px 4px; '
+        if c.tier == 'live':
+            style += f'color: {RED}; font-weight: bold; '
+        elif c.tier == 'motion':
+            style += 'font-weight: bold; '
+        if marked:
+            style += f'border: 2px solid {AMBER}; border-radius: 3px; '
+        return style + '}'
 
     @staticmethod
     def _tooltip(c: Command) -> str:
-        lines = [f'tier: {c.tier}', 'steps:'] + [f'  {k}: {t}' for k, t in c.steps]
+        lines = [c.label, f'tier: {c.tier}', 'steps:'] + [f'  {k}: {t}' for k, t in c.steps]
         if c.requires:
             lines.append('requires: ' + ', '.join(c.requires))
         if c.note:
@@ -390,57 +472,44 @@ class MainWindow(QMainWindow):
             self._clock() - self._fast_ok_at < self._link_lost_s
 
     def _press(self, cid: str) -> None:
+        """
+        Run a command at once: one click, no dialog (owner, 2026-11-26).
+
+        Failed preconditions do not stop it; they are noted in the console.
+        Only the same command already running, or a parameter that does not
+        validate, keeps it from starting (said in the console).
+        """
         c = next(x for x in self._commands if x.id == cid)
         values = {n: e.text() for n, e in self._param_edits.get(cid, {}).items()}
+        stamp = datetime.datetime.now().strftime('%H:%M:%S')
         try:
             context = {**self._context,
                        'date': datetime.datetime.now().strftime('%Y%m%d')}
             steps = resolve(c, self._env, values, self._local_env, context)
         except ValueError as e:
-            QMessageBox.warning(self, c.label, str(e))
+            self._log(f'\n[{stamp}] {c.label}: not run: {e}\n')
             return
+        if c.tier != 'stop' and any(r.command_id == cid for r in self._running.values()):
+            self._log(f'\n[{stamp}] {c.label}: not run: it is still running\n')
+            return
+        notes: List[str] = []
         if c.tier != 'stop':
-            if c.tier in self._tier_busy:
-                QMessageBox.information(
-                    self, c.label, f'A {c.tier} command is still running.')
-                return
             d = decide(c, self.snapshot())
-            if not d.allowed:
-                reason, ok = QInputDialog.getText(
-                    self, f'{c.label}: blocked',
-                    'Blocked:\n- ' + '\n- '.join(d.blockers) +
-                    '\n\nTo run it anyway, type the reason (logged):')
-                if not ok or not reason.strip():
-                    return
-                self._log(f'OVERRIDE {c.id}: {reason.strip()} '
-                          f'(blockers: {"; ".join(d.blockers)})\n')
-            if not self._confirm(c, steps, d.warnings):
-                return
-        self._start(c, steps)
+            notes = d.blockers + d.warnings
+        self._start(c, steps, notes)
 
-    def _confirm(self, c: Command, steps, warnings: List[str]) -> bool:
-        text = '\n'.join(s.label for s in steps)
-        if warnings:
-            text += '\n\nNote:\n- ' + '\n- '.join(warnings)
-        if c.confirm == 'dialog':
-            r = QMessageBox.question(self, c.label, f'Run on the robot?\n\n{text}')
-            return r == QMessageBox.Yes
-        if c.confirm:
-            word, ok = QInputDialog.getText(
-                self, c.label, f'{text}\n\nType {c.confirm} to run:')
-            return ok and word.strip() == c.confirm
-        return True
-
-    def _start(self, c: Command, steps) -> None:
+    def _start(self, c: Command, steps, notes: Optional[List[str]] = None) -> None:
         run = StepRun(steps, self._argv_fn, c.timeout_s, fresh=(c.tier == 'stop'),
                       local_argv_fn=self._local_argv_fn,
                       parent=self)
+        run.command_id = c.id
         self._running[run.run_id] = run
         if c.tier != 'stop':
-            self._tier_busy[c.tier] = run.run_id
             self._buttons[c.id].setEnabled(False)
         stamp = datetime.datetime.now().strftime('%H:%M:%S')
         self._log(f'\n[{stamp}] >>> {c.label} (#{run.run_id})\n')
+        for n in notes or []:
+            self._log(f'    note: {n}\n')
         run.output.connect(lambda _rid, text: self._log(text))
         run.finished.connect(lambda rid, ok, summary, cmd=c: self._finished(
             cmd, rid, ok, summary))
@@ -448,8 +517,6 @@ class MainWindow(QMainWindow):
 
     def _finished(self, c: Command, rid: int, ok: bool, summary: str) -> None:
         self._running.pop(rid, None)
-        if self._tier_busy.get(c.tier) == rid:
-            del self._tier_busy[c.tier]
         self._buttons[c.id].setEnabled(True)
         stamp = datetime.datetime.now().strftime('%H:%M:%S')
         self._log(f'[{stamp}] <<< {c.label}: {"OK" if ok else "FAILED"}, {summary}\n')
@@ -490,6 +557,27 @@ class MainWindow(QMainWindow):
         for tab in (self._scenes_tab, self._qr_tab, self._health_tab):
             if tab is current:
                 tab.refresh(now)
+        if self._survivors_tab is current:
+            self._survivors_tab.refresh(now, m.tasks)
+        self._mark_buttons()
+
+    def _mark_buttons(self) -> None:
+        """Mark buttons whose preconditions fail (amber border; reasons in the tooltip)."""
+        snap = self.snapshot()
+        for c in self._commands:
+            if c.tier == 'stop':
+                continue
+            reasons = tuple(decide(c, snap).blockers)
+            if self._marks.get(c.id) == reasons:
+                continue
+            self._marks[c.id] = reasons
+            b = self._buttons[c.id]
+            b.setStyleSheet(self._button_style(c, bool(reasons)))
+            tip = self._tooltips[c.id]
+            if reasons:
+                tip += ('\n\nNote (runs anyway on click):\n- '
+                        + '\n- '.join(reasons))
+            b.setToolTip(tip)
 
     def _refresh_status(self, now: float, m: ModelSnapshot) -> None:
         f, s = self._f, self._slow

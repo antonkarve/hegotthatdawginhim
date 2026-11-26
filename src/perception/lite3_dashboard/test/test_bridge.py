@@ -35,7 +35,8 @@ import pytest  # noqa: E402
 import yaml  # noqa: E402
 
 from lite3_dashboard.core.arena import ArenaState  # noqa: E402
-from lite3_dashboard.core.media import CameraFeed, ScenesAndQr, TopicStats  # noqa: E402
+from lite3_dashboard.core.media import (CameraFeed, ScenesAndQr,  # noqa: E402
+                                        SurvivorLog, TopicStats)
 from lite3_dashboard.core.model import RunModel  # noqa: E402
 from lite3_dashboard.ros_bridge import RosThread  # noqa: E402
 
@@ -299,6 +300,40 @@ def test_robot_falls_back_to_base_link(cfg):
         s = arena.snapshot()
         assert s.robot_frame == 'base_link'
         assert s.robot[:2] == pytest.approx((2.0, 1.0))
+    finally:
+        ros.stop()
+        pub.destroy_node()
+
+
+def test_bridge_survivors(cfg):
+    """Located survivors and VLM person answers reach the survivor log."""
+    rclpy.init()
+    survivors = SurvivorLog()
+    pub = rclpy.create_node('fake_fusion')
+    p_loc = pub.create_publisher(LocatedDetectionArray, '/perception/located', 10)
+    p_res = pub.create_publisher(SceneResult, '/perception/scene_results', 10)
+    ros = RosThread(RunModel(), cfg['topics'], 30, ArenaState(1.02), cfg['frames'], 0.1,
+                    survivors=survivors)
+    ros.start()
+    try:
+        for p in (p_loc, p_res):
+            assert _wait(lambda p=p: p.get_subscription_count() >= 1), p.topic_name
+        ok = LocatedDetection(camera='left', class_name='survivor', score=0.8,
+                              has_position=True, valid=True)
+        ok.position.x, ok.position.y = 3.0, 2.1
+        bad = LocatedDetection(camera='right', class_name='survivor', score=0.5,
+                               has_position=True, valid=False,
+                               reject_reason='survivor top too high')
+        bad.position.x, bad.position.y = 3.1, 2.0
+        qr = LocatedDetection(camera='front', class_name='qr_code', has_position=True)
+        p_loc.publish(LocatedDetectionArray(detections=[ok, bad, qr]))
+        p_res.publish(SceneResult(request_id=1, backend='course', cell_x=0, cell_y=1,
+                                  success=True, printed_person_visible=True))
+        assert _wait(lambda: len(survivors.cells()) == 2)
+        cells = {c.cell: c for c in survivors.cells()}
+        assert cells[(3, 2)].detector_valid == 1 and cells[(3, 2)].detector_rejected == 1
+        assert cells[(0, 1)].scene_yes == 1
+        assert len(survivors.recent()) == 2              # the QR code is not logged
     finally:
         ros.stop()
         pub.destroy_node()
