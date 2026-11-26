@@ -100,6 +100,12 @@ class ExploreParams:
     stairs_refused_within_m: float = 0.0    # a crossing failed this near the
     #                                 line-up goal was refused there: that
     #                                 side is given up at once (0: off)
+    stairs_retry_from_cell: bool = False    # an approach to the stairs lost
+    #                                 on the way is tried again from the
+    #                                 middle of a passed cell, not from
+    #                                 where it stopped
+    stairs_retry_min_m: float = 0.3     # that cell's goal point lies at least
+    #                                     this far from where it stopped
     turn_penalty_m: float = 1.0     # a terrain route with a turn costs this more
     final_boundary_stop_m: float = 0.51  # with the final boundary (tape) known,
     #                                      the final goal is this far short of
@@ -173,6 +179,8 @@ class Explorer:
     _not_before: Dict[CellIndex, float] = field(default_factory=dict)
     _rechecked: Set[CellIndex] = field(default_factory=set)
     _priors: FrozenSet[SideKey] = frozenset()   # prior walls now in force
+    _stairs_stopped_at: Optional[Point] = None  # where an approach was lost
+    _back_goal: Optional[Goal] = None           # the goal away from there
     _priors_opened: Set[SideKey] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -469,6 +477,10 @@ class Explorer:
         reachable = np.isfinite(dist)
         candidates = self._cell_candidates(grid, dist, now) + \
             self._frontier_candidates(grid, dist, reachable, (r, c))
+        if not candidates and self._stairs_stopped_at is not None:
+            back = self._back_to_cell_goal(grid, dist, x, y)
+            if back is not None:
+                return back
         if not candidates and self._backing_off(grid, dist, now):
             return Goal(WAIT, x, y, 0.0, self._robot_cell(x, y), 0.0)
         if not candidates and self._recheck_written_off(grid, dist):
@@ -482,6 +494,47 @@ class Explorer:
         ax, ay = self.map_from_arena.inverse().apply(gx, gy)
         return Goal(kind, gx, gy, math.atan2(gy - y, gx - x),
                     cell_of(float(ax), float(ay), p.cells.pitch), cost)
+
+    def _back_to_cell_goal(self, grid: Grid, dist: np.ndarray, x: float,
+                           y: float) -> Optional[Goal]:
+        """
+        Return a goal in the passed cell nearest where a stairs approach stopped.
+
+        An approach lost on the way (competition simulation, 2026-11-26:
+        stuck about 1.5 m short of the line-up point, Nav2's back-up refused)
+        was tried again from the same spot and lost again within seconds.
+        Going back to a passed cell's goal point first, a known safe spot,
+        gives the next approach a fresh start. Served once per lost approach.
+        """
+        p = self.params
+        sx, sy = self._stairs_stopped_at
+        self._stairs_stopped_at = None
+        best = None
+        for idx in self.book.passed:
+            if idx in self.stairs_cells or idx in self.terrain_cells or \
+                    not self.allowed(idx):
+                continue
+            goal = self.book.goals.get(idx) or cell_centre(idx, p.cells.pitch)
+            gx, gy = self.map_from_arena.apply(*goal)
+            gap = math.hypot(float(gx) - sx, float(gy) - sy)
+            if gap < p.stairs_retry_min_m:
+                continue
+            r, c = grid.to_pixel(float(gx), float(gy))
+            if not grid.inside(r, c) or not np.isfinite(dist[r, c]):
+                continue
+            if best is None or gap < best[0]:
+                best = (gap, idx, float(gx), float(gy),
+                        float(dist[r, c]) * grid.resolution)
+        if best is None:
+            return None
+        _, idx, gx, gy, cost = best
+        self._back_goal = Goal(CELL, gx, gy, math.atan2(gy - y, gx - x), idx,
+                               cost)
+        return self._back_goal
+
+    def is_back_goal(self, goal: Optional[Goal]) -> bool:
+        """Return whether goal leads back to a cell before the stairs again."""
+        return goal is not None and goal is self._back_goal
 
     def _final_goal(self, grid: Grid, dist: np.ndarray, x: float,
                     y: float, now: Optional[float] = None) -> Optional[Goal]:
@@ -873,6 +926,15 @@ class Explorer:
         frontier goal failed (core/goal_failures.py; None: counts as
         before); now: the time in seconds, for the back-off.
         """
+        if goal is self._back_goal:
+            # Away from where a stairs approach stopped: its outcome says
+            # nothing about the cell, and the stairs come next either way.
+            self._back_goal = None
+            if outcome == REACHED and self.book.is_cell(goal.cell):
+                self.book.passed.add(goal.cell)
+            return
+        if outcome == REACHED:
+            self._stairs_stopped_at = None      # the robot has moved on
         if goal.kind in (TERRAIN, CURTAIN):
             if outcome != REACHED:
                 self._door_failures[goal.door] = \
@@ -905,9 +967,10 @@ class Explorer:
                 if near and p.stairs_refused_within_m > 0.0:
                     # Refused at the line-up point: not from this side.
                     self._stairs_failures[key] = p.cells.max_attempts
-                elif self._retry_later(key, reason, now):
-                    pass            # the approach failed, not the side
-                else:
+                    return
+                if p.stairs_retry_from_cell and pose is not None:
+                    self._stairs_stopped_at = (float(pose[0]), float(pose[1]))
+                if not self._retry_later(key, reason, now):
                     self._stairs_failures[key] = \
                         self._stairs_failures.get(key, 0) + 1
             return
