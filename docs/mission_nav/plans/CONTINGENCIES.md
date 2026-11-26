@@ -2,7 +2,7 @@
 
 For the operator and the spotter on competition day. One section per case: how you notice it, what to press, what the software does, and how the run continues. The dashboard buttons are named as they are on 26 Nov (Anton's dashboard). The desktop agent is renaming them overnight (plan D3), so the new label is given in brackets where it is known. The terminal command always works: type it in terminal 1 on the robot (`rr` = `bash src/mission_nav/tools/run_robot.sh`).
 
-**State of the software:** branch `mission_nav/contingencies` (overnight plan L3), on top of `mission_nav/async-dds` (L1, L2). Simulation results are in `HISTORY_MISSION_NAV.md`, entry "L3". Nothing here has run on the robot yet; morning test H4 checks case 3.
+**State of the software:** on `main` since 26 Nov (overnight plan L1-L3 and the launch alignment, merged before the robot tests on Luke's instruction). Simulation results are in `HISTORY_MISSION_NAV.md`, entry "L3". Nothing here has run on the robot yet; morning test H4 checks case 3.
 
 Rules that hold in every case:
 
@@ -84,7 +84,7 @@ Rules that hold in every case:
 
 **If exploration ended short** (state `PAUSED` by itself with cells left, as in run4 and run7): **`rr go` once more.** It asks exploration to retry the cells it wrote off: their failure counts are cleared and exploration resumes (owner's decision, 26 Nov). If they are really blocked, it ends short again after two more tries per cell. Then decide yourself: drive the robot nearer (case 3) and `rr go`, or accept.
 
-- Both halves are on branch `mission_nav/contingencies` (26 Nov): mission control sends the retry request on that `rr go`, and exploration clears the write-offs. On a robot running code without them, that `rr go` ends short again at once.
+- Both halves are on `main` (26 Nov): mission control sends the retry request on that `rr go`, and exploration clears the write-offs. On a robot running code without them, that `rr go` ends short again at once.
 - If the robot instead **stopped in the final cell** (state `FINISHING`, lock on) with cells left, the run has ended. `rr go` is refused there, and nothing is retried (owner's decision, 26 Nov).
 - **A way blocked by something that has since moved** (a person, a fallen prop) stays blocked in the map for a while. SLAM adds a scan only after 0.1 m or 0.2 rad of motion, and a spot seen as occupied many times needs many new views to clear. In simulation, `rr go` with the robot standing still, or after a 23-degree turn, still ended short. Drive the robot through the cleared spot with the remote (case 3). The cells it passes count, and the map along the way updates. Then `rr go`.
 
@@ -96,7 +96,7 @@ Rules that hold in every case:
 
 ## 5. Ending the run in the final cell; launch alignment
 
-**By itself (the normal case):** nothing to press. The robot stops in the final cell, turns to face the opening (or skips the turn if the opening is not known), sets the lock, then enters `LAUNCH_ALIGN` and hands over to launch_seq. `rr status` shows `final cell reached: stopped (...)`, then `launch_align: stopped in the final cell` and `mission state: LAUNCH_ALIGN`.
+**After an autonomous arrival (the normal case):** the robot stops in the final cell, turns to face the opening (or skips the turn if the opening is not known) and sets the lock: `rr status` shows `final cell reached: stopped (...)`, state `FINISHING`. It then **waits**: do the setup for the drone, then dashboard LAUNCH ALIGN, or `rr launch-align`. State `LAUNCH_ALIGN`; launch_seq turns the robot (owner, 26 Nov: alignment only on the separate command).
 
 **The robot is in the final cell but has not stopped by itself** (still driving towards its middle, or reached by teleop, or the run ended short there):
 
@@ -109,4 +109,4 @@ Rules that hold in every case:
 
 **Not yet:** launch_seq's turn commands do not reach the robot: the gated mux input is still to be built (launch_seq in progress). Until then the robot stands still in `LAUNCH_ALIGN`.
 
-**Tested:** `test_state_machine.py` (every allowed and refused case); `test_mission_flow_v63.py` scenarios 1, 6, 7 (automatic entry after the turn), 9b (`finish` during a goal: cancelled, no outcome, lock; then `launch_align`) and 9c (`launch_align` from `PAUSED` and `MANUAL`, refused while exploring; `finish` refused on the stairs); `test_run_robot_sh.py` (the two commands). Not on the robot.
+**Tested:** `test_state_machine.py` (every allowed and refused case); `test_mission_flow_v63.py` scenarios 1, 6, 7 (FINISHING with the lock after the turn, no LAUNCH_ALIGN until the command; 6: `launch_align` then enters it), 9b (`finish` during a goal: cancelled, no outcome, lock; then `launch_align`) and 9c (`launch_align` from `PAUSED` and `MANUAL`, refused while exploring; `finish` refused on the stairs); `test_run_robot_sh.py` (the two commands). Not on the robot.

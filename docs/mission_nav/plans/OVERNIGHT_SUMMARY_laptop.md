@@ -142,7 +142,7 @@ Not run here: the other simulations (`test_p3_sim_explore_*`, lab, curtain), whi
 
 ## HUMAN tests on the robot (morning)
 
-Deploy from the laptop: `BRANCH=mission_nav/contingencies ROBOT=user@192.168.10.79 bash src/mission_nav/tools/deploy_robot.sh` (Wi-Fi; cable: `user@192.168.1.79`). Expect `ALL PASS`. Commit to test: the last commit of `mission_nav/contingencies` (this summary's commit).
+Deploy from the laptop (since the merge on 26 Nov, `main`, the deploy default): `ROBOT=user@192.168.10.79 bash src/mission_nav/tools/deploy_robot.sh` (Wi-Fi; cable: `user@192.168.1.79`). Expect `ALL PASS`. Commit to test: the `main` commit deployed (printed by the deploy).
 
 **H1, transform age with the dashboard connected (L1).** Robot standing still on flat floor; no motion is commanded.
 

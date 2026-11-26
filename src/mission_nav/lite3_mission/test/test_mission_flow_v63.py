@@ -10,8 +10,8 @@ crossing direction +y, then the final cell. Expected: Nav2 to the line-up
 point, then the CrossStairs action with that pose and direction (the
 behaviour does the turning; ON_STAIRS while it runs, lock off), back to
 EXPLORING, then
-FINISHING, and on arrival the lock set, then LAUNCH_ALIGN by itself with
-the lock released (2026-11-26, owner; before, the state stayed FINISHING).
+FINISHING, and on arrival the lock set with the state still FINISHING:
+LAUNCH_ALIGN waits for the launch_align service (owner, 2026-11-26).
 Scenario 2: the manual service during a goal gives MANUAL with the lock
 set and the goal cancelled; start resumes exploring without a second
 mission start message.
@@ -24,8 +24,9 @@ exploration could send it to another side of the stairs.)
 Scenario 5: the same refusal for want of a scan ends in PAUSED: no other
 side of the stairs would do better.
 Scenario 6: in the final cell exploration says which way the opening is;
-the robot turns to face it (Nav2 Spin) and only then sets the lock (and
-enters LAUNCH_ALIGN).
+the robot turns to face it (Nav2 Spin) and only then sets the lock. It
+stays FINISHING until launch_align, which enters LAUNCH_ALIGN and releases
+the lock.
 Scenario 9b: the finish service during a goal: the goal cancelled with no
 outcome reported, FINISHING with the lock set and no LAUNCH_ALIGN by
 itself; finish again is accepted as already finished; launch_align then
@@ -276,15 +277,12 @@ class TestFlow(unittest.TestCase):
         self.assertTrue(s.wait(lambda: S.STATE_FINISHING in s.states))
         self.assertTrue(s.wait(lambda: True in s.locks[k:]),
                         'lock not set in the final cell')
-        self.assertTrue(s.wait(
-            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN),
-            'no LAUNCH_ALIGN after stopping in the final cell')
-        self.assertTrue(s.wait(lambda: not s.locks[-1]),
-                        'lock kept in LAUNCH_ALIGN')
+        time.sleep(1.0)
+        self.assertTrue(s.locks[-1], 'lock released in the final cell')
         self.assertEqual(s.nav_goals[-1], pytest.approx((5.1, 2.04)))
         self.assertEqual(s.states, [S.STATE_PAUSED, S.STATE_EXPLORING,
                                     S.STATE_ON_STAIRS, S.STATE_EXPLORING,
-                                    S.STATE_FINISHING, S.STATE_LAUNCH_ALIGN])
+                                    S.STATE_FINISHING])
         # The crossing was reported to exploration as reached.
         self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED,
@@ -404,9 +402,16 @@ class TestFlow(unittest.TestCase):
                         'no turn to face the opening')
         self.assertEqual(s.spins[0], pytest.approx(math.pi / 2, abs=0.01))
         self.assertTrue(s.wait(lambda: True in s.locks[k:]), 'lock not set')
+        time.sleep(1.0)
+        self.assertEqual(s.states[-1], S.STATE_FINISHING,
+                         'LAUNCH_ALIGN without the launch_align service')
+        self.assertTrue(s.locks[-1])
+        res = s.call(s.launch_align)
+        self.assertTrue(res is not None and res.success, res)
         self.assertTrue(s.wait(
             lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
-        self.assertEqual(s.states[-2], S.STATE_FINISHING)
+        self.assertTrue(s.wait(lambda: not s.locks[-1]),
+                        'lock kept in LAUNCH_ALIGN')
         self.assertEqual(s.outcomes[:2], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED])
         s.idle_kind = R.KIND_WAIT
@@ -427,15 +432,12 @@ class TestFlow(unittest.TestCase):
                         'no turn to face the opening')
         self.assertEqual(len(s.nav_goals), goals + 2)
         self.assertTrue(s.wait(lambda: True in s.locks[k:]), 'lock not set')
-        self.assertTrue(s.wait(
-            lambda: s.states[-1] == S.STATE_LAUNCH_ALIGN))
         self.assertEqual(s.outcomes[:3], [NextGoal.Request.OUTCOME_NONE,
                                           NextGoal.Request.OUTCOME_REACHED,
                                           NextGoal.Request.OUTCOME_REACHED])
         # FINISHING throughout: the first arrival is not the end.
         self.assertEqual(s.states[states:],
-                         [S.STATE_EXPLORING, S.STATE_FINISHING,
-                          S.STATE_LAUNCH_ALIGN])
+                         [S.STATE_EXPLORING, S.STATE_FINISHING])
         s.idle_kind = R.KIND_WAIT
 
     def test_8_no_nav2_approach_at_the_lineup_point(self):
@@ -494,7 +496,7 @@ class TestFlow(unittest.TestCase):
         time.sleep(1.5)
         self.assertEqual(len(s.outcomes), asked, 'exploration asked again')
         self.assertEqual(s.states[-1], S.STATE_FINISHING,
-                         'LAUNCH_ALIGN by itself after an operator finish')
+                         'LAUNCH_ALIGN without the launch_align service')
         res = s.call(s.finish)
         self.assertTrue(res.success and 'already' in res.message, res)
         res = s.call(s.launch_align)
