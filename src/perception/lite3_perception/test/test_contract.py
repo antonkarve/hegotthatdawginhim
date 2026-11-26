@@ -52,6 +52,7 @@ EXPECTED_QOS = {
     'HINTS': (10, DurabilityPolicy.VOLATILE),
     'ATTENTION': (20, DurabilityPolicy.TRANSIENT_LOCAL),
     'MISSION_STATE': (1, DurabilityPolicy.TRANSIENT_LOCAL),
+    'MISSION_START': (1, DurabilityPolicy.TRANSIENT_LOCAL),
 }
 
 

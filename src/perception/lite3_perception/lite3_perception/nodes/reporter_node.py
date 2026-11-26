@@ -306,7 +306,7 @@ class ReporterNode(Node):
             String, p['reporting_topic'], contract_qos.MISSION_STATE)
         self.create_subscription(Header, p['mission_start_topic'],
                                  self._on_mission_start,
-                                 contract_qos.MISSION_STATE)
+                                 contract_qos.MISSION_START)
         self.create_service(SetBool, p['reporting_service'],
                             self._on_set_reporting)
         if p['map_topic']:

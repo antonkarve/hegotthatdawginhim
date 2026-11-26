@@ -18,7 +18,7 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import TransformStamped
 from lite3_interfaces.msg import AttentionRequest, Hint, MissionState, Report
 from lite3_perception.contract_qos import (
-    ALERTS, ATTENTION, HINTS, MISSION_STATE, REPORTS)
+    ALERTS, ATTENTION, HINTS, MISSION_START, MISSION_STATE, REPORTS)
 from lite3_perception.internal_qos import INTERNAL, TASKS
 from lite3_perception.nodes.reporter_node import ReporterNode
 from lite3_perception.nodes.scoring_client_node import ScoringClientNode
@@ -119,7 +119,7 @@ class Rig:
         self.state = pr.create_publisher(MissionState, '/mission/state',
                                          MISSION_STATE)
         self.start = pr.create_publisher(Header, '/mission/start',
-                                         MISSION_STATE)
+                                         MISSION_START)
         self.reporting = []
         pr.create_subscription(String, '/perception/reporting',
                                lambda m: self.reporting.append(m.data),
