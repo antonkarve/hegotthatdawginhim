@@ -1,8 +1,8 @@
 """
 Scene evidence as boxes, placed by lidar (experiment, 2026-11-24).
 
-ROS-free. The course VLM server is asked for a box around every item
-that shows what an area is set up as (objects, scene props, hazard signs, printed
+ROS-free. The cloud VLM is asked for a box around every item that shows
+what an area is set up as (objects, scene props, hazard signs, printed
 people), each with the scene type it suggests. lidar_fusion places each
 box like a detector box; the item then counts for the cell it is in, not
 for the cell the robot stands in. tools/scene_boxes.py runs the
@@ -17,7 +17,6 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from lite3_perception.core.cells import snap
 from lite3_perception.core.labels import from_box_2d
-from lite3_perception.core.validation import unwrap_fence
 
 Cell = Tuple[int, int]
 PREFIX = 'vlm'
@@ -68,6 +67,27 @@ def box_labels(object_labels: Sequence[str],
     return list(object_labels) + list(hazard_labels) + [PERSON, PROP]
 
 
+def box_schema(scene_types: Sequence[str], object_labels: Sequence[str],
+               hazard_labels: Sequence[str]) -> dict:
+    """JSON schema for the reply (Gemini responseJsonSchema)."""
+    labels = box_labels(object_labels, hazard_labels)
+    return {
+        'type': 'object',
+        'properties': {'items': {'type': 'array', 'items': {
+            'type': 'object',
+            'properties': {
+                'label': {'type': 'string', 'enum': labels},
+                'scene_type': {'type': 'string',
+                               'enum': list(scene_types) + [NONE]},
+                'box_2d': {'type': 'array', 'items': {'type': 'integer'},
+                           'minItems': 4, 'maxItems': 4},
+            },
+            'required': ['label', 'scene_type', 'box_2d'],
+        }}},
+        'required': ['items'],
+    }
+
+
 @dataclass(frozen=True)
 class Item:
     """One box from the VLM, in pixels (centre and size)."""
@@ -83,14 +103,9 @@ class Item:
 def parse_items(text: str, width: int, height: int,
                 allowed_labels: Iterable[str],
                 allowed_scenes: Iterable[str]) -> List[Item]:
-    """
-    Parse a reply into pixel boxes; unknown values and bad boxes dropped.
-
-    The course server has no structured output, so a reply wrapped in one
-    Markdown code fence is unwrapped first, as for cell replies (12.3).
-    """
+    """Parse a reply into pixel boxes; unknown values and bad boxes dropped."""
     try:
-        data = json.loads(unwrap_fence(text or '')[0])
+        data = json.loads(text)
     except (TypeError, ValueError):
         return []
     labels, scenes = set(allowed_labels), set(allowed_scenes) | {NONE}
@@ -100,10 +115,7 @@ def parse_items(text: str, width: int, height: int,
             continue
         scene = it.get('scene_type', NONE)
         scene = scene if scene in scenes else NONE
-        box = it.get('box_2d')
-        if not isinstance(box, (list, tuple)):
-            continue
-        lab = from_box_2d(it['label'], box)
+        lab = from_box_2d(it['label'], it.get('box_2d', []))
         if lab is None:
             continue
         out.append(Item(it['label'], scene, lab.cx * width,

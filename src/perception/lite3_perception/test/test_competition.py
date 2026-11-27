@@ -16,6 +16,7 @@ VALID = {
     'scoring': {'url': 'http://127.0.0.1:8001/task_report'},
     'vlm': {
         'course': {'url': 'http://127.0.0.1:8000'},
+        'cloud': {'provider': 'p', 'model': 'm', 'api_key_env': 'KEY'},
     },
     'vocab': {
         'task_types': ['object', 'hazard', 'survivor', 'qr'],
@@ -70,16 +71,7 @@ def test_shipped_file_loads():
         'clothes_shop', 'fitness_centre', 'kitchen', 'market', 'workshop',
         'clinic', 'cleaning_room', 'furniture_shop')
     assert 'medical_equipment' in comp.vocab.object_labels
-    assert not hasattr(comp, 'cloud_vlm')
-
-
-def test_old_cloud_section_is_ignored():
-    """Truth-walk copies saved before 2026-11-26 still load; cloud unused."""
-    comp = parse_competition(variant(
-        ('vlm.cloud', {'provider': 'gemini', 'model': 'm',
-                       'api_key_env': 'KEY'})))
-    assert comp.course_vlm_url == 'http://127.0.0.1:8000'
-    assert not hasattr(comp, 'cloud_vlm')
+    assert comp.cloud_vlm.api_key_env == 'CLOUD_VLM_API_KEY'
 
 
 def test_valid_dict_parses_in_yaml_order():
@@ -185,8 +177,7 @@ REJECTED = {
     'arena url without scheme': [
         ('scoring', {'urls': {'A': '127.0.0.1:8001/a'}, 'arena': 'A'})],
     'no arena urls': [('scoring', {'urls': {}, 'arena': 'A'})],
-    'missing course server': [('vlm.course', None)],
-    'unknown vlm backend': [('vlm.openai', {'model': 'm'})],
+    'missing cloud key variable': [('vlm.cloud.api_key_env', None)],
 }
 
 

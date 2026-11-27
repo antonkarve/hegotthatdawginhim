@@ -2,8 +2,7 @@
 
 import math
 
-from lite3_perception.core.frames import (
-    blind_point, mosaic, point_in_view, tilt_deg)
+from lite3_perception.core.frames import blind_point, mosaic, point_in_view
 import numpy as np
 import pytest
 
@@ -80,11 +79,3 @@ def test_ray_cell_exit_from_inside_and_from_a_neighbour():
                         1.53 - 0.3)
     assert ray_cell_exit(0.0, 0.3, -math.pi / 2, (0, 1), p) == 0.0
     assert ray_cell_exit(0.0, 0.3, 0.0, (0, 1), p) == 0.0
-
-
-@pytest.mark.parametrize('roll, pitch, want', [
-    (0, 0, 0.0), (0, 29.4, 29.4), (5, 0, 5.0), (0, -13.1, 13.1)])
-def test_tilt_deg(roll, pitch, want):
-    from scipy.spatial.transform import Rotation
-    q = Rotation.from_euler('xyz', [roll, pitch, 40], degrees=True).as_quat()
-    assert tilt_deg(*q) == pytest.approx(want, abs=1e-6)

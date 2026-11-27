@@ -172,21 +172,6 @@ def sharpness(img: np.ndarray) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
-def tilt_deg(qx: float, qy: float, qz: float, qw: float) -> float:
-    """
-    Tilt of a frame's z axis from its parent's, in degrees.
-
-    For base_footprint -> base_link this is the body's combined roll and
-    pitch: 29 deg when the robot stopped leaning on 2026-11-26, the
-    cameras then on the floor or over the walls.
-    """
-    n = qx * qx + qy * qy + qz * qz + qw * qw
-    if n <= 0.0:
-        return 0.0
-    c = 1.0 - 2.0 * (qx * qx + qy * qy) / n
-    return math.degrees(math.acos(max(-1.0, min(1.0, c))))
-
-
 def choose_frame(candidates: Sequence[Tuple[float, Any]],
                  imu: Sequence[Tuple[float, float]],
                  decode=lambda item: item) -> Optional[Tuple[float, Any]]:

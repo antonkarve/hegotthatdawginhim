@@ -1,14 +1,14 @@
 """
-VLM backend: the course server, circuit breaker, worker (spec 12).
+VLM backends: course server and Gemini, circuit breaker, worker (spec 12).
 
-ROS-free (uses requests). A backend turns (JPEG, prompt) into a RawReply;
-BackendWorker runs one backend on its own thread with its own queue
-(oldest dropped), one request in flight, timeout and retries, and a
+ROS-free (uses requests). Each backend turns (JPEG, prompt) into a
+RawReply; BackendWorker runs one backend on its own thread with its own
+queue (oldest dropped), one request in flight, timeout and retries, and a
 CircuitBreaker. ReplayBackend answers from recorded replies for bag tests.
-The course server is the only VLM the robot may query (rule update,
-2026-11-26).
+The cloud API key is read from the environment and never logged.
 """
 
+import base64
 import json
 import threading
 import time
@@ -19,6 +19,9 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 import requests
 
 from lite3_perception.core.competition import Vocab
+
+GEMINI_URL = ('https://generativelanguage.googleapis.com/v1beta/models/'
+              '{model}:generateContent')
 
 
 @dataclass
@@ -31,7 +34,6 @@ class RawReply:
     latency_s: float = 0.0
     usage: Dict[str, int] = field(default_factory=dict)
     retry_after_s: Optional[float] = None
-    server_s: Optional[float] = None  # course: processing_time_s reported
 
 
 def build_prompt(template: str, vocab: Vocab) -> str:
@@ -40,6 +42,28 @@ def build_prompt(template: str, vocab: Vocab) -> str:
         scene_types=', '.join(vocab.scene_types),
         object_labels=', '.join(vocab.object_labels),
         hazard_labels=', '.join(vocab.hazard_labels))
+
+
+def response_schema(vocab: Vocab) -> Dict[str, Any]:
+    """JSON schema of a reply (10.3), for Gemini's structured output."""
+    return {
+        'type': 'object',
+        'properties': {
+            'scene_type': {'type': 'string',
+                           'enum': list(vocab.scene_types) + ['none']},
+            'object_labels': {'type': 'array', 'items': {
+                'type': 'string', 'enum': list(vocab.object_labels)}},
+            'hazard_labels': {'type': 'array', 'items': {
+                'type': 'string', 'enum': list(vocab.hazard_labels)}},
+            'printed_person_visible': {'type': 'boolean'},
+            'qr_visible': {'type': 'boolean'},
+            'confidence': {'type': 'number', 'minimum': 0, 'maximum': 1},
+            'evidence': {'type': 'string'},
+        },
+        'required': ['scene_type', 'object_labels', 'hazard_labels',
+                     'printed_person_visible', 'qr_visible', 'confidence',
+                     'evidence'],
+    }
 
 
 def _retry_after(headers) -> Optional[float]:
@@ -88,15 +112,10 @@ class CourseBackend:
             return RawReply(False, error=f'HTTP {r.status_code} {err}'.strip(),
                             latency_s=latency,
                             retry_after_s=_retry_after(r.headers))
-        server_s = body.get('processing_time_s')
-        server_s = float(server_s) if isinstance(server_s, (int, float)) \
-            and not isinstance(server_s, bool) else None
         result = body.get('result')
         if not isinstance(result, str):
-            return RawReply(False, error='no result string', latency_s=latency,
-                            server_s=server_s)
-        return RawReply(True, text=result, latency_s=latency,
-                        server_s=server_s)
+            return RawReply(False, error='no result string', latency_s=latency)
+        return RawReply(True, text=result, latency_s=latency)
 
     def healthy(self, timeout_s: float) -> bool:
         """GET /health answers 200 (circuit-breaker probe)."""
@@ -105,6 +124,78 @@ class CourseBackend:
                                   timeout=timeout_s).status_code == 200
         except requests.RequestException:
             return False
+
+
+class GeminiBackend:
+    """Gemini generateContent over REST with JSON output (spec 12.2)."""
+
+    name = 'cloud'
+
+    def __init__(self, model: str, api_key: str, schema: Dict[str, Any],
+                 thinking_level: str = '', url: str = GEMINI_URL,
+                 session: Optional[requests.Session] = None) -> None:
+        """Set the model; api_key is kept private and never logged."""
+        self.model = model
+        self._key = api_key
+        self._schema = schema
+        self._thinking = thinking_level
+        self._url = url.format(model=model)
+        self._http = session or requests.Session()
+
+    def body(self, jpeg: bytes, prompt: str) -> Dict[str, Any]:
+        """Return the request body: prompt text and the inline JPEG."""
+        config: Dict[str, Any] = {'responseMimeType': 'application/json',
+                                  'responseJsonSchema': self._schema}
+        if self._thinking:
+            config['thinkingConfig'] = {'thinkingLevel': self._thinking}
+        return {'contents': [{'role': 'user', 'parts': [
+            {'text': prompt},
+            {'inlineData': {'mimeType': 'image/jpeg',
+                            'data': base64.b64encode(jpeg).decode('ascii')}},
+        ]}], 'generationConfig': config}
+
+    def query(self, jpeg: bytes, prompt: str, timeout_s: float) -> RawReply:
+        """Send one image and prompt; return the reply text or the error."""
+        t0 = time.monotonic()
+        try:
+            r = self._http.post(self._url, json=self.body(jpeg, prompt),
+                                headers={'x-goog-api-key': self._key},
+                                timeout=timeout_s)
+        except requests.RequestException as e:
+            # Never include the request (it carries the key) in errors.
+            return RawReply(False, error=type(e).__name__,
+                            latency_s=time.monotonic() - t0)
+        latency = time.monotonic() - t0
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        if r.status_code != 200 or not isinstance(body, dict):
+            msg = ''
+            if isinstance(body, dict) and isinstance(body.get('error'), dict):
+                msg = str(body['error'].get('status', '')) + ': ' + str(
+                    body['error'].get('message', ''))[:200]
+            return RawReply(False, error=f'HTTP {r.status_code} {msg}'.strip(),
+                            latency_s=latency,
+                            retry_after_s=_retry_after(r.headers))
+        usage = {k: int(v) for k, v in body.get('usageMetadata', {}).items()
+                 if isinstance(v, int)}
+        try:
+            cand = body['candidates'][0]
+            parts = cand['content']['parts']
+            text = ''.join(p.get('text', '') for p in parts
+                           if not p.get('thought'))
+        except (KeyError, IndexError, TypeError):
+            reason = ''
+            if isinstance(body.get('candidates'), list) and body['candidates']:
+                reason = str(body['candidates'][0].get('finishReason', ''))
+            return RawReply(False, error=f'no text in reply {reason}'.strip(),
+                            latency_s=latency, usage=usage)
+        return RawReply(True, text=text, latency_s=latency, usage=usage)
+
+    def healthy(self, timeout_s: float) -> bool:
+        """Not used: the cloud breaker uses a cooldown instead of a probe."""
+        return True
 
 
 class ReplayBackend:
@@ -184,11 +275,10 @@ class CircuitBreaker:
     """
     Opens after fail_limit consecutive failures (spec 12.4).
 
-    While open, requests are dropped. mode 'probe' (cell queries): closes
-    when a health probe, at most every period_s, succeeds. mode 'cooldown'
-    (scene-box workers): after period_s one request is let through; it
-    closes the breaker if it succeeds, else the cooldown restarts. Time is
-    passed in.
+    While open, requests are dropped. mode 'probe' (course): closes when a
+    health probe, at most every period_s, succeeds. mode 'cooldown'
+    (cloud): after period_s one request is let through; it closes the
+    breaker if it succeeds, else the cooldown restarts. Time is passed in.
     """
 
     def __init__(self, fail_limit: int, mode: str, period_s: float) -> None:
@@ -257,7 +347,6 @@ class Job:
     cell: tuple
     jpeg: bytes
     meta: Any = None                  # passed back with the result
-    prompt: Optional[str] = None      # overrides the worker's prompt
 
 
 @dataclass
@@ -270,72 +359,6 @@ class Result:
     attempts: int
 
 
-class GroupGate:
-    """
-    The course server's per-group limits, shared by every worker (12.5).
-
-    The server refuses a group's request while another is in progress
-    (HTTP 429 group_busy) or when it starts within about 2 s of the
-    previous one (429 group_cooldown); the group ID counts across workers
-    and machines. acquire() lets one request through at a time, at least
-    gap_s after the previous start, the highest waiting priority first;
-    release() ends it. close() makes waiting and later acquire() calls
-    return False.
-    """
-
-    def __init__(self, gap_s: float,
-                 clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
-        """Set the gap between request starts."""
-        self.gap_s = gap_s
-        self._clock, self._sleep = clock, sleep
-        self._cond = threading.Condition()
-        self._busy = False
-        self._closed = False
-        self._waiting: Dict[int, int] = {}
-        self._last_start: Optional[float] = None
-
-    def acquire(self, priority: int = 0) -> bool:
-        """Wait for the turn of a request; False once closed."""
-        with self._cond:
-            self._waiting[priority] = self._waiting.get(priority, 0) + 1
-            try:
-                while not self._closed and (self._busy or any(
-                        n > 0 for q, n in self._waiting.items()
-                        if q > priority)):
-                    self._cond.wait(0.1)
-                if self._closed:
-                    return False
-                self._busy = True
-            finally:
-                self._waiting[priority] -= 1
-            last = self._last_start
-        if last is not None:
-            wait = self.gap_s - (self._clock() - last)
-            if wait > 0:
-                self._sleep(wait)
-        with self._cond:
-            self._last_start = self._clock()
-        return True
-
-    def release(self) -> None:
-        """End the request in progress."""
-        with self._cond:
-            self._busy = False
-            self._cond.notify_all()
-
-    def close(self) -> None:
-        """Refuse every waiting and later request."""
-        with self._cond:
-            self._closed = True
-            self._cond.notify_all()
-
-
-def is_cooldown(error: str) -> bool:
-    """Whether an error is the course server's HTTP 429 refusal."""
-    return error.startswith('HTTP 429')
-
-
 class BackendWorker:
     """
     One backend on its own thread (spec 6.4, 12.4).
@@ -346,26 +369,16 @@ class BackendWorker:
     fails. With the breaker open, jobs are dropped at once (on_result with
     an error), not queued. on_result and on_breaker are called on the
     worker thread.
-
-    With a gate, every attempt waits for the gate at the worker's priority;
-    an HTTP 429 refusal is sent again, up to cooldown_retries times, and
-    is neither an attempt nor a breaker failure unless the last one.
     """
 
     def __init__(self, backend, prompt: str, timeout_s: float, retries: int,
                  max_queue: int, breaker: CircuitBreaker,
                  on_result: Callable[[Result], None],
                  on_breaker: Callable[[str, str], None] = lambda b, s: None,
-                 clock: Callable[[], float] = time.monotonic,
-                 gate: Optional[GroupGate] = None, priority: int = 0,
-                 cooldown_retries: int = 3) -> None:
+                 clock: Callable[[], float] = time.monotonic) -> None:
         """Start the thread."""
         self.backend = backend
         self.prompt = prompt
-        self.gate = gate
-        self.priority = priority
-        self.cooldown_retries = cooldown_retries
-        self.refused = 0
         self.timeout_s = timeout_s
         self.retries = retries
         self.breaker = breaker
@@ -430,9 +443,14 @@ class BackendWorker:
         if hasattr(self.backend, 'cell'):
             self.backend.cell = job.cell
         reply, attempts = RawReply(False, error='not sent'), 0
-        prompt = job.prompt if job.prompt is not None else self.prompt
         for attempts in range(1, self.retries + 2):
-            reply = self._send(job, prompt)
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            try:
+                reply = self.backend.query(job.jpeg, self.prompt,
+                                           self.timeout_s)
+            finally:
+                self.in_flight -= 1
             if reply.ok or self._stop:
                 break
         change = self.breaker.record(reply.ok, self._clock())
@@ -440,36 +458,11 @@ class BackendWorker:
             self._on_breaker(self.backend.name, change)
         self._on_result(Result(self.backend.name, job, reply, attempts))
 
-    def _send(self, job: Job, prompt: str) -> RawReply:
-        """One attempt, through the gate, resent after a 429 refusal."""
-        refusals = 0
-        while True:
-            if self.gate is not None and not self.gate.acquire(self.priority):
-                return RawReply(False, error='stopped')
-            self.in_flight += 1
-            self.max_in_flight = max(self.max_in_flight, self.in_flight)
-            try:
-                reply = self.backend.query(job.jpeg, prompt, self.timeout_s)
-            finally:
-                self.in_flight -= 1
-                if self.gate is not None:
-                    self.gate.release()
-            if self.gate is None or reply.ok or self._stop or \
-                    not is_cooldown(reply.error) or \
-                    refusals >= self.cooldown_retries:
-                return reply
-            refusals += 1
-            self.refused += 1
-            if reply.retry_after_s:
-                time.sleep(min(reply.retry_after_s, self.timeout_s))
-
     def close(self) -> None:
         """Stop the thread (an in-flight call finishes first)."""
         with self._cond:
             self._stop = True
             self._cond.notify_all()
-        if self.gate is not None:
-            self.gate.close()
         self._thread.join(timeout=self.timeout_s * (self.retries + 1) + 1.0)
 
 
@@ -516,6 +509,15 @@ def load_box_replay(path: str) -> Dict[str, Dict[str, List[tuple]]]:
                 (float(d['stamp']), d['text'] if d.get('ok') else None,
                  float(d.get('latency_s', 0.0))))
     return out
+
+
+def estimate_cost_usd(usage: Dict[str, int], price_in_per_m: float,
+                      price_out_per_m: float) -> float:
+    """Cost of one Gemini call from its usageMetadata (output incl. thinking)."""
+    tokens_in = usage.get('promptTokenCount', 0)
+    tokens_out = usage.get('candidatesTokenCount', 0) + \
+        usage.get('thoughtsTokenCount', 0)
+    return (tokens_in * price_in_per_m + tokens_out * price_out_per_m) / 1e6
 
 
 def mean(values: Sequence[float]) -> float:

@@ -96,9 +96,7 @@ lidar_fusion:
     survivor_max_bottom_height_m: 0.45                # box bottom above this at its range: above the 0.55 m wall top (0: off; spec 9.3)
     scene_class_prefix: 'vlm:'                        # VLM scene boxes (10.9) also get the seen-through check; no detector class uses it
     scene_boxes_topic_prefix: /perception/scene_boxes # + /<camera>: scene_query's placed-to-be boxes (10.9); "" = off
-    scene_box_max_delay_s: 40.0                       # the scans around each scene box request's frame are kept this long for its late boxes (course server up to 30 s, client 35 s); other scans as cloud_max_age_s
-    scene_box_requests_topic: /perception/scene_box_requests   # each request pins the scans around its frame ("" = no pins)
-    scene_box_pin_lag_s: 8.0                          # other scans kept this long, so a request still finds them: clock requests 1-2 s after their frame, targeted ones up to frame_buffer_s (5)
+    scene_box_max_delay_s: 5.0                        # scans kept this long for boxes that come back late (box replies: median 2.1 s, p95 2.9 s, walks A and B)
     survivor_top_edge_px: 8.0                         # box top this close to the image top: rejected, height unknown (0: off; spec 9.3)
     height_check_classes: [survivor]                  # spec 9.3
     floor_ray_classes: [uneven_terrain, slots]        # position from the floor ray (spec 8.4)
@@ -164,29 +162,29 @@ scene_query:
     scene_requests_topic: /perception/scene_requests
     scene_results_topic: /perception/scene_results
     alerts_topic: /perception/alerts
-    backends: [course]                                # the only VLM allowed (rule update, 2026-11-26)
+    backends: [course, cloud]
     backend_mode: live                                # live | replay | disabled; set by the launch argument vlm_mode
     replay_path: ""                                   # reply file for replay (tools/vlm_eval.py), launch argument vlm_replay_path
     record_path: ""                                   # live mode: append every reply here, as a replay file (bag tests; launch argument vlm_record_path)
     max_queue: 3                                      # per backend, oldest dropped first
-    timeout_s: 35.0                                   # per attempt (read timeout); above the server's own 30 s, since an abandoned request keeps the group busy (2026-11-27)
-    retries: 0                                        # a retry of a timed-out request meets group_busy; 429 refusals are resent through the gate instead
+    timeout_s: 8.0                                    # per attempt (read timeout)
+    retries: 1
     fail_limit: 3                                     # consecutive failures before the breaker opens
     course_probe_period_s: 5.0                        # GET /health while open
     course_connect_timeout_s: 5.0                     # as the lab client
+    cloud_cooldown_s: 10.0                            # then one request through
+    cloud_thinking_level: MINIMAL                     # Gemini thinkingConfig.thinkingLevel; "" to omit
+    cloud_url: ""                                     # "" = Gemini's generateContent URL; tests point it at a mock
+    cloud_price_in_per_m: 0.25                        # USD per 1M tokens, gemini-3.1-flash-lite Standard tier (2026-11-21); for the cost estimate only
+    cloud_price_out_per_m: 1.50                       # output and thinking tokens
     stats_log_period_s: 30.0
     # Scene boxes (10.9)
     scene_box_requests_topic: /perception/scene_box_requests   # "" = off
     scene_boxes_topic_prefix: /perception/scene_boxes # + /<camera>, to lidar_fusion
-    box_backends: [course]                            # the only VLM allowed
-    box_workers: 1                                    # per backend; the gate below allows one request in progress per group anyway
-    box_cooldown_s: 10.0                              # open breaker: then one box request through
+    box_backends: [cloud]                             # the course server's box replies are UNVERIFIED
+    box_workers: 8                                    # per backend, one request in flight each: 3 cameras at 1 Hz x 2.1 s median reply
     box_max_queue: 1                                  # per worker; an older frame is dropped for a newer one
-    box_timeout_s: 35.0                               # no retry; lidar_fusion keeps the scans of each request for scene_box_max_delay_s, so a late box is still placed
-    box_format: xyxy_px                               # box prompt coordinates: xyxy_px (pixels of the image as sent; tighter boxes in the 2026-11-26 benchmark) or box2d (0-1000)
-    request_gap_s: 2.5                                # live: least time between request starts (course server group_cooldown, about 2 s, UNVERIFIED)
-    cooldown_retries: 3                               # an HTTP 429 refusal is sent again this many times
-    target_max_queue: 2                               # targeted scene-box requests (plan P9b), sent before clock-driven ones
+    box_timeout_s: 4.0                                # no retry: a late box is a stale box
     box_replay_tolerance_s: 0.3                       # replay: the nearest recorded frame this close answers (under playback load the reporter can pick a neighbouring frame)
 
 reporter:
@@ -246,6 +244,7 @@ reporter:
     # Votes and scenes (10.4, 10.5)
     vlm_min_conf: 0.5
     w_course: 1.0
+    w_cloud: 1.0
     w_local_survivor: 1.0
     persist_frames: 3
     persist_window_s: 2.0
@@ -255,28 +254,18 @@ reporter:
     scene_min_score: 1.0
     scene_source: boxes                               # boxes (10.9): scenes from located scene boxes, each type in one cell; cells: the cell queries (10.5)
     scene_box_requests_topic: /perception/scene_box_requests   # "" = no scene boxes
-    scene_box_rate_hz: 0.5                            # per camera; scene_query keeps only the newest request, so boxes go as fast as the course server answers (about one every 6 s, 2026-11-27)
-    scene_box_cameras: [front]                        # course experiment 2 (2026-11-27): front alone beat coverage-selected side views
-    scene_box_max_width_px: 1024                      # the course server's limit (12.1)
-    scene_box_max_height_px: 768
-    scene_box_max_tilt_deg: 5.0                       # no request from a frame with the body tilted more than this (tilt_frame -> base_frame at the frame stamp; 0 = off)
-    tilt_frame: base_footprint
-    # Targeted scene boxes (plan P9b, 2026-11-27): a cell holding a survivor or QR code always holds a scene
-    target_queries: true                              # a persistent survivor or qr_code placed in a cell with no known scene sends its best buffered view
-    target_max_per_cell: 2
-    target_min_gap_s: 4.0                             # between targeted queries of one cell
-    target_fov_frac: 0.8                              # the cell centre within this fraction of half the HFOV
-    target_min_range_m: 0.7                           # camera to cell centre
-    target_max_range_m: 3.0
-    target_prefer_other_margin: 0.1                   # a camera other than the detecting one wins within this offset (fraction of half the HFOV)
+    scene_box_rate_hz: 1.0                            # per camera; the box rules below were set at 1 Hz (walks A and B, 2026-11-24)
+    scene_box_cameras: [front, left, right]
+    scene_box_max_width_px: 1280                      # the experiment sent 1280 x 720 frames
+    scene_box_max_height_px: 720
     scene_box_jpeg_quality: 90
     scene_box_max_range_m: 0.0                        # boxes placed farther than this are ignored (0: none)
     scene_class_prefix: 'vlm:'
-    w_box: 0.5                                        # item and survivor votes per frame from a box label (two frames reach item_min_score; front every ~6 s gives most items 2-4 frames, course data 2026-11-27; a single frame still counts at finishing_min_score)
-    box_min_frames: 1                                 # votes a scene needs in a cell to be assigned (course answers, front every 2-8 s: no false cell at 1; 4 until 2026-11-27, at 1 Hz x 3 cameras)
+    w_box: 0.5                                        # item and survivor votes per frame from a box label (two frames reach item_min_score)
+    box_min_frames: 4                                 # votes a scene needs in a cell to be assigned (walk B: a stray cleaning_room had 3)
     box_min_views: 1                                  # camera positions box_view_sep_m apart a scene needs (1: off; 2 lost walk A's market)
     box_view_sep_m: 0.5
-    box_confirm_frames: 2                             # an assigned scene is confirmed at this many votes (15 until 2026-11-27, at 1 Hz x 3 cameras)
+    box_confirm_frames: 15                            # an assigned scene is confirmed at this many votes (walk B: wrong neighbours led with up to 11)
     scene_min_requests: 2                             # a scene is confirmed only with votes from this many different queries (a neighbour's scene can leak into one view)
     overwrite_margin: 1.0                             # scenes and task overwrites (11.3)
     # Hints and requests (10.6, 10.7)

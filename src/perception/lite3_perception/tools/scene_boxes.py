@@ -5,16 +5,11 @@ Compare VLM boxes placed by lidar with the per-cell prompt (experiment).
 Scene evidence as boxes (core/scene_boxes.py) against the current cell
 prompt credited to the robot's cell.
 
-query  samples each --cameras every --period s of bag time (inside the
-       truth's pose window), sends each frame to the course VLM server
-       with the prompts in --kinds (the box prompt in --box-format, the
-       cell prompt of config/prompts.yaml), scaled to fit 1024 x 768,
-       and appends to <out>/replies.jsonl (a rerun skips answered
-       frames). One query at a time, starts at least --gap s apart; a
-       429 cooldown refusal is resent (core/vlm_bench.py). Box answers
-       are stored as box_2d for inject and score, the answer as sent in
-       raw_text. --keys sends only listed frames (keys depend on
-       --period).
+query  samples each camera every --period s of bag time (inside the
+       truth's pose window), sends each frame to the cloud VLM twice (the
+       box prompt and the current cell prompt, config/prompts.yaml) and
+       writes <out>/replies.jsonl. Every call is priced and added to the
+       spend ledger; the run stops before the ledger passes --budget-usd.
 inject (a ROS node, started by run) publishes the boxes of each sampled
        frame on /perception/detections/<camera> when that image is
        played, with the image header, as the detector does; lidar_fusion
@@ -24,7 +19,8 @@ run    plays the bag through perception with inject running and writes
 score  compares both methods per cell against truth.yaml and writes
        <out>/score.txt.
 
-Usage (workspace sourced, on RI_network):
+Usage (workspace sourced, the key in the environment variable named in
+competition.yaml):
   python3 tools/scene_boxes.py query bags/walk_cells_B_2026-11-23 \
       --truth docs/perception/truth/walk_cells_B_2026-11-23/truth.yaml \
       --out ~/perception_logs/scene_boxes_B [--period 1.0]
@@ -33,10 +29,12 @@ Usage (workspace sourced, on RI_network):
 """
 
 import argparse
+import concurrent.futures as cf
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 import cv2
@@ -49,10 +47,8 @@ import yaml
 
 from lite3_perception.core import scene_boxes as sb
 from lite3_perception.core import vlm_backends as vb
-from lite3_perception.core import vlm_bench as bench
 from lite3_perception.core.cells import point_target_cell, snap
 from lite3_perception.core.competition import load_competition
-from lite3_perception.core.frames import fit
 from lite3_perception.core.images import decode_compressed, ImageDecodeError
 from lite3_perception.core.projection import make_transform
 from lite3_perception.core.tf_tree import StaticTree
@@ -90,22 +86,13 @@ def _valid(truth, t: float) -> bool:
     return t >= lo and (hi is None or t <= hi)
 
 
-def sample_frames(bag: str, truth, period: float, out_dir: str,
-                  cameras=None, keys=None):
-    """
-    Yield one dict per sampled frame, with the robot's arena pose.
-
-    With keys, only frames whose key is listed are written and yielded;
-    the others still advance the sampling, so keys match a run with the
-    same period.
-    """
+def sample_frames(bag: str, truth, period: float, out_dir: str):
+    """Yield one dict per sampled frame, with the robot's arena pose."""
     info = rosbag2_py.Info().read_metadata(bag, '')
     present = {t.topic_metadata.name for t in info.topics_with_message_count
                if t.message_count}
     topic_cam = {}
     for cam, cands in CAMERA_TOPICS.items():
-        if cameras and cam not in cameras:
-            continue
         topic = next((t for t in cands if t in present), None)
         if topic:
             topic_cam[topic] = cam
@@ -149,8 +136,6 @@ def sample_frames(bag: str, truth, period: float, out_dir: str,
             continue
         next_t[cam] = t + period
         key = f'{cam}_{t:07.2f}'
-        if keys is not None and key not in keys:
-            continue
         path = os.path.join(out_dir, key + '.jpg')
         cv2.imwrite(path, img, [cv2.IMWRITE_JPEG_QUALITY, 90])
         x, y = float(pose[0, 3]), float(pose[1, 3])
@@ -163,70 +148,82 @@ def sample_frames(bag: str, truth, period: float, out_dir: str,
 
 
 def cmd_query(args) -> int:
-    """Sample frames and query the box and/or cell prompt, paced."""
-    comp, truth, _ = _setup(args)
+    """Sample frames and query both prompts."""
+    comp, truth, params = _setup(args)
     v = comp.vocab
+    key = os.environ.get(comp.cloud_vlm.api_key_env, '')
+    if not key:
+        print(f'set ${comp.cloud_vlm.api_key_env}', file=sys.stderr)
+        return 1
+    sq = params['scene_query']['ros__parameters']
+    price_in, price_out = sq['cloud_price_in_per_m'], \
+        sq['cloud_price_out_per_m']
+    model = args.model or comp.cloud_vlm.model
     with open(os.path.join(CONFIG, 'prompts.yaml')) as f:
         cell_prompt = vb.build_prompt(yaml.safe_load(f)['cell_prompt'], v)
-    labels = sb.box_labels(v.object_labels, v.hazard_labels)
-    backend = vb.CourseBackend(args.url or comp.course_vlm_url,
-                               comp.group_id)
-    pacer = bench.Pacer(args.gap)
+    prompts = {
+        'box': (sb.build_box_prompt(v.scene_types, v.object_labels,
+                                    v.hazard_labels),
+                vb.GeminiBackend(model, key, sb.box_schema(
+                    v.scene_types, v.object_labels, v.hazard_labels),
+                    args.thinking_level)),
+        'cell': (cell_prompt, vb.GeminiBackend(
+            model, key, vb.response_schema(v), args.thinking_level)),
+    }
     os.makedirs(args.out, exist_ok=True)
-    keys = None
-    if args.keys:
-        with open(args.keys) as f:
-            keys = {line.strip() for line in f if line.strip()}
-    frames = [f for f in sample_frames(args.bag, truth, args.period,
-                                       os.path.join(args.out, 'frames'),
-                                       args.cameras, keys)]
-    if keys is not None and len(frames) != len(keys):
-        print(f'{len(keys) - len(frames)} listed keys not found in the bag '
-              '(different --period?)', file=sys.stderr)
-    jobs = [(fr, k) for fr in frames for k in args.kinds]
-    print(f'{len(frames)} frames sampled; {len(jobs)} queries, one at a '
-          f'time, starts at least {args.gap:g} s apart', flush=True)
-    path = os.path.join(args.out, 'replies.jsonl')
-    done = set()
-    if os.path.isfile(path):
-        done = {(r['key'], r['kind']) for r in map(json.loads, open(path))
-                if r.get('ok')}
-    t0 = time.monotonic()
-    with open(path, 'a') as out:
-        for i, (frame, kind) in enumerate(jobs):
-            if (frame['key'], kind) in done:
+    frames = list(sample_frames(args.bag, truth, args.period,
+                                os.path.join(args.out, 'frames')))
+    print(f'{len(frames)} frames sampled')
+    lock = threading.Lock()
+    spent = [ledger_total(args.ledger)]
+    stop = threading.Event()
+
+    def one(frame, kind):
+        if stop.is_set():
+            return None
+        with lock:
+            if spent[0] + 0.002 > args.budget_usd:
+                stop.set()
+                return None
+        prompt, backend = prompts[kind]
+        with open(frame['image'], 'rb') as f:
+            jpeg = f.read()
+        reply = backend.query(jpeg, prompt, args.timeout)
+        cost = vb.estimate_cost_usd(reply.usage, price_in, price_out)
+        with lock:
+            spent[0] += cost
+            with open(args.ledger, 'a') as led:
+                led.write(json.dumps({'t': time.time(), 'model': model,
+                                      'usage': reply.usage,
+                                      'cost_usd': cost,
+                                      'run': args.out}) + '\n')
+        return dict(frame, kind=kind, ok=reply.ok, text=reply.text,
+                    error=reply.error, latency_s=reply.latency_s,
+                    cost_usd=cost)
+
+    rows = 0
+    with open(os.path.join(args.out, 'replies.jsonl'), 'w') as out, \
+            cf.ThreadPoolExecutor(args.workers) as pool:
+        futs = [pool.submit(one, fr, k) for fr in frames
+                for k in ('box', 'cell')]
+        for fut in cf.as_completed(futs):
+            row = fut.result()
+            if row is None:
                 continue
-            # Boxes are relative to the image (0-1000 or pixels of the
-            # image as sent), so scaling to the server's limit is safe.
-            img = fit(cv2.imread(frame['image']), 1024, 768)
-            h, w = img.shape[:2]
-            jpeg = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY,
-                                              90])[1].tobytes()
-            prompt = cell_prompt if kind == 'cell' else bench.box_prompt(
-                args.box_format, v.scene_types, v.object_labels,
-                v.hazard_labels, w, h)
-            reply, refused = bench.query_paced(backend, jpeg, prompt,
-                                               args.timeout, pacer)
-            row = dict(frame, kind=kind, ok=reply.ok, text=reply.text,
-                       error=reply.error, latency_s=reply.latency_s,
-                       server_s=reply.server_s, refused_429=refused,
-                       box_format=args.box_format if kind == 'box' else '',
-                       sent=[w, h])
-            if kind == 'box' and reply.ok:
-                # inject and score read box_2d; keep the raw answer.
-                rep = bench.analyse_box_reply(
-                    reply.text, args.box_format, w, h, frame['width'],
-                    frame['height'], labels, v.scene_types)
-                row.update(raw_text=reply.text, json_ok=rep.json_ok,
-                           text=json.dumps({'items': rep.box2d_items}))
             out.write(json.dumps(row) + '\n')
-            out.flush()
-            print(f'{i + 1}/{len(jobs)} {frame["key"]} {kind}: '
-                  f'{"ok" if reply.ok else reply.error} '
-                  f'({reply.latency_s:.1f} s'
-                  f'{f", {refused} x 429" if refused else ""}; '
-                  f'{(time.monotonic() - t0) / 60:.1f} min)', flush=True)
+            rows += 1
+    print(f'{rows} replies; ledger US${spent[0]:.4f}'
+          + ('; stopped at the budget' if stop.is_set() else ''))
     return 0
+
+
+def ledger_total(path: str) -> float:
+    """Spend so far in the ledger (USD)."""
+    if not os.path.isfile(path):
+        return 0.0
+    with open(path) as f:
+        return sum(json.loads(line).get('cost_usd', 0.0)
+                   for line in f if line.strip())
 
 
 def load_rows(out: str, kind: str):
@@ -485,20 +482,13 @@ def main() -> int:
                     help='score: votes a scene needs in a cell')
     ap.add_argument('--unique', choices=sb.UNIQUE_MODES, default='off',
                     help='score: each scene type at most once in the arena')
-    ap.add_argument('--cameras', nargs='+', default=[],
-                    choices=tuple(CAMERA_TOPICS), help='query: default all')
-    ap.add_argument('--kinds', nargs='+', default=['box', 'cell'],
-                    choices=('box', 'cell'), help='query: prompts to send')
-    ap.add_argument('--box-format', default='box2d',
-                    choices=bench.BOX_FORMATS)
-    ap.add_argument('--gap', type=float, default=2.5,
-                    help='query: least time between request starts, s')
-    ap.add_argument('--url', default='', help='query: default '
-                    'competition.yaml')
-    ap.add_argument('--keys', default='', help='query: only the frames '
-                    'listed in this file, one key per line (e.g. '
-                    'front_0007.01)')
+    ap.add_argument('--model', default='')
+    ap.add_argument('--thinking-level', default='MINIMAL')
+    ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--timeout', type=float, default=20.0)
+    ap.add_argument('--budget-usd', type=float, default=5.0)
+    ap.add_argument('--ledger', default=os.path.expanduser(
+        '~/perception_logs/vlm_spend.jsonl'))
     args = ap.parse_args()
     args.out = os.path.expanduser(args.out)
     return {'query': cmd_query, 'inject': cmd_inject, 'run': cmd_run,

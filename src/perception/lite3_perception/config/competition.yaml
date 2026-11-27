@@ -16,6 +16,10 @@ scoring:
 vlm:
   course:
     url: http://192.168.10.141:8000
+  cloud:
+    provider: gemini                # Anton, 2026-11-21
+    model: gemini-3.1-flash-lite    # chosen in P4 on walk A (2026-11-21); thinkingLevel MINIMAL
+    api_key_env: CLOUD_VLM_API_KEY
 
 vocab:                              # booklet v6.4, p. 13
   task_types: [object, hazard, survivor, qr]

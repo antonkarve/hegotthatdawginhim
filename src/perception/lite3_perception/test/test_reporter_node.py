@@ -143,11 +143,12 @@ class Rig:
         cell = (req.cell_x, req.cell_y)
         scene, objs, haz, person = SCENES.get(cell, ('none', [], [], False))
         conf = 0.3 if cell in self.unresolved else 0.9
-        self.results.publish(SceneResult(
-            request_id=req.request_id, backend='course',
-            cell_x=cell[0], cell_y=cell[1], success=True,
-            scene_type=scene, object_labels=objs, hazard_labels=haz,
-            printed_person_visible=person, confidence=conf))
+        for backend in ('course', 'cloud'):
+            self.results.publish(SceneResult(
+                request_id=req.request_id, backend=backend,
+                cell_x=cell[0], cell_y=cell[1], success=True,
+                scene_type=scene, object_labels=objs, hazard_labels=haz,
+                printed_person_visible=person, confidence=conf))
 
     def optical_frames(self):
         """Publish static base_link -> front and right optical frames."""
@@ -168,7 +169,7 @@ class Rig:
             out.append(tf)
         self.static.sendTransform(out)
 
-    def pose(self, x, y, yaw=0.0, pitch=0.0):
+    def pose(self, x, y, yaw=0.0):
         # Stamped with the node clock, as TF is on the robot.
         self.t = time.time()
         tf = TransformStamped()
@@ -177,11 +178,8 @@ class Rig:
         tf.header.stamp.sec = int(self.t)
         tf.header.stamp.nanosec = int((self.t % 1) * 1e9)
         tf.transform.translation.x, tf.transform.translation.y = x, y
-        # yaw, then pitch about the body's y axis
-        cy, sy = math.cos(yaw / 2.0), math.sin(yaw / 2.0)
-        cp, sp = math.cos(pitch / 2.0), math.sin(pitch / 2.0)
-        r = tf.transform.rotation
-        r.x, r.y, r.z, r.w = -sy * sp, cy * sp, sy * cp, cy * cp
+        tf.transform.rotation.z = math.sin(yaw / 2.0)
+        tf.transform.rotation.w = math.cos(yaw / 2.0)
         self.tf_pub.publish(TFMessage(transforms=[tf]))
         for cam, pub in self.images.items():
             if cam in self.silent:
@@ -424,7 +422,7 @@ def test_second_view_requested_and_cancelled(rig):
                             for a in r.att))
     req = next(a for a in r.att if (a.cell_x, a.cell_y) == (4, 4))
     r.results.publish(SceneResult(
-        request_id=501, backend='course', cell_x=4, cell_y=4, success=True,
+        request_id=501, backend='cloud', cell_x=4, cell_y=4, success=True,
         scene_type='kitchen', object_labels=[], hazard_labels=[],
         printed_person_visible=False, confidence=0.9))
     assert wait(lambda: any(a.cancel and a.request_id == req.request_id
@@ -567,7 +565,7 @@ def _lost_right(make, **changes):
 
 def _clinic(r, request_id):
     r.results.publish(SceneResult(
-        request_id=request_id, backend='course', cell_x=1, cell_y=0,
+        request_id=request_id, backend='cloud', cell_x=1, cell_y=0,
         success=True, scene_type='clinic', object_labels=[],
         hazard_labels=[], printed_person_visible=False, confidence=0.9))
 
@@ -682,46 +680,6 @@ def test_scene_box_requests_per_camera_at_the_rate(make):
     m = got[0]
     assert (m.box_width, m.box_height) == (64, 48)   # no camera_info: image
     assert m.image.format == 'jpeg' and len(m.image.data) > 0
-
-
-def test_scene_box_requests_skip_a_tilted_body(make):
-    """No box request from a frame with the body tilted (2026-11-27)."""
-    r = make(scene_box_requests_topic='/perception/scene_box_requests',
-             scene_box_rate_hz=2.0, scene_box_cameras=['front'],
-             tilt_frame='arena', scene_box_max_tilt_deg=5.0)
-    got = []
-    r.probe.create_subscription(SceneBoxRequest,
-                                '/perception/scene_box_requests',
-                                got.append, INTERNAL)
-    time.sleep(0.3)
-    for _ in range(8):
-        r.pose(0.0, 0.0, pitch=math.radians(30.0))
-    time.sleep(0.4)
-    assert got == []
-    for _ in range(8):
-        r.pose(0.0, 0.0, pitch=math.radians(3.0))
-    time.sleep(0.4)
-    assert got and all(m.camera == 'front' for m in got)
-
-
-def test_survivor_cell_gets_a_targeted_request_from_its_best_view(make):
-    """Plan P9b T3: the right camera faces the survivor's cell; one request."""
-    r = make(scene_box_requests_topic='/perception/scene_box_requests',
-             scene_box_rate_hz=0.01, scene_box_cameras=['front'])
-    r.optical_frames()
-    got = []
-    r.probe.create_subscription(SceneBoxRequest,
-                                '/perception/scene_box_requests',
-                                got.append, INTERNAL)
-    time.sleep(0.3)
-    for _ in range(6):
-        r.pose(0.0, 0.0)
-    for _ in range(3):                    # seen by the front camera
-        r.survivor((0.0, -2.04), frames=4, camera='front')
-        r.pose(0.0, 0.0)
-    time.sleep(0.5)
-    targeted = [m for m in got if m.priority == 1]
-    assert len(targeted) == 1 and targeted[0].camera == 'right'
 
 
 # Reporting gate (spec 10.10) ----------------------------------------------

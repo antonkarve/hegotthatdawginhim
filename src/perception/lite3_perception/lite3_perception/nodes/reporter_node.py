@@ -61,7 +61,7 @@ from lite3_perception.core.competition import Competition, TaskTarget
 from lite3_perception.core.detection import RateGate
 from lite3_perception.core.frames import (
     blind_point, choose_frame, fit, make_grid, mosaic, OccGrid, point_in_view,
-    ray_cell_exit, RateRing, tilt_deg, view_is_open)
+    ray_cell_exit, RateRing, view_is_open)
 from lite3_perception.core.geometry import Box
 from lite3_perception.core.pose_guard import LOST, PoseGuard
 from lite3_perception.core.hints import (
@@ -70,8 +70,6 @@ from lite3_perception.core.images import (
     decode_compressed, decode_raw, ImageDecodeError)
 from lite3_perception.core.projection import make_transform
 from lite3_perception.core.reporting_gate import GateChange, ReportingGate
-from lite3_perception.core.target_queries import (
-    choose_view, TargetBook, View)
 from lite3_perception.core.tasks import Candidate, QrTally, TaskBook
 from lite3_perception.core.tracking import Tracker
 from lite3_perception.nodes._competition import load_or_exit
@@ -140,7 +138,7 @@ class ReporterNode(Node):
             'scene_box_requests_topic', 'scene_class_prefix',
             'qr_class_prefix', 'qr_code_class', 'tape_class',
             'finish_service', 'mission_start_topic', 'reporting_service',
-            'reporting_topic', 'tilt_frame')}
+            'reporting_topic')}
         specs.update({name: DOUBLE for name in (
             'pose_rate_hz', 'query_centre_radius_m', 'query_min_inside_m',
             'query_retreat_m', 'frame_buffer_s', 'frame_buffer_hz',
@@ -148,7 +146,7 @@ class ReporterNode(Node):
             'query_neighbour_radius_m', 'neighbour_wall_max_range_m',
             'view_tf_tolerance_s', 'cell_margin_threshold_m',
             'cell_bias_m', 'corner_ambiguity_m', 'vlm_min_conf', 'w_course',
-            'w_local_survivor', 'persist_window_s', 'track_iou',
+            'w_cloud', 'w_local_survivor', 'persist_window_s', 'track_iou',
             'track_max_age_s', 'min_viewpoint_change_m', 'scene_min_score',
             'overwrite_margin', 'hint_rate_hz', 'curtain_hint_min_score',
             'terrain_hint_min_score', 'stairs_depth_bias_m',
@@ -160,9 +158,7 @@ class ReporterNode(Node):
             'marker_scale_m', 'marker_text_height_m',
             'marker_text_offset_m', 'scene_box_rate_hz',
             'scene_box_max_range_m', 'w_box', 'box_view_sep_m',
-            'qr_link_band_m', 'scene_box_max_tilt_deg', 'target_min_gap_s',
-            'target_fov_frac', 'target_min_range_m', 'target_max_range_m',
-            'target_prefer_other_margin')})
+            'qr_link_band_m')})
         specs.update({name: INTEGER for name in (
             'max_queries_per_cell', 'map_max_cells', 'scene_min_requests',
             'mosaic_max_width_px',
@@ -172,13 +168,12 @@ class ReporterNode(Node):
             'second_view_priority', 'blind_view_priority',
             'scene_box_max_width_px', 'scene_box_max_height_px',
             'scene_box_jpeg_quality', 'box_min_frames', 'box_min_views',
-            'box_confirm_frames', 'target_max_per_cell')})
+            'box_confirm_frames')})
         specs.update({name: BOOL for name in (
             'exclude_open_views', 'survivor_tasks_distinct_cells',
             'provisional_submissions', 'publish_fake_report',
             'blind_view_requests', 'blind_view_until_scene',
-            'report_before_start', 'start_on_mission_state',
-            'target_queries')})
+            'report_before_start', 'start_on_mission_state')})
         specs['fake_report_cell'] = INTEGER_ARRAY
         specs['blind_view_cameras'] = STRING_ARRAY
         specs['stairs_hint_cameras'] = STRING_ARRAY
@@ -207,7 +202,7 @@ class ReporterNode(Node):
         self._lock = threading.RLock()
 
         # Decision state.
-        self._cmap = CellMap({'course': p['w_course']},
+        self._cmap = CellMap({'course': p['w_course'], 'cloud': p['w_cloud']},
                              p['w_local_survivor'], p['vlm_min_conf'],
                              p['scene_min_score'], p['overwrite_margin'],
                              p['min_viewpoint_change_m'],
@@ -261,10 +256,6 @@ class ReporterNode(Node):
                                      p['pose_jump_min_m'], p['pose_hold_s'])
         self._request_id = 0
         self._box_request_id = 0
-        self._box_tilted = 0
-        self._targets = TargetBook(p['target_max_per_cell'],
-                                   p['target_min_gap_s'])
-        self._target_tried: Dict[tuple, float] = {}
         self._box_sent: Dict[str, int] = {}       # camera -> last grid index
         self._info_size: Dict[str, tuple] = {}    # camera -> (w, h)
         self._last_detection: Dict[str, Optional[float]] = {
@@ -605,16 +596,13 @@ class ReporterNode(Node):
                 with self._lock:
                     changed |= self._cmap.add_local_survivor(cell, pass_id,
                                                              robot)
-                self._target(cell, 'survivor', d.camera, stamp)
             elif d.class_name == p['qr_code_class']:
                 if d.valid and d.has_position:
                     pos = (d.position.x, d.position.y, d.position.z)
-                    cell = point_target_cell(
-                        pos, cam, self._pitch,
-                        p['cell_margin_threshold_m'], p['cell_bias_m'])
                     with self._lock:
-                        self._qr.add_code(cell)
-                    self._target(cell, 'qr', d.camera, stamp)
+                        self._qr.add_code(point_target_cell(
+                            pos, cam, self._pitch,
+                            p['cell_margin_threshold_m'], p['cell_bias_m']))
             elif d.class_name in HINT_KINDS:
                 pos = (d.position.x, d.position.y, d.position.z) \
                     if d.has_position else None
@@ -627,54 +615,6 @@ class ReporterNode(Node):
                     self._publish_hint(hint)
         if changed:
             self._decide()
-
-    def _target(self, cell, kind: str, camera: str, stamp: float) -> None:
-        """
-        Query the scene of a survivor or QR cell from its best view (P9b).
-
-        Owner's rule (2026-11-27): such a cell always holds a scene. The
-        frame is the buffered one, of any camera, that best looks at the
-        cell (core/target_queries.py); a persistent detection fires again
-        on its next sighting if none qualifies now.
-        """
-        p = self._params
-        cell = tuple(cell)
-        if not p['target_queries'] or self._box_requests_pub is None or \
-                self._finishing_done or not self._gate.open:
-            return
-        with self._lock:
-            known = self._cmap.scene_known(cell) is not None
-        if not self._targets.due(cell, stamp, known) or \
-                stamp - self._target_tried.get(cell, -1e9) < 0.5:
-            return
-        self._target_tried[cell] = stamp
-        views, msgs = [], {}
-        for name, cam in self._cameras.items():
-            for s, m in self._frames.around(name, stamp, p['frame_buffer_s']):
-                if not self._level(s):
-                    continue
-                pose = self._arena_axis(name, s)
-                if pose is None:
-                    continue
-                views.append(View(name, s, pose[0], pose[1], pose[3],
-                                  cam.hfov_deg))
-                msgs[(name, s)] = m
-        best = choose_view(views, cell, self._pitch, camera,
-                           p['target_fov_frac'], p['target_min_range_m'],
-                           p['target_max_range_m'],
-                           p['target_prefer_other_margin'])
-        if best is None or not self._queries_allowed(best.stamp):
-            return
-        self._targets.sent(cell, stamp)
-        self.get_logger().info(
-            f'target cell {cell} ({kind}, seen by {camera}): {best.camera} '
-            f'frame {best.stamp:.2f} (query {self._targets.count(cell)})')
-        with self._box_cond:
-            self._box_jobs.append((best.camera,
-                                   [(best.stamp, msgs[(best.camera,
-                                                       best.stamp)])],
-                                   list(self._imu), 1))
-            self._box_cond.notify()
 
     def _on_tape(self, stamp: float, dets) -> None:
         """Feed valid final-cell tape lines to the hint tracker (8.6)."""
@@ -790,7 +730,7 @@ class ReporterNode(Node):
             cands = self._frames.around(name, k * period, half)
             if cands:
                 with self._box_cond:
-                    self._box_jobs.append((name, cands, list(self._imu), 0))
+                    self._box_jobs.append((name, cands, list(self._imu)))
                     self._box_cond.notify()
 
     def _box_worker(self) -> None:
@@ -802,41 +742,16 @@ class ReporterNode(Node):
                     self._box_cond.wait(0.5)
                 if self._box_stop:
                     return
-                name, cands, imu, priority = self._box_jobs.popleft()
+                name, cands, imu = self._box_jobs.popleft()
             try:
-                self._send_box_request(p, name, cands, imu, priority)
+                self._send_box_request(p, name, cands, imu)
             except Exception as e:  # keep serving the other cameras
                 self.get_logger().error(
                     f'scene box request {name}: {type(e).__name__}: {e}',
                     throttle_duration_sec=5.0)
 
-    def _level(self, stamp: float) -> bool:
-        """
-        Whether the body is level enough at stamp for a box request.
-
-        A tilted body points the cameras at the floor or over the walls
-        (2026-11-26). The newest transform stands in for one not yet in
-        (view_tf_tolerance_s); without any, the frame is kept.
-        """
-        p = self._params
-        if p['scene_box_max_tilt_deg'] <= 0:
-            return True
-        try:
-            q = self._lookup_near(p['tilt_frame'], p['base_frame'],
-                                  stamp).transform.rotation
-        except TransformException:
-            return True
-        return tilt_deg(q.x, q.y, q.z, q.w) <= p['scene_box_max_tilt_deg']
-
-    def _send_box_request(self, p, name, cands, imu, priority=0) -> None:
-        level = [c for c in cands if self._level(c[0])]
-        if len(level) < len(cands):
-            self._box_tilted += len(cands) - len(level)
-            self.get_logger().info(
-                f'scene box {name}: {len(cands) - len(level)} tilted frames '
-                f'skipped ({self._box_tilted} in all)',
-                throttle_duration_sec=10.0)
-        best = choose_frame(level, imu, decode=lambda m: _image(m))
+    def _send_box_request(self, p, name, cands, imu) -> None:
+        best = choose_frame(cands, imu, decode=lambda m: _image(m))
         if best is None or not self._queries_allowed(best[0]):
             return
         stamp, img_msg = best
@@ -853,7 +768,6 @@ class ReporterNode(Node):
         req.request_id = self._box_request_id
         req.camera = name
         req.box_width, req.box_height = int(w), int(h)
-        req.priority = priority
         req.image.header = img_msg.header
         req.image.format = 'jpeg'
         req.image.data = cv2.imencode(

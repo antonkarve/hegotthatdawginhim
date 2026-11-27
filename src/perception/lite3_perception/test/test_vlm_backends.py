@@ -9,7 +9,7 @@ import time
 import cv2
 from lite3_perception.core import vlm_backends as vb
 from lite3_perception.core.competition import load_competition
-from mock_vlm import GOOD, MockCourse
+from mock_vlm import GOOD, MockCourse, MockGemini
 import numpy as np
 import pytest
 
@@ -24,6 +24,12 @@ def test_build_prompt_inserts_vocabularies():
                         'hazards {hazard_labels}; {{json}}', VOCAB)
     assert 'kitchen, market' in p and 'hand_tools' in p
     assert 'high_voltage' in p and '{json}' in p
+
+
+def test_schema_lists_vocabulary_and_none():
+    s = vb.response_schema(VOCAB)
+    assert s['properties']['scene_type']['enum'][-1] == 'none'
+    assert set(s['required']) == set(s['properties'])
 
 
 def test_course_request_format_and_reply():
@@ -58,6 +64,42 @@ def test_course_errors(step, fragment):
     try:
         r = vb.CourseBackend(m.url, 'g').query(JPEG, 'x', 5.0)
         assert not r.ok and fragment in r.error
+    finally:
+        m.close()
+
+
+def test_gemini_request_format_usage_and_key_not_leaked():
+    m = MockGemini()
+    try:
+        be = vb.GeminiBackend('gemini-x', 'SECRET', vb.response_schema(VOCAB),
+                              'MINIMAL', url=m.url)
+        r = be.query(JPEG, 'Describe.', 5.0)
+        assert r.ok and r.text == GOOD
+        assert r.usage['promptTokenCount'] == 900
+        (req,) = m.requests
+        assert req['path'] == '/v1beta/models/gemini-x:generateContent'
+        assert req['key'] == 'SECRET'
+        assert req['config']['responseMimeType'] == 'application/json'
+        assert req['config']['thinkingConfig'] == {'thinkingLevel': 'MINIMAL'}
+        assert req['image_size'] == (1024, 768)
+        m.script = [('http', 429, {'error': {'status': 'RESOURCE_EXHAUSTED',
+                                             'message': 'quota'}})]
+        r = be.query(JPEG, 'x', 5.0)
+        assert not r.ok and 'RESOURCE_EXHAUSTED' in r.error
+        assert 'SECRET' not in r.error
+    finally:
+        m.close()
+    # Connection refused: the error names the exception only.
+    r = be.query(JPEG, 'x', 1.0)
+    assert not r.ok and 'SECRET' not in r.error
+
+
+def test_gemini_reply_without_text():
+    m = MockGemini()
+    m.script = [('http', 200, {'candidates': [{'finishReason': 'SAFETY'}]})]
+    try:
+        r = vb.GeminiBackend('g', 'k', {}, url=m.url).query(JPEG, 'x', 5.0)
+        assert not r.ok and 'SAFETY' in r.error
     finally:
         m.close()
 
@@ -194,8 +236,8 @@ def test_worker_queue_drops_oldest_and_one_in_flight():
 
 def test_replay_backend_order_repeat_and_unknown_cell():
     slept = []
-    be = vb.ReplayBackend('course', {(1, 0): [('A', 0.5), (None, 0.1),
-                                              ('C', 0.2)]}, slept.append)
+    be = vb.ReplayBackend('cloud', {(1, 0): [('A', 0.5), (None, 0.1),
+                                             ('C', 0.2)]}, slept.append)
     be.cell = (1, 0)
     texts = [be.query(b'', '', 8.0) for _ in range(4)]
     assert [t.text for t in texts] == ['A', '', 'C', 'C']
@@ -220,9 +262,16 @@ def test_load_replay_file():
     assert out['course'][(1, 1)] == [('T2', 3.0)]
 
 
+def test_cost_estimate():
+    usage = {'promptTokenCount': 1000, 'candidatesTokenCount': 100,
+             'thoughtsTokenCount': 50}
+    assert vb.estimate_cost_usd(usage, 0.30, 2.50) == pytest.approx(
+        (1000 * 0.30 + 150 * 2.50) / 1e6)
+
+
 def test_box_replay_answers_the_nearest_frame_within_tolerance():
-    b = vb.BoxReplayBackend('course', {'front': [(5.0, 'A', 0.0),
-                                                 (6.0, None, 0.0)]},
+    b = vb.BoxReplayBackend('cloud', {'front': [(5.0, 'A', 0.0),
+                                                (6.0, None, 0.0)]},
                             tolerance_s=0.05, sleep=lambda s: None)
     b.cell = ('front', 5.02)
     assert b.query(b'', '', 1.0).text == 'A'
@@ -237,129 +286,10 @@ def test_box_replay_answers_the_nearest_frame_within_tolerance():
 def test_reply_file_keeps_cell_and_box_lines_apart():
     path = os.path.join(tempfile.mkdtemp(), 'r.jsonl')
     with open(path, 'w') as f:
-        f.write(json.dumps({'backend': 'course', 'cell': [1, 0], 'ok': True,
+        f.write(json.dumps({'backend': 'cloud', 'cell': [1, 0], 'ok': True,
                             'text': 'C', 'latency_s': 0.1}) + '\n')
-        f.write(json.dumps({'kind': 'box', 'backend': 'course',
+        f.write(json.dumps({'kind': 'box', 'backend': 'cloud',
                             'camera': 'left', 'stamp': 3.5, 'ok': True,
                             'text': 'B', 'latency_s': 0.2}) + '\n')
-    assert vb.load_replay_file(path) == {'course': {(1, 0): [('C', 0.1)]}}
-    assert vb.load_box_replay(path) == {'course': {'left': [(3.5, 'B', 0.2)]}}
-
-
-class _Clock:
-    def __init__(self):
-        self.t = 100.0
-        self.slept = []
-
-    def __call__(self):
-        return self.t
-
-    def sleep(self, s):
-        self.slept.append(round(s, 3))
-        self.t += s
-
-
-def test_gate_spaces_request_starts():
-    c = _Clock()
-    g = vb.GroupGate(2.5, c, c.sleep)
-    assert g.acquire()
-    c.t += 1.0                       # a 1 s answer
-    g.release()
-    assert g.acquire()               # waits the remaining 1.5 s
-    c.t += 4.0
-    g.release()
-    assert g.acquire()               # 4 s after the start: no wait
-    g.release()
-    assert c.slept == [1.5]
-
-
-def test_gate_one_at_a_time_and_priority_first():
-    g = vb.GroupGate(0.0)
-    order, started = [], threading.Event()
-    assert g.acquire(0)              # a cell query in progress
-
-    def waiter(prio, name):
-        started.set()
-        if g.acquire(prio):
-            order.append(name)
-            time.sleep(0.05)
-            g.release()
-    low = threading.Thread(target=waiter, args=(0, 'cell'))
-    low.start()
-    time.sleep(0.1)
-    high = threading.Thread(target=waiter, args=(1, 'box'))
-    high.start()
-    time.sleep(0.1)
-    assert order == []               # nothing while one is in progress
-    g.release()
-    low.join(2)
-    high.join(2)
-    assert order == ['box', 'cell']
-
-
-def test_gate_close_releases_waiters():
-    g = vb.GroupGate(0.0)
-    assert g.acquire()
-    out = []
-    t = threading.Thread(target=lambda: out.append(g.acquire()))
-    t.start()
-    time.sleep(0.1)
-    g.close()
-    t.join(2)
-    assert out == [False] and not g.acquire()
-
-
-class _Script:
-    name = 'course'
-
-    def __init__(self, replies):
-        self.replies, self.calls = list(replies), 0
-
-    def query(self, jpeg, prompt, timeout_s):
-        self.calls += 1
-        self.prompt = prompt
-        return self.replies.pop(0) if self.replies else \
-            vb.RawReply(True, text='{}')
-
-    def healthy(self, timeout_s):
-        return True
-
-
-def test_worker_resends_a_429_without_a_breaker_failure():
-    busy = vb.RawReply(False, error='HTTP 429 group_busy: in progress')
-    be = _Script([busy, busy, vb.RawReply(True, text='ok')])
-    results = []
-    w = vb.BackendWorker(be, 'P', 1.0, 0, 3, vb.CircuitBreaker(1, 'probe', 5),
-                         results.append, gate=vb.GroupGate(0.01))
-    try:
-        w.submit(vb.Job(1, (0, 0), b'', prompt='per job'))
-        assert _wait(lambda: results)
-    finally:
-        w.close()
-    (r,), = [results]
-    assert r.reply.ok and be.calls == 3 and w.refused == 2
-    assert not w.breaker.open and be.prompt == 'per job'
-
-
-def test_worker_gives_up_after_cooldown_retries():
-    busy = vb.RawReply(False, error='HTTP 429 group_cooldown: wait')
-    be = _Script([busy] * 10)
-    results = []
-    w = vb.BackendWorker(be, 'P', 1.0, 0, 3, vb.CircuitBreaker(3, 'probe', 5),
-                         results.append, gate=vb.GroupGate(0.01),
-                         cooldown_retries=2)
-    try:
-        w.submit(vb.Job(1, (0, 0), b''))
-        assert _wait(lambda: results)
-    finally:
-        w.close()
-    assert not results[0].reply.ok and be.calls == 3
-
-
-def _wait(cond, timeout=3.0):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if cond():
-            return True
-        time.sleep(0.01)
-    return cond()
+    assert vb.load_replay_file(path) == {'cloud': {(1, 0): [('C', 0.1)]}}
+    assert vb.load_box_replay(path) == {'cloud': {'left': [(3.5, 'B', 0.2)]}}

@@ -9,10 +9,8 @@ core/fusion.py and core/frames.py. Detections and scans wait in short queues
 until the TF for their stamp is there (at most tf_wait_s), so the executor
 never blocks on TF. Scene boxes (10.9) arrive on
 <scene_boxes_topic_prefix>/<camera> as long after their frame as the VLM
-takes (course server: up to 30 s): each SceneBoxRequest on
-scene_box_requests_topic pins the scans around its frame for
-scene_box_max_delay_s, other scans are kept scene_box_pin_lag_s (time
-for the request to arrive), and TF is cached as long. Decoded QR codes arrive on
+takes, so scans are kept for scene_box_max_delay_s when that is longer
+than cloud_max_age_s. Decoded QR codes arrive on
 <qr_boxes_topic_prefix>/<camera> as class 'qr:<text>' and follow the 'qr'
 rules.
 """
@@ -22,8 +20,7 @@ import math
 from typing import Deque, Dict, Optional, Tuple
 
 from geometry_msgs.msg import Point
-from lite3_perception_interfaces.msg import (
-    LocatedDetection, LocatedDetectionArray, SceneBoxRequest)
+from lite3_perception_interfaces.msg import LocatedDetection, LocatedDetectionArray
 from nav_msgs.msg import OccupancyGrid
 import numpy as np
 from rclpy.duration import Duration
@@ -109,8 +106,6 @@ class LidarFusionNode(Node):
             'scene_boxes_topic_prefix': STRING,
             'qr_boxes_topic_prefix': STRING,
             'scene_box_max_delay_s': DOUBLE,
-            'scene_box_requests_topic': STRING,
-            'scene_box_pin_lag_s': DOUBLE,
             'height_check_classes': STRING_ARRAY,
             'floor_ray_classes': STRING_ARRAY,
             'floor_point_classes': STRING_ARRAY,
@@ -173,16 +168,13 @@ class LidarFusionNode(Node):
             c.name: None for c in self._cameras}
         self._model_errors: Dict[str, str] = {}
 
-        boxes = bool(p['scene_boxes_topic_prefix'])
-        tf_cache_s = max(TF_CACHE_S, p['scene_box_max_delay_s'] + 5.0) \
-            if boxes else TF_CACHE_S
-        self._tf = Buffer(cache_time=Duration(seconds=tf_cache_s))
+        self._tf = Buffer(cache_time=Duration(seconds=TF_CACHE_S))
         self._tf_listener = TransformListener(self._tf, self)
-        keep_s, pin_s = p['cloud_max_age_s'], 0.0
-        if boxes:
-            keep_s = max(keep_s, p['scene_box_pin_lag_s'])
-            pin_s = p['scene_box_max_delay_s'] + p['cloud_accumulation_s']
-        self._clouds = CloudBuffer(max_age_s=keep_s, pin_age_s=pin_s)
+        keep_s = p['cloud_max_age_s']
+        if p['scene_boxes_topic_prefix']:
+            keep_s = max(keep_s, p['scene_box_max_delay_s'] +
+                         p['cloud_accumulation_s'])
+        self._clouds = CloudBuffer(max_age_s=keep_s)
         self._pending_clouds: Deque[Tuple[float, str, np.ndarray, float]] = \
             deque(maxlen=MAX_PENDING_CLOUDS)
         self._latency = LatencyStats()
@@ -221,10 +213,6 @@ class LidarFusionNode(Node):
             self._subs.append(self.create_subscription(
                 OccupancyGrid, p['map_topic'], self._on_map,
                 internal_qos.MAP))
-        if boxes and p['scene_box_requests_topic']:
-            self._subs.append(self.create_subscription(
-                SceneBoxRequest, p['scene_box_requests_topic'],
-                self._on_box_request, internal_qos.INTERNAL))
         self._idle = False
         if p['mission_state_topic']:
             self._subs.append(self.create_subscription(
@@ -260,12 +248,6 @@ class LidarFusionNode(Node):
                 f'{model.distortion_model}')
         self._model_errors.pop(name, None)
         self._models[name] = model
-
-    def _on_box_request(self, msg: SceneBoxRequest) -> None:
-        # Keep the scans its boxes will be placed with (10.9).
-        t = _stamp(msg.header)
-        self._clouds.pin(t - self._p['cloud_accumulation_s'],
-                         t + self._p['cloud_lookahead_s'])
 
     def _on_mission_state(self, msg: MissionState) -> None:
         # Nothing scores after the run, and launch_seq needs the CPU.

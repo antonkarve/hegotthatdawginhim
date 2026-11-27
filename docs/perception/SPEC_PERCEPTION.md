@@ -14,7 +14,7 @@ In scope:
 
 - Detecting survivors (printed pictures of people), QR codes, curtains, stairs and uneven terrain in the front and side cameras.
 - Locating detections in the `arena` frame and assigning them to cells.
-- Querying the course VLM once per cell (the only VLM allowed for scene understanding, rule update 2026-11-26), and building a per-cell map of scenes, objects, hazards and survivors.
+- Querying the course VLM and a cloud VLM once per cell, and building a per-cell map of scenes, objects, hazards and survivors.
 - Decoding QR codes.
 - Choosing a result for each of M01-M05 and submitting it to the scoring server.
 - Publishing the debug display (`/reports`, `/reports/markers`, `/perception/alerts`), navigation hints (`/perception/hints`) and movement requests (`/perception/attention`).
@@ -45,7 +45,7 @@ Out of scope (mission_nav): SLAM, exploration, path planning, motion, stairs and
 Two evidence paths feed one per-cell map:
 
 1. **Local, always on.** The detector and lidar fusion place survivors, QR codes, curtains, stairs and terrain in cells. QR codes are found and decoded with zxing-cpp (6.3).
-2. **VLM, per cell.** When the robot first passes near a cell's centre, the reporter sends one request built from the cameras' views of that cell. `scene_query` sends it to the course VLM; each answer is a set of votes for that cell.
+2. **VLM, per cell.** When the robot first passes near a cell's centre, the reporter sends one request built from the cameras' views of that cell. `scene_query` sends it to the course VLM and the cloud VLM in parallel; each answer is a set of votes for that cell.
 
 The reporter turns the per-cell map into results for M01-M05 (section 11) and hands them to `scoring_client`, which delivers them (section 13).
 
@@ -95,8 +95,7 @@ src/perception/
         tasks.py                    task candidates, assignment, submit and overwrite rules
         qr_decode.py                decoder wrapper (zxing-cpp)
         qr_text.py                  scene names from QR messages
-        vlm_backends.py             course backend, prompts, circuit breaker
-        vlm_bench.py                course VLM benchmark analysis (12.5)
+        vlm_backends.py             course and cloud backends, prompts, circuit breaker
         validation.py               VLM reply validation
         scoring.py                  payload building, pre-send validation, response parsing
         truth.py                    bag ground truth (truth.yaml) for bag-replay gate tests (15)
@@ -139,7 +138,7 @@ Rules:
 - **Every number is a parameter** in `config/`. Defaults below are starting values to tune.
 - **Competition data is configuration.** Vocabularies, task targets, server addresses and the group ID live only in `competition.yaml`; code never hard-codes a scene, label or task ID.
 - **Only exported models are committed.** Exported OpenVINO model directories (`models/*_openvino/`) are committed, so the robot gets them with `git pull`; the dev machine cannot reach the robot's network (decided 2026-11-17; shared rule in `AGENTS.md` 8.1). Each is listed in `tools/models.yaml` with its export command and sha256 sums, and checked against them after a pull. Source weights (`.pt`) and training outputs stay gitignored. Commit only models that are deployed, not every experiment: each FP32 export adds about 11 MB to the history for good. `colcon build` installs every directory in `models/` with the package; the model path is a parameter.
-- **Secrets are not committed.** No API key is used on the robot since the cloud VLM was removed (2026-11-26); the offline labelling tools read theirs from the environment and never log it.
+- **Secrets are not committed.** The cloud API key is read from the environment variable named in `competition.yaml` and never logged.
 
 ---
 
@@ -194,7 +193,7 @@ sensor_msgs/CompressedImage image   # mosaic, already within 1024 x 768
 ```
 std_msgs/Header header
 uint32 request_id
-string backend                      # course (cloud until 2026-11-26)
+string backend                      # course | cloud
 int32 cell_x
 int32 cell_y
 bool success
@@ -387,7 +386,7 @@ Configured in `config/cameras.yaml`. The Orbbec driver runs on the robot as inst
 
 - **Purpose:** the only client of the VLM backends.
 - **Subscribes:** `/perception/scene_requests`. **Publishes:** `/perception/scene_results`.
-- **Behaviour:** every request goes to each backend in `backends` (`[course]`, the only one allowed since 2026-11-26; any other name stops the node at start-up) (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread. Failure warnings are throttled per backend. A stats line every `stats_log_period_s` (30) gives each backend's successes and failures by cause, and the cloud tokens and estimated cost (`cloud_price_in_per_m`, `cloud_price_out_per_m`), with the cloud total since start. Live requests pass the group gate (12.4).
+- **Behaviour:** every request goes to both backends independently (section 12). Each backend has its own worker thread, its own queue (`max_queue` 3, oldest dropped first) and its own circuit breaker, and has one request in flight at a time. Each backend publishes its own result as soon as it has one. HTTP calls never run on the executor thread. Failure warnings are throttled per backend. A stats line every `stats_log_period_s` (30) gives each backend's successes and failures by cause, and the cloud tokens and estimated cost (`cloud_price_in_per_m`, `cloud_price_out_per_m`), with the cloud total since start.
 - **Replay backend (bag tests only):** with `backend_mode: replay` and `replay_path` (a reply file saved by `tools/vlm_eval.py`), each backend answers from the recorded replies for the request's cell, in order (the n-th request for a cell gets the n-th recorded reply, the last one repeated), after the recorded latency. A cell with no recorded reply gets `success=false`. It is set only by test launch arguments, never in `perception.yaml`, and the node logs it at `WARN` at startup.
 
 ### 6.5 reporter
@@ -654,7 +653,7 @@ Each cell keeps scores for every hypothesis. Sources and weights:
 
 | Evidence | Votes for | Weight |
 |---|---|---|
-| Successful `SceneResult` with confidence >= `vlm_min_conf` (0.5) | its `scene_type`; each object and hazard label; survivor if `printed_person_visible` | `w_course` (1.0) (`w_cloud` removed 2026-11-26; results from any other backend carry no weight) |
+| Successful `SceneResult` with confidence >= `vlm_min_conf` (0.5) | its `scene_type`; each object and hazard label; survivor if `printed_person_visible` | `w_course` (1.0) or `w_cloud` (1.0) |
 | Persistent, valid `survivor` detection placed in the cell (persistent: `persist_frames` 3 within `persist_window_s` 2) | survivor | `w_local_survivor` (1.0) |
 
 - Votes count once per backend per request, and local survivor votes once per pass (a new pass needs the robot to leave the cell and return, or move at least `min_viewpoint_change_m` 0.4).
@@ -707,17 +706,15 @@ The reporter collects evidence only during the run and while the operator allows
 
 ### 10.9 Scene boxes (added 2026-11-24)
 
-Scenes from boxes placed by lidar, so a scene cell the robot only sees from a neighbour, or never enters, still gets its scene (Anton, 2026-11-24: mission_nav may stop visiting every cell). `scene_source` selects where scenes come from: `boxes` or `cells` (the cell queries, 10.5).
-
-**On the course server since 2026-11-27.** The boxes came from Gemini until the rule update (12.2). Course experiment 2 (`docs/perception/logs/2026-11-26_COURSE_SPARSE/`, walks A and B): front camera only, one box query every 2-8 s, `box_min_frames` 1: walk B 3 of 4 scene cells on every start offset, walk A 1-2, no wrong scene and no false cell; coverage-selected side views (the owner's line-of-sight method) did worse (B 2, A 1). So: `scene_box_cameras` `[front]`, `scene_box_rate_hz` 0.5 with scene_query keeping only the newest request (`box_max_queue` 1), so boxes go as fast as the server answers (about one every 6 s); `box_min_frames` 1, `box_confirm_frames` 2 (the 4 and 15 below were tuned at 1 Hz x 3 cameras); `w_box` stays 0.5 (Anton, 2026-11-27: at one front frame about every 6 s most true items still get 2-4 frames on walks A and B, and a single stray box must not reach the submit threshold; one-frame items still count at `finishing_min_score`); pixel-coordinate prompt (`box_format` `xyxy_px`); no request from a frame with the body tilted more than `scene_box_max_tilt_deg` (5; `tilt_frame` base_footprint to `base_frame` at the frame stamp, the newest transform within `view_tf_tolerance_s` if none yet; none: kept). The values in the bullets below are the 2026-11-24 ones and their reasons.
+Scenes from boxes placed by lidar, so a scene cell the robot only sees from a neighbour, or never enters, still gets its scene (Anton, 2026-11-24: mission_nav may stop visiting every cell). `scene_source` selects where scenes come from: `boxes` (default) or `cells` (the cell queries, 10.5).
 
 - **Requests.** At each multiple of 1 / `scene_box_rate_hz` (1.0) s of image time, once frames up to half a period (at most `frame_window_s`) past it are in, the reporter sends each camera in `scene_box_cameras` its best frame within that half period of it (lowest IMU rate, then sharpness, 10.2) as a `SceneBoxRequest`; frames are picked and encoded on a worker thread, not the executor. The fixed grid lets a replay ask about the same frames as the recording (replay answers with the nearest recorded frame within `box_replay_tolerance_s`, 0.3 s: under playback load the pick can move to a neighbouring frame, and about 15% of frames still find no reply): the image header, the camera, the camera_info size, the frame within `scene_box_max_width_px` x `scene_box_max_height_px` (1280 x 720). Not while the pose is untrusted, not in the states that stop cell queries (10.8), not after FINISHING.
-- **Prompt.** `scene_query` sends it to `box_backends` (`[course]`) with the box prompt (`core/scene_boxes.py`): a box (`box_2d`, 0-1000) around every item that shows what a room is set up as, every hazard sign and every printed person, each with a label (object, hazard, `printed_person` or `scene_prop`) and the scene type it suggests. `box_workers` (1), `box_max_queue` (1), `box_timeout_s` (35), no retry; through the group gate (12.4) ahead of cell queries. Cell queries keep their own workers.
-- **Placement.** The reply's boxes go to `lidar_fusion` as detections of class `vlm:<label>:<scene>` on `/perception/scene_boxes/<camera>`, with the image header, and are placed like detector boxes (section 9). lidar_fusion subscribes to the requests and keeps the scans around each request's frame (`cloud_accumulation_s` before, `cloud_lookahead_s` after) for `scene_box_max_delay_s` (40; course answers up to 30 s), other scans `scene_box_pin_lag_s` (5); its TF cache is as long. A box whose lidar points are mostly far behind its nearest cluster is rejected as seen past a near wall (9.3, survivor rule).
+- **Prompt.** `scene_query` sends it to `box_backends` (`[cloud]`; whether the course server returns boxes is UNVERIFIED) with the box prompt (`core/scene_boxes.py`): a box (`box_2d`, 0-1000) around every item that shows what a room is set up as, every hazard sign and every printed person, each with a label (object, hazard, `printed_person` or `scene_prop`) and the scene type it suggests. `box_workers` (8) workers per backend, one request in flight each, `box_max_queue` (1) each, `box_timeout_s` (4), no retry. Cell queries keep their own workers.
+- **Placement.** The reply's boxes go to `lidar_fusion` as detections of class `vlm:<label>:<scene>` on `/perception/scene_boxes/<camera>`, with the image header, and are placed like detector boxes (section 9). Scans are kept `scene_box_max_delay_s` (5) for replies that come back late (median 2.1 s, p95 2.9 s on walks A and B). A box whose lidar points are mostly far behind its nearest cluster is rejected as seen past a near wall (9.3, survivor rule).
 - **Votes.** A valid box with a position counts for the cell it is in (8.1 margin rule), once per scene and once per label per frame. Labels add `w_box` (0.5) per frame to that cell's item scores, a printed person to its survivor score. Boxes farther than `scene_box_max_range_m` are ignored (0: none).
 - **Scenes.** Each scene type is in one cell (Anton, 2026-11-24). After every box vote the scenes are assigned over the arena: (votes, cell, scene) in falling vote order, each cell and each scene used once, at least `box_min_frames` (4) votes; a tie for a scene leaves it out, unless one of the tied cells held it before (it keeps it; a replay of walk B lost its kitchen to a tie). A cell beaten on its top scene can take its next one. That assignment is each cell's leading scene; it is confirmed (resolved, 10.5) at `box_confirm_frames` (15) votes. Cell query scenes are not used with `scene_source: boxes`; their item and survivor votes still count.
 - **Why these values.** On the saved replies of walks B and A (boxes alone; right / wrong / missing of 4 scene cells; cell queries: 1 / 0 / 3 and 0 / 0 / 4): leading scene per cell 3 / 1 / 0 and 2 / 0 / 2 with 14 and 5 false cells; with the assignment and 4 votes, 4 / 0 / 0 and 2 / 0 / 2 with no false cell. A 2 m range cap or two camera positions (`box_min_views`) changed nothing on B and lost A's market. Over time on B, a neighbour of the true cell led with up to 11 votes before the true cell overtook it (cells (0, 0), (3, 1)); hence 15 to confirm. Walk A's two missing cells have no box at all.
-- **Cost.** None on the course server; its limits (12.4) set the rate.
+- **Cost.** One call per frame, about US$0.0005: 3 cameras at 1 Hz is about US$0.09 a minute, 180 requests a minute (Tier 1: 4000).
 
 ---
 
@@ -796,11 +793,23 @@ From the Session 6 lab handout (`ROS_Lab_Session6.pdf`) and its `client.py` and 
 - The server needs internet access itself (coordinators).
 - The lab's example prompt asks for JSON only, with a competition-context paragraph ("props may be miniature, toy, cardboard or printed; interpret them as the real objects they represent"); our prompt (10.3) reuses that paragraph.
 
-### 12.2 Cloud backend (removed 2026-11-26)
+### 12.2 Cloud backend
 
-- **Rule update** (Anton, 2026-11-26): no cloud VLM other than the course server may be used for scene detection. The Gemini backend (`gemini-3.1-flash-lite`, chosen in P4 on 2026-11-21; the evaluation is in `HISTORY_PERCEPTION.md`) is removed from `scene_query`, its parameters from `perception.yaml`, and `vlm.cloud` from `competition.yaml`. `scene_query` stops at start-up if `backends` or `box_backends` names anything but `course`. `bringup.sh` no longer loads a key.
-- The scene evaluation tools (`tools/vlm_eval.py`, `tools/hazard_eval.py`, `tools/scene_boxes.py`) query the course server only.
-- Gemini remains only in the offline detector-labelling tools (`tools/gemini_label.py`, `tools/relabel_terrain.py`, client in `tools/gemini_client.py`), which label training frames on a development machine and never run on the robot. Allowed: offline labelling for development is permitted; only live VLM use for scene detection is not (Anton, 2026-11-26).
+- Provider: **Gemini** (Anton, 2026-11-21), through its REST API with `requests` (no SDK): `POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`, header `x-goog-api-key`, the prompt and the JPEG as `parts` (`inlineData` with `mimeType` and base64 `data`), `generationConfig` with `responseMimeType: application/json`, `responseJsonSchema` (the reply schema, vocabularies as enums) and `thinkingConfig.thinkingLevel`. The reply text is in `candidates[0].content.parts`, token counts in `usageMetadata` (verified with a call, 2026-11-21).
+- **Model: `gemini-3.1-flash-lite`, thinking `MINIMAL`** (chosen in P4 on walk A, 2026-11-21; `tools/vlm_eval.py`, grid mosaics of the 11 stops with frames):
+
+  | Model (thinking) | Valid | Latency median / p95 | Scene correct | US$ per query |
+  |---|---|---|---|---|
+  | gemini-3.1-flash-lite (MINIMAL) | 11/11 | 1.4 / 1.7 s | 8/11 | 0.0005 |
+  | gemini-3.5-flash-lite (MINIMAL) | 11/11 | 1.5 / 1.7 s | 6/11 | 0.0007 |
+  | gemini-3.8-flash (LOW; MINIMAL is rejected) | 11/11 | 6.0 / 16.4 s | 8/11 | 0.002 |
+  | gemini-3-flash-preview (MINIMAL) | 5/11 | 20 s (timeouts) | 4/5 | 0.001 |
+
+  The three scene misses of the flash-lite and 3.8 models are all the same: from cell (1, 1) the views look into the neighbouring market cell, so the answer is market. That is the open-view problem of 10.2, not a model error. `gemini-2.5-flash-lite` is closed to new users. Prices (Standard tier, USD per 1M tokens, Google's pricing page 2026-11-21): 3.1-flash-lite 0.25 in / 1.50 out; 3.5-flash-lite 0.30 / 2.50; 3.8-flash 0.75 / 3.75 until 31 Dec 2026; 3-flash-preview 0.50 / 3.00. Paid-tier prompts and images are not used to improve Google's products (Gemini API terms). Development spend on walk A: US$0.063 of the S$13.20 budget.
+- **Mosaic layout: `grid`** (one request per cell; `per_camera` triples the requests, and the course server takes one query at a time per group). Tested on walk A with gemini-3.5-flash-lite: per camera gave 22/33 scenes, grid 6/11.
+- Development budget: the S$13.20 of credit in Google AI Studio (Anton, 2026-11-21), shared by P4 evaluation and P6 replays; `tools/vlm_eval.py` keeps a spend ledger and stops at `--budget-usd`.
+- Same prompt and schema as the course server. API key from the environment variable in `competition.yaml`.
+- No concurrency limit from the organisers; still one request in flight to keep behaviour predictable.
 
 ### 12.3 Validation
 
@@ -808,23 +817,13 @@ A reply is "no answer" (`success=false`) if: not valid JSON, any field missing, 
 
 ### 12.4 Failure handling, per backend
 
-- Timeout `timeout_s` (35, above the server's own 30 s: an abandoned request keeps the group busy), no retry (`retries` 0), then `success=false`. A job pushed out of a full queue, or dropped while the breaker is open, gets a `success=false` result at once, so the reporter never waits for it.
-- **Group gate (2026-11-27).** The course server refuses a group's request with HTTP 429 `group_busy` while another is in progress and `group_cooldown` within about 2 s (UNVERIFIED) of the previous start; the group ID counts across machines, so only the robot queries during a run. Every live request in scene_query passes one gate (`core/vlm_backends.GroupGate`): one in progress, starts `request_gap_s` (2.5) apart, scene-box requests before cell queries. A 429 is sent again through the gate, up to `cooldown_retries` (3) times, and is not a breaker failure unless the last one.
-- **`backend_mode`** (launch argument `vlm_mode`): `live` for a run; `replay` with `vlm_replay_path` for bag tests; `disabled` (the default of `perception_bag.launch.py`, and set by every launch test), which answers every request with `success=false` and sends nothing, so no test waits on the course server.
+- Timeout `timeout_s` (8), one retry, then `success=false`. A job pushed out of a full queue, or dropped while the breaker is open, gets a `success=false` result at once, so the reporter never waits for it.
+- **`backend_mode`** (launch argument `vlm_mode`): `live` for a run; `replay` with `vlm_replay_path` for bag tests; `disabled` (the default of `perception_bag.launch.py`, and set by every launch test), which answers every request with `success=false` and sends nothing, so no test spends Gemini credit or waits on the course server. Without the API key in the environment, the cloud backend is off and an alert says so.
 - `scene_query` re-encodes a request image larger than 1024 x 768 before sending, so the course server never answers 413.
 - **Circuit breaker:** after `fail_limit` (3) consecutive failures the backend is open: new requests are dropped immediately (not queued).
   - Course: probe `GET /health` every `probe_period_s` (5); close on success.
-  - Scene-box workers: after `box_cooldown_s` (10), let one request through; close if it succeeds.
-- The reporter never waits on a backend. If the course server is down, local evidence keeps filling the map, but without a resolved scene M01, M02, M03 and M05 cannot be submitted.
-
-### 12.5 Course server benchmark (added 2026-11-26)
-
-`tools/course_vlm_bench.py` measures the course server on frames from earlier bags (or a folder of images), one request at a time:
-
-- **cell**: the production cell query (grid mosaic of the cameras at one moment, the cell prompt, validated as 12.3): latency (client, and the server's `processing_time_s`), valid replies, and with `--truth` the scene against the robot's cell.
-- **box**: the scene-box query (10.9) on each camera frame, in two coordinate formats (`core/vlm_bench.py`): `box2d` (the production prompt, `box_2d` [ymin, xmin, ymax, xmax] in 0-1000, Gemini's convention) and `xyxy_px` (`box` [x_min, y_min, x_max, y_max] in pixels of the image as sent). Per format: latency, replies that are JSON with an `items` list, replies with at least one in-range box, well-formed and known-label items, the coordinate range the model actually used, and an overlay per reply for judging box placement by eye.
-- `--sizes` repeats both at smaller images (latency against image size). `--concurrency K` (off by default; only when the organisers allow it) sends K requests at once to see whether the server queues or refuses them.
-- Output: `frames/`, `overlays/`, `replies.jsonl`, `summary.txt`, `summary.json`. The run procedure is in `plans/PLAN_COURSE_VLM_ONLY.md`.
+  - Cloud: after `cooldown_s` (10), let one request through; close if it succeeds.
+- The reporter never waits on a backend. If both are down, local evidence keeps filling the map, but without a resolved scene M01, M02, M03 and M05 cannot be submitted.
 
 ---
 
@@ -876,7 +875,7 @@ Response bodies (booklet p. 10, verified 2026-11-21): accepted `{"status": "acce
 
 | File | Contents |
 |---|---|
-| `config/competition.yaml` | Group ID, server URLs, vocabularies, scene synonyms, task targets |
+| `config/competition.yaml` | Group ID, server URLs, cloud provider and key variable, vocabularies, scene synonyms, task targets |
 | `config/perception.yaml` | All node parameters in sections 6-13 |
 | `config/cameras.yaml` | Camera names, topics, frames, FOVs, rates |
 | `config/classes.yaml` | Per-model mapping from model class names to our classes |
@@ -895,7 +894,10 @@ scoring:
 vlm:
   course:
     url: http://192.168.10.141:8000
-  # vlm.cloud was removed on 2026-11-26; old copies that still carry it load, and it is ignored
+  cloud:
+    provider: gemini
+    model: gemini-3.1-flash-lite
+    api_key_env: CLOUD_VLM_API_KEY
 
 vocab:                              # booklet v6.4, p. 13
   task_types: [object, hazard, survivor, qr]
@@ -1068,7 +1070,7 @@ scene_query node, both backends, prompts, validation, circuit breakers, mosaic l
 | Type | Gate test | Pass when |
 |---|---|---|
 | AUTO | `pytest` for validation with good and malformed replies (fixtures) | All pass |
-| AUTO | Node against a mock course server (pytest fixtures; two mock servers until 2026-11-26) | The course backend publishes its result; any backend but `course` stops the node; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight. ("A slow backend does not delay the other", the cloud cooldown and the missing-key checks were removed with the cloud backend, approved by Anton 2026-11-26) |
+| AUTO | Node against two mock HTTP servers (pytest fixtures) | Each backend publishes its own result; a slow backend does not delay the other; timeout then one retry then failure; circuit breaker opens after 3 failures and closes on recovery; images within 1024 x 768; one request in flight per backend |
 | NET | Both real backends from a machine on RI_network, with `tools/vlm_eval.py` on per-cell mosaics built from the scene cells of `walk_cells_A` and `walk_cells_B` (was HUMAN "photos of our props", re-tagged 2026-11-20) | Valid JSON from both on >= 95% of queries; latency (median, p95) recorded over at least 10 queries each; scene, object and hazard accuracy per backend recorded on `walk_cells_B`; the cloud provider, prompt and mosaic layout chosen on `walk_cells_A` and logged; every reply saved as a fixture (the VLM cache for P6) |
 
 ### P5. Scoring client

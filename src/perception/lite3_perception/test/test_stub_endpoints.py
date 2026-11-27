@@ -30,7 +30,7 @@ SCENE_REQUESTS = '/perception/scene_requests'
 SCENE_RESULTS = '/perception/scene_results'
 TASK_SUBMISSIONS = '/perception/task_submissions'
 TASK_STATUS = '/perception/task_status'
-BACKENDS = {'course'}
+BACKENDS = {'course', 'cloud'}
 TIMEOUT_S = 15.0
 
 
