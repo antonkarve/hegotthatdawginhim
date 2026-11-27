@@ -166,7 +166,7 @@ Source: `Lite3_Robot_specs.md` unless stated.
 |---|---|---|---|
 | Scoring server | `http://192.168.10.141:8001/task_report` | RI_network LAN | Live in practice mode since 16 Nov **(coord.)**. Health: `GET /health` on port 8001 (response format UNVERIFIED). Used only by the perception `scoring_client` node |
 | Course VLM server | `http://192.168.10.141:8000` (health: `GET /health`) | RI_network LAN | gpt-6.1-terra; needs internet itself **(coord.)**. One query at a time per group; images at most 1024 x 768; about 3-4 s per query (Session 6 lab handout) |
-| Cloud VLM | None live | - | Not allowed for scene detection: only the course server may be used live (rule update, 2026-11-26). Offline labelling of training data during development may still use a cloud model. Perception's Gemini backend was removed |
+| Cloud VLM | Gemini (`gemini-3.1-flash-lite`, chosen in perception P4, 2026-11-21) | Internet | Allowed again for scene detection (all owners, 2026-11-27; banned 2026-11-26 to 2026-11-27). API key from an environment variable, never committed |
 
 - **RI_network** has internet access and carries the LAN services above. If the LAN fails, nothing can be scored.
 - **ROS_DOMAIN_ID**: 9 (agreed 2026-11-17). Other teams share RI_network, so use it on the robot, workstation and laptop.
@@ -243,7 +243,7 @@ Perception decides **what is in each cell and what to submit**. Mission_nav deci
 |---|---|---|
 | Object detection on the front and side cameras | Localisation and mapping (SLAM) | Detecting the drone target in the front colour image |
 | Locating detections in the `arena` frame and assigning them to cells | Exploration: choosing which cell to visit next | Rotating the robot on the spot (yaw only) until the target's centroid is at the image centre |
-| Per-cell scene queries to the course VLM | Path planning and motion control (Nav2 or equivalent) | Reporting that alignment is done (`/launch_seq/status`) |
+| Per-cell scene queries to the course and cloud VLMs | Path planning and motion control (Nav2 or equivalent) | Reporting that alignment is done (`/launch_seq/status`) |
 | QR decoding | Stairs, uneven terrain and curtain push-through behaviours | |
 | Building the per-cell map, choosing results for M01-M05 | Deciding which perception requests to act on | |
 | Submitting results to the scoring server | Stopping in the final cell, facing its opening, handing over (STATE_LAUNCH_ALIGN) | |
@@ -255,7 +255,7 @@ The drone itself is launched remotely by the team, not by software in this repos
 
 ```
  cameras + lidar ──> [perception] ──HTTP──> scoring server (LAN)
-                       │  │  ^  └──HTTP──> course VLM (LAN)
+                       │  │  ^  └──HTTP──> course VLM (LAN), cloud VLM (internet)
                        │  │  │
                        │  │  └── /mission/state
      /perception/hints │  │
