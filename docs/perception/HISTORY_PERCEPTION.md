@@ -2627,3 +2627,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Dashboard replay on the recorded replies (`~/perception_logs/2026-11-29_wrapup_dash/`): R5 FAIL only on the known stairs-window race (query of (4, 0) at 215.1 s, injected ON_STAIRS at 215.0 s); scenes and final answers right.
   - `ament_flake8`, `ament_pep257` on the three new or changed Python files: clean. No unit tests added (tools only; owner: minimal tests).
 - Open: none.
+
+## 2026-11-29 | wrap-up | perception/wrapup merged to main
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded from `2ff5b06` to `9b65ab1` (tools, final documentation, demo frame, competition commit and zxing-cpp record); branch deleted (never pushed).
+- Why: wrap-up deliverables complete.
+- Tests: `main` had not moved since the branch, so nothing re-run (lint clean on the changed Python files; R5 live replay PASS, entries above).
+- Open: none.
