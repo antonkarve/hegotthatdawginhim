@@ -2,7 +2,7 @@
 
 Owner: Anton (perception section). SUTD 30.119 Legged Robot Challenge, 27 November 2026, DEEP Robotics Lite 3, ROS 2 Humble.
 
-The robot finished **4th overall**. This folder describes what the perception section built for that run: the perception stack on the robot, and the operator dashboard on the laptop. It is written at the level of architecture, decisions and testing. For node parameters, topic QoS and every threshold, the living documents are the section spec (`../SPEC_PERCEPTION.md`) and the history (`../HISTORY_PERCEPTION.md`), which records each decision with its date and reason.
+The robot finished **4th overall**, running `main` at commit `2ff5b06`. This folder describes what the perception section built for that run: the perception stack on the robot, and the operator dashboard on the laptop. It is written at the level of architecture, decisions and testing. For node parameters, topic QoS and every threshold, the living documents are the section spec (`../SPEC_PERCEPTION.md`) and the history (`../HISTORY_PERCEPTION.md`), which records each decision with its date and reason.
 
 ## What perception had to do
 

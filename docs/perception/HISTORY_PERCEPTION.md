@@ -1360,6 +1360,7 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
   - Walk A annotations: p2 was not in the right camera's view at 69 s, so the valid right-camera track at (0.56, 1.43) is a false accept to explain in P2 tuning. The 79 s stop is kept as annotated (x 0.7, cell (0, 1)).
 - Tests: none.
 - Open: none.
+- Verified (Anton, 2026-11-29): zxing-cpp is installed on the robot (P3 ROBOT gate row); the competition ran `2ff5b06`.
 
 ## 2026-11-21 | P3 | QR reader built (tasks 1-8)
 - By: agent (Claude)
@@ -2608,7 +2609,7 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 ## 2026-11-27 | P9 | Competition: 4th place overall
 - By: Anton (reported 2026-11-29)
 - Changed: none
-- Why: the competition on 27 Nov, after the Gemini restore was merged (entry above). The robot placed 4th overall. The commit run on the robot is not recorded here.
+- Why: the competition on 27 Nov, after the Gemini restore was merged (entry above). The robot ran `main` at `2ff5b06` (the Gemini restore plus its history entry; Anton, 2026-11-29) and placed 4th overall.
 - Tests: none
 - Open: none; the project ends here.
 
