@@ -2604,3 +2604,25 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: all three owners agreed (2026-11-27) that Gemini may be used again.
 - Tests: R5 mission replay of walk B on the branch with the recorded Gemini answers of 2026-11-24 (`docs/perception/logs/2026-11-27_R5_GEMINI_RESTORE_B/`): PASS; 4/4 scene cells (market from FINISHING), every task's last submission right, one wrong provisional M05 at 24.8 s replaced; the 2026-11-24 run of the same answers failed on 3/4 and a query 0.1 s into ON_STAIRS. Real Gemini calls from the dev machine (key valid, `gemini-3.1-flash-lite` served): cell query 1.4 s, clinic, medical_equipment, radioactive, conf 0.9, US$0.0006; box query 1.3 s, hand_tools (workshop), medical_equipment and radioactive (clinic) boxed where they are, US$0.0006. Prompts reviewed against the v6.4 missions: no change needed (two optional wording notes, not applied). `main` had not moved, so nothing re-run.
 - Open: on the robot, the key file `~/.config/lite3/cloud_vlm.env` and `bringup.sh check` showing "cloud VLM key loaded"; the course-server limits (no group gate in this code: a slow course answer's retry can meet HTTP 429 `group_busy`).
+
+## 2026-11-27 | P9 | Competition: 4th place overall
+- By: Anton (reported 2026-11-29)
+- Changed: none
+- Why: the competition on 27 Nov, after the Gemini restore was merged (entry above). The robot placed 4th overall. The commit run on the robot is not recorded here.
+- Tests: none
+- Open: none; the project ends here.
+
+## 2026-11-29 | wrap-up | Final documentation, demo video and dashboard capture
+- By: Claude (agent), on Anton's instruction
+- Changed:
+  - `docs/perception/final/` (new): README, architecture, detection and localisation, scenes and tasks, dashboard, setup and operation, testing, media; three dashboard stills in `media/`.
+  - `tools/demo_replay.sh` (new): the R5 mission replay of a walk with every perception output recorded to a bag and the dashboard captured; live VLM, or `REPLIES=` for recorded answers.
+  - `tools/demo_video.py`, `tools/demo_walkB.yaml` (new): renders the demo video from the walk bag, the outputs bag and a segment list (cards, playback, freeze frames with a fusion explainer, COCO vs fine-tuned comparison).
+  - `lite3_dashboard/tools/capture_replay.py` (new): the real dashboard offscreen during a replay; real-time H.264 and stills; map held on the arena.
+  - `lite3_perception/mission_replay.py`: extra launch arguments from `LITE3_LAUNCH_ARGS` (here `publish_debug_image:=true` for the dashboard's camera view).
+- Why: end-of-project deliverables. Video captions say "VLM", not the provider (Anton). The video is drawn frame by frame at bag time from recorded data, not screen-recorded, so overlays are aligned by stamp and the result does not depend on machine speed.
+- Tests:
+  - Live replay of walk B (VLM live, 740 replies, dry run; `~/perception_logs/2026-11-29_wrapup/`): `test_bag_mission.py` PASS; 4/4 scene cells; wrong provisional M05 at 20.5 s, M03 at 76.0 s and M05 at 77.8 s, all replaced; every task's last submission right.
+  - Dashboard replay on the recorded replies (`~/perception_logs/2026-11-29_wrapup_dash/`): R5 FAIL only on the known stairs-window race (query of (4, 0) at 215.1 s, injected ON_STAIRS at 215.0 s); scenes and final answers right.
+  - `ament_flake8`, `ament_pep257` on the three new or changed Python files: clean. No unit tests added (tools only; owner: minimal tests).
+- Open: none.

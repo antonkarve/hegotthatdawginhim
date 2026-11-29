@@ -1,0 +1,124 @@
+playing /home/anton/hegotthatdawginhim/bags/walk_cells_B_2026-11-23
+replayed to 253.0 s; states [(0.0, 'EXPLORING'), (169.014502286911, 'ON_TERRAIN'), (175.00438904762268, 'EXPLORING'), (195.0029811859131, 'PUSHING_CURTAIN'), (198.02328443527222, 'EXPLORING'), (215.0106976032257, 'ON_STAIRS'), (222.01713109016418, 'EXPLORING'), (252.98000764846802, 'FINISHING')]
+  query    1.8 s cell (0, 0) request 1
+  query   56.6 s cell (1, 0) request 2
+  query   69.9 s cell (1, 1) request 3
+  query   88.7 s cell (0, 1) request 4
+  query  106.3 s cell (1, 2) request 5
+  query  131.8 s cell (1, 2) request 6
+  query  140.0 s cell (2, 2) request 7
+  query  147.0 s cell (3, 2) request 8
+  query  168.7 s cell (3, 1) request 9
+  query  176.4 s cell (2, 1) request 10
+  query  178.1 s cell (2, 0) request 11
+  query  178.4 s cell (3, 0) request 12
+  query  199.2 s cell (3, 0) request 13
+  query  202.1 s cell (4, 0) request 14
+  query  215.1 s cell (4, 0) request 15
+  query  223.9 s cell (4, 2) request 16
+  query  230.4 s cell (4, 2) request 17
+  query  231.4 s cell (5, 1) request 18
+  submit   27.6 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'workshop', 'label': '', 'pos': [0.0, 0.0], 'message': '', 'provisional': True}
+  submit   81.1 s {'task_id': 'M03', 'task_type': 'survivor', 'scene_type': 'workshop', 'label': '', 'pos': [0.0, 1.02], 'message': '', 'provisional': True}
+  submit   81.1 s {'task_id': 'M04', 'task_type': 'qr', 'scene_type': '', 'label': '', 'pos': None, 'message': 'My friend is in the market.', 'provisional': False}
+  submit   83.1 s {'task_id': 'M01', 'task_type': 'object', 'scene_type': 'clinic', 'label': 'medical_kit', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit   83.1 s {'task_id': 'M02', 'task_type': 'hazard', 'scene_type': 'clinic', 'label': 'radioactive', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit  138.9 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'kitchen', 'label': '', 'pos': [3.06, 2.04], 'message': '', 'provisional': True}
+  wrong provisional M05 at 27.6 s
+first submission at 27.6 s of bag time
+scenes at the end: {(-10, -2): '?', (-10, -1): '?', (-8, -6): '?', (-8, -5): '?', (-7, -6): '?', (-6, 1): '?', (0, -2): '?', (0, 0): '?', (0, 1): 'workshop', (0, 2): 'clinic', (1, -1): '?', (1, 0): '?', (1, 1): '?', (1, 2): '?', (2, -3): '?', (2, -2): '?', (2, -1): '?', (2, 0): '?', (2, 1): '?', (2, 2): '?', (2, 5): '?', (3, 0): '?', (3, 1): '?', (3, 2): 'kitchen', (3, 5): '?', (4, 0): '?', (4, 1): '?', (4, 2): 'market', (5, 1): '?', (6, 2): '?', (12, -19): '?', (14, 18): '?'}
+4 of 4 scene cells resolved
+F
+=================================== FAILURES ===================================
+___________________________ test_bag_mission_replay ____________________________
+
+    def test_bag_mission_replay():
+        """R5 against truth.yaml."""
+        truth = _truth_or_skip('P6 R5')
+        replies = os.environ.get('LITE3_VLM_REPLAY', '')
+        mode = os.environ.get('LITE3_VLM_MODE', 'replay')
+        if mode == 'replay' and not os.path.isfile(replies):
+            pytest.skip('set LITE3_VLM_REPLAY to a reply file from vlm_eval.py '
+                        '(a skip does not pass the gate)')
+        from lite3_perception.mission_replay import mission_replay
+        from lite3_perception.replay import walk_extrinsics
+        windows = [(s.t[0], s.t[1], s.mission_state) for s in truth.stops
+                   if s.mission_state]
+        stop_at = truth.pose_valid_s[1] if truth.pose_valid_s and \
+            truth.pose_valid_s[1] else 0.0
+        cache = os.environ.get('LITE3_REPLAY_CACHE', '')
+        rec = mission_replay(os.environ['LITE3_BAG_WALK_CELLS'], truth.arena,
+                             replies, windows, stop_at,
+                             launch_log=(cache + '.mission.log') if cache
+                             else '', vlm_mode=mode,
+                             competition_path=os.environ.get(
+                                 'LITE3_COMPETITION', ''),
+                             extrinsics=walk_extrinsics(truth_path()),
+                             record_path=os.environ.get('LITE3_VLM_RECORD', ''))
+        print(f'replayed to {rec.end_s:.1f} s; states {rec.states}')
+        for t, cell, rid in rec.requests:
+            print(f'  query {t:6.1f} s cell {cell} request {rid}')
+        for t, sub in rec.submissions:
+            print(f'  submit {t:6.1f} s {sub}')
+    
+        failures = []
+        # No query during injected ON_STAIRS or ON_TERRAIN.
+        for t, cell, _ in rec.requests:
+            for a, b, state in windows:
+                if a <= t <= b and state in ('ON_STAIRS', 'ON_TERRAIN'):
+                    failures.append(f'query of {cell} at {t:.1f} s in {state}')
+        # Submissions: no wrong confirmed one at any time; the last one per
+        # task right (so a wrong provisional one must have been replaced).
+        expected = truth.tasks
+        last = {}
+        for t, sub in rec.submissions:
+            last[sub['task_id']] = sub
+            exp = expected.get(sub['task_id'])
+            if exp is None:
+                failures.append(f'{sub["task_id"]} submitted at {t:.1f} s; '
+                                f'truth expects no answer: {sub}')
+            elif not _matches(sub, exp):
+                if sub.get('provisional'):
+                    print(f'  wrong provisional {sub["task_id"]} at {t:.1f} s')
+                else:
+                    failures.append(f'wrong {sub["task_id"]} at {t:.1f} s: '
+                                    f'{sub}')
+        for task_id, exp in expected.items():
+            if task_id not in last:
+                failures.append(f'{task_id} never submitted (expected {exp})')
+            elif not _matches(last[task_id], exp):
+                failures.append(f'last {task_id} wrong: {last[task_id]}')
+        if rec.submissions:
+            print(f'first submission at {rec.submissions[0][0]:.1f} s of bag '
+                  'time')
+        # Scenes at the end (leading ones count from FINISHING) against truth;
+        # share of scene cells with a scene.
+        print(f'scenes at the end: {rec.scenes}')
+        for cell, scene in rec.scenes.items():
+            if scene == '?':
+                continue
+            true = truth.cells.get(cell, {}).get('scene', 'none')
+            if scene != true:
+                failures.append(f'cell {list(cell)} resolved {scene}, truth '
+                                f'{true}')
+        scene_cells = [c for c, e in truth.cells.items()
+                       if e.get('scene', 'none') != 'none']
+        resolved = [c for c in scene_cells if rec.scenes.get(c, '?') != '?']
+        print(f'{len(resolved)} of {len(scene_cells)} scene cells resolved')
+        if scene_cells and len(resolved) < 0.8 * len(scene_cells):
+            failures.append(f'{len(resolved)}/{len(scene_cells)} scene cells '
+                            'resolved (target 80%)')
+        blocked = [c for c, e in truth.cells.items()
+                   if e.get('centre_blocked') is True]
+        for c in blocked:
+            n = sum(1 for _, cell, _ in rec.requests if cell == c)
+            if n < 1:
+                failures.append(f'blocked-centre cell {list(c)} not queried')
+>       assert not failures, '\n'.join(failures)
+E       AssertionError: query of (4, 0) at 215.1 s in ON_STAIRS
+E       assert not ['query of (4, 0) at 215.1 s in ON_STAIRS']
+
+test/test_bag_mission.py:139: AssertionError
+=========================== short test summary info ============================
+FAILED test/test_bag_mission.py::test_bag_mission_replay - AssertionError: qu...
+1 failed in 269.70s (0:04:29)

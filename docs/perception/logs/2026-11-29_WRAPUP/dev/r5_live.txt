@@ -1,0 +1,37 @@
+playing /home/anton/hegotthatdawginhim/bags/walk_cells_B_2026-11-23
+replayed to 253.0 s; states [(0.0, 'EXPLORING'), (169.000896692276, 'ON_TERRAIN'), (175.00898027420044, 'EXPLORING'), (195.0203492641449, 'PUSHING_CURTAIN'), (198.01439023017883, 'EXPLORING'), (215.0183892250061, 'ON_STAIRS'), (222.01031303405762, 'EXPLORING'), (252.98735094070435, 'FINISHING')]
+  query    1.9 s cell (0, 0) request 1
+  query   56.6 s cell (1, 0) request 2
+  query   69.9 s cell (1, 1) request 3
+  query   88.7 s cell (0, 1) request 4
+  query  106.4 s cell (1, 2) request 5
+  query  131.8 s cell (1, 2) request 6
+  query  140.0 s cell (2, 2) request 7
+  query  147.0 s cell (3, 2) request 8
+  query  168.6 s cell (3, 1) request 9
+  query  176.4 s cell (2, 1) request 10
+  query  178.0 s cell (2, 0) request 11
+  query  178.2 s cell (3, 0) request 12
+  query  199.2 s cell (3, 0) request 13
+  query  202.1 s cell (4, 0) request 14
+  query  215.0 s cell (4, 0) request 15
+  query  223.9 s cell (4, 2) request 16
+  query  224.7 s cell (5, 1) request 17
+  query  230.5 s cell (4, 2) request 18
+  query  231.5 s cell (5, 1) request 19
+  submit   20.5 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'workshop', 'label': '', 'pos': [0.0, 0.0], 'message': '', 'provisional': True}
+  submit   76.0 s {'task_id': 'M03', 'task_type': 'survivor', 'scene_type': 'clinic', 'label': '', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit   76.0 s {'task_id': 'M04', 'task_type': 'qr', 'scene_type': '', 'label': '', 'pos': None, 'message': 'My friend is in the market.', 'provisional': False}
+  submit   77.8 s {'task_id': 'M03', 'task_type': 'survivor', 'scene_type': 'workshop', 'label': '', 'pos': [0.0, 1.02], 'message': '', 'provisional': True}
+  submit   77.8 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'clinic', 'label': '', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit   82.1 s {'task_id': 'M02', 'task_type': 'hazard', 'scene_type': 'clinic', 'label': 'radioactive', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit   83.0 s {'task_id': 'M01', 'task_type': 'object', 'scene_type': 'clinic', 'label': 'medical_kit', 'pos': [0.0, 2.04], 'message': '', 'provisional': True}
+  submit  141.3 s {'task_id': 'M05', 'task_type': 'survivor', 'scene_type': 'kitchen', 'label': '', 'pos': [3.06, 2.04], 'message': '', 'provisional': False}
+  wrong provisional M05 at 20.5 s
+  wrong provisional M03 at 76.0 s
+  wrong provisional M05 at 77.8 s
+first submission at 20.5 s of bag time
+scenes at the end: {(-8, -6): '?', (-6, 1): '?', (0, -2): '?', (0, 0): '?', (0, 1): 'workshop', (0, 2): 'clinic', (1, -1): '?', (1, 0): '?', (1, 1): '?', (1, 2): '?', (2, -3): '?', (2, -2): '?', (2, -1): '?', (2, 0): '?', (2, 1): '?', (2, 2): '?', (2, 5): '?', (3, -3): '?', (3, -1): '?', (3, 0): '?', (3, 1): '?', (3, 2): 'kitchen', (3, 5): '?', (4, 0): '?', (4, 1): '?', (4, 2): 'market', (5, 1): '?', (6, -2): '?', (6, 2): '?', (7, 8): '?', (10, 11): '?', (18, 3): '?', (21, 10): '?'}
+4 of 4 scene cells resolved
+.
+1 passed in 270.33s (0:04:30)
