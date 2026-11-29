@@ -1,0 +1,202 @@
+# Segment list for the perception demo video (tools/demo_video.py), walk B
+# (walk_cells_B_2026-11-23) with the outputs of tools/demo_replay.sh.
+# Times are bag seconds. Types: card, play (start, end, speed), freeze (at,
+# seconds, steps), compare (two detector models on one camera).
+fps: 15
+cell_pitch_m: 1.02
+map_min: [-0.8, -1.4]
+map_max: [5.8, 3.1]
+tasks: [M01, M02, M03, M04, M05]
+compare_models: [yolo11n_coco_416_openvino, lite3_p8_y11n_416_openvino]
+score: 0.35
+
+segments:
+  - type: card
+    seconds: 5
+    lines:
+      - {text: 'Perception for an autonomous search quadruped', size: 1.5}
+      - {text: 'DEEP Robotics Lite 3 | ROS 2 Humble | SUTD 30.119 Legged Robot Challenge 2026', size: 0.75, colour: [200, 200, 200]}
+      - {text: 'Replay of a practice-arena walk with every perception node running on the recorded sensors', size: 0.6, colour: [160, 160, 160]}
+
+  - type: card
+    seconds: 9
+    diagram: true
+    lines:
+      - {text: 'Two evidence paths into one cell map', size: 1.1}
+      - {text: 'Local: detector + lidar fusion + QR decoding, always on', size: 0.65, colour: [200, 200, 200]}
+      - {text: 'VLM: scene props, hazard signs and printed people, placed with the lidar', size: 0.65, colour: [200, 200, 200]}
+      - {text: '', size: 3.6}
+
+  - type: play
+    start: 60
+    end: 72
+    chapter: 'Overview'
+    caption: 'Left, front and right cameras with detector boxes (solid) and VLM boxes (dashed); below, the arena map and the reporter''s cell map'
+
+  # 1. Detector
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '1  Fine-tuned detector', size: 1.4}
+      - {text: 'YOLO11n trained on our five classes, exported to OpenVINO, running on the robot''s CPU', size: 0.65, colour: [200, 200, 200]}
+  - type: compare
+    start: 131
+    end: 137
+    camera: front
+    chapter: '1  Fine-tuned detector'
+    caption: 'Same frames, two models: the COCO baseline only knows "person"; ours adds QR codes, curtains, stairs and terrain'
+    labels: ['COCO-pretrained YOLO11n (person -> survivor)', 'Fine-tuned YOLO11n (5 classes)']
+  - type: compare
+    start: 203
+    end: 209
+    camera: front
+    chapter: '1  Fine-tuned detector'
+    caption: 'Stairs: invisible to the baseline, found by the fine-tuned model'
+    labels: ['COCO-pretrained YOLO11n (person -> survivor)', 'Fine-tuned YOLO11n (5 classes)']
+  - type: play
+    start: 3
+    end: 8
+    chapter: '1  Fine-tuned detector'
+    caption: 'uneven_terrain: rubble cells, hinted to navigation'
+    no_vlm: true
+    points: none
+  - type: play
+    start: 52
+    end: 57
+    chapter: '1  Fine-tuned detector'
+    caption: 'curtain: hanging curtains the robot may push through'
+    no_vlm: true
+    points: none
+  - type: play
+    start: 62
+    end: 68
+    chapter: '1  Fine-tuned detector'
+    caption: 'survivor and qr_code: printed pictures of people, and the QR codes beside them'
+    no_vlm: true
+    points: none
+  - type: play
+    start: 242
+    end: 247
+    chapter: '1  Fine-tuned detector'
+    caption: 'final_tape: the red tape across the final cell''s opening'
+    no_vlm: true
+    points: none
+
+  # 2. QR
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '2  QR codes', size: 1.4}
+      - {text: 'zxing-cpp on full frames, plus upscaled crops of the detector''s qr_code boxes', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 55.5
+    end: 60
+    speed: 0.5
+    chapter: '2  QR codes'
+    caption: 'Decoded from the left camera while walking past: the message names a scene, used for task M04'
+    no_vlm: true
+  - type: play
+    start: 88
+    end: 93
+    chapter: '2  QR codes'
+    caption: 'The same code from the front camera, placed on the map by lidar fusion'
+    no_vlm: true
+
+  # 3. Lidar fusion
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '3  Lidar fusion', size: 1.4}
+      - {text: 'Where is each box? Camera models and calibrated mounts put the lidar into every image', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 70
+    end: 74.4
+    points: all
+    no_vlm: true
+    chapter: '3  Lidar fusion'
+    caption: 'Every lidar point projected into the three cameras (colour = depth): the check for the camera-lidar calibration'
+  - type: freeze
+    at: 74.48
+    seconds: 16
+    explain: fusion
+    camera: left
+    class: survivor
+    truth_xy: [0.24, 1.50]          # print p1 in truth.yaml
+    chapter: '3  Lidar fusion'
+    caption: 'One detection, step by step'
+    steps:
+      - 'The detector finds a box in the camera image.'
+      - 'The latest lidar scans are moved into the camera frame with the calibrated mount and projected with the camera model.'
+      - 'Points inside the box are clustered; the nearest cluster is the object. Survivors must also pass a height check.'
+      - 'The cluster''s position goes into the arena frame through the SLAM pose, and is assigned to a cell.'
+  - type: play
+    start: 76
+    end: 90
+    chapter: '3  Lidar fusion'
+    caption: 'Rays on the map: from the camera to each located detection, detector and VLM boxes alike'
+
+  # 4. VLM
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '4  VLM scene understanding', size: 1.4}
+      - {text: 'Each camera frame, once a second: the VLM boxes scene props, hazard signs and printed people', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 80
+    end: 104
+    speed: 1.5
+    chapter: '4  VLM scene understanding'
+    caption: 'Hand tools -> workshop, radioactive sign and medical kit -> clinic; lidar puts each box in a cell, and votes resolve each cell''s scene'
+  - type: play
+    start: 138
+    end: 150
+    chapter: '4  VLM scene understanding'
+    caption: 'Kitchen: the flammable sign and kitchen props; each scene is assigned to one cell over the whole arena'
+  - type: play
+    start: 166
+    end: 172
+    chapter: '4  VLM scene understanding'
+    caption: 'Cell queries: when the robot passes a cell, a mosaic of its open views goes to the VLM for a whole-cell answer'
+
+  # 5. Reporting
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '5  Tasks and navigation hints', size: 1.4}
+      - {text: 'The reporter turns the cell map into answers for M01-M05, and tells navigation what it sees', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 74
+    end: 85
+    chapter: '5  Tasks and navigation hints'
+    caption: 'Answers are submitted as soon as there is evidence, and overwritten only on a clear lead (bottom bar)'
+  - type: play
+    start: 160
+    end: 226
+    speed: 3
+    chapter: '5  Tasks and navigation hints'
+    caption: 'Hints for curtains, terrain and stairs go to navigation; scene queries pause while on terrain, curtains and stairs'
+  - type: play
+    start: 244
+    end: 253.4
+    chapter: '5  Tasks and navigation hints'
+    caption: 'FINISHING: final submissions from everything collected; the market cell resolves'
+  - type: freeze
+    at: 253.4
+    seconds: 4
+    chapter: 'End of the walk'
+    caption: 'Four of four scene cells right; every task''s final answer matches the arena'
+
+  - type: card
+    seconds: 6
+    lines:
+      - {text: 'Final answers on this walk', size: 1.2}
+      - {text: 'M01 object  medical kit, clinic (0,2)        correct', size: 0.7, colour: [160, 255, 170]}
+      - {text: 'M02 hazard  radioactive, clinic (0,2)        correct', size: 0.7, colour: [160, 255, 170]}
+      - {text: 'M03 survivor with QR, workshop (0,1)         correct', size: 0.7, colour: [160, 255, 170]}
+      - {text: 'M04 QR  "My friend is in the market."        correct', size: 0.7, colour: [160, 255, 170]}
+      - {text: 'M05 survivor, kitchen (3,2)                  correct', size: 0.7, colour: [160, 255, 170]}
+  - type: card
+    seconds: 5
+    lines:
+      - {text: 'Competition, 27 November 2026', size: 1.1, colour: [200, 200, 200]}
+      - {text: '4th place overall', size: 1.8}
