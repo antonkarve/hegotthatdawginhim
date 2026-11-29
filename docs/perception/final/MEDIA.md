@@ -6,7 +6,7 @@ The video files are large and stay out of git, in `~/perception_logs/2026-11-29_
 
 | File | What |
 |---|---|
-| `video/perception_demo_walkB.mp4` | The demo video, 1920 x 1080, H.264, captions only |
+| `video/perception_demo_walkB.mp4` | The demo video, 3 min 35 s, 1920 x 1080, 15 fps, H.264, captions only (46 MB) |
 | `../2026-11-29_wrapup_dash/dashboard/dashboard_walkB.mp4` | The dashboard during the replay, real time, 1920 x 1410 |
 | `../2026-11-29_wrapup_dash/dashboard/still_*.png`, `final_*.png` | Dashboard stills every 15 s of bag time, and each main tab at the end |
 | `outputs/` | Everything perception published during the live replay (a bag) |
@@ -26,7 +26,7 @@ The video files are large and stay out of git, in `~/perception_logs/2026-11-29_
 
 The map is how lidar fusion becomes visible: a box in a camera, the ray from that camera to where the lidar put it, and the cell it lands in, all at once.
 
-### Chapters (about 4 minutes)
+### Chapters (3 min 35 s)
 
 | # | Chapter | Bag time | Shows |
 |---|---|---|---|
