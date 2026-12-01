@@ -38,6 +38,7 @@ Perception also tells navigation (mission_nav, Luke's section) where the stairs,
 | [DASHBOARD.md](DASHBOARD.md) | The operator dashboard: purpose, layout, data sources, commands, how it was built and tested |
 | [SETUP_AND_OPERATION.md](SETUP_AND_OPERATION.md) | Build, configuration, bring-up, the run-day procedure, failure fallbacks |
 | [TESTING.md](TESTING.md) | Phase gates, test types, bag replays against ground truth, results per phase |
+| [EXPERIMENTS.md](EXPERIMENTS.md) | Approaches tried during prototyping: what failed, what changed, what made the final cut |
 | [MEDIA.md](MEDIA.md) | The demo video and the dashboard capture: what they show and how to regenerate them |
 
 ## Timeline
