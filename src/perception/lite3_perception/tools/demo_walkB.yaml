@@ -10,6 +10,54 @@ tasks: [M01, M02, M03, M04, M05]
 compare_models: [yolo11n_coco_416_openvino, lite3_p8_y11n_416_openvino]
 score: 0.35
 
+# Per-segment views (all optional; omitted means everything, as in the
+# final section): layers (map layers, see ALL_LAYERS in demo_video.py),
+# classes (camera boxes by class prefix; 'vlm:' for VLM boxes, 'qr:' for
+# decodes), map_classes (map placements; defaults to classes), feed (any of
+# cellmap, query, events), events (feed event kinds), notes (bullets in the
+# feed panel), footer (task bar), caption_events (caption follows events).
+views:
+  intro: &intro
+    layers: [occupancy, grid, trail, robot, lidar, wedges]
+    classes: ['-']
+    points: none
+    feed: []
+    footer: false
+  detector: &detector
+    layers: [occupancy, grid, trail, robot]
+    points: none
+    feed: []
+    footer: false
+  qr: &qr
+    layers: [occupancy, grid, trail, robot, wedges, rays, dots]
+    classes: [qr_code, 'qr:']
+    feed: [events]
+    events: [QR]
+    footer: false
+  fusion: &fusion
+    layers: [occupancy, grid, trail, robot, lidar, wedges, rays, dots]
+    classes: [survivor, qr_code, curtain, stairs, uneven_terrain, final_tape]
+    feed: []
+    footer: false
+  vlm: &vlm
+    layers: [occupancy, grid, scenes, trail, robot, wedges, rays, dots]
+    classes: ['vlm:']
+    feed: [cellmap, query, events]
+    events: [VLM]
+    footer: false
+  hints: &hints
+    layers: [occupancy, grid, trail, robot, wedges, rays, dots, hints, attention]
+    classes: [curtain, stairs, uneven_terrain, final_tape]
+    feed: [events]
+    events: [HINT, ATTN, STATE]
+    footer: false
+  tasks: &tasks
+    layers: [occupancy, grid, scenes, trail, robot, dots, reports]
+    classes: [survivor, qr_code, 'qr:']
+    feed: [cellmap, events]
+    events: [TASK, QR]
+    footer: true
+
 segments:
   - type: card
     seconds: 5
@@ -29,9 +77,14 @@ segments:
 
   - type: play
     start: 60
-    end: 72
-    chapter: 'Overview'
-    caption: 'Left, front and right cameras with detector boxes (solid) and VLM boxes (dashed); below, the arena map and the reporter''s cell map'
+    end: 70
+    chapter: 'The robot and its sensors'
+    caption: 'Left, front and right cameras; below, the arena map with the robot, its camera views and a slice of the lidar scan'
+    <<: *intro
+    notes:
+      - 'Three cameras: front (10 Hz to the detector) and two global-shutter side cameras (3 Hz each)'
+      - 'A lidar, and the SLAM pose and map from navigation, give every detection a place in the arena'
+      - 'Cells are 1.02 m apart; scenes, survivors and QR codes are reported by cell'
 
   # 1. Detector
   - type: card
@@ -58,29 +111,33 @@ segments:
     end: 8
     chapter: '1  Fine-tuned detector'
     caption: 'uneven_terrain: rubble cells, hinted to navigation'
-    no_vlm: true
-    points: none
+    <<: *detector
+    classes: [uneven_terrain]
+    notes: ['Training labels drawn by a VLM and checked by hand: 1,821 frames', 'Held-out walk: terrain AP50 0.72']
   - type: play
     start: 52
     end: 57
     chapter: '1  Fine-tuned detector'
     caption: 'curtain: hanging curtains the robot may push through'
-    no_vlm: true
-    points: none
+    <<: *detector
+    classes: [curtain]
+    notes: ['Held-out walk: curtain AP50 0.74']
   - type: play
     start: 62
     end: 68
     chapter: '1  Fine-tuned detector'
     caption: 'survivor and qr_code: printed pictures of people, and the QR codes beside them'
-    no_vlm: true
-    points: none
+    <<: *detector
+    classes: [survivor, qr_code]
+    notes: ['Held-out walk: survivor AP50 0.744 (COCO baseline 0.001), QR AP50 0.995']
   - type: play
     start: 242
     end: 247
     chapter: '1  Fine-tuned detector'
-    caption: 'final_tape: the red tape across the final cell''s opening'
-    no_vlm: true
-    points: none
+    caption: 'final_tape: the red tape across the final cell''s opening (a colour-and-shape finder, not the network)'
+    <<: *detector
+    classes: [final_tape]
+    notes: ['Found by its colour and shape in about 5 ms a frame', 'Its measured midpoint goes to navigation as the final-cell boundary']
 
   # 2. QR
   - type: card
@@ -93,14 +150,14 @@ segments:
     end: 60
     speed: 0.5
     chapter: '2  QR codes'
-    caption: 'Decoded from the left camera while walking past: the message names a scene, used for task M04'
-    no_vlm: true
+    caption: 'Decoded from the left camera while walking past: the message is the answer to task M04'
+    <<: *qr
   - type: play
     start: 88
     end: 93
     chapter: '2  QR codes'
-    caption: 'The same code from the front camera, placed on the map by lidar fusion'
-    no_vlm: true
+    caption: 'Each decode is placed by the lidar: the code''s cell decides which survivor is M03'
+    <<: *qr
 
   # 3. Lidar fusion
   - type: card
@@ -111,10 +168,11 @@ segments:
   - type: play
     start: 70
     end: 74.4
-    points: all
-    no_vlm: true
     chapter: '3  Lidar fusion'
     caption: 'Every lidar point projected into the three cameras (colour = depth): the check for the camera-lidar calibration'
+    <<: *fusion
+    points: all
+    notes: ['Side-camera mounts fitted by aligning lidar depth edges with image edges, then checked by eye', 'Points should sit on the edges of props and walls']
   - type: freeze
     at: 74.48
     seconds: 16
@@ -124,6 +182,8 @@ segments:
     truth_xy: [0.24, 1.50]          # print p1 in truth.yaml
     chapter: '3  Lidar fusion'
     caption: 'One detection, step by step'
+    <<: *fusion
+    map_classes: [survivor]
     steps:
       - 'The detector finds a box in the camera image.'
       - 'The latest lidar scans are moved into the camera frame with the calibrated mount and projected with the camera model.'
@@ -133,7 +193,9 @@ segments:
     start: 76
     end: 90
     chapter: '3  Lidar fusion'
-    caption: 'Rays on the map: from the camera to each located detection, detector and VLM boxes alike'
+    caption: 'Rays on the map: from the camera to every detection it places'
+    <<: *fusion
+    notes: ['Each ray runs from the camera to the lidar cluster of one box', 'Dots stay where things were placed; survivors and QR codes stay on the map']
 
   # 4. VLM
   - type: card
@@ -147,39 +209,78 @@ segments:
     speed: 1.5
     chapter: '4  VLM scene understanding'
     caption: 'Hand tools -> workshop, radioactive sign and medical kit -> clinic; lidar puts each box in a cell, and votes resolve each cell''s scene'
+    <<: *vlm
   - type: play
     start: 138
     end: 150
     chapter: '4  VLM scene understanding'
     caption: 'Kitchen: the flammable sign and kitchen props; each scene is assigned to one cell over the whole arena'
+    <<: *vlm
   - type: play
     start: 166
     end: 172
     chapter: '4  VLM scene understanding'
     caption: 'Cell queries: when the robot passes a cell, a mosaic of its open views goes to the VLM for a whole-cell answer'
+    <<: *vlm
 
-  # 5. Reporting
+  # 5. Navigation hints
   - type: card
     seconds: 3
     lines:
-      - {text: '5  Tasks and navigation hints', size: 1.4}
-      - {text: 'The reporter turns the cell map into answers for M01-M05, and tells navigation what it sees', size: 0.65, colour: [200, 200, 200]}
-  - type: play
-    start: 74
-    end: 85
-    chapter: '5  Tasks and navigation hints'
-    caption: 'Answers are submitted as soon as there is evidence, and overwritten only on a clear lead (bottom bar)'
+      - {text: '5  Navigation hints', size: 1.4}
+      - {text: 'What perception tells navigation: curtains, stairs, terrain, the final tape, and cells to look at again', size: 0.65, colour: [200, 200, 200]}
   - type: play
     start: 160
     end: 226
     speed: 3
-    chapter: '5  Tasks and navigation hints'
-    caption: 'Hints for curtains, terrain and stairs go to navigation; scene queries pause while on terrain, curtains and stairs'
+    chapter: '5  Navigation hints'
+    caption: 'Hints for terrain, curtains and stairs, with the mission states navigation enters; scene queries pause while the body pitches'
+    <<: *hints
   - type: play
-    start: 244
+    start: 240
+    end: 247
+    chapter: '5  Navigation hints'
+    caption: 'The final-cell tape: a boundary hint at its measured midpoint'
+    <<: *hints
+
+  # 6. Tasks
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '6  Tasks M01-M05', size: 1.4}
+      - {text: 'The reporter turns the cell map into answers: submit early, overwrite only on a clear lead', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 74
+    end: 85
+    chapter: '6  Tasks M01-M05'
+    caption: 'QR text, survivors and the clinic''s items submitted as soon as there is evidence (bottom bar)'
+    <<: *tasks
+  - type: play
+    start: 138
+    end: 145
+    chapter: '6  Tasks M01-M05'
+    caption: 'The kitchen survivor confirms its cell, and replaces the earlier M05 answer'
+    <<: *tasks
+  - type: play
+    start: 247
     end: 253.4
-    chapter: '5  Tasks and navigation hints'
+    chapter: '6  Tasks M01-M05'
     caption: 'FINISHING: final submissions from everything collected; the market cell resolves'
+    <<: *tasks
+
+  # 7. Everything together
+  - type: card
+    seconds: 3
+    lines:
+      - {text: '7  Everything together', size: 1.4}
+      - {text: 'The whole walk at 6x speed, with every input and output', size: 0.65, colour: [200, 200, 200]}
+  - type: play
+    start: 0
+    end: 253.4
+    speed: 6
+    chapter: '7  Everything together'
+    caption: 'The whole walk at 6x'
+    caption_events: true
   - type: freeze
     at: 253.4
     seconds: 4

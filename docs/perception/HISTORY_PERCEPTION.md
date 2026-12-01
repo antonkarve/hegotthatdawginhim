@@ -2634,3 +2634,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: wrap-up deliverables complete.
 - Tests: `main` had not moved since the branch, so nothing re-run (lint clean on the changed Python files; R5 live replay PASS, entries above).
 - Open: none.
+
+## 2026-12-01 | wrap-up | Prototyping record; demo video recut by topic
+- By: Claude (agent), on Anton's instruction
+- Changed: `docs/perception/final/EXPERIMENTS.md` (new: approaches tried, what failed and what made the final cut), linked from the folder README. `tools/demo_video.py`: per-segment views (`layers`, `classes`, `map_classes`, `feed`, `events`, `notes`, `footer`, `caption_events`), a legend of the shown layers only, attention targets outside the map view left out of the map and the event list. `tools/demo_walkB.yaml`: each section shows only its own boxes, map layers and feed; hints and tasks split into two sections; new final section "Everything together" (whole walk at x6, approved by Anton). `final/MEDIA.md`, `final/media/demo_vlm.jpg`.
+- Why: Anton found the map too busy in every section.
+- Tests: render of all 33 segments, 4084 frames (4 min 32 s), frames checked per section; `ament_flake8`, `ament_pep257` on `demo_video.py`: clean.
+- Open: none.

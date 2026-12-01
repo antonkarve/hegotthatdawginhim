@@ -90,6 +90,24 @@ STATUS_NAMES = {0: 'none', 1: 'pending', 2: 'accepted', 3: 'rejected',
 HINT_NAMES = {1: 'curtain', 2: 'stairs', 3: 'terrain', 4: 'slots',
               5: 'final tape'}
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+# Map layers a segment can switch on with `layers:` (all when omitted).
+ALL_LAYERS = ('occupancy', 'grid', 'scenes', 'trail', 'robot', 'lidar',
+              'wedges', 'rays', 'dots', 'hints', 'attention', 'reports')
+FEED_PARTS = ('cellmap', 'query', 'events')
+
+
+def seg_layers(seg: dict) -> set:
+    """Return the map layers a segment shows."""
+    return set(seg.get('layers', ALL_LAYERS))
+
+
+def class_ok(name: str, prefixes: Optional[Sequence[str]]) -> bool:
+    """Check a class name against a segment's class prefixes (none: all)."""
+    if not prefixes:
+        return True
+    return any(name == p or name.startswith(p) for p in prefixes)
+
+
 BG = (24, 24, 28)
 PANEL = (36, 36, 42)
 GREY = (150, 150, 155)
@@ -512,8 +530,12 @@ class Renderer:
             ev.append((t, 'HINT', f'{HINT_NAMES.get(h.kind, "?")} at cell '
                        f'({h.near_cell_x},{h.near_cell_y}) -> mission_nav',
                        (120, 220, 255)))
+        lo = np.array(self.cfg.get('map_min', [-0.8, -1.8]), float)
+        hi = np.array(self.cfg.get('map_max', [5.8, 3.8]), float)
         for t, a in self.out.attention:
-            if a.cancel:
+            # Targets outside the map view come from noisy placements.
+            x, y = a.cell_x * self.pitch, a.cell_y * self.pitch
+            if a.cancel or not (lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1]):
                 continue
             kind = {1: 'APPROACH', 2: 'SECOND VIEW'}.get(a.type, '?')
             ev.append((t, 'ATTN', f'{kind} cell ({a.cell_x},{a.cell_y})',
@@ -539,14 +561,24 @@ class Renderer:
             self._explain(low, t, seg)
         else:
             self._map(low[:, :MAP_W], t, seg)
-            self._feed(low[:, FEED_X:], t)
-        self._footer(img, t)
+            self._feed(low[:, FEED_X:], t, seg)
+        if seg.get('footer', True):
+            self._footer(img, t)
+        else:
+            cv2.rectangle(img, (0, H - FOOT_H), (W, H), (16, 16, 20), -1)
         return img
 
     def _bar(self, img, t, seg) -> None:
         cv2.rectangle(img, (0, 0), (W, BAR_H - 2), (16, 16, 20), -1)
         text(img, seg.get('chapter', ''), (18, 30), 0.85, (255, 255, 255), 2)
         cap = seg.get('caption', '')
+        if seg.get('caption_events'):
+            recent = [e for e in self.events
+                      if t - float(seg.get('caption_window_s', 8.0)) <= e[0]
+                      <= t and e[1] != 'STATE']
+            if recent:
+                et, kind, line, _ = recent[-1]
+                cap = f'{et - self.walk.start:5.1f} s  {kind}: {line}'
         if cap:
             text(img, cap, (18, 60), 0.62, (210, 225, 255), 1)
         rel = t - self.walk.start
@@ -608,6 +640,9 @@ class Renderer:
             frame_boxes(self.out.vlm.get(cam, []), s, 0.5)
         if seg.get('no_detector'):
             det = []
+        classes = seg.get('classes')
+        det = [b for b in det if class_ok(b.cls, classes)]
+        vlm = [b for b in vlm if class_ok(b.cls, classes)]
         located = self._located_for(cam, s)
         points = seg.get('points', 'boxes')
         if points != 'none' and model is not None:
@@ -635,8 +670,10 @@ class Renderer:
             text(panel, 'VLM ' + name, (p1[0] + 2, p2[1] + 15), 0.42,
                  (0, 0, 0), 1, bg=c)
             self._loc_label(panel, located, b, sx, sy, p1, p2, c, below=True)
+        show_qr = class_ok('qr:', seg.get('classes'))
         for _, q in before(self.out.qr, t)[-20:]:
-            if q.camera == cam and abs(stamp_s(q.header) - s) < 0.5:
+            if show_qr and q.camera == cam and \
+                    abs(stamp_s(q.header) - s) < 0.5:
                 bb = q.bbox
                 x0 = int((bb.center.position.x - bb.size_x / 2) * sx)
                 y0 = int((bb.center.position.y + bb.size_y / 2) * sy)
@@ -747,7 +784,10 @@ class Renderer:
 
     def _map(self, panel, t, seg) -> None:
         panel[:] = PANEL
-        warped = self._map_image(self.walk.map_at(t))
+        lay = seg_layers(seg)
+        map_classes = seg.get('map_classes', seg.get('classes'))
+        warped = self._map_image(self.walk.map_at(t)) \
+            if 'occupancy' in lay else None
         if warped is not None:
             mask = warped.any(axis=2)
             panel[mask] = warped[mask]
@@ -769,24 +809,31 @@ class Renderer:
                 a = self.mp((i - 0.5) * p, (j + 0.5) * p)
                 b = self.mp((i + 0.5) * p, (j - 0.5) * p)
                 scene = texts.get((i, j), '?').split()[0]
+                if 'scenes' not in lay:
+                    scene = '?'
                 if scene in SCENE_COLOURS:
                     over = panel.copy()
                     cv2.rectangle(over, a, b, SCENE_COLOURS[scene], -1)
                     cv2.addWeighted(over, 0.28, panel, 0.72, 0, panel)
-                cv2.rectangle(panel, a, b, (80, 80, 88), 1)
-                text(panel, f'{i},{j}', (a[0] + 4, a[1] + 14), 0.35,
-                     (110, 110, 118))
+                if 'grid' in lay:
+                    cv2.rectangle(panel, a, b, (80, 80, 88), 1)
+                    text(panel, f'{i},{j}', (a[0] + 4, a[1] + 14), 0.35,
+                         (110, 110, 118))
                 if scene in SCENE_COLOURS:
                     text(panel, scene.replace('_', ' '),
                          (a[0] + 6, b[1] - 8), 0.55, (255, 255, 255), 2)
         # Trail and robot.
-        pts = [self.mp(x, y) for ts, x, y in self.trail if ts <= t]
-        for a, b in zip(pts, pts[1:]):
-            cv2.line(panel, a, b, (120, 120, 200), 1, cv2.LINE_AA)
+        if 'trail' in lay:
+            pts = [self.mp(x, y) for ts, x, y in self.trail if ts <= t]
+            for a, b in zip(pts, pts[1:]):
+                cv2.line(panel, a, b, (120, 120, 200), 1, cv2.LINE_AA)
         pose = self.walk.arena_base(t)
         if pose is not None:
-            self._lidar_slice(panel, pose, t)
-            self._wedges(panel, pose, t)
+            if 'lidar' in lay:
+                self._lidar_slice(panel, pose, t)
+            if 'wedges' in lay:
+                self._wedges(panel, pose, t, map_classes)
+        if pose is not None and 'robot' in lay:
             c = self.mp(pose[0, 3], pose[1, 3])
             yaw = math.atan2(pose[1, 0], pose[0, 0])
             tip = self.mp(pose[0, 3] + 0.3 * math.cos(yaw),
@@ -798,6 +845,8 @@ class Renderer:
         for lt, d in self.located_flat:
             if lt > t or not (d.has_position and d.valid):
                 continue
+            if not class_ok(d.class_name, map_classes):
+                continue
             age = t - lt
             vlm = d.class_name.startswith('vlm:')
             if vlm:
@@ -806,17 +855,22 @@ class Renderer:
             else:
                 col = CLASS_COLOURS.get(d.class_name, (200, 200, 200))
             q = self.mp(d.position.x, d.position.y)
-            if age < 0.8:
+            if age < 0.8 and 'rays' in lay:
                 o = self.mp(d.camera_position.x, d.camera_position.y)
                 cv2.line(panel, o, q, col, 2, cv2.LINE_AA)
                 cv2.circle(panel, q, 7, col, 2, cv2.LINE_AA)
-            if age < float(seg.get('dot_s', 6.0)) or \
-                    d.class_name in ('survivor', 'qr_code'):
+            keep = d.class_name in ('survivor', 'qr_code') or \
+                d.class_name.startswith('qr:') or \
+                age < float(seg.get('dot_s', 6.0))
+            if keep and 'dots' in lay:
                 cv2.circle(panel, q, 3 if vlm else 4, col, -1, cv2.LINE_AA)
-        self._hints(panel, t)
-        self._attention(panel, t)
-        self._map_reports(panel, t)
-        self._legend(panel)
+        if 'hints' in lay:
+            self._hints(panel, t)
+        if 'attention' in lay:
+            self._attention(panel, t)
+        if 'reports' in lay:
+            self._map_reports(panel, t)
+        self._legend(panel, lay, map_classes)
 
     def _lidar_slice(self, panel, pose, t) -> None:
         frame, pts = self.walk.cloud_near(t, 0.12)
@@ -832,9 +886,10 @@ class Renderer:
             if 0 <= u < MAP_W and 0 <= v < LOW_H:
                 panel[v, u] = (90, 255, 255)
 
-    def _wedges(self, panel, pose, t) -> None:
+    def _wedges(self, panel, pose, t, map_classes=None) -> None:
         fresh = {d.camera for lt, d in self.located_flat
-                 if 0 <= t - lt < 0.6 and d.has_position}
+                 if 0 <= t - lt < 0.6 and d.has_position and
+                 class_ok(d.class_name, map_classes)}
         over = panel.copy()
         for cam in ORDER:
             m = self.walk.models.get(cam)
@@ -901,6 +956,8 @@ class Renderer:
             if exp and t > exp:
                 continue
             c = self.mp(a.cell_x * self.pitch, a.cell_y * self.pitch)
+            if not (0 <= c[0] < MAP_W and 0 <= c[1] < LOW_H):
+                continue
             r = int(self.pitch * self.map_scale * 0.42 +
                     4 * math.sin((t - at_) * 6))
             cv2.circle(panel, c, r, (90, 140, 255), 3, cv2.LINE_AA)
@@ -925,26 +982,70 @@ class Renderer:
             text(panel, ' '.join(sorted(ids)), (a[0] - 96, a[1] + 18),
                  0.45, (0, 0, 0), 1, bg=(120, 255, 160))
 
-    def _legend(self, panel) -> None:
+    def _legend(self, panel, lay=ALL_LAYERS, map_classes=None) -> None:
         y = LOW_H - 12
         x = 10
-        for name, col in (('survivor', CLASS_COLOURS['survivor']),
-                          ('QR', CLASS_COLOURS['qr_code']),
-                          ('stairs/terrain/curtain', (80, 230, 80)),
-                          ('VLM item', VLM_COLOUR),
-                          ('VLM hazard', HAZARD_COLOUR),
-                          ('lidar', (90, 255, 255))):
+        items = []
+        placed = 'dots' in lay or 'rays' in lay
+        for name, col, prefix in (
+                ('survivor', CLASS_COLOURS['survivor'], 'survivor'),
+                ('QR', CLASS_COLOURS['qr_code'], 'qr'),
+                ('curtain', CLASS_COLOURS['curtain'], 'curtain'),
+                ('stairs', CLASS_COLOURS['stairs'], 'stairs'),
+                ('terrain', CLASS_COLOURS['uneven_terrain'], 'uneven_terrain'),
+                ('VLM item', VLM_COLOUR, 'vlm:'),
+                ('VLM hazard', HAZARD_COLOUR, 'vlm:')):
+            if placed and (not map_classes or any(
+                    p.startswith(prefix) or prefix.startswith(p)
+                    for p in map_classes)):
+                items.append((name, col))
+        if 'lidar' in lay:
+            items.append(('lidar slice', (90, 255, 255)))
+        if 'hints' in lay:
+            items.append(('hint', (120, 220, 255)))
+        if 'attention' in lay:
+            items.append(('attention request', (90, 140, 255)))
+        if 'reports' in lay:
+            items.append(('task', (120, 255, 160)))
+        for name, col in items:
             cv2.circle(panel, (x + 5, y - 5), 5, col, -1)
             x += 16 + text(panel, name, (x + 14, y), 0.42, GREY) + 14
         text(panel, 'top-down arena map', (10, 22), 0.55, (220, 220, 220))
 
     # --- feed
-    def _feed(self, panel, t) -> None:
+    def _feed(self, panel, t, seg=None) -> None:
+        seg = seg or {}
         panel[:] = PANEL
         pw = panel.shape[1]
-        # Cell map: what the reporter believes about each cell.
-        text(panel, 'cell map (VLM and detector evidence)', (14, 24), 0.55,
-             (220, 220, 220))
+        parts = set(seg.get('feed', FEED_PARTS))
+        notes = seg.get('notes', [])
+        y = 10
+        if notes:
+            text(panel, 'in this section', (14, y + 24), 0.6,
+                 (220, 220, 220), 2)
+            y += 60
+            for note in notes:
+                for j, line in enumerate(wrap(note, 70)):
+                    text(panel, ('- ' if j == 0 else '  ') + line,
+                         (14, y), 0.52, (215, 215, 215))
+                    y += 26
+                y += 8
+            y += 6
+            if parts:
+                cv2.line(panel, (10, y), (pw - 10, y), (70, 70, 78), 1)
+                y += 6
+        if 'cellmap' in parts:
+            y = self._feed_cellmap(panel, t, y)
+        if 'query' in parts:
+            y = self._feed_query(panel, t, y)
+        if 'events' in parts:
+            self._feed_events(panel, t, y, seg.get('events'))
+
+    def _feed_cellmap(self, panel, t, y0) -> int:
+        """Draw the reporter's cell map; return the next free row."""
+        pw = panel.shape[1]
+        text(panel, 'cell map (VLM and detector evidence)', (14, y0 + 14),
+             0.55, (220, 220, 220))
         maps = before(self.out.cell_maps, t)
         rows = []
         if maps:
@@ -953,7 +1054,7 @@ class Renderer:
                         not mk.text.startswith('?'):
                     rows.append((self.cell_of(mk.pose.position.x,
                                               mk.pose.position.y), mk.text))
-        yy = 50
+        yy = y0 + 40
         if not rows:
             text(panel, 'no scene resolved yet', (14, yy), 0.48, GREY)
             yy += 24
@@ -967,10 +1068,14 @@ class Renderer:
             text(panel, items.replace('_', ' ')[:58], (230, yy), 0.45,
                  (220, 220, 220))
             yy += 24
-        yy = max(yy, 150) + 6
+        yy = max(yy, y0 + 140) + 6
         cv2.line(panel, (10, yy), (pw - 10, yy), (70, 70, 78), 1)
-        # Latest cell query: mosaic and answer.
-        y = yy + 24
+        return yy
+
+    def _feed_query(self, panel, t, y0) -> int:
+        """Draw the latest cell query and its answer; return the next row."""
+        pw = panel.shape[1]
+        y = y0 + 24
         text(panel, 'latest VLM cell query', (14, y), 0.55, (220, 220, 220))
         reqs = before(self.out.requests, t)
         y += 12
@@ -1015,9 +1120,14 @@ class Renderer:
         else:
             text(panel, 'none yet', (14, y + 20), 0.5, GREY)
         cv2.line(panel, (10, bottom), (pw - 10, bottom), (70, 70, 78), 1)
-        y = bottom + 22
+        return bottom
+
+    def _feed_events(self, panel, t, y0, kinds=None) -> None:
+        """Draw the latest events, optionally of some kinds only."""
+        y = y0 + 22
         text(panel, 'events', (14, y), 0.55, (220, 220, 220))
-        evs = [e for e in self.events if e[0] <= t]
+        evs = [e for e in self.events
+               if e[0] <= t and (not kinds or e[1] in kinds)]
         n = max(1, (LOW_H - y - 16) // 21)
         yy = y + 24
         for et, kind, line, col in evs[-n:]:

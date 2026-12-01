@@ -6,7 +6,8 @@ The video files are large and stay out of git, in `~/perception_logs/2026-11-29_
 
 | File | What |
 |---|---|
-| `video/perception_demo_walkB.mp4` | The demo video, 3 min 35 s, 1920 x 1080, 15 fps, H.264, captions only (46 MB) |
+| `video/perception_demo_walkB.mp4` | The demo video, 4 min 32 s, 1920 x 1080, 15 fps, H.264, captions only (52 MB); one topic per section, then everything together |
+| `video/perception_demo_walkB_v1.mp4` | The first cut (3 min 35 s), with every layer in every section |
 | `../2026-11-29_wrapup_dash/dashboard/dashboard_walkB.mp4` | The dashboard during the replay, real time, 1920 x 1410 |
 | `../2026-11-29_wrapup_dash/dashboard/still_*.png`, `final_*.png` | Dashboard stills every 15 s of bag time, and each main tab at the end |
 | `outputs/` | Everything perception published during the live replay (a bag) |
@@ -26,18 +27,22 @@ The video files are large and stay out of git, in `~/perception_logs/2026-11-29_
 
 The map is how lidar fusion becomes visible: a box in a camera, the ray from that camera to where the lidar put it, and the cell it lands in, all at once.
 
-### Chapters (3 min 35 s)
+**One topic per section.** Each section shows only what it is about: its own boxes in the cameras, its own layers on the map (with a legend of just those), and its own panels and events in the feed; sections without feed content show a few bullet notes instead. The task bar appears only in the tasks section and the final one. The last section then shows everything together. These views are set per segment in `tools/demo_walkB.yaml` (`layers`, `classes`, `map_classes`, `feed`, `events`, `notes`, `footer`).
 
-| # | Chapter | Bag time | Shows |
-|---|---|---|---|
-| | Title, pipeline diagram | | Two evidence paths into one cell map |
-| | Overview | 60-72 s | All panels at once |
-| 1 | Fine-tuned detector | 131-137 s, 203-209 s, then a montage | COCO baseline and fine-tuned model side by side on the same frames (survivor print, stairs); then each class: terrain, curtain, survivor and QR code, final tape |
-| 2 | QR codes | 55-60 s (half speed), 88-93 s | The first decode on the left camera while walking past; the same code from the front, placed on the map |
-| 3 | Lidar fusion | 70-74 s, freeze at 74.5 s, 76-90 s | Every lidar point projected into all three cameras (the calibration check); one survivor located step by step, ending 4 cm from its measured position; rays on the map for detector and VLM boxes |
-| 4 | VLM scene understanding | 80-104 s (x1.5), 138-150 s, 166-172 s | Hand tools placed as workshop props, radioactive sign and medical kit as clinic; the workshop and clinic cells resolving; the kitchen; a cell-query mosaic and answer |
-| 5 | Tasks and navigation hints | 74-85 s, 160-226 s (x3), 244-253 s | Early submissions and replacements; terrain, curtain and stairs hints with the mission states; FINISHING, the market cell resolving, final answers |
-| | Results | | The five final answers against the arena; 4th place |
+### Chapters (4 min 32 s)
+
+| # | Chapter | Bag time | Cameras | Map |
+|---|---|---|---|---|
+| | Title, pipeline diagram | | | |
+| | The robot and its sensors | 60-70 s | images only | robot, trail, camera views, lidar slice |
+| 1 | Fine-tuned detector | 131-137 s and 203-209 s side by side with the COCO baseline; then one clip per class | that clip's class only, no lidar | robot and trail |
+| 2 | QR codes | 55-60 s (half speed), 88-93 s | QR boxes and decoded text | QR placements and their rays |
+| 3 | Lidar fusion | 70-74 s, freeze at 74.5 s, 76-90 s | detector boxes with lidar points (all points in the first clip) | lidar slice, camera views, rays and dots of detector placements; one survivor located step by step, 4 cm from its measured position |
+| 4 | VLM scene understanding | 80-104 s (x1.5), 138-150 s, 166-172 s | VLM boxes only | VLM placements, scene cells filling in; feed: cell map, cell query, VLM answers |
+| 5 | Navigation hints | 160-226 s (x3), 240-247 s | curtain, stairs, terrain, tape | hints and attention requests; feed: hints, requests, mission states |
+| 6 | Tasks M01-M05 | 74-85 s, 138-145 s, 247-253 s | survivors and QR codes | survivor and QR placements, scene cells, task IDs; task bar |
+| 7 | Everything together | the whole walk at x6 | everything | everything; the caption names each event as it happens |
+| | Results | | | the five final answers against the arena; 4th place |
 
 ### Making it
 
