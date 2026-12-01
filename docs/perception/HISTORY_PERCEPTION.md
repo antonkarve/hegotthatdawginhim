@@ -2641,3 +2641,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton found the map too busy in every section.
 - Tests: render of all 33 segments, 4084 frames (4 min 32 s), frames checked per section; `ament_flake8`, `ament_pep257` on `demo_video.py`: clean.
 - Open: none.
+
+## 2026-12-01 | wrap-up | perception/wrapup-2 merged to main
+- By: Claude (agent), on Anton's instruction ("merge")
+- Changed: `main` fast-forwarded from `e75cc2e` to `a68bef3` (EXPERIMENTS.md, demo video recut); branch deleted (never pushed).
+- Why: deliverables complete.
+- Tests: `main` had not moved since the branch, so nothing re-run (lint clean on `demo_video.py`).
+- Open: none.
