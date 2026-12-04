@@ -2648,3 +2648,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: deliverables complete.
 - Tests: `main` had not moved since the branch, so nothing re-run (lint clean on `demo_video.py`).
 - Open: none.
+
+## 2026-12-04 | wrap-up | Stack-level architecture diagram
+- By: Claude (agent), on Anton's instruction
+- Changed: `docs/perception/final/media/architecture_overview.png` (new): the three stacks (1. Perception, 2. Mission & Navigation, 3. Launch Alignment) with their packages, the contract topics between them, sensors, off-robot services and the operator laptop; black background, for the final report's table of contents. Referenced from a new "Architecture" section in `README.md` (shared; committed separately by Anton with `ALLOW_SHARED=1`).
+- Why: Anton asked for one overview image for the report and the repo README.
+- Tests: none (image only; rendered and checked by eye).
+- Open: none.
