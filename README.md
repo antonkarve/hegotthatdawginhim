@@ -16,6 +16,12 @@ The repository root is the colcon workspace.
 - `AGENTS.md`: rules and workflow for coding agents.
 - Everything outside the section folders is shared.
 
+## Architecture
+
+![ROS 2 architecture: perception, mission_nav and launch_seq stacks and the topics between them](docs/perception/final/media/architecture_overview.png)
+
+The three stacks run independently and meet only at the topics of the interface contract (`docs/SPEC.md` section 7). Mission_nav is the only path to the robot's motion; perception and launch_seq never command it directly.
+
 ## Requirements
 
 - Ubuntu 22.04 with ROS 2 Humble (`ros-humble-desktop`), `git`, `python3-pip`, `python3-colcon-common-extensions`, `python3-rosdep`.
