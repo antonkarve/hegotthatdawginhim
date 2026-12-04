@@ -2655,3 +2655,10 @@ Entries follow `AGENTS.md` section 7 and are appended at the bottom.
 - Why: Anton asked for one overview image for the report and the repo README.
 - Tests: none (image only; rendered and checked by eye).
 - Open: none.
+
+## 2026-12-04 | wrap-up | perception/architecture-diagram merged to main
+- By: Claude (agent), on Anton's instruction ("merge it")
+- Changed: `main` fast-forwarded from `dd31487` to `a67845e` (architecture diagram, its history entry, and Anton's shared README commit); branch deleted (never pushed).
+- Why: diagram done and linked from the README.
+- Tests: `main` had not moved since the branch, so nothing re-run (docs and image only).
+- Open: none.
